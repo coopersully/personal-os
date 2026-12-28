@@ -659,6 +659,13 @@ struct CalendarStory {
         return nil
       }
   }
+  /// When a line starts, for putting others' events back among the person's own.
+  private static func start(_ row: CalendarNow.Row) -> Date {
+    switch row {
+    case .event(let event): return event.start ?? .distantFuture
+    case .free(let until, let minutes): return until.addingTimeInterval(-Double(minutes) * 60)
+    }
+  }
   struct Line: Equatable, Identifiable {
     var id: String
     var title: String
@@ -676,9 +683,13 @@ struct CalendarStory {
         detail: running.contains(event.id)
           ? "Until \(clock(end))" : "\(clock(start)) to \(clock(end))", event: event)
     }
-    guard freeTime, !stale else { return events.compactMap(line) }
-    return (moment.now + (moment.next.map { [$0] } ?? [])).compactMap(line)
-      + moment.rows.compactMap { row in
+    guard freeTime, !stale else {
+      return events.sorted { ($0.start ?? .distantFuture) < ($1.start ?? .distantFuture) }
+        .compactMap(line)
+    }
+    let ahead = (moment.next.map { [.event($0)] } ?? []) + moment.rows
+    return moment.now.compactMap(line)
+      + ahead.sorted { Self.start($0) < Self.start($1) }.compactMap { row in
         switch row {
         case .event(let event): return line(event)
         case .free(let until, let minutes):

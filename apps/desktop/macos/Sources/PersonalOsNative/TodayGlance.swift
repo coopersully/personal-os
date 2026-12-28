@@ -99,6 +99,12 @@ struct TodayGlanceMore: Codable, Equatable {
   var workspace: String
   var count: Int
 }
+/// A yes or no question, listed or not. Only what counting needs, never its words.
+struct TodayGlanceDecision: Codable, Equatable {
+  var id: String
+  var workspace: String
+  var kind: String
+}
 struct TodayGlance: Codable, Equatable {
   static let supportedVersion = 1
   /// A cached glance older than this no longer speaks for now, even if the server called it clear.
@@ -119,6 +125,7 @@ struct TodayGlance: Codable, Equatable {
   var eventsLeft: Int? = nil
   var more: [TodayGlanceMore]? = nil
   var day: TodayGlanceDay? = nil
+  var decisions: [TodayGlanceDecision]? = nil
 
   private struct VersionProbe: Decodable { var version: Int }
 
@@ -197,6 +204,9 @@ struct TodayGlance: Codable, Equatable {
     // The day's sentence can name a person or a bill, which these choices can't take back out.
     copy.day = nil
     copy.more = more?.filter { workspaces.contains($0.workspace) }
+    copy.decisions = decisions?.filter {
+      workspaces.contains(Self.privacyWorkspace(kind: $0.kind, workspace: $0.workspace))
+    }
     copy.money =
       workspaces.contains("finances")
       ? money.map { TodayGlanceMoney(text: clip($0.text), path: $0.path) } : nil
@@ -214,6 +224,7 @@ extension TodayGlance {
     copy.money = nil
     copy.day = nil
     copy.more = more?.filter { $0.workspace != "finances" }
+    copy.decisions = decisions?.filter { $0.workspace != "finances" }
     return copy
   }
 }

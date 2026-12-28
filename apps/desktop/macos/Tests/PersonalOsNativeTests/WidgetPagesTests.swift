@@ -72,6 +72,68 @@ final class WidgetPagesTests: XCTestCase {
     XCTAssertNil(cache.read("notes", identity: "ana") as [String]?)
   }
 
+  func testASwitchRemovesOnlyWhatThePersonWhoLeftHadRead() async throws {
+    let cache = cache()
+    try cache.write(["old"], "habits", identity: "ana")
+    var person = "ana"
+    let read = await WidgetReader<[String]>(name: "notes", identity: { person }, cache: cache) {
+      who in
+      person = "ben"
+      try cache.write(["for ben"], "note-1", identity: "ben")
+      return [who]
+    }.load()
+    XCTAssertEqual(show(read), "signedOut")
+    XCTAssertNil(cache.read("habits", identity: "ana") as [String]?)
+    XCTAssertEqual(cache.read("note-1", identity: "ben"), ["for ben"])
+  }
+
+  func testAWorkspaceTurnedOffForWidgetsIsNeitherReadNorKept() async throws {
+    let cache = cache()
+    try cache.write(["kept"], "habits", identity: "ana")
+    var isOff = true
+    var asked = 0
+    let reader = WidgetReader<[String]>(
+      name: "habits", identity: { "ana" }, cache: cache, closed: { isOff ? .turnedOff : nil }
+    ) { _ in
+      asked += 1
+      isOff = true
+      return ["fresh"]
+    }
+    var read = await reader.load()
+    XCTAssertEqual(show(read), "turnedOff")
+    XCTAssertEqual(asked, 0)
+    XCTAssertNil(cache.read("habits", identity: "ana") as [String]?)
+    // Turned off while the answer was on its way.
+    isOff = false
+    read = await reader.load()
+    XCTAssertEqual(show(read), "turnedOff")
+    XCTAssertEqual(asked, 1)
+    XCTAssertNil(cache.read("habits", identity: "ana") as [String]?)
+  }
+
+  func testOnlyAPreviewIsShownToNobody() {
+    let read = WidgetRead.ready(["mine"], stale: false)
+    XCTAssertEqual(show(read.shown(readFor: "ana", signedIn: "ana", isPreview: false)), "mine")
+    XCTAssertEqual(show(read.shown(readFor: "ana", signedIn: "ben", isPreview: false)), "signedOut")
+    XCTAssertEqual(show(read.shown(readFor: nil, signedIn: nil, isPreview: false)), "signedOut")
+    XCTAssertEqual(show(read.shown(readFor: nil, signedIn: nil, isPreview: true)), "mine")
+  }
+
+  func testAnOldEmptyAnswerSaysItMayBeOutdated() {
+    let empty = HabitWeek(habits: [])
+    XCTAssertEqual(HabitsStory(week: empty, now: now, stale: true).story().note, "May be outdated")
+    XCTAssertNil(HabitsStory(week: empty, now: now).story().note)
+    let notes = NotesStory.recent(NoteList(pages: []), stale: true, now: now, small: false)
+    XCTAssertEqual(notes.note, "May be outdated")
+    XCTAssertNil(NotesStory.none(stale: false).note)
+  }
+
+  func testASearchForANoteKeepsThePersonsWords() {
+    XCTAssertEqual(
+      NoteList.path(matching: "a&b +c"),
+      "/v1/notes/pages?view=recent&limit=30&q=a%26b%20%2Bc")
+  }
+
   // MARK: Habits
 
   private func habit(
@@ -226,6 +288,24 @@ final class WidgetPagesTests: XCTestCase {
     XCTAssertTrue(lines[0].words.hasPrefix("Design review at"))
     XCTAssertEqual(lines[1].words, "Renew passport")
     XCTAssertEqual(lines[2].words, "Nobody\u{2019}s waiting")
+  }
+
+  func testQuestionsPastTheListedRowsAreCountedOnce() {
+    let asked = glance {
+      $0.verdict.count = 5
+      $0.decisions = ["Renew passport", "Old list", "Older list"].map {
+        TodayGlanceDecision(id: $0, workspace: "tasks", kind: "agent_decision")
+      }
+    }
+    let lines = WorkspaceLine.lines(asked, now: now)
+    XCTAssertEqual(lines.map(\.count), [0, 5, 0, 0])
+    XCTAssertEqual(asked.filtered(workspaces: ["mail"]).decisions, [])
+    XCTAssertEqual(asked.filtered(workspaces: ["tasks"]).decisions?.count, 3)
+  }
+
+  func testATotalNobodyCouldCheckIsNotZero() {
+    XCTAssertNotEqual(WidgetArt.Lock.total(nil, []), WidgetArt.Lock.total(0, []))
+    XCTAssertNotEqual(WidgetArt.Lock.unknown, WidgetArt.Lock.check)
   }
 
   func testAWorkspaceThatWasNotCheckedIsNeverClear() {

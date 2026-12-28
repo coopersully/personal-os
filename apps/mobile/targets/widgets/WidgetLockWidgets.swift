@@ -18,13 +18,15 @@ private struct LockAnswer: View {
   var isPrivate = false
   var body: some View {
     switch family {
-    case .accessoryInline: Text(line ?? title).privacySensitive(isPrivate)
+    case .accessoryInline:
+      // The line is short, so an old answer says so first, where it can't be cut off.
+      Text(note == nil ? line ?? title : "Earlier: \(line ?? title)").privacySensitive(isPrivate)
     case .accessoryRectangular:
       WidgetLockRectangle(
         title: title, detail: detail, note: note, marks: wide, isPrivate: isPrivate)
     default:
       WidgetLockCircle(
-        marks: round, label: [title, detail].compactMap { $0 }.joined(separator: ". "),
+        marks: round, label: [title, detail, note].compactMap { $0 }.joined(separator: ". "),
         dim: dim || note != nil, isPrivate: isPrivate)
     }
   }
@@ -36,6 +38,7 @@ private func lockMessage(_ failure: WidgetReadFailure) -> String {
   case .locked: return "Unlock to check"
   case .noAccess: return "Not on this account"
   case .notFound: return "That note is gone"
+  case .turnedOff: return "Off for widgets"
   case .unavailable: return "Can\u{2019}t check right now"
   }
 }
@@ -51,13 +54,16 @@ struct HabitsLock: View {
     case .failed(let failure):
       LockAnswer(
         family: family, title: "Habits", line: lockMessage(failure), detail: lockMessage(failure),
-        round: WidgetArt.Lock.check, dim: true)
+        round: WidgetArt.Lock.unknown, dim: true)
     case .ready(let week, let stale):
       let habits = HabitsStory(week: week, now: entry.date, stale: stale)
-      if week.habits.isEmpty || week.today(entry.date) == nil {
+      if week.habits.isEmpty {
         LockAnswer(
-          family: family, title: week.habits.isEmpty ? "No habits yet" : "Open nohmi to refresh",
-          round: WidgetArt.Lock.check, dim: true)
+          family: family, title: "No habits yet", note: stale ? outdated : nil,
+          round: WidgetArt.Lock.open, dim: true)
+      } else if week.today(entry.date) == nil {
+        LockAnswer(
+          family: family, title: "Open nohmi to refresh", round: WidgetArt.Lock.unknown, dim: true)
       } else {
         let left = habits.left.count
         LockAnswer(
@@ -208,10 +214,11 @@ struct CalendarNextCircle: View {
           title: soon
             ? "Next event in \(minutes) min"
             : "Next event at \(TodayHeadline.clock(start, timeZone: today.timeZone))",
+          note: stale ? outdated : nil,
           round: soon
             ? WidgetArt.Lock.number("\(minutes)", "min")
             : WidgetArt.Lock.number(
-              TodayHeadline.clock(start, timeZone: today.timeZone), "next"), dim: stale)
+              TodayHeadline.clock(start, timeZone: today.timeZone), "next"))
       } else {
         LockAnswer(
           family: .accessoryCircular, title: stale ? "Your day may have changed" : moment.noNextLabel,
@@ -299,12 +306,15 @@ struct WorkspacesLock: View {
     let lines = WorkspaceLine.lines(glance, now: now, stale: stale)
     let discs = WorkspaceLine.discs(lines)
     let waiting = lines.filter { ($0.count ?? 0) > 0 }
+    // Nothing found while one of them couldn't be checked is not zero.
+    let total = waiting.isEmpty && lines.contains { $0.count == nil }
+      ? nil : waiting.reduce(0) { $0 + ($1.count ?? 0) }
     let title = WorkspacesStory.title(lines, glance, now: now, stale: stale)
     LockAnswer(
       family: family, title: title,
       line: waiting.isEmpty
         ? title : waiting.map { "\($0.name) \($0.count ?? 0)" }.joined(separator: ", "),
       wide: WidgetArt.Lock.workspaces(discs),
-      round: WidgetArt.Lock.total(waiting.reduce(0) { $0 + ($1.count ?? 0) }, discs), dim: stale)
+      round: WidgetArt.Lock.total(total, discs), dim: stale)
   }
 }

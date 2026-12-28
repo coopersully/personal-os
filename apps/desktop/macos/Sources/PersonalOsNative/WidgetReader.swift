@@ -12,6 +12,8 @@ enum WidgetReadFailure: Error {
   case notFound
   /// nohmi has to be opened once on this device.
   case needsSetup
+  /// The person keeps that workspace out of this device's widgets.
+  case turnedOff
   case unavailable
 }
 
@@ -19,6 +21,12 @@ enum WidgetRead<Value> {
   /// `stale` is an earlier answer, because a fresh one could not be read.
   case ready(Value, stale: Bool)
   case failed(WidgetReadFailure)
+
+  /// What may be drawn now. An answer belongs to whoever it was read for, so it goes when they are
+  /// no longer signed in; only a gallery preview belongs to nobody.
+  func shown(readFor person: String?, signedIn: String?, isPreview: Bool) -> WidgetRead {
+    isPreview || (person != nil && person == signedIn) ? self : .failed(.signedOut)
+  }
 }
 
 /// The last answers one signed-in person read, one file each, in the App Group.
@@ -43,6 +51,20 @@ struct WidgetAnswerCache {
     try data.write(
       to: file(name), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
   }
+  /// Removes what `identity` read, and leaves an answer someone else has read since.
+  func forget(_ identity: String) {
+    struct Owner: Decodable { var identity: String }
+    let files = try? FileManager.default.contentsOfDirectory(
+      at: folder, includingPropertiesForKeys: nil)
+    for file in files ?? [] {
+      if let data = try? Data(contentsOf: file),
+        let owner = try? JSONDecoder().decode(Owner.self, from: data), owner.identity != identity
+      {
+        continue
+      }
+      try? FileManager.default.removeItem(at: file)
+    }
+  }
   func remove(_ name: String) { try? FileManager.default.removeItem(at: file(name)) }
   func clear() { try? FileManager.default.removeItem(at: folder) }
 }
@@ -52,6 +74,8 @@ struct WidgetReader<Value: Codable> {
   /// Who is signed in now.
   let identity: () -> String?
   let cache: WidgetAnswerCache?
+  /// Why this widget may not read at all, such as a workspace turned off for widgets.
+  var closed: () -> WidgetReadFailure? = { nil }
   /// Must send as exactly this person, and throw when they are no longer the one signed in.
   let fetch: (_ identity: String) async throws -> Value
 
@@ -60,24 +84,39 @@ struct WidgetReader<Value: Codable> {
       cache?.clear()
       return .failed(.signedOut)
     }
+    if let closed = closed() {
+      cache?.remove(name)
+      return .failed(closed)
+    }
     var failure = WidgetReadFailure.unavailable
     do {
       let value = try await fetch(person)
-      guard identity() == person else { return .failed(.signedOut) }
+      // Kept first, checked second: a sign-out or a switch between the two is still seen.
       try? cache?.write(value, name, identity: person)
+      if let gone = withdrawn(person) { return .failed(gone) }
       return .ready(value, stale: false)
     } catch let known as WidgetReadFailure {
       failure = known
     } catch {}
-    guard identity() == person else { return .failed(.signedOut) }
+    if let gone = withdrawn(person) { return .failed(gone) }
     switch failure {
     case .signedOut: return .failed(failure)
     // An answer they may no longer read isn't kept.
-    case .noAccess, .notFound:
+    case .noAccess, .notFound, .turnedOff:
       cache?.remove(name)
       return .failed(failure)
     case .locked, .needsSetup, .unavailable:
       return cache?.read(name, identity: person).map { .ready($0, stale: true) } ?? .failed(failure)
     }
+  }
+  /// Whether `person` stopped being allowed this answer while it was read. Then none of it is kept.
+  private func withdrawn(_ person: String) -> WidgetReadFailure? {
+    guard identity() == person else {
+      cache?.forget(person)
+      return .signedOut
+    }
+    guard let closed = closed() else { return nil }
+    cache?.remove(name)
+    return closed
   }
 }

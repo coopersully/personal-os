@@ -5,14 +5,18 @@ import Foundation
 enum WidgetSource {
   static var identity: String? { NohmiWidgetAPI.current?.cacheKey }
 
+  /// An iPhone has no switch that keeps a workspace out of its widgets.
+  static var habitsClosed: WidgetReadFailure? { nil }
+
   static func reader<Value: Codable>(
-    _ name: String, fetch: @escaping (String) async throws -> Value
+    _ name: String, closed: @escaping () -> WidgetReadFailure? = { nil },
+    fetch: @escaping (String) async throws -> Value
   ) -> WidgetReader<Value> {
     WidgetReader(
       name: name, identity: { identity },
       cache: MailWidgetSession.appGroup
         .flatMap { FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: $0) }
-        .map(WidgetAnswerCache.init), fetch: fetch)
+        .map(WidgetAnswerCache.init), closed: closed, fetch: fetch)
   }
 
   static func send(

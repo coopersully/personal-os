@@ -8,16 +8,24 @@ enum WidgetSource {
   /// The server and account signed in now.
   static var identity: String? { SharedSnapshotStore.read()?.identity }
 
+  /// Habits follow the Tasks switch under Widgets in nohmi's settings.
+  static var habitsClosed: WidgetReadFailure? {
+    guard let snapshot = SharedSnapshotStore.read() else { return nil }
+    guard let isOn = snapshot.tasksVisible else { return .needsSetup }
+    return isOn ? nil : .turnedOff
+  }
+
   static func reader<Value: Codable>(
-    _ name: String, fetch: @escaping (String) async throws -> Value
+    _ name: String, closed: @escaping () -> WidgetReadFailure? = { nil },
+    fetch: @escaping (String) async throws -> Value
   ) -> WidgetReader<Value> {
     WidgetReader(
       name: name, identity: { identity },
-      cache: SharedSnapshotStore.container.map(WidgetAnswerCache.init), fetch: fetch)
+      cache: SharedSnapshotStore.container.map(WidgetAnswerCache.init), closed: closed, fetch: fetch)
   }
 
-  /// One request as `rendered`. The Keychain token is per server, so before a change the server
-  /// confirms whose token it is.
+  /// One request as `rendered`. The Keychain token is per server, so the server confirms
+  /// whose token it is before anything is read or changed.
   static func send(
     _ method: String, _ path: String, body: [String: Any]? = nil, as rendered: String
   ) async throws -> Data {
@@ -29,11 +37,9 @@ enum WidgetSource {
       let token = try SessionKeychain.getCurrent(origin)
     else { throw WidgetReadFailure.needsSetup }
     let transport = WidgetTransport(account: snapshot.accountId)
-    if method != "GET" {
-      let me = try await transport.request(origin: origin, path: "/v1/me", token: token)
-      guard mailSignedInAccountId(me) == snapshot.accountId, identity == rendered else {
-        throw WidgetReadFailure.signedOut
-      }
+    let me = try await transport.request(origin: origin, path: "/v1/me", token: token)
+    guard mailSignedInAccountId(me) == snapshot.accountId, identity == rendered else {
+      throw WidgetReadFailure.signedOut
     }
     do {
       let json = try await transport.request(

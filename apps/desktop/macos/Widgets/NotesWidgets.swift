@@ -41,6 +41,12 @@ enum NotesReader {
       try NoteList.decode(await WidgetSource.send("GET", NoteList.path, as: $0))
     }.load()
   }
+  /// For choosing a note, so nothing is kept.
+  static func search(_ words: String) async throws -> NoteList {
+    guard let identity = WidgetSource.identity else { throw WidgetReadFailure.signedOut }
+    return try NoteList.decode(
+      await WidgetSource.send("GET", NoteList.path(matching: words), as: identity))
+  }
   static func page(_ id: String) async -> WidgetRead<NotePage> {
     guard UUID(uuidString: id) != nil else { return .failed(.notFound) }
     return await WidgetSource.reader("note-\(id)") {
@@ -55,14 +61,15 @@ struct RecentNotesEntry: TimelineEntry {
   let date: Date
   let read: WidgetRead<NoteList>
   var identity: String?
+  var isPreview = false
   var current: WidgetRead<NoteList> {
-    identity == nil || identity == WidgetSource.identity ? read : .failed(.signedOut)
+    read.shown(readFor: identity, signedIn: WidgetSource.identity, isPreview: isPreview)
   }
 }
 
 struct RecentNotesProvider: TimelineProvider {
   func placeholder(in context: Context) -> RecentNotesEntry {
-    RecentNotesEntry(date: Date(), read: .ready(.sample(), stale: false))
+    RecentNotesEntry(date: Date(), read: .ready(.sample(), stale: false), isPreview: true)
   }
   func getSnapshot(in context: Context, completion: @escaping (RecentNotesEntry) -> Void) {
     if context.isPreview { return completion(placeholder(in: context)) }
@@ -164,7 +171,8 @@ struct NoteEntity: AppEntity {
   var name: String
   var displayRepresentation: DisplayRepresentation { DisplayRepresentation(title: "\(name)") }
 }
-struct NoteQuery: EntityQuery {
+/// The latest notes to choose from, and a search for the older ones.
+struct NoteQuery: EntityStringQuery {
   private func notes() async -> [NoteEntity] {
     guard case .ready(let list, _) = await NotesReader.list() else { return [] }
     // The person is choosing, so their private pages are here too.
@@ -172,8 +180,21 @@ struct NoteQuery: EntityQuery {
   }
   func entities(for identifiers: [String]) async throws -> [NoteEntity] {
     let all = await notes()
-    // An older page is still the one they chose.
-    return identifiers.map { id in all.first { $0.id == id } ?? NoteEntity(id: id, name: "Note") }
+    var chosen: [NoteEntity] = []
+    for id in identifiers {
+      if let listed = all.first(where: { $0.id == id }) {
+        chosen.append(listed)
+      } else if case .ready(let page, _) = await NotesReader.page(id) {
+        chosen.append(NoteEntity(id: id, name: page.name))
+      } else {
+        // Still the one they chose, even when it can't be read now.
+        chosen.append(NoteEntity(id: id, name: "Note"))
+      }
+    }
+    return chosen
+  }
+  func entities(matching string: String) async throws -> [NoteEntity] {
+    try await NotesReader.search(string).pages.map { NoteEntity(id: $0.id, name: $0.name) }
   }
   func suggestedEntities() async throws -> [NoteEntity] { await notes() }
 }
@@ -189,14 +210,15 @@ struct OneNoteEntry: TimelineEntry {
   let date: Date
   let read: WidgetRead<NotePage>
   var identity: String?
+  var isPreview = false
   var current: WidgetRead<NotePage> {
-    identity == nil || identity == WidgetSource.identity ? read : .failed(.signedOut)
+    read.shown(readFor: identity, signedIn: WidgetSource.identity, isPreview: isPreview)
   }
 }
 
 struct OneNoteProvider: AppIntentTimelineProvider {
   func placeholder(in context: Context) -> OneNoteEntry {
-    OneNoteEntry(date: Date(), read: .ready(.sample(), stale: false))
+    OneNoteEntry(date: Date(), read: .ready(.sample(), stale: false), isPreview: true)
   }
   func snapshot(for configuration: OneNoteConfiguration, in context: Context) async -> OneNoteEntry {
     context.isPreview ? placeholder(in: context) : await entry(configuration)
@@ -247,11 +269,8 @@ struct OneNoteContent: View {
     switch entry.current {
     case .failed(let failure):
       WidgetPicture(story: .failed(failure, page: "notes", workspace: "Notes"), family: family)
-    case .ready(let page, _) where page.id.isEmpty:
-      WidgetPicture(
-        story: WidgetStory(
-          title: "No notes yet", detail: "What you write in Notes shows here.", sky: .notes,
-          art: { canvas, _ in WidgetArt.pages(canvas, lines: [], behind: 0) }), family: family)
+    case .ready(let page, let stale) where page.id.isEmpty:
+      WidgetPicture(story: NotesStory.none(stale: stale), family: family)
     case .ready(let page, let stale):
       let story = NotesStory.one(page, stale: stale, now: entry.date, hidden: hidden)
       if hidden || page.lines.isEmpty {

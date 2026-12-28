@@ -206,6 +206,11 @@ extension WidgetArt.Lock {
     ]
   }
 
+  /// Nothing to count yet.
+  static let open: [ArtMark] = [.stroke(.circle(38, 38, 17), .white, 3)]
+  /// Couldn't be read: never the mark of a finished day.
+  static let unknown: [ArtMark] = open + [.text("?", 38, 46, 22)]
+
   /// A page, with how much is left to do on it.
   static func page(_ count: Int?) -> [ArtMark] {
     let paper: [ArtMark] = [.fill(.rect(22, 15, 32, 42, radius: 5), .white)]
@@ -227,13 +232,14 @@ extension WidgetArt.Lock {
     }
   }
   /// The total, over a dot for each workspace: solid where something waits.
-  static func total(_ count: Int, _ discs: [WidgetArt.Disc]) -> [ArtMark] {
+  /// Nil is a total nobody could check, which is not zero.
+  static func total(_ count: Int?, _ discs: [WidgetArt.Disc]) -> [ArtMark] {
     let start = 38 - Double(discs.count - 1) * 5.5
-    return [.text("\(min(99, count))", 38, 45, 30)]
+    return [.text(count.map { "\(min(99, $0))" } ?? "?", 38, 45, 30)]
       + discs.enumerated().map { index, disc in
         let x = start + Double(index) * 11
         return (disc.count ?? 0) > 0
-          ? .dot(x, 57, 3.6, .white) : .stroke(.circle(x, 57, 2.9), .white.faded(0.8), 1.3)
+          ? .dot(x, 57, 3.6, .white) : .stroke(.circle(x, 57, 2.9), .white.faded(disc.count == nil ? 0.4 : 0.8), 1.3)
       }
   }
 }

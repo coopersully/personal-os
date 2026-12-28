@@ -36,15 +36,17 @@ struct HabitsEntry: TimelineEntry {
   let read: WidgetRead<HabitWeek>
   /// Who the week was read for. Previews have none, and nothing to press.
   var identity: String?
-  /// Checked again when it is drawn, so a sign-out since then wins.
+  var isPreview = false
+  /// Checked again when it is drawn, so a sign-out or Tasks turned off since then wins.
   var current: WidgetRead<HabitWeek> {
-    identity == nil || identity == WidgetSource.identity ? read : .failed(.signedOut)
+    if !isPreview, let closed = WidgetSource.habitsClosed { return .failed(closed) }
+    return read.shown(readFor: identity, signedIn: WidgetSource.identity, isPreview: isPreview)
   }
 }
 
 struct HabitsProvider: TimelineProvider {
   func placeholder(in context: Context) -> HabitsEntry {
-    HabitsEntry(date: Date(), read: .ready(.sample(), stale: false))
+    HabitsEntry(date: Date(), read: .ready(.sample(), stale: false), isPreview: true)
   }
   func getSnapshot(in context: Context, completion: @escaping (HabitsEntry) -> Void) {
     if context.isPreview { return completion(placeholder(in: context)) }
@@ -67,7 +69,7 @@ struct HabitsProvider: TimelineProvider {
   }
   private func entry() async -> HabitsEntry {
     let identity = WidgetSource.identity
-    let read = await WidgetSource.reader("habits") {
+    let read = await WidgetSource.reader("habits", closed: { WidgetSource.habitsClosed }) {
       try HabitWeek.decode(await WidgetSource.send("GET", "/v1/habits", as: $0))
     }.load()
     return HabitsEntry(date: Date(), read: read, identity: identity)
@@ -169,6 +171,8 @@ extension WidgetStory {
     case .noAccess: return .message("No access to \(workspace)", "This account can\u{2019}t open it.")
     case .notFound: return .message("That note is gone", "Hold the widget to pick another.")
     case .needsSetup: return .message("Finish setup", "Open nohmi once so this widget can read.")
+    case .turnedOff:
+      return .message("\(workspace) is off for widgets", "Turn it on in nohmi\u{2019}s settings.")
     case .unavailable: return .message("Can\u{2019}t check right now", "Open nohmi to try again.")
     }
   }

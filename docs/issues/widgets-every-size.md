@@ -21,10 +21,14 @@ Lock Screen's line, rectangle and circle.
 ## Build
 
 - [x] One layout for every size with a list, shared by iPhone and Mac (`WidgetBoard`).
+      Exceptions: One note is a sheet of paper (`OneNoteContent`), and the checklist keeps
+      `TasksPicture`.
 - [x] New widgets: Habits, Recent notes, One note, All of nohmi, and Calendar next on the Mac.
 - [x] Check off a yes or no habit, and a to-do in a note, from the widget. Habits that need an amount
       open in nohmi.
 - [x] A last-read answer is kept per person, shown as "May be outdated", and removed on sign-out.
+- [x] On the Mac, turning Tasks off under Widgets in Settings also closes Habits and removes its kept
+      answer.
 - [x] An account without a workspace is told so, and its other widgets stay signed in.
 - [x] The Mac app opens links to Notes and to a habit.
 

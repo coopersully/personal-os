@@ -47,6 +47,12 @@ struct NoteList: Codable, Equatable {
   /// How many are asked for: enough to count a week, and to choose one from.
   static let limit = 30
   static let path = "/v1/notes/pages?view=recent&limit=\(limit)"
+  /// The person's own words, looked for in every page they can choose.
+  static func path(matching words: String) -> String {
+    let safe = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-._~"))
+    let query = String(words.prefix(200)).addingPercentEncoding(withAllowedCharacters: safe) ?? ""
+    return "\(path)&q=\(query)"
+  }
   var pages: [NoteBrief]
 
   static func decode(_ data: Data) throws -> NoteList {
@@ -157,6 +163,13 @@ enum NotesStory {
     return recent == 1 ? "1 note this week" : "\(recent) notes this week"
   }
 
+  static func none(stale: Bool) -> WidgetStory {
+    WidgetStory(
+      title: "No notes yet", detail: "What you write in Notes shows here.",
+      note: stale ? "May be outdated" : nil, sky: .notes,
+      art: { canvas, _ in WidgetArt.pages(canvas, lines: [], behind: 0) })
+  }
+
   /// `small` names the latest note; the larger sizes list it with the ones before it.
   static func recent(
     _ list: NoteList, stale: Bool, now: Date, small: Bool, hidden: Bool = false,
@@ -164,9 +177,7 @@ enum NotesStory {
   ) -> WidgetStory {
     let notes = list.shown
     guard let first = notes.first else {
-      return WidgetStory(
-        title: "No notes yet", detail: "What you write in Notes shows here.", sky: .notes,
-        art: { canvas, _ in WidgetArt.pages(canvas, lines: [], behind: 0) })
+      return none(stale: stale)
     }
     var story = WidgetStory(
       title: small && !hidden ? first.name : week(list, now: now) ?? "Your latest notes",

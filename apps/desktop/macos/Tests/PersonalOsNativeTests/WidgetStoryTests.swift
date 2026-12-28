@@ -248,6 +248,20 @@ final class WidgetStoryTests: XCTestCase {
       calendarStory(calendar(), countsDown: false).story(medium: false).detail, "at 10:30")
   }
 
+  func testTheListKeepsOthersEventsInTheirPlace() {
+    var today = calendar()
+    // Someone else's, so it never becomes the next event, but it still comes first.
+    today.later.append(
+      .init(
+        id: "Theirs", title: "Theirs", startsAt: "2027-01-13T15:00:00Z",
+        endsAt: "2027-01-13T15:30:00Z", countsAsNext: false))
+    let story = calendarStory(today)
+    XCTAssertEqual(story.story(medium: false).title, "Design review")
+    let titles = ["Theirs", "Design review", "Lunch", "Standup"]
+    XCTAssertEqual(story.lines(freeTime: false).map(\.title), titles)
+    XCTAssertEqual(story.lines(freeTime: true).map(\.title), titles + ["Free until 7:00"])
+  }
+
   func testFreeTimeIsClaimedOnlyWhenEveryCalendarWasRead() {
     let after = parseDate("2027-01-13T14:50:00Z")!
     var open = calendar()

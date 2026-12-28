@@ -119,7 +119,8 @@ struct HabitsStory {
   func story(hidden: Bool = false) -> WidgetStory {
     if week.habits.isEmpty {
       return WidgetStory(
-        title: "No habits yet", detail: "Start one in Tasks and your week shows here.", sky: .tasks)
+        title: "No habits yet", detail: "Start one in Tasks and your week shows here.",
+        note: stale ? "May be outdated" : nil, sky: stale ? .fog : .tasks)
     }
     guard today != nil else { return .message("A new week has started", "Open nohmi to see it.") }
     let open = left

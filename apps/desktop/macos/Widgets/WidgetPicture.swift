@@ -486,7 +486,7 @@ struct WidgetWideSheet<Rows: View>: View {
 }
 
 /// A widget that lists what is behind its answer. Small is the drawing alone. Medium and extra large
-/// put the rows on a sheet beside it, and large on a sheet below it. With nothing to list, every
+/// put the rows on a sheet beside it, and large on a sheet below it. With nothing to say there, every
 /// size is the drawing.
 struct WidgetBoard<Rows: View>: View {
   let story: WidgetStory
@@ -500,7 +500,8 @@ struct WidgetBoard<Rows: View>: View {
 
   var body: some View {
     let shown = min(count, family.rows)
-    if shown == 0 {
+    // A closing line still has its sheet when nothing is listed above it.
+    if shown == 0, !(family.isTall && closing > 0) {
       WidgetPicture(story: story, family: family)
     } else if family == .systemLarge {
       let each = shown > 4 ? 40.0 : 44
@@ -509,7 +510,7 @@ struct WidgetBoard<Rows: View>: View {
         WidgetFootSheet(frame: frame, top: top) { rows(frame, frame(each)) }
       }
     } else if family == .systemExtraLarge {
-      let each = min(64, (360 - closing) / Double(shown))
+      let each = min(64, (360 - closing) / Double(max(1, shown)))
       WidgetPicture(
         story: story, family: family, wordsWidth: 350, artWidth: 356, artBeside: 22
       ) { frame in

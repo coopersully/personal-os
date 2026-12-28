@@ -18,7 +18,9 @@ struct WorkspaceLine: Equatable, Identifiable {
   static func lines(_ glance: TodayGlance, now: Date, stale: Bool = false) -> [WorkspaceLine] {
     let old = stale || !glance.isRecent(at: now)
     // The Mac keeps some workspaces' rows out of its widgets. Then a missing row proves nothing.
-    let listed = glance.needsYou.count + (glance.more ?? []).reduce(0) { $0 + $1.count }
+    // A yes or no question past the listed rows is in `decisions`, and not in `more`.
+    let known = Set(glance.needsYou.map(\.id) + (glance.decisions ?? []).map(\.id))
+    let listed = known.count + (glance.more ?? []).reduce(0) { $0 + $1.count }
     let sawAll = listed >= glance.verdict.count
     return order.compactMap { workspace in
       guard let source = glance.sources.first(where: { $0.workspace == workspace }),
@@ -28,7 +30,10 @@ struct WorkspaceLine: Equatable, Identifiable {
         return WorkspaceLine(workspace: workspace, count: nil, words: "Not checked yet")
       }
       let rows = glance.needsYou.filter { $0.workspace == workspace }
-      let count = rows.count + ((glance.more ?? []).first { $0.workspace == workspace }?.count ?? 0)
+      let asked = (glance.decisions ?? []).filter { $0.workspace == workspace }.map(\.id)
+      let count =
+        Set(rows.map(\.id) + asked).count
+        + ((glance.more ?? []).first { $0.workspace == workspace }?.count ?? 0)
       if let first = rows.first {
         return WorkspaceLine(workspace: workspace, count: count, words: first.title)
       }

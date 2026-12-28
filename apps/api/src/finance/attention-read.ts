@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { type Database, financeBudgetStartPolicies, users } from "@personal-os/database";
 import {
   financeAttentionRecordSchema,
@@ -6,6 +5,7 @@ import {
   projectFinanceAttention,
 } from "@personal-os/domain";
 import { desc, eq, type SQL, sql } from "drizzle-orm";
+import { sha256Json } from "../digest.js";
 import { AppError } from "../errors.js";
 import { readBudgetPlanContext } from "./budget-plan-projection.js";
 import type { FinanceTransaction } from "./context.js";
@@ -207,18 +207,14 @@ export async function readFinanceAttentionSnapshot(
       ...projected,
       asOf: at.toISOString(),
       timezone: owner.planningTimezone,
-      snapshot: createHash("sha256")
-        .update(
-          JSON.stringify({
-            start,
-            budget,
-            records,
-            complete,
-            opening: { ...opening, asOf: undefined },
-            boundary: { ...boundary, asOf: undefined },
-          }),
-        )
-        .digest("hex"),
+      snapshot: sha256Json({
+        start,
+        budget,
+        records,
+        complete,
+        opening: { ...opening, asOf: undefined },
+        boundary: { ...boundary, asOf: undefined },
+      }),
       readiness,
       policy: start ? { firstMonth: start.firstMonth, revision: start.revision } : null,
       qualificationRecovery: opening.qualified ? "none" : "opening_position_required",

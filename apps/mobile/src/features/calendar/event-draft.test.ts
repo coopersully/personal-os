@@ -1,5 +1,5 @@
 import type { Calendar, CalendarEvent } from "@personal-os/domain";
-import { expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   canChangeEvent,
   canRestoreFaithfully,
@@ -10,6 +10,7 @@ import {
   type EventDraft,
   eventRevision,
   eventTimes,
+  foundEventDraft,
   matchesDraft,
   newEventDraft,
   updateInput,
@@ -160,6 +161,25 @@ it("keeps an event's length when its start moves", () => {
   expect(
     withStart(draft({ allDay: true, endDate: "2026-11-01" }), { startDate: "2026-11-20" }, zone),
   ).toMatchObject({ endDate: "2026-11-01" });
+});
+
+it("keeps an all-day event's length while its start date is typed a character at a time", () => {
+  const typed = (dates: readonly string[], from: EventDraft) =>
+    dates.reduce((current, startDate) => withStart(current, { startDate }, zone), from);
+  const days = draft({ allDay: true, endDate: "2026-11-15" });
+  const partial = typed(["2", "20", "2026-", "2026-12-", "2026-12-0"], days);
+  expect(partial).toMatchObject({ startDate: "2026-12-0", endDate: "2026-11-15" });
+  expect(draftProblem(partial, zone)).toBe("Choose a start date before saving.");
+  expect(typed(["2026-12-01"], partial)).toMatchObject({
+    startDate: "2026-12-01",
+    endDate: "2026-12-03",
+  });
+  // An end typed by hand is kept, and the next start measures from it.
+  const ended = withEnd(typed(["2026-12-01"], partial), { endDate: "2026-12-01" });
+  expect(typed(["2026-12-1", "2026-12-10"], ended)).toMatchObject({ endDate: "2026-12-10" });
+  expect(draftProblem(withEnd(days, { endDate: "2026-11-31" }), zone)).toBe(
+    "Choose an end date before saving.",
+  );
 });
 
 it("names what stops a draft from being saved", () => {
@@ -361,9 +381,9 @@ it("rejects skipped minutes without changing the entered grid slot", () => {
     endTime: "04:00",
   });
   expect(wallTimeChoices(skipped.startDate, skipped.startTime, zone)).toEqual([]);
-  expect(draftProblem(skipped, zone)).toContain("start time does not exist");
+  expect(draftProblem(skipped, zone)).toContain("The clocks skip the start time");
   expect(draftSpan(skipped, "local", zone)).toBeNull();
-  expect(() => eventTimes(skipped, "local", zone)).toThrow("does not exist");
+  expect(() => eventTimes(skipped, "local", zone)).toThrow("The clocks skip");
   expect(
     newEventDraft("2026-03-08", new Date("2026-03-01T12:00Z"), zone, 30, "02:30"),
   ).toMatchObject({ startTime: "02:30" });
@@ -591,7 +611,7 @@ it("uses the originating overlap and gap rules despite a different account zone"
   const first = withOccurrence(opened, "start", "2026-11-01T05:15:00.000Z", "Europe/London");
   expect(eventTimes(first, "google", "Europe/London").timezone).toBe(zone);
   const gap = withStart(opened, { startDate: "2026-03-08", startTime: "02:30" }, "Europe/London");
-  expect(draftProblem(gap, "Europe/London")).toContain("does not exist in America/New_York");
+  expect(draftProblem(gap, "Europe/London")).toContain("The clocks skip");
 });
 
 it("matches a timed create by its instants when the provider reads back another zone and date", () => {
@@ -634,6 +654,19 @@ it("converts London timed events to one local all-day account date and back with
     endsAt: original.endsAt,
     timezone: "Europe/London",
   });
+});
+
+it("gives back an event that ends after midnight when All day is turned on and off", () => {
+  const evening = draft({ startTime: "23:00", endDate: "2026-11-14", endTime: "00:00" });
+  const allDay = withAllDay(evening, true, zone);
+  expect(allDay).toMatchObject({ startDate: "2026-11-13", endDate: "2026-11-13" });
+  const timed = withAllDay(allDay, false, zone);
+  expect(timed).toMatchObject({ startTime: "23:00", endDate: "2026-11-14", endTime: "00:00" });
+  expect(draftProblem(timed, zone)).toBeNull();
+  // A date still being typed has no next day to move to.
+  expect(withAllDay({ ...allDay, startDate: "2026", endDate: "2026" }, false, zone).endDate).toBe(
+    "2026",
+  );
 });
 
 it("saves only changed supported local options without touching time or private metadata", () => {
@@ -714,4 +747,50 @@ it("sends supported options only to local destinations on create", () => {
   expect(connected).not.toHaveProperty("transparency");
   expect(connected).not.toHaveProperty("visibility");
   expect(connected).not.toHaveProperty("eventType");
+});
+
+describe("an event found in an email", () => {
+  const zone = "America/Chicago";
+  const found = {
+    title: "Glow pickleball",
+    startsAt: "2026-12-27T01:00:00.000Z",
+    endsAt: "2026-12-27T07:00:00.000Z",
+    allDay: false,
+    location: "12 Oak St",
+  };
+  it("fills the draft in the person's own timezone, past midnight too", () => {
+    expect(foundEventDraft(found, zone, 45)).toMatchObject({
+      allDay: false,
+      endDate: "2026-12-27",
+      endTime: "01:00",
+      location: "12 Oak St",
+      startDate: "2026-12-26",
+      startTime: "19:00",
+      title: "Glow pickleball",
+    });
+  });
+  it("gives an event with no end the usual length", () => {
+    expect(foundEventDraft({ ...found, endsAt: null, location: null }, zone, 45)).toMatchObject({
+      endTime: "19:45",
+      location: "",
+    });
+  });
+  it("keeps the days of an all-day event", () => {
+    const trip = {
+      ...found,
+      allDay: true,
+      startsAt: "2026-12-27T00:00:00.000Z",
+      endsAt: "2026-12-30T00:00:00.000Z",
+    };
+    expect(foundEventDraft(trip, zone, 45)).toMatchObject({
+      allDay: true,
+      endDate: "2026-12-29",
+      startDate: "2026-12-27",
+    });
+    expect(foundEventDraft({ ...trip, endsAt: null }, zone, 45).endDate).toBe("2026-12-27");
+    // Late tonight, when a new draft for today would start tomorrow.
+    vi.useFakeTimers({ now: new Date("2026-12-28T04:30:00.000Z") });
+    expect(foundEventDraft(trip, zone, 45)).toMatchObject({ startDate: "2026-12-27" });
+    vi.useRealTimers();
+  });
 });

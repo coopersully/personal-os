@@ -1,16 +1,23 @@
 // @vitest-environment jsdom
 
-import type { User } from "@personal-os/domain";
-import { useQueryClient } from "@tanstack/react-query";
+import { workspaceSettingsChangedEvent } from "@personal-os/client-features/query";
+import { packAuthorizeRequest, type User } from "@personal-os/domain";
+import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { type PropsWithChildren, useEffect, useState } from "react";
 import { afterEach, beforeEach, expect, it, onTestFinished, vi } from "vitest";
 import { WorkspaceClearance } from "../../components/workspace-clearance";
 import type { CompactHeader } from "../../components/workspace-header";
+import { WebWorkspaceActive } from "../../navigation/web-workspace-slot";
 import { guardConversationComposer } from "../mail/composer-guard";
 import { ExpoBrowserShell } from "./browser-shell";
+import type { DesktopAction } from "./desktop-host";
 import { useMacCompose } from "./mac-window";
+import { rememberPendingConnect } from "./pending-connect";
 
+vi.mock("react-native-safe-area-context", () => ({
+  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+}));
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
   return createRequire(`${process.cwd()}/package.json`)("react");
@@ -20,6 +27,7 @@ vi.mock("@tanstack/react-query", async () => {
   return createRequire(`${process.cwd()}/apps/web/package.json`)("@tanstack/react-query");
 });
 const h = vi.hoisted(() => ({
+  quick: undefined as undefined | { run: (action: DesktopAction) => void; failed: () => void },
   path: "/tasks",
   params: {} as Record<string, string>,
   width: 1280,
@@ -38,11 +46,12 @@ const h = vi.hoisted(() => ({
     dismiss: vi.fn(),
   },
   financeBadge: undefined as { value: string; label: string } | undefined,
-  mailHosts: undefined as { schedules: { state: string }[] } | undefined,
+  mailAgent: false,
   compact: undefined as CompactHeader | undefined,
   lists: [] as object[],
   projects: [] as object[],
 }));
+vi.mock("../../components/page-bar-backdrop", () => ({ PageBarBackdrop: () => null }));
 vi.mock("react-native", async () => ({
   ...(await import("../../../test/native")),
   useWindowDimensions: () => ({ width: h.width, height: 800, fontScale: 1, scale: 2 }),
@@ -59,6 +68,13 @@ vi.mock("expo-router", () => ({
   },
 }));
 vi.mock("sonner-native", () => ({ toast: h.toast }));
+vi.mock("./desktop-host", async (original) => ({
+  ...(await original<typeof import("./desktop-host")>()),
+  receiveDesktopActions: (handlers: NonNullable<typeof h.quick>) => {
+    h.quick = handlers;
+    return () => undefined;
+  },
+}));
 vi.mock("expo/fetch", () => ({ fetch: vi.fn() }));
 vi.mock("../auth/storage", () => ({ sessionStorage: vi.fn() }));
 vi.mock("../auth/query-lifecycle", () => ({ bindForegroundRefresh: () => () => {} }));
@@ -73,13 +89,11 @@ vi.mock("../../components/workspace-header", () => ({
     h.compact = compact;
     return <p>{compact?.searching ? "workspace search" : "workspace header"}</p>;
   },
-  AccountMenuPanel: () => <p>account panel</p>,
 }));
 vi.mock("../../components/workspace-dock", () => ({ WorkspaceDock: () => <p>page dock</p> }));
 vi.mock("../../navigation/workspace-motion", () => ({
   WorkspaceMotion: ({ children }: PropsWithChildren) => <>{children}</>,
   useWorkspaceMotion: () => null,
-  regionMotion: () => ({}),
   workspaceOrder: ["index", "tasks", "mail", "finances", "calendar"],
 }));
 vi.mock("../tasks/data", async () => {
@@ -111,8 +125,10 @@ vi.mock("../finances/bank-link", () => ({
 }));
 vi.mock("../finances/plaid-link", () => ({ canLinkBank: () => false }));
 vi.mock("../finances/conversation-unread", () => ({ useAssistantBadge: () => h.financeBadge }));
+vi.mock("../decisions/mail-asking", () => ({
+  useMailDecisionCount: () => ({ agent: { active: h.mailAgent }, count: 0 }),
+}));
 vi.mock("../mail/data", () => ({
-  useMailUpkeep: () => ({ data: h.mailHosts }),
   useMailAccounts: () => ({
     data: [
       {
@@ -149,6 +165,9 @@ vi.mock("../manager/conversation", () => ({
     />
   ),
 }));
+vi.mock("./connect-app", () => ({
+  ConnectAppScreen: ({ search }: { search: string }) => <p>approve {search}</p>,
+}));
 vi.mock("@personal-os/web/expo-host", () => ({
   createWebQueryClient: () => {
     h.webClients += 1;
@@ -156,22 +175,15 @@ vi.mock("@personal-os/web/expo-host", () => ({
   },
   ExpoWebHost: ({
     router,
-    workspace,
+    user,
   }: {
     router: { location: string; navigate: (href: string, options: { replace: boolean }) => void };
-    workspace: { manager(): unknown; enter(href: string): void; onSignedOut(): void };
+    user?: { id: string };
   }) => (
-    <section aria-label="web host" data-location={router.location}>
+    <section aria-label="web host" data-location={router.location} data-user={user?.id}>
       <button type="button" onClick={() => router.navigate("/today", { replace: false })}>
         web link
       </button>
-      <button type="button" onClick={() => workspace.enter("/tasks?review=open")}>
-        web enter
-      </button>
-      <button type="button" onClick={() => workspace.onSignedOut()}>
-        web sign out
-      </button>
-      {workspace.manager() as React.ReactNode}
     </section>
   ),
 }));
@@ -230,6 +242,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  h.quick = undefined;
   vi.unstubAllGlobals();
   vi.clearAllMocks();
   h.path = "/tasks";
@@ -237,7 +250,7 @@ afterEach(() => {
   h.width = 1280;
   h.routes = {};
   h.financeBadge = undefined;
-  h.mailHosts = undefined;
+  h.mailAgent = false;
   h.webClients = 0;
   h.lists = [];
   h.projects = [];
@@ -245,11 +258,23 @@ afterEach(() => {
   document.documentElement.className = "";
 });
 
+/** The screen can appear a moment before its effects run, so a slow machine could press too early. */
+const settled = () => act(async () => {});
+
 function shell(entry?: Parameters<typeof ExpoBrowserShell>[0]["entry"]) {
   return render(
     <ExpoBrowserShell entry={entry}>
       <WorkspaceClearance.Consumer>
-        {(bottom) => <p data-clearance={bottom}>routed screen</p>}
+        {(bottom) => (
+          <WebWorkspaceActive.Consumer>
+            {(active) => (
+              <>
+                <i data-testid="navigators" />
+                {active ? <p data-clearance={bottom}>routed screen</p> : null}
+              </>
+            )}
+          </WebWorkspaceActive.Consumer>
+        )}
       </WorkspaceClearance.Consumer>
     </ExpoBrowserShell>,
   );
@@ -372,6 +397,24 @@ it("confirms an email from its link with Sonner progress, then opens Today", asy
   expect(screen.queryByRole("status")).toBeNull();
 });
 
+it("returns to the app connection that waited for the confirmed email", async () => {
+  const request = packAuthorizeRequest({
+    client_id: "client",
+    code_challenge: "a".repeat(43),
+    code_challenge_method: "S256",
+    redirect_uri: "https://claude.ai/callback",
+    resource: "https://mcp.nohmi.xyz/mcp",
+  });
+  rememberPendingConnect(`?request=${request}`);
+  h.me = unauthorized;
+  h.path = "/";
+  h.params = { verifyEmail: "secret" };
+  h.routes["/v1/auth/email-verification/confirm"] = () => json(200, { user: account() });
+  shell();
+  fireEvent.click(await screen.findByRole("button", { name: "Confirm email" }));
+  await waitFor(() => expect(h.replace).toHaveBeenCalledWith(`/connect?request=${request}`));
+});
+
 it("reports an expired verification link through Sonner only", async () => {
   h.me = unauthorized;
   h.path = "/";
@@ -458,24 +501,22 @@ it("sends an unfinished account to setup, which the shell draws and saves on the
   expect(h.toast.error).not.toHaveBeenCalled();
 });
 
-it("renders a web-only location in the lazily loaded web host under Expo Router's history", async () => {
+it("draws a detailed Finance tool in the frame, under Expo Router's history", async () => {
   h.me = () => json(200, { user: account() });
-  h.path = "/settings";
-  h.params = { page: "desktop" };
+  h.path = "/finances/transactions";
+  h.params = { layout: "expanded" };
   const view = shell();
   const host = await screen.findByRole("region", { name: "web host" });
-  expect(host).toHaveAttribute("data-location", "/settings?page=desktop");
+  expect(host).toHaveAttribute("data-location", "/finances/transactions?layout=expanded");
   expect(screen.queryByText("routed screen")).toBeNull();
-  // The web host's manager pane is the shell's Expo conversation.
-  expect(screen.getByRole("textbox", { name: "Message agent" })).toHaveAttribute(
-    "data-embedded",
-    "true",
-  );
+  // Its tables need the width the conversation takes in this window.
+  expect(h.width).toBeLessThan(1536);
+  expect(screen.queryByRole("complementary", { name: "Agent chat" })).toBeNull();
+  // The Expo navigators stay registered under it, or Expo Router would reset them to Today.
+  expect(screen.getByTestId("navigators")).toBeInTheDocument();
   // Its navigations go through Expo Router and the central dispatch.
   fireEvent.click(screen.getByRole("button", { name: "web link" }));
   expect(h.push).toHaveBeenCalledWith("/today");
-  fireEvent.click(screen.getByRole("button", { name: "web enter" }));
-  expect(h.replace).toHaveBeenCalledWith("/tasks/decisions");
   // Back to an Expo route: the frame returns and the same web cache serves the next web page.
   h.path = "/tasks";
   h.params = {};
@@ -485,8 +526,8 @@ it("renders a web-only location in the lazily loaded web host under Expo Router'
     </ExpoBrowserShell>,
   );
   expect(await screen.findByText("routed screen")).toBeInTheDocument();
-  h.path = "/settings";
-  h.params = { page: "pet" };
+  h.path = "/finances/transactions";
+  h.params = { import: "1" };
   view.rerender(
     <ExpoBrowserShell>
       <p>routed screen</p>
@@ -497,19 +538,30 @@ it("renders a web-only location in the lazily loaded web host under Expo Router'
   expect(h.webClear).not.toHaveBeenCalled();
 });
 
-it("re-reads the account when the web host signs out, and clears the web cache", async () => {
+it("draws downloads without a frame or an account", async () => {
+  h.me = unauthorized;
+  h.path = "/downloads";
+  shell();
+  const host = await screen.findByRole("region", { name: "web host" });
+  expect(host).toHaveAttribute("data-location", "/downloads");
+  expect(host).not.toHaveAttribute("data-user");
+  expect(screen.queryByRole("textbox", { name: "Message agent" })).toBeNull();
+});
+
+it("clears the web cache when the session ends", async () => {
   h.me = () => json(200, { user: account() });
-  h.path = "/settings";
-  h.params = { page: "desktop" };
+  h.path = "/finances/transactions";
+  h.params = { layout: "expanded" };
   shell();
   await screen.findByRole("region", { name: "web host" });
   h.me = unauthorized;
-  fireEvent.click(screen.getByRole("button", { name: "web sign out" }));
-  await waitFor(() => expect(h.resetDraft).toHaveBeenCalled());
-  expect(h.webClear).toHaveBeenCalled();
+  act(() => {
+    window.dispatchEvent(new Event("focus"));
+  });
+  await waitFor(() => expect(h.webClear).toHaveBeenCalled());
   await waitFor(() =>
     expect(h.replace).toHaveBeenCalledWith(
-      `/login?next=${encodeURIComponent("/settings?page=desktop")}`,
+      `/login?next=${encodeURIComponent("/finances/transactions?layout=expanded")}`,
     ),
   );
 });
@@ -522,7 +574,6 @@ it("offers account recovery while the account is unreachable and retries with So
   await waitFor(() =>
     expect(h.toast.error).toHaveBeenCalledWith("Couldn’t reconnect to your account.", {
       id: "account-reconnect",
-      duration: Number.POSITIVE_INFINITY,
     }),
   );
   h.toast.dismiss.mockClear();
@@ -553,7 +604,7 @@ it("clears a failed reconnect notice when the session turns out to have ended", 
     window.dispatchEvent(new Event("focus"));
   });
   await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
-  expect(h.toast.dismiss).toHaveBeenCalledWith("account-reconnect");
+  await waitFor(() => expect(h.toast.dismiss).toHaveBeenCalledWith("account-reconnect"));
 });
 
 it("blocks a signed-in account whose revalidation fails, until a retry succeeds", async () => {
@@ -569,7 +620,7 @@ it("blocks a signed-in account whose revalidation fails, until a retry succeeds"
   h.me = () => json(200, { user: account() });
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
   await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
-  expect(h.toast.dismiss).toHaveBeenCalledWith("account-reconnect");
+  await waitFor(() => expect(h.toast.dismiss).toHaveBeenCalledWith("account-reconnect"));
 });
 
 it("follows the system theme, not a stored account choice, and resets on sign-out", async () => {
@@ -639,7 +690,16 @@ it("draws the rail and the workspace's page sidebar on a wide window", async () 
   const links = Array.from(rail.querySelectorAll('[role="link"]')).map((link) =>
     link.getAttribute("aria-label"),
   );
-  expect(links).toEqual(["Today", "Calendar", "Tasks", "Mail", "Finances", "Messages", "Settings"]);
+  expect(links).toEqual([
+    "Today",
+    "Calendar",
+    "Tasks",
+    "Mail",
+    "Finances",
+    "Notes",
+    "Messages",
+    "Settings",
+  ]);
   expect(screen.getByRole("link", { name: "Tasks" }).querySelector("[data-icon]")).toHaveAttribute(
     "data-filled",
     "true",
@@ -658,9 +718,9 @@ it("draws the rail and the workspace's page sidebar on a wide window", async () 
   expect(h.push).toHaveBeenLastCalledWith("/today");
   fireEvent.click(screen.getByRole("link", { name: "All lists" }));
   expect(h.push).toHaveBeenLastCalledWith("/tasks/lists");
-  // Settings opens through the central dispatch, which canonicalizes the bare address.
+  // Bare Settings stays as it is: the list on a phone, and Profile beside it on a wide window.
   fireEvent.click(screen.getByRole("link", { name: "Settings" }));
-  expect(h.replace).toHaveBeenCalledWith(expect.stringMatching(/^\/settings\?page=/));
+  expect(h.push).toHaveBeenLastCalledWith("/settings");
 });
 
 it("shows Finance counts and Mail decisions in the sidebar like the iPhone dock", async () => {
@@ -684,7 +744,7 @@ it("shows Finance counts and Mail decisions in the sidebar like the iPhone dock"
   ).toHaveAttribute("data-filled", "true");
   expect(screen.queryByRole("link", { name: "Decisions" })).toBeNull();
   mail.unmount();
-  h.mailHosts = { schedules: [{ state: "active" }] };
+  h.mailAgent = true;
   shell();
   expect(await screen.findByRole("link", { name: "Decisions" })).toBeInTheDocument();
   fireEvent.click(screen.getByRole("link", { name: "Chat" }));
@@ -737,6 +797,33 @@ it("names the signed-in account to web components that share Expo's cache", asyn
     </ExpoBrowserShell>,
   );
   expect(await screen.findByText(`account ${account().id}`)).toBeInTheDocument();
+});
+
+it("re-reads a workspace's settings after a web Settings page saves them", async () => {
+  h.me = () => json(200, { user: account() });
+  const key = ["settings", account().id, 1, "workspace-calendar"];
+  let client: QueryClient | undefined;
+  function Reader() {
+    client = useQueryClient();
+    client.setQueryDefaults(key, { gcTime: Number.POSITIVE_INFINITY });
+    return <p>reader</p>;
+  }
+  render(
+    <ExpoBrowserShell>
+      <Reader />
+    </ExpoBrowserShell>,
+  );
+  await screen.findByText("reader");
+  client?.setQueryData(key, { preferences: {} });
+  // The shell starts listening in an effect, which can run after the page is drawn.
+  await waitFor(() => {
+    act(() => {
+      window.dispatchEvent(
+        new CustomEvent(workspaceSettingsChangedEvent, { detail: { workspace: "calendar" } }),
+      );
+    });
+    expect(client?.getQueryState(key)?.isInvalidated).toBe(true);
+  });
 });
 
 it("docks the manager pane beside the routed screen on a wide window, with an app-bar toggle", async () => {
@@ -882,25 +969,15 @@ it("gives the Inbox list its own icon in the Tasks sidebar", async () => {
   expect(link.querySelector("[data-icon]")).toHaveAttribute("data-icon", "inbox");
 });
 
-it("opens the account menu from the rail and closes it with Escape or a new page", async () => {
+it("opens the account menu from the rail", async () => {
   h.me = () => json(200, { user: account() });
-  const view = shell();
+  shell();
   const button = await screen.findByRole("button", { name: "Account menu" });
+  await settled();
   fireEvent.click(button);
-  expect(screen.getByText("account panel")).toBeInTheDocument();
-  fireEvent.keyDown(window, { key: "Escape" });
-  expect(screen.queryByText("account panel")).toBeNull();
-  fireEvent.click(button);
-  fireEvent.click(screen.getByLabelText("Dismiss account menu"));
-  expect(screen.queryByText("account panel")).toBeNull();
-  fireEvent.click(button);
-  h.path = "/calendar";
-  view.rerender(
-    <ExpoBrowserShell>
-      <p>routed screen</p>
-    </ExpoBrowserShell>,
-  );
-  expect(screen.queryByText("account panel")).toBeNull();
+  expect(screen.getByRole("button", { name: "Sign out" })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Close menu" }));
+  expect(screen.queryByRole("button", { name: "Sign out" })).toBeNull();
 });
 
 it("opens the full conversation from the app bar on a narrow window", async () => {
@@ -916,8 +993,8 @@ it("opens the full conversation from the app bar on a narrow window", async () =
 
 it("clears the web cache when another account signs in", async () => {
   h.me = () => json(200, { user: account() });
-  h.path = "/settings";
-  h.params = { page: "desktop" };
+  h.path = "/finances/transactions";
+  h.params = { layout: "expanded" };
   shell();
   await screen.findByRole("region", { name: "web host" });
   h.me = () => json(200, { user: account({ id: "other" }) });
@@ -1120,4 +1197,78 @@ it("keeps the rail and sidebar in a browser even when a collapsed preference is 
   shell();
   expect(await screen.findByRole("navigation", { name: "Workspace navigation" })).toBeVisible();
   expect(screen.getByRole("navigation", { name: "Tasks pages" })).toBeVisible();
+});
+
+it("shows a Finances-only account no other workspace, conversation or Mac command", async () => {
+  window.localStorage.removeItem("agent-chat-hidden");
+  Object.assign(window, {
+    webkit: { messageHandlers: { nohmiGlass: { postMessage: async () => true } } },
+  });
+  const send = (command: string) => {
+    const event = new CustomEvent("nohmi-command", { detail: command, cancelable: true });
+    act(() => {
+      window.dispatchEvent(event);
+    });
+    return event.defaultPrevented;
+  };
+  try {
+    h.me = () => json(200, { user: account({ workspaces: ["finances"] }) });
+    h.path = "/settings";
+    h.params = { page: "profile" };
+    shell();
+    const rail = await screen.findByRole("navigation", { name: "Workspace navigation" });
+    await settled();
+    expect(
+      Array.from(rail.querySelectorAll('[role="link"]')).map((link) =>
+        link.getAttribute("aria-label"),
+      ),
+    ).toEqual(["Finances", "Settings"]);
+    const pane = screen.getByRole("complementary", { name: "Agent chat" });
+    expect(pane.querySelector('[role="heading"], h1, h2')).toHaveTextContent("Finances");
+    // The window listens for commands just after it draws. A command sent earlier is refused too,
+    // so the one that works goes first.
+    await waitFor(() => expect(send("finances")).toBe(true));
+    expect(h.push).toHaveBeenLastCalledWith("/finances");
+    h.push.mockClear();
+    for (const command of ["today", "mail", "task", "event"]) expect(send(command)).toBe(false);
+    expect(h.push).not.toHaveBeenCalled();
+  } finally {
+    Reflect.deleteProperty(window, "webkit");
+  }
+});
+
+it("opens Mac quick actions, but not another workspace's for a Finances-only account", async () => {
+  h.me = () => json(200, { user: account() });
+  const full = shell();
+  await screen.findByText("routed screen");
+  // The frame starts listening for quick actions just after it draws.
+  await waitFor(() => expect(h.quick).toBeDefined());
+  act(() => h.quick?.run({ action: "capture", kind: "task" }));
+  expect(h.push).toHaveBeenLastCalledWith({
+    pathname: "/task-editor",
+    params: { kind: "task" },
+  });
+  act(() => h.quick?.run({ action: "open", path: "/finances" }));
+  expect(h.push).toHaveBeenLastCalledWith("/finances");
+  act(() => h.quick?.run({ action: "error", message: "nope" }));
+  act(() => h.quick?.failed());
+  expect(h.toast.error).toHaveBeenCalledTimes(2);
+  full.unmount();
+  h.quick = undefined;
+  h.push.mockClear();
+  h.toast.error.mockClear();
+
+  h.me = () => json(200, { user: account({ workspaces: ["finances"] }) });
+  h.path = "/finances";
+  h.width = 390;
+  shell();
+  await screen.findByText("routed screen");
+  await waitFor(() => expect(h.quick).toBeDefined());
+  act(() => h.quick?.run({ action: "capture", kind: "task" }));
+  expect(h.push).not.toHaveBeenCalled();
+  expect(h.toast.error).toHaveBeenCalledWith("Quick action", {
+    description: "This account opens Finances only.",
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Open agent chat" }));
+  expect(h.push).toHaveBeenLastCalledWith("/finances/chat");
 });

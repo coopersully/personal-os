@@ -118,10 +118,7 @@ export function href(path: string, entries: Array<[string, string | undefined]>)
   return params.size ? `${path}?${params}` : path;
 }
 
-/**
- * The review item a legacy `/{workspace}/review` link names, with the same precedence the web
- * redirect uses (`apps/web/src/app.tsx`, `LegacyReviewRedirect`).
- */
+/** The review item a legacy `/{workspace}/review` link names. */
 function legacyReviewToken(
   params: URLSearchParams,
   workspace: "calendar" | "mail" | "finances",

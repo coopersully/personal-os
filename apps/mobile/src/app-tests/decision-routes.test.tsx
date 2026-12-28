@@ -15,15 +15,13 @@ import Reviews from "../app/reviews";
 import Tasks from "../app/tasks/decisions";
 import Today from "../app/today";
 
+vi.mock("../components/dropdown", () => import("../../test/dropdown"));
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
   return createRequire(`${process.cwd()}/package.json`)("react");
 });
-const upkeep = vi.hoisted(() => ({ schedules: [{ state: "active" }] }));
-vi.mock("../features/mail/data", () => ({
-  useMailUpkeep: () => ({ data: upkeep, isPending: false }),
-}));
 const params = vi.hoisted(() => ({ current: {} as Record<string, string | string[]> }));
+vi.mock("../features/mail/decided-senders", () => ({ DecidedSenders: () => <p>You decided</p> }));
 vi.mock("react-native", () => import("../../test/native"));
 vi.mock("expo-router", () => ({
   useLocalSearchParams: () => params.current,
@@ -54,6 +52,9 @@ vi.mock("../features/decisions/finance-decisions", () => ({
     </p>
   ),
 }));
+vi.mock("../features/decisions/mail-decisions", () => ({
+  MailDecisions: ({ rule }: { rule?: string }) => <p>mail stack{rule ? ` rule ${rule}` : ""}</p>,
+}));
 vi.mock("../features/decisions/item-review", () => ({
   ItemReview: ({
     workspace,
@@ -82,6 +83,17 @@ vi.mock("../features/briefing/today", () => ({ default: () => <h1>Daily brief</h
 vi.mock("../features/manager/conversation", () => ({
   ManagerConversation: () => <h1>Manager conversation</h1>,
 }));
+const pictures = vi.hoisted(() => ({ on: false }));
+vi.mock("../components/picture-screen", () => ({
+  get hasPictures() {
+    return pictures.on;
+  },
+}));
+vi.mock("../features/finances/assistant", () => ({
+  FinanceAssistantScreen: ({ message }: { message?: string }) => (
+    <h1>Ask Finances {message ?? "latest"}</h1>
+  ),
+}));
 vi.mock("../features/finances/ui", () => ({
   FinanceScreen: ({ title, children }: PropsWithChildren<{ title: string }>) => (
     <main aria-label={title}>{children}</main>
@@ -92,6 +104,7 @@ vi.mock("../features/finances/conversation", () => ({
 }));
 afterEach(() => {
   cleanup();
+  pictures.on = false;
   params.current = {};
 });
 it.each([
@@ -116,8 +129,17 @@ it("keeps both manager bookmarks distinct from the Finance specialist and shows 
   view.rerender(<Today />);
   expect(screen.getByRole("region", { name: "Local sky" })).toHaveTextContent("Daily brief");
 });
+it("opens a finance chat link on iPhone as the Ask Finances page, at its message", () => {
+  pictures.on = true;
+  const view = render(<Specialist />);
+  expect(screen.getByRole("heading", { name: "Ask Finances latest" })).toBeVisible();
+  params.current = { message: "message-1" };
+  view.rerender(<Specialist />);
+  expect(screen.getByRole("heading", { name: "Ask Finances message-1" })).toBeVisible();
+  expect(screen.queryByRole("main", { name: "Finance chat" })).toBeNull();
+});
 it.each([
-  [LegacyManage, "/finances/assistant"],
+  [LegacyManage, "/finances/assistant?view=For+you"],
   [LegacyMoney, "/finances/spending"],
   [LegacyPlanning, "/finances/plan"],
 ] as const)("preserves the destination for legacy finance links", (Route, path) => {
@@ -125,46 +147,35 @@ it.each([
   expect(screen.getByRole("link", { name: "Continue" })).toHaveAttribute("href", path);
 });
 
-it("returns an unconfigured Mail decision link to the inbox", () => {
-  upkeep.schedules = [];
-  try {
-    render(<Mail />);
-    expect(screen.getByRole("link", { name: "Continue" })).toHaveAttribute("href", "/mail");
-  } finally {
-    upkeep.schedules = [{ state: "active" }];
-  }
-});
-
 it.each([
   [Calendar, "calendar", "calendar stack"],
   [Tasks, "tasks", "tasks stack"],
-] as const)("focuses one review item above the workspace decisions", (Route, workspace, scope) => {
+] as const)("shows only the review item a link names", (Route, workspace, scope) => {
   params.current = { review: "attention:abc", return: `/${workspace}?view=day` };
   render(<Route />);
   expect(
     screen.getByText(`review ${workspace} attention:abc /${workspace}?view=day`),
   ).toBeVisible();
-  expect(screen.getByText(scope)).toBeVisible();
+  expect(screen.queryByText(scope)).toBeNull();
 });
 
-it("opens Mail reviews and questions without the Mail agent and focuses a rule in the deck", () => {
-  upkeep.schedules = [];
-  try {
-    params.current = { review: "mail-question:abc" };
-    const view = render(<Mail />);
-    expect(screen.getByText("review mail mail-question:abc none")).toBeVisible();
-    expect(screen.getByText("mail stack")).toBeVisible();
-    expect(screen.queryByRole("link", { name: "Continue" })).toBeNull();
-    params.current = { review: "mail-rule:rule-1" };
-    view.rerender(<Mail />);
-    expect(screen.getByText("mail stack rule rule-1")).toBeVisible();
-    params.current = { view: "questions" };
-    view.rerender(<Mail />);
-    expect(screen.getByText("mail questions")).toBeVisible();
-    expect(screen.queryByText(/^review mail/)).toBeNull();
-  } finally {
-    upkeep.schedules = [{ state: "active" }];
-  }
+it("opens Mail reviews and questions on their own and focuses a rule in the stack", () => {
+  params.current = { review: "mail-question:abc" };
+  const view = render(<Mail />);
+  expect(screen.getByText("review mail mail-question:abc none")).toBeVisible();
+  expect(screen.queryByText("mail stack")).toBeNull();
+  params.current = { review: "mail-rule:rule-1" };
+  view.rerender(<Mail />);
+  expect(screen.getByText("mail stack rule rule-1")).toBeVisible();
+  params.current = { view: "questions" };
+  view.rerender(<Mail />);
+  expect(screen.getByText("mail questions")).toBeVisible();
+  expect(screen.queryByText(/^review mail/)).toBeNull();
+  expect(screen.queryByText("You decided")).toBeNull();
+  params.current = {};
+  view.rerender(<Mail />);
+  expect(screen.getByText("mail stack")).toBeVisible();
+  expect(screen.getByText("You decided")).toBeVisible();
 });
 
 it.each([

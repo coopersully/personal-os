@@ -44,7 +44,7 @@ pub async fn recovery_account(
     }
     let value = crate::native::call(
         app,
-        json!({"op":"ritual_store_read","identity":format!("recovery|{server}")}),
+        json!({"op":"ritual_store_read","identity":recovery_key(server)}),
     )
     .await?;
     Ok(value["value"]["accountId"]
@@ -60,7 +60,7 @@ pub async fn retain_recovery_account(
     if !cfg!(target_os = "macos") {
         return Ok(());
     }
-    crate::native::call(app, json!({"op":"ritual_store_write","identity":format!("recovery|{server}"),"value":{"accountId":account}})).await?;
+    crate::native::call(app, json!({"op":"ritual_store_write","identity":recovery_key(server),"value":{"accountId":account}})).await?;
     Ok(())
 }
 fn has_recovery_evidence(data: &Value) -> bool {
@@ -89,7 +89,7 @@ pub async fn prepare_account_activation(
             .await?;
             crate::native::call(
                 app,
-                json!({"op":"ritual_store_delete","identity":format!("recovery|{server}")}),
+                json!({"op":"ritual_store_delete","identity":recovery_key(server)}),
             )
             .await?;
         }
@@ -172,8 +172,11 @@ async fn write(app: &tauri::AppHandle, key: &str, value: &Value) -> Result<(), S
     .await?;
     Ok(())
 }
-fn identity_key(server: &str, account: &str) -> String {
-    format!("{server}|{account}")
+pub fn identity_key(server: &str, account: &str) -> String {
+    format!("{}|{account}", crate::desktop::record_server(server))
+}
+pub fn recovery_key(server: &str) -> String {
+    format!("recovery|{}", crate::desktop::record_server(server))
 }
 fn current_time() -> String {
     chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true)

@@ -8,6 +8,7 @@ import {
 import type {
   Calendar,
   CalendarEvent,
+  CalendarEventCopies,
   CreateEventInput,
   EventBlockMode,
   LocalDate,
@@ -16,9 +17,8 @@ import type {
 } from "@personal-os/domain";
 import {
   calendarShowsTasksAndRemindersByDefault,
+  dateIn,
   getDefaultWorkspacePreferences,
-  localDateAt,
-  localDateToIso,
   parseLocalDate,
 } from "@personal-os/domain";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -26,9 +26,12 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { AppState } from "react-native";
 import { actionToast, dismissToast } from "../../components/action-toast";
 import { holdReadFeedback } from "../../components/read-feedback-scope";
+import { useShown, useShownInterval } from "../../navigation/shown";
 import { useAuth } from "../auth/context";
 import { type SettingsApi, useSettingsAction, useSettingsResource } from "../settings/data";
 import { errorMessage } from "../tasks/data";
+import { type CalendarAnswers, readAnswers, writeAnswers } from "./answer-store";
+import { allDayThere, awayTimeZone, deviceTimeZone, homeEvents } from "./away";
 import {
   type BlockTarget,
   blockModeLabels,
@@ -37,35 +40,135 @@ import {
 } from "./event-blocks";
 import { canRestoreFaithfully, eventRevision } from "./event-draft";
 import { isStandaloneResizeEvent } from "./grid-logic";
-import { calendarRange, type WeekStart } from "./logic";
+import { calendarRange, occurrenceKey, type WeekStart } from "./logic";
+import { applyAnswers } from "./same-event";
 
 export function useCalendarScope() {
   const { session, state } = useAuth();
+  const homeTimeZone = state.user?.planningTimezone;
+  const away = awayTimeZone(homeTimeZone, deviceTimeZone(), new Date());
   return {
     api: session.api(),
     epoch: session.epoch(),
     owner: state.user?.id,
-    timeZone: state.user?.planningTimezone,
+    /** The zone Calendar shows times in: the phone's while the person is away from home. */
+    timeZone: away ?? homeTimeZone,
+    /** Set while the phone keeps a different time from the saved home zone. */
+    away: away && homeTimeZone ? { timeZone: away, home: homeTimeZone } : null,
   };
 }
 
-/** Today in the account timezone, re-read whenever the app returns to the foreground. */
+const answersKey = (owner: string | undefined) => ["calendar-answers", owner] as const;
+
+/** The person's answers to Calendar's own questions, kept on this device. */
+export function useCalendarAnswers() {
+  const { owner } = useCalendarScope();
+  const cache = useQueryClient();
+  const read = useQuery({
+    queryKey: answersKey(owner),
+    queryFn: () => readAnswers(owner as string),
+    enabled: !!owner,
+    staleTime: Number.POSITIVE_INFINITY,
+    // Unread answers only mean a question waits; nothing on the page is missing.
+    meta: { scopedReadFeedback: true },
+  });
+  return {
+    /** Undefined until read, so an answered question never flashes back. */
+    answers: read.data,
+    save: async (change: (answers: CalendarAnswers) => CalendarAnswers) => {
+      if (!owner) throw new Error("Signed out");
+      const latest = await readAnswers(owner);
+      cache.setQueryData(answersKey(owner), await writeAnswers(owner, change(latest)));
+    },
+  };
+}
+
+/** The records folded into the events shown in `days` local days from `from`. */
+export function useEventCopies(from: LocalDate | null, days: number, enabled = true) {
+  const { timeZone } = useCalendarScope();
+  return useCopiesDuring(from && timeZone ? calendarRange(from, days, timeZone) : null, enabled);
+}
+
+export function useCopiesDuring(range: { from: string; to: string } | null, enabled = true) {
+  const { api, epoch, owner } = useCalendarScope();
+  return useQuery({
+    queryKey: ["calendar", owner, epoch, "copies", range?.from, range?.to],
+    queryFn: async () => {
+      try {
+        return await api.listEventCopies(range as { from: string; to: string });
+      } catch (error) {
+        // A server from before copies could be listed.
+        if (isNotFound(error) || (error instanceof ApiClientError && error.status === 400))
+          return [];
+        throw error;
+      }
+    },
+    enabled: !!owner && !!range && enabled,
+    // The events themselves are complete without this, so a failure needs no notice of its own.
+    meta: { scopedReadFeedback: true },
+  });
+}
+
+/**
+ * Events as the person has answered: copies they joined are folded, ones they split are shown, and
+ * events hidden while away are left out. `groups` holds every fold for the events shown.
+ */
+export function useAnsweredEvents(
+  events: CalendarEvent[] | undefined,
+  copies: CalendarEventCopies[] | undefined,
+) {
+  const { away } = useCalendarScope();
+  const { answers } = useCalendarAnswers();
+  const zone = away?.timeZone;
+  return useMemo(() => {
+    const applied = applyAnswers(events ?? [], copies ?? [], answers?.pairs ?? {});
+    const rule = zone && answers?.away?.zone === zone ? answers.away.hide : null;
+    const hidden = new Set(
+      rule ? homeEvents(applied.events, rule, new Date()).map(occurrenceKey) : [],
+    );
+    const shown = applied.events.filter((event) => !hidden.has(occurrenceKey(event)));
+    const left = new Set(shown.map(occurrenceKey));
+    return {
+      events: events && shown,
+      groups: applied.groups,
+      /** The occurrences, by key, that no longer have a place of their own. */
+      gone: new Set((events ?? []).map(occurrenceKey).filter((key) => !left.has(key))),
+      hidden: applied.events.filter((event) => hidden.has(occurrenceKey(event))),
+    };
+  }, [events, copies, answers, zone]);
+}
+
+/** Today in the account timezone, re-read at midnight and when the app returns to the foreground. */
 export function useToday(timeZone: string | undefined): LocalDate | null {
   const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    if (!timeZone) return;
+    const day = (at: Date) => dateIn(timeZone, at);
+    // Read every minute, not timed for midnight: a timer stands still while a Mac sleeps.
+    const timer = setInterval(
+      () => setNow((read) => (day(read) === day(new Date()) ? read : new Date())),
+      60_000,
+    );
+    return () => clearInterval(timer);
+  }, [timeZone]);
   useEffect(() => {
     const listener = AppState.addEventListener("change", (state) => {
       if (state === "active") setNow(new Date());
     });
     return () => listener.remove();
   }, []);
-  const iso = timeZone ? localDateToIso(localDateAt(now, timeZone)) : null;
+  const iso = timeZone ? dateIn(timeZone, now) : null;
   // A stable object per calendar date keeps dependent memos and query keys quiet.
   return useMemo(() => (iso ? parseLocalDate(iso) : null), [iso]);
 }
 
 /** Calendar sources share the Settings cache, so a change in either place is seen by both. */
-export function useCalendars() {
-  return useSettingsResource("calendar-sources", (api) => api.listCalendars());
+export function useCalendars(
+  /** False on a row, which uses what its screen read: a row that mounts must not read again. */
+  read = true,
+  quiet = false,
+) {
+  return useSettingsResource("calendar-sources", (api) => api.listCalendars(), read, quiet);
 }
 
 /**
@@ -274,8 +377,8 @@ export function useEventOccurrence(event: CalendarEvent | undefined) {
  * Calendar's today answer: the next commitment, the rest of today, this week's deadlines and
  * free time, computed by the API from every shown calendar with repeating events expanded.
  */
-function useDisplaySelectionRevision() {
-  const calendars = useCalendars();
+function useDisplaySelectionRevision(enabled = true, quiet = false) {
+  const calendars = useCalendars(enabled, quiet);
   return {
     selection:
       calendars.data
@@ -286,18 +389,24 @@ function useDisplaySelectionRevision() {
   };
 }
 
-export function useCalendarToday(enabled = true) {
-  const { selection, sources } = useDisplaySelectionRevision();
+export function useCalendarToday(
+  enabled = true,
+  /** The page tells a failed read in its own way. */
+  quiet = false,
+) {
+  const { selection, sources } = useDisplaySelectionRevision(enabled, quiet);
   const { api, epoch, owner } = useCalendarScope();
   const read = useQuery({
     queryKey: ["calendar", owner, epoch, "today", selection],
     queryFn: () => api.getCalendarToday(),
     enabled: !!owner && enabled && selection !== "unknown",
     // The next commitment moves as the day does.
-    refetchInterval: 5 * 60_000,
+    refetchInterval: useShownInterval(5 * 60_000),
+    meta: { scopedReadFeedback: quiet },
   });
   return {
     ...read,
+    calendars: sources.data,
     data: sources.isError ? undefined : read.data,
     isPending: read.isPending && !sources.isError,
     isError: read.isError || sources.isError,
@@ -311,28 +420,36 @@ export function useCalendarToday(enabled = true) {
   };
 }
 
-/** Tick on wall-clock boundaries so Next rolls over at midnight, including after suspension. */
-export function useNow(intervalMs = 30_000) {
+/**
+ * Tick on wall-clock boundaries so Next rolls over at midnight, including after suspension. With
+ * `rest`, the clock stops while the app is in the background. On a page nobody is looking at it always
+ * does. It catches up on return.
+ */
+export function useNow(intervalMs = 30_000, rest = false) {
   const [now, setNow] = useState(() => new Date());
+  const [resting, setResting] = useState(false);
+  const shown = useShown();
   useEffect(() => {
+    if (resting || !shown) return;
     const tick = () => setNow(new Date());
     const nextTick = now.getTime() + intervalMs - (now.getTime() % intervalMs);
     const timer = setTimeout(tick, Math.max(0, nextTick - Date.now()));
     return () => clearTimeout(timer);
-  }, [intervalMs, now]);
+  }, [intervalMs, now, resting, shown]);
   useEffect(() => {
     const listener = AppState.addEventListener("change", (state) => {
+      if (rest) setResting(state === "background");
       if (state === "active") setNow(new Date());
     });
     return () => listener.remove();
-  }, []);
+  }, [rest]);
   return now;
 }
 
 /** One bounded read of `days` local days; the server returns only shown calendars. */
 export function useCalendarEvents(from: LocalDate | null, days: number, enabled = true) {
   const { selection, sources } = useDisplaySelectionRevision();
-  const { api, epoch, owner, timeZone } = useCalendarScope();
+  const { api, away, epoch, owner, timeZone } = useCalendarScope();
   const range = from && timeZone ? calendarRange(from, days, timeZone) : null;
   const read = useQuery({
     queryKey: ["calendar", owner, epoch, "events", range?.from, range?.to, selection],
@@ -340,6 +457,7 @@ export function useCalendarEvents(from: LocalDate | null, days: number, enabled 
       if (!range) throw new Error("Your account timezone is unavailable.");
       return api.listEvents(range);
     },
+    select: (events) => (away ? events.map((event) => allDayThere(event, away)) : events),
     enabled: !!owner && !!range && enabled && selection !== "unknown",
     // Moving to another week or view keeps the last events on screen until the new ones arrive.
     placeholderData: (previous, query) =>
@@ -381,6 +499,8 @@ export function useCalendarEvent(id: string | undefined) {
     queryKey: ["calendar", owner, epoch, "event", id],
     queryFn: () => api.getEvent(id as string),
     enabled: !!owner && !!id,
+    // The page itself says that the event is gone, and trying again can't bring it back.
+    meta: { showsNotFound: true },
     // A deleted event will not come back; other failures keep the client's usual retries.
     retry: (failures, error) => {
       if (isNotFound(error)) return false;
@@ -406,9 +526,16 @@ export function useCalendarRefresh(reads: readonly { refetch: () => Promise<unkn
       ...cache
         .getQueryCache()
         .findAll({ queryKey: ["settings", owner, epoch, "calendar-sources"] }),
+      ...cache.getQueryCache().findAll({ queryKey: ["tasks", "calendar", owner, epoch] }),
     ]);
     try {
-      const results = await Promise.all(reads.map((read) => read.refetch()));
+      const refetched = Promise.all(reads.map((read) => read.refetch()));
+      // Agenda also shows today's free time, which moves with the events. Losing it says nothing.
+      void cache.refetchQueries(
+        { queryKey: ["calendar", owner, epoch, "today"], type: "active" },
+        { cancelRefetch: false },
+      );
+      const results = await refetched;
       if (results.some((result) => (result as { isError?: boolean }).isError))
         throw new Error("Calendar refresh failed");
     } finally {
@@ -598,7 +725,6 @@ export function useEventWrites() {
         id,
         ...(undo &&
           (!canUndo || canUndo(value)) && {
-            duration: 10_000,
             action: {
               label: "Undo",
               onClick: () => {

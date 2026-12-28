@@ -734,9 +734,11 @@ describe("domain schemas", () => {
       "finances",
       "goals",
       "mail",
+      "notes",
       "pinterest",
       "reminders",
       "settings",
+      "storage",
       "tasks",
       "texting",
     ]);

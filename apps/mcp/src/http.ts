@@ -7,6 +7,7 @@ import express, { type Request, type Response } from "express";
 import { createPersonalOsAppLinks, resolveAppBaseUrl } from "./app-links.js";
 import {
   createFixedWindowRateLimiter,
+  createNewTokenLimiter,
   isAllowedOrigin,
   loadMcpSecurityConfig,
   requestIp,
@@ -21,16 +22,37 @@ const appBaseUrl = resolveAppBaseUrl(process.env, {
 const appLinks = createPersonalOsAppLinks(appBaseUrl, "assistant");
 const host = process.env.HOST ?? "127.0.0.1";
 const port = Number(process.env.PORT ?? 8789);
-const publicUrl = (process.env.MCP_PUBLIC_URL ?? `http://${host}:${port}`).replace(/\/$/, "");
-const resourceUrl = new URL(`${publicUrl}/mcp`);
-const resourceMetadataUrl = `${publicUrl}/.well-known/oauth-protected-resource/mcp`;
-const authorizationServer = (
-  process.env.OAUTH_AUTHORIZATION_SERVER_URL ??
-  process.env.PERSONAL_OS_API_URL ??
-  apiUrl
-).replace(/\/$/, "");
+/** One public address of this server, with the resource and authorization server it advertises. */
+function publicAddress(url: string, authorizationServerUrl: string) {
+  const publicUrl = url.replace(/\/$/, "");
+  return {
+    authorizationServer: authorizationServerUrl.replace(/\/$/, ""),
+    hostname: new URL(publicUrl).hostname,
+    resourceMetadataUrl: `${publicUrl}/.well-known/oauth-protected-resource/mcp`,
+    resourceUrl: new URL(`${publicUrl}/mcp`),
+    textingResource: new URL(`${publicUrl}/mcp/texting`),
+  };
+}
+const currentAddress = publicAddress(
+  process.env.MCP_PUBLIC_URL ?? `http://${host}:${port}`,
+  process.env.OAUTH_AUTHORIZATION_SERVER_URL ?? process.env.PERSONAL_OS_API_URL ?? apiUrl,
+);
+// Clients connected before a domain move keep the address their tokens were issued for.
+const legacyAddress =
+  process.env.LEGACY_MCP_PUBLIC_URL && process.env.LEGACY_OAUTH_AUTHORIZATION_SERVER_URL
+    ? publicAddress(
+        process.env.LEGACY_MCP_PUBLIC_URL,
+        process.env.LEGACY_OAUTH_AUTHORIZATION_SERVER_URL,
+      )
+    : undefined;
+const addressOf = (request: Request) =>
+  legacyAddress && request.hostname === legacyAddress.hostname ? legacyAddress : currentAddress;
 const security = loadMcpSecurityConfig(process.env);
 const rateLimiter = createFixedWindowRateLimiter({
+  maxRequests: security.rateLimitMaxRequests,
+  windowMs: security.rateLimitWindowMs,
+});
+const newTokenLimiter = createNewTokenLimiter({
   maxRequests: security.rateLimitMaxRequests,
   windowMs: security.rateLimitWindowMs,
 });
@@ -51,6 +73,7 @@ const handler = createMcpHandler(
       api: apiClient(authInfo.token, extra.resource),
       appBaseUrl,
       includeCompatibilityTools: process.env.MCP_INCLUDE_COMPATIBILITY_TOOLS === "true",
+      listing: "everyday",
       readOnly: extra.readOnly,
       scopes: new Set(extra.context.access.grantedScopes),
       timeZone: extra.timeZone,
@@ -74,10 +97,15 @@ app.disable("x-powered-by");
 app.use(express.json({ limit: "100kb" }));
 
 app.get("/health/live", (_request, response) => response.json({ status: "ok" }));
-app.use(hostHeaderValidation([new URL(publicUrl).hostname]));
-const protectedResourceMetadata = {
-  authorization_servers: [authorizationServer],
-  resource: resourceUrl.href,
+app.use(
+  hostHeaderValidation([
+    currentAddress.hostname,
+    ...(legacyAddress ? [legacyAddress.hostname] : []),
+  ]),
+);
+const protectedResourceMetadata = (request: Request) => ({
+  authorization_servers: [addressOf(request).authorizationServer],
+  resource: addressOf(request).resourceUrl.href,
   resource_documentation: appLinks.agentAccess,
   resource_name: "nohmi",
   scopes_supported: [
@@ -96,6 +124,8 @@ const protectedResourceMetadata = {
     "mail:execute",
     "goals:read",
     "goals:write",
+    "notes:read",
+    "notes:write",
     "automations:read",
     "audit:read",
     "finances:read",
@@ -103,23 +133,24 @@ const protectedResourceMetadata = {
     "finances:execute",
     "finances:maintain",
     "bookmarks:read",
+    "storage:read",
+    "storage:write",
     "texting:read",
     "texting:write",
     "texting:execute",
   ],
-};
-app.get("/.well-known/oauth-protected-resource", (_request, response) =>
-  response.json(protectedResourceMetadata),
+});
+app.get("/.well-known/oauth-protected-resource", (request, response) =>
+  response.json(protectedResourceMetadata(request)),
 );
-app.get("/.well-known/oauth-protected-resource/mcp", (_request, response) =>
-  response.json(protectedResourceMetadata),
+app.get("/.well-known/oauth-protected-resource/mcp", (request, response) =>
+  response.json(protectedResourceMetadata(request)),
 );
 
-const textingResource = new URL(`${resourceUrl.href}/texting`);
-app.get("/.well-known/oauth-protected-resource/mcp/texting", (_request, response) =>
+app.get("/.well-known/oauth-protected-resource/mcp/texting", (request, response) =>
   response.json({
-    ...protectedResourceMetadata,
-    resource: textingResource.href,
+    ...protectedResourceMetadata(request),
+    resource: addressOf(request).textingResource.href,
     resource_name: "nohmi Texting",
     scopes_supported: textingAgentScopes,
   }),
@@ -130,9 +161,7 @@ for (const path of ["/mcp", "/mcp/readonly", "/mcp/texting"]) {
   app.delete(path, methodNotAllowed);
 }
 app.post("/mcp", (request, response) => serveMcp(request, response, false));
-app.post("/mcp/texting", (request, response) =>
-  serveMcp(request, response, false, textingResource),
-);
+app.post("/mcp/texting", (request, response) => serveMcp(request, response, false, true));
 app.post("/mcp/readonly", (request, response) => serveMcp(request, response, true));
 
 const listener = app.listen(port, host, () => {
@@ -143,10 +172,11 @@ async function serveMcp(
   request: Request,
   response: Response,
   readOnly: boolean,
-  resource = resourceUrl,
+  texting = false,
 ): Promise<void> {
-  const metadata =
-    resource === textingResource ? `${resourceMetadataUrl}/texting` : resourceMetadataUrl;
+  const address = addressOf(request);
+  const resource = texting ? address.textingResource : address.resourceUrl;
+  const metadata = texting ? `${address.resourceMetadataUrl}/texting` : address.resourceMetadataUrl;
   if (!isAllowedOrigin(request.header("origin"), security.allowedOrigins)) {
     response.status(403).json({
       error: { code: -32_001, message: "This browser origin is not allowed." },
@@ -167,9 +197,10 @@ async function serveMcp(
     return;
   }
 
-  const rateLimit = rateLimiter.check(
-    `${tokenFingerprint(token)}:${requestIp(request, security.trustProxy)}`,
-  );
+  const fingerprint = tokenFingerprint(token);
+  const source = requestIp(request, security.trustProxy);
+  const newToken = newTokenLimiter.check(fingerprint, source);
+  const rateLimit = newToken.allowed ? rateLimiter.check(`${fingerprint}:${source}`) : newToken;
   if (!rateLimit.allowed) {
     response.setHeader("retry-after", String(rateLimit.retryAfterSeconds));
     response.status(429).json({
@@ -180,8 +211,17 @@ async function serveMcp(
     return;
   }
 
+  let context: PersonalOsAgentContext;
   try {
-    const context = await apiClient(token, resource).getPersonalOsContext({ omitMemory: true });
+    context = await apiClient(token, resource).getPersonalOsContext({ omitMemory: true });
+    newTokenLimiter.accept(fingerprint);
+  } catch (error) {
+    if (isRefusedCredential(error)) newTokenLimiter.refuse(fingerprint);
+    refuseContext(response, error, metadata);
+    return;
+  }
+
+  try {
     const timeZone = request.header("x-personal-os-timezone") ?? context.time.timezone ?? "UTC";
     const auth: AuthInfo = {
       clientId: "personal-os-mcp-client",
@@ -193,15 +233,6 @@ async function serveMcp(
     (request as Request & { auth?: AuthInfo }).auth = auth;
     await nodeHandler(request, response, request.body);
   } catch (error) {
-    if (error instanceof ApiClientError) {
-      response.setHeader("www-authenticate", `Bearer resource_metadata="${metadata}"`);
-      response.status(error.status === 403 ? 403 : 401).json({
-        error: "The nohmi bearer token could not be authorized.",
-        id: null,
-        jsonrpc: "2.0",
-      });
-      return;
-    }
     process.stderr.write(
       `[personal-os-mcp] request failed: ${error instanceof Error ? error.name : "unknown error"}\n`,
     );
@@ -213,6 +244,38 @@ async function serveMcp(
       });
     }
   }
+}
+
+const isRefusedCredential = (error: unknown) =>
+  error instanceof ApiClientError && (error.status === 401 || error.status === 403);
+
+/**
+ * Only a rejected credential may answer 401: clients treat it as a lost login and drop the
+ * connection. An API that is down, busy or restarting is temporary, so the client keeps its token.
+ */
+function refuseContext(response: Response, error: unknown, metadata: string): void {
+  const status = error instanceof ApiClientError ? error.status : undefined;
+  if (status === 401 || status === 403) {
+    response.setHeader("www-authenticate", `Bearer resource_metadata="${metadata}"`);
+    response.status(status).json({
+      error: "The nohmi bearer token could not be authorized.",
+      id: null,
+      jsonrpc: "2.0",
+    });
+    return;
+  }
+  process.stderr.write(
+    `[personal-os-mcp] context unavailable: ${status ?? (error instanceof Error ? error.name : "unknown error")}\n`,
+  );
+  response.setHeader("retry-after", "5");
+  response.status(status === 429 ? 429 : 503).json({
+    error: {
+      code: -32_003,
+      message: "nohmi is temporarily unavailable. The connection is still valid; retry shortly.",
+    },
+    id: null,
+    jsonrpc: "2.0",
+  });
 }
 
 function apiClient(token: string, resource: URL) {

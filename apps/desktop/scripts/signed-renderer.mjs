@@ -1,35 +1,27 @@
-// The signed channel stays on Vite until the separate Mac hands-on gate is closed.
-// A green Expo desktop smoke test only identifies the unsigned candidate.
+// Signed Mac releases package the same Expo renderer as every other build (expo-renderer.mjs).
+// This checks the configuration before signing and records what each final artifact contains.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { assertDesktopExport, rendererDist } from "./expo-renderer.mjs";
 
 const desktop = resolve(import.meta.dirname, "..");
-const viteOverlay = "src-tauri/tauri.vite.conf.json";
 const digest = (bytes) => createHash("sha256").update(bytes).digest("hex");
 
-export function signedRenderer(overlay, base, override, apiOrigin) {
+export function signedRenderer(config, apiOrigin) {
   if (
-    overlay !== viteOverlay ||
-    override.build?.frontendDist !== "../../web/dist" ||
-    override.build?.beforeBuildCommand !== "pnpm --dir ../.. --filter @personal-os/web build"
+    config.build?.frontendDist !== "../../mobile/dist-desktop" ||
+    config.build?.beforeBuildCommand !== "node scripts/expo-renderer.mjs build"
   )
-    throw new Error("Signed Mac releases require the Vite overlay until Expo parity is approved.");
+    throw new Error("Signed Mac releases require the Expo renderer.");
   return {
     channel: "mac-signed",
-    renderer: "vite",
-    shell: "web",
-    configDigest: digest(JSON.stringify({ base, override, apiOrigin })),
+    renderer: "expo-export",
+    shell: "expo-native",
+    configDigest: digest(JSON.stringify({ config, apiOrigin })),
   };
-}
-
-// Check the frontend Tauri actually built as well as the requested override. This is a
-// packaging check only. The signed hands-on pass is still required before cutover.
-export function checkViteEntry(html) {
-  if (!/<script\b[^>]*\bsrc=["']\/assets\/[^"']+\.js["']/.test(html) || html.includes("/_expo/"))
-    throw new Error("Signed Mac frontend is missing its Vite entry or includes an Expo entry.");
 }
 
 export function signedArtifact(identity, revision, artifact) {
@@ -43,16 +35,14 @@ export function signedArtifact(identity, revision, artifact) {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const [overlay, ...artifacts] = process.argv.slice(2);
-  const config = (path) => JSON.parse(readFileSync(join(desktop, path), "utf8"));
+  const artifacts = process.argv.slice(2);
   const identity = signedRenderer(
-    overlay,
-    config("src-tauri/tauri.conf.json"),
-    config(viteOverlay),
+    JSON.parse(readFileSync(join(desktop, "src-tauri/tauri.conf.json"), "utf8")),
     process.env.VITE_API_BASE_URL,
   );
   if (artifacts.length) {
-    checkViteEntry(readFileSync(join(desktop, "../web/dist/index.html"), "utf8"));
+    // The frontend Tauri actually packaged, as well as the configuration that asked for it.
+    assertDesktopExport(rendererDist);
     const revision = execFileSync("git", ["rev-parse", "HEAD"], {
       cwd: desktop,
       encoding: "utf8",

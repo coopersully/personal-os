@@ -1,69 +1,47 @@
-import { ApiClientError, type PersonalOsApiClient } from "@personal-os/api-client";
+import { ApiClientError, isConflict } from "@personal-os/api-client";
 import {
   type RitualDefinition,
   type RitualDefinitionInput,
   type RitualOccurrence,
   type RitualStep,
-  type RitualStepSource,
   ritualDefinitionInputSchema,
-  ritualSourceLabels,
-  ritualStepSources,
-  ritualStepType,
 } from "@personal-os/domain";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { File, Paths } from "expo-file-system";
 import { router, Stack, useLocalSearchParams, usePreventRemove } from "expo-router";
 import { useEffect, useRef, useState } from "react";
-import { Share, View } from "react-native";
+import { Platform, Share, Text, View } from "react-native";
 import { actionToast, dismissToast } from "../../components/action-toast";
 import { editorDismissOptions } from "../../components/editor-header";
 import { EnumChoice } from "../../components/forms/enum-choice";
 import { SectionItem, SectionNote } from "../../components/forms/form-rows";
-import { FormSave } from "../../components/forms/form-save";
+import { FormSave, FormSaveSpace } from "../../components/forms/form-save";
 import { PlanningPicker } from "../../components/forms/planning-picker";
+import { ReorderList } from "../../components/forms/reorder-list";
 import { useDirtyDismiss } from "../../components/forms/use-dirty-dismiss";
 import { Icon } from "../../components/icons";
 import { RecordRow } from "../../components/record-row";
 import { Screen } from "../../components/screen";
+import { downloadText } from "../../lib/download";
+import { plainReason } from "../../lib/plain-reason";
 import { leaveTo } from "../../navigation/leave-to";
 import { useTheme } from "../../theme";
+import { useLooks, useRecordLook } from "../appearance/data";
+import { LookRow } from "../appearance/look-editor";
+import { lookIcon } from "../appearance/record-icon";
 import { useAuth } from "../auth/context";
 import { confirmChoice } from "../finances/goal-confirm";
 import { Action, Field, ReadState, Section, ToggleRow } from "../goals/controls";
 import { useSettingsRefresh } from "../settings/data";
 import { SettingsActionRow, SettingsRow } from "../settings/settings-row";
-import { DaySelection } from "./day-selection";
 import { ritualDeviceId } from "./device";
+import { PhoneRitualEditor } from "./phone-editor";
+import { StepSheet, stepSummary } from "./step-editor";
 
+/** The iPhone editor opens on the ritual's path; the browser and the Mac keep their form. */
+const phone = Platform.OS !== "web";
 type RitualTemplateKind = "morning" | "evening";
-type Tracker = Awaited<ReturnType<PersonalOsApiClient["listTrackers"]>>["trackers"][number];
-/**
- * Trackers a step can log to: a checkbox logs yes/no and a number logs a numeric measure.
- * Archived and private trackers are never offered; the current link stays listed so it reads.
- */
-export function trackerChoices(step: RitualStep, trackers: readonly Tracker[]) {
-  const fits = (tracker: Tracker) =>
-    step.kind === "checkbox"
-      ? tracker.kind === "yes_no"
-      : step.kind === "number" && tracker.kind !== "yes_no" && tracker.kind !== "text";
-  return trackers.filter(
-    (tracker) =>
-      tracker.id === step.trackerId ||
-      (!tracker.archived && !tracker.sensitive && !tracker.historicalSensitive && fits(tracker)),
-  );
-}
-/** Common lengths, plus the saved one when it is something else. */
-export function timerChoices(current?: number) {
-  const minutes = [1, 2, 5, 10, 15, 20, 30, 45, 60];
-  if (current && !minutes.includes(current)) minutes.push(current);
-  return [
-    { label: "None", value: "" },
-    ...minutes
-      .sort((left, right) => left - right)
-      .map((value) => ({ label: `${value} min`, value: String(value) })),
-  ];
-}
 function initialDraft(kind: RitualTemplateKind, definition?: RitualDefinition) {
   return {
     owner: definition?.owner ?? ("today" as const),
@@ -85,6 +63,12 @@ export function RitualsSettingsScreen() {
   const { state } = useAuth();
   return <RitualHome key={state.user?.id} />;
 }
+const timeLabel = (time: string) =>
+  new Intl.DateTimeFormat(undefined, {
+    timeZone: "UTC",
+    hour: "numeric",
+    minute: "2-digit",
+  }).format(new Date(`2000-01-01T${time}:00Z`));
 function RitualHome() {
   const { state, session } = useAuth();
   const api = session.api();
@@ -100,6 +84,7 @@ function RitualHome() {
     [() => definitions.refetch({ throwOnError: true })],
     "Rituals refreshed",
   );
+  const looks = useLooks();
   const [pending, setPending] = useState(false);
   const [confirmKind, setConfirmKind] = useState<RitualTemplateKind | null>(null);
   const [confirmation, setConfirmation] = useState("");
@@ -121,18 +106,25 @@ function RitualHome() {
         actionToast("Ritual data deleted").success({ id });
       } else {
         const data = await api.exportRitualData();
+        if (Platform.OS === "web") {
+          downloadText("nohmi-rituals.json", JSON.stringify(data, null, 2));
+          actionToast("Export downloaded").success({ id });
+          return;
+        }
         const file = new File(Paths.cache, `nohmi-rituals-${randomUUID()}.json`);
         file.write(JSON.stringify(data, null, 2));
         try {
           const result = await Share.share({ title: "nohmi ritual data", url: file.uri });
           dismissToast(id);
-          if (result.action === Share.sharedAction) actionToast("Export shared").success();
+          if (result.action === Share.sharedAction) actionToast("Export shared").unseen();
         } finally {
           file.delete();
         }
       }
     } catch (error) {
-      actionToast(error instanceof Error ? error.message : "Action failed").error({ id });
+      actionToast(
+        remove ? "Couldn’t delete your ritual data" : "Couldn’t export your ritual data",
+      ).error({ id, description: plainReason(error) });
     } finally {
       setPending(false);
       actionLock.current = false;
@@ -140,25 +132,35 @@ function RitualHome() {
   };
   return (
     <Screen onRefresh={refreshDefinitions}>
-      <Stack.Screen options={{ title: "Rituals" }} />
+      <Stack.Screen
+        options={{
+          title: "Rituals",
+          ...(phone &&
+            editorDismissOptions({ label: "Back", onPress: () => leaveTo("/settings") })),
+        }}
+      />
       <ReadState
         pending={definitions.isPending}
         error={definitions.isError}
         retry={() => void definitions.refetch()}
       />
       {definitions.data && (
-        <Section title="Rituals">
+        <Section title={phone ? undefined : "Rituals"}>
           {(["morning", "evening"] as const).map((kind) => {
             const definition = definitions.data.rituals.find((d) => d.template === kind);
             return (
               <SettingsRow
-                icon="clock"
+                icon={lookIcon(looks("ritual", definition?.id), definition?.title ?? kind, "clock")}
                 key={kind}
                 label={kind === "morning" ? "Morning" : "Evening"}
                 value={
-                  definition
-                    ? `${new Intl.DateTimeFormat(undefined, { timeZone: "UTC", hour: "numeric", minute: "2-digit" }).format(new Date(`2000-01-01T${definition.time}:00Z`))} · ${definition.enabled ? "Enabled" : "Disabled"}`
-                    : "Not configured"
+                  phone
+                    ? definition?.enabled
+                      ? timeLabel(definition.time)
+                      : "Off"
+                    : definition
+                      ? `${timeLabel(definition.time)} · ${definition.enabled ? "Enabled" : "Disabled"}`
+                      : "Not configured"
                 }
                 onPress={() =>
                   router.push({ pathname: "/settings/rituals/edit", params: { kind } })
@@ -181,23 +183,25 @@ function RitualHome() {
           onPress={() => void action()}
         />
       </Section>
-      <Section title="Delete data">
-        {(["morning", "evening"] as const)
-          .filter((kind) => definitions.data?.rituals.some((d) => d.template === kind))
-          .map((kind) => (
-            <Action
-              key={kind}
-              destructive
-              disabled={pending}
-              onPress={() => {
-                setConfirmation("");
-                setConfirmKind(kind);
-              }}
-            >
-              Delete {kind === "morning" ? "Morning" : "Evening"} data
-            </Action>
-          ))}
-      </Section>
+      {!!definitions.data?.rituals.length && (
+        <Section title="Delete data">
+          {(["morning", "evening"] as const)
+            .filter((kind) => definitions.data?.rituals.some((d) => d.template === kind))
+            .map((kind) => (
+              <Action
+                key={kind}
+                destructive
+                disabled={pending}
+                onPress={() => {
+                  setConfirmation("");
+                  setConfirmKind(kind);
+                }}
+              >
+                Delete {kind === "morning" ? "Morning" : "Evening"} data
+              </Action>
+            ))}
+        </Section>
+      )}
       {confirmKind && (
         <Section title="Confirm deletion">
           <SectionNote>
@@ -292,6 +296,7 @@ function RitualEditor({
   const [draft, setDraft] = useState(baseline);
   const [revision, setRevision] = useState(definition?.revision ?? 0);
   const [ritualId, setRitualId] = useState(() => definition?.id ?? randomUUID());
+  const look = useRecordLook("ritual", definition?.id);
   const [pending, setPending] = useState(false);
   const [conflict, setConflict] = useState(false);
   const trackers = useQuery({
@@ -315,20 +320,19 @@ function RitualEditor({
       steps: current.steps.map((step, i) => (i === index ? { ...step, ...patch } : step)),
     }));
   };
-  const moveStep = (stepId: string, offset: -1 | 1) => {
+  const moveStep = (from: number, to: number) => {
     if (lock.current) return;
     setDraft((current) => {
-      const index = current.steps.findIndex((step) => step.id === stepId);
-      const target = index + offset;
-      const step = current.steps[index],
-        neighbor = current.steps[target];
-      if (!step || !neighbor) return current;
       const steps = [...current.steps];
-      steps[index] = neighbor;
-      steps[target] = step;
+      const [step] = steps.splice(from, 1);
+      if (!step) return current;
+      steps.splice(to, 0, step);
       return { ...current, steps };
     });
   };
+  const [openStep, setOpenStep] = useState<string | null>(null);
+  const openIndex = draft.steps.findIndex((step) => step.id === openStep);
+  const opened = draft.steps[openIndex];
   const save = async () => {
     if (lock.current) return;
     lock.current = true;
@@ -347,6 +351,11 @@ function RitualEditor({
         request.current = null;
         dismissToast(id);
         actionToast("Latest revision loaded. Review your draft before saving.").message();
+        return;
+      }
+      const unnamed = draft.steps.findIndex((step) => !step.label.trim());
+      if (unnamed >= 0) {
+        actionToast(`Step ${unnamed + 1} needs a name.`).error({ id });
         return;
       }
       const serialized = JSON.stringify({
@@ -368,242 +377,187 @@ function RitualEditor({
         };
       }
       await session.api().saveRitual(ritualId, request.current.input);
+      await look.saveFor(ritualId);
       actionToast("Ritual saved").success({ id });
       void refresh();
       permitDismiss();
       close();
     } catch (error) {
-      if (error instanceof ApiClientError && error.status === 409) setConflict(true);
-      actionToast(error instanceof Error ? error.message : "Unable to save ritual").error({ id });
+      if (isConflict(error)) setConflict(true);
+      actionToast("Couldn’t save this ritual").error({ id, description: plainReason(error) });
     } finally {
       setPending(false);
       lock.current = false;
     }
   };
+  const addStep = () => {
+    const id = randomUUID();
+    change({ steps: [...draft.steps, { id, label: "", kind: "checkbox" }] });
+    setOpenStep(id);
+  };
+  const saveDisabled = pending || !dirty || conflict || !state.user?.planningTimezone;
+  const name = (
+    <Section>
+      <Field
+        disabled={pending}
+        label="Title"
+        value={draft.title}
+        onChange={(title) => change({ title })}
+      />
+      <LookRow
+        record={look}
+        name={draft.title}
+        fallback="clock"
+        describe="Start the day slowly."
+        colorless
+        disabled={pending}
+      />
+    </Section>
+  );
+  const reminder = (
+    <>
+      <PlanningPicker
+        disabled={pending}
+        mode="time"
+        optional
+        timeZone={state.user?.planningTimezone ?? "UTC"}
+        label="Reminder time (optional)"
+        value={draft.reminderTime}
+        onChange={(reminderTime) => change({ reminderTime })}
+      />
+      <SectionNote>
+        Uses your Profile timezone: {state.user?.planningTimezone ?? "Set a timezone in Profile"}
+      </SectionNote>
+    </>
+  );
+  const recover = conflict && (
+    <Action disabled={pending} onPress={() => void save()}>
+      Load latest revision and keep draft
+    </Action>
+  );
   return (
     <View style={{ flex: 1, backgroundColor: t.canvas }}>
       <Stack.Screen
         options={{
-          title: kind === "morning" ? "Morning ritual" : "Evening ritual",
+          title: phone
+            ? draft.title.trim() || "Ritual"
+            : kind === "morning"
+              ? "Morning ritual"
+              : "Evening ritual",
           gestureEnabled: !dirty,
           ...editorDismissOptions({
             label: dirty ? "Cancel" : "Close",
             disabled: pending,
             onPress: close,
           }),
+          // Back and the X do the same thing, and either one asks before losing a change.
+          ...(phone && { headerBackVisible: true }),
         }}
       />
-      <Screen>
-        <Section title="Identity">
-          <Field
-            disabled={pending}
-            label="Title"
-            value={draft.title}
-            onChange={(title) => change({ title })}
-          />
-        </Section>
-        <Section title="State">
-          <ToggleRow
-            label="Enabled"
-            value={draft.enabled}
-            onChange={(enabled) => change({ enabled })}
-            disabled={pending}
-          />
-        </Section>
-        <Section title="Planning">
-          <PlanningPicker
-            disabled={pending}
-            mode="time"
-            timeZone={state.user?.planningTimezone ?? "UTC"}
-            label="Time"
-            value={draft.time}
-            onChange={(time) => change({ time })}
-          />
-          <PlanningPicker
-            disabled={pending}
-            mode="time"
-            optional
-            timeZone={state.user?.planningTimezone ?? "UTC"}
-            label="Reminder time (optional)"
-            value={draft.reminderTime}
-            onChange={(reminderTime) => change({ reminderTime })}
-          />
-          <SectionNote>
-            Uses your Profile timezone:{" "}
-            {state.user?.planningTimezone ?? "Set a timezone in Profile"}
-          </SectionNote>
-        </Section>
-        {draft.steps.map((step, index) => (
-          <Section key={step.id} title={`Step ${index + 1}`}>
-            <Field
-              disabled={pending}
-              label={`Step ${index + 1}`}
-              value={step.label}
-              onChange={(label) => stepChange(index, { label })}
-            />
-            <EnumChoice
-              disabled={pending}
-              label={`Step ${index + 1} is`}
-              value={ritualStepType(step)}
-              options={[
-                { label: "Ask", value: "ask" },
-                { label: "Show", value: "show" },
-                { label: "Decide", value: "decide" },
-              ]}
-              onChange={(value) =>
-                stepChange(
-                  index,
-                  value === "ask"
-                    ? { type: undefined, source: undefined }
-                    : {
-                        type: value as "show" | "decide",
-                        source: ritualStepSources[value as "show" | "decide"][0],
-                        kind: "checkbox",
-                        options: undefined,
-                        trackerId: undefined,
-                      },
-                )
-              }
-            />
-            {ritualStepType(step) !== "ask" ? (
-              <EnumChoice
-                disabled={pending}
-                label={ritualStepType(step) === "show" ? "Shows" : "Decides on"}
-                value={step.source ?? ""}
-                options={ritualStepSources[ritualStepType(step) as "show" | "decide"].map(
-                  (source) => ({ label: ritualSourceLabels[source], value: source }),
-                )}
-                onChange={(value) => stepChange(index, { source: value as RitualStepSource })}
-              />
-            ) : (
-              <EnumChoice
-                disabled={pending}
-                label="Step type"
-                value={step.kind}
-                options={[
-                  "checkbox",
-                  "short_text",
-                  "time",
-                  "date",
-                  "number",
-                  "multiple_choice",
-                ].map((value) => ({
-                  label: value
-                    .split("_")
-                    .map((word) => word[0]?.toUpperCase() + word.slice(1))
-                    .join(" "),
-                  value,
-                }))}
-                onChange={(value) =>
-                  // A link only fits one answer kind, so changing the kind clears it.
-                  stepChange(index, { kind: value as RitualStep["kind"], trackerId: undefined })
-                }
-              />
-            )}
-            {ritualStepType(step) === "ask" && step.kind === "checkbox" && (
-              <EnumChoice
-                disabled={pending}
-                label={`Step ${index + 1} timer`}
-                value={String(step.timerMinutes ?? "")}
-                options={timerChoices(step.timerMinutes)}
-                onChange={(value) =>
-                  stepChange(index, { timerMinutes: value ? Number(value) : undefined })
-                }
-              />
-            )}
-            {ritualStepType(step) === "ask" && step.kind === "short_text" && (
-              <ToggleRow
-                label={`Step ${index + 1} picks from today’s tasks`}
-                value={step.suggest === "today.tasks"}
-                onChange={(on) => stepChange(index, { suggest: on ? "today.tasks" : undefined })}
-                disabled={pending}
-              />
-            )}
-            {ritualStepType(step) === "ask" &&
-              (step.kind === "checkbox" || step.kind === "number") && (
-                <>
-                  <EnumChoice
+      {phone ? (
+        <PhoneRitualEditor
+          kind={kind}
+          steps={draft.steps}
+          time={draft.time}
+          timeZone={state.user?.planningTimezone ?? "UTC"}
+          liveActivity={draft.liveActivity}
+          enabled={baseline.enabled ? undefined : draft.enabled}
+          disabled={pending}
+          saveDisabled={saveDisabled}
+          notice={recover && <Section>{recover}</Section>}
+          more={
+            <>
+              {name}
+              <Section>
+                {baseline.enabled && (
+                  <ToggleRow
+                    label="On"
+                    value={draft.enabled}
+                    onChange={(enabled) => change({ enabled })}
                     disabled={pending}
-                    label={`Step ${index + 1} logs to`}
-                    value={step.trackerId ?? ""}
-                    options={[
-                      { label: "Nothing", value: "" },
-                      ...trackerChoices(step, trackers.data?.trackers ?? []).map((tracker) => ({
-                        label: tracker.unit ? `${tracker.name} (${tracker.unit})` : tracker.name,
-                        value: tracker.id,
-                      })),
-                    ]}
-                    onChange={(value) => stepChange(index, { trackerId: value || undefined })}
                   />
-                  {step.trackerId && (
-                    <SectionNote>
-                      Each confirmed answer is logged once. Editing it corrects that entry.
-                    </SectionNote>
-                  )}
+                )}
+                {reminder}
+              </Section>
+            </>
+          }
+          onOpenStep={(step) => setOpenStep(step.id)}
+          onMoveStep={moveStep}
+          onAddStep={addStep}
+          onSave={() => void save()}
+          onChange={change}
+        />
+      ) : (
+        <Screen>
+          {name}
+          <Section>
+            <ToggleRow
+              label="On"
+              value={draft.enabled}
+              onChange={(enabled) => change({ enabled })}
+              disabled={pending}
+            />
+            <PlanningPicker
+              disabled={pending}
+              mode="time"
+              timeZone={state.user?.planningTimezone ?? "UTC"}
+              label="Time"
+              value={draft.time}
+              onChange={(time) => change({ time })}
+            />
+            {reminder}
+          </Section>
+          <Section title="Steps">
+            <ReorderList
+              items={draft.steps}
+              disabled={pending}
+              label={(step, index) =>
+                `Step ${index + 1}, ${step.label.trim() || "No name yet"}, ${stepSummary(step)}`
+              }
+              onOpen={(step) => setOpenStep(step.id)}
+              onMove={moveStep}
+            >
+              {(step) => (
+                <>
+                  <Text numberOfLines={1} style={{ color: t.ink, fontSize: 17 }}>
+                    {step.label.trim() || "No name yet"}
+                  </Text>
+                  <Text numberOfLines={1} style={{ color: t.secondary, fontSize: 13 }}>
+                    {stepSummary(step)}
+                  </Text>
                 </>
               )}
-            <ToggleRow
-              label={`Step ${index + 1} optional`}
-              value={step.optional ?? false}
-              onChange={(optional) => stepChange(index, { optional })}
-              disabled={pending}
+            </ReorderList>
+            <SettingsActionRow
+              icon="add"
+              label="Add step"
+              disabled={pending || draft.steps.length >= 20}
+              onPress={addStep}
             />
-            <DaySelection
-              disabled={pending}
-              label={`Step ${index + 1} days`}
-              value={step.days}
-              onChange={(days) => stepChange(index, { days })}
-            />
-            {step.kind === "multiple_choice" && (
-              <Field
-                disabled={pending}
-                label={`Step ${index + 1} options (one per line)`}
-                multiline
-                value={step.options?.join("\n") ?? ""}
-                onChange={(value) => stepChange(index, { options: value.split("\n") })}
-              />
-            )}
-            <Action disabled={pending || index === 0} onPress={() => moveStep(step.id, -1)}>
-              Move step {index + 1} up
-            </Action>
-            <Action
-              disabled={pending || index === draft.steps.length - 1}
-              onPress={() => moveStep(step.id, 1)}
-            >
-              Move step {index + 1} down
-            </Action>
-            <Action
-              destructive
-              disabled={pending}
-              onPress={() => change({ steps: draft.steps.filter((_, i) => i !== index) })}
-            >
-              Remove step
-            </Action>
+            {recover}
           </Section>
-        ))}
-        <Section>
-          <SettingsActionRow
-            icon="add"
-            label="Add step"
-            disabled={pending || draft.steps.length >= 20}
-            onPress={() =>
-              change({
-                steps: [...draft.steps, { id: randomUUID(), label: "", kind: "checkbox" }],
-              })
-            }
-          />
-          {conflict && (
-            <Action disabled={pending} onPress={() => void save()}>
-              Load latest revision and keep draft
-            </Action>
-          )}
-        </Section>
-        <View style={{ height: 90 }} />
-      </Screen>
-      <FormSave
-        disabled={pending || !dirty || conflict || !state.user?.planningTimezone}
-        onPress={() => void save()}
-      />
+          <View style={{ height: 90 }} />
+        </Screen>
+      )}
+      {opened && (
+        <StepSheet
+          key={opened.id}
+          step={opened}
+          index={openIndex}
+          count={draft.steps.length}
+          trackers={trackers.data?.trackers ?? []}
+          disabled={pending}
+          onChange={(patch) => stepChange(openIndex, patch)}
+          onMove={(by) => moveStep(openIndex, openIndex + by)}
+          onRemove={() => {
+            change({ steps: draft.steps.filter((step) => step.id !== opened.id) });
+            setOpenStep(null);
+          }}
+          onClose={() => setOpenStep(null)}
+        />
+      )}
+      <FormSaveSpace />
+      {!phone && <FormSave disabled={saveDisabled} onPress={() => void save()} />}
     </View>
   );
 }
@@ -780,10 +734,11 @@ function RitualHistory({ close }: { close: () => void }) {
             />
             <EnumChoice
               label="Order"
+              pair
               value={sort}
               options={[
-                { label: "Newest First", value: "newest" },
-                { label: "Oldest First", value: "oldest" },
+                { label: "Newest first", value: "newest" },
+                { label: "Oldest first", value: "oldest" },
               ]}
               onChange={(value) => setSort(value as "newest" | "oldest")}
             />

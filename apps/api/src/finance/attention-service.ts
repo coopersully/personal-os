@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import {
   auditEvents,
   type Database,
@@ -15,6 +14,7 @@ import {
 } from "@personal-os/domain";
 import { and, desc, eq } from "drizzle-orm";
 import { auditValues } from "../audit.js";
+import { sha256Json } from "../digest.js";
 import { AppError } from "../errors.js";
 import type { Principal } from "../types.js";
 import { readFinanceAttentionSnapshot } from "./attention-read.js";
@@ -141,19 +141,15 @@ export function createFinanceAttentionService({ db, now }: { db: Database; now: 
           const projectedAttention = await readFinanceAttentionSnapshot(db, owner.id, at, tx, {
             firstMonth: input.firstMonth,
           });
-          const fingerprint = `sha256:${createHash("sha256")
-            .update(
-              JSON.stringify({
-                userId: owner.id,
-                actorId: context.principal.actorId,
-                actorType: context.principal.actorType,
-                firstMonth: input.firstMonth,
-                expectedPolicyRevision: input.expectedPolicyRevision,
-                timezone: owner.timezone,
-                snapshot: attention.snapshot,
-              }),
-            )
-            .digest("hex")}`;
+          const fingerprint = `sha256:${sha256Json({
+            userId: owner.id,
+            actorId: context.principal.actorId,
+            actorType: context.principal.actorType,
+            firstMonth: input.firstMonth,
+            expectedPolicyRevision: input.expectedPolicyRevision,
+            timezone: owner.timezone,
+            snapshot: attention.snapshot,
+          })}`;
           const [row] = await tx
             .insert(financeBudgetStartPreviews)
             .values({

@@ -1,21 +1,25 @@
 import type { ManagedMailList } from "@personal-os/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { type ComponentRef, useEffect, useRef, useState } from "react";
-import { Modal, Pressable, ScrollView, Text, useWindowDimensions, View } from "react-native";
-import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
+import { Platform, Pressable, ScrollView, Text, useWindowDimensions, View } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 import { actionToast } from "../../components/action-toast";
-import { Action, Field, ToggleRow } from "../../components/forms/form-rows";
-import { GlassSurface } from "../../components/glass-surface";
-import { Icon, type IconName } from "../../components/icons";
+import { type Anchor, DropdownMenu, touchAnchor } from "../../components/dropdown";
+import { Field, ToggleRow } from "../../components/forms/form-rows";
+import { FormSave } from "../../components/forms/form-save";
+import { Icon } from "../../components/icons";
 import { KeyboardSheetBody } from "../../components/keyboard-scroll-view";
+import { Modal } from "../../components/modal";
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { SheetHeader } from "../../components/sheet-header";
 import { spacing, useTheme } from "../../theme";
+import { useRecordLook } from "../appearance/data";
+import { LookRow } from "../appearance/look-editor";
 import { useMail } from "./data";
 import { FILED_VIEW } from "./rules";
 
 type Editor = { mode: "create" | "edit" | "rename"; list?: ManagedMailList };
-type Menu = { list: ManagedMailList; x: number; y: number };
+type Held = { list: ManagedMailList; anchor: Anchor };
 
 function useSaveList() {
   const { api, owner } = useMail();
@@ -61,6 +65,7 @@ export function MailListEditor({
   const [agent, setAgent] = useState(list?.agentManaged ?? true);
   const [permanent, setPermanent] = useState(list?.retention === "permanent");
   const { api, save, busy } = useSaveList();
+  const look = useRecordLook("mail_list", list?.id);
   function submit() {
     const fields = {
       title: title.trim(),
@@ -81,7 +86,10 @@ export function MailListEditor({
                     ),
                   ),
             )
-          : api.createManagedMailList(fields),
+          : api.createManagedMailList(fields).then(async (created) => {
+              await look.saveFor(created.id);
+              return created;
+            }),
       saved,
     );
   }
@@ -100,7 +108,6 @@ export function MailListEditor({
             title={mode === "create" ? "New list" : mode === "rename" ? "Rename list" : "Edit list"}
             onClose={close}
             disabled={busy}
-            trailing={<Action label="Save" disabled={busy || !title.trim()} onPress={submit} />}
           />
           <KeyboardSheetBody
             testID="mail-list-fields"
@@ -117,6 +124,14 @@ export function MailListEditor({
             />
             {mode !== "rename" && (
               <>
+                <LookRow
+                  record={look}
+                  name={title}
+                  fallback="mail"
+                  shape="round"
+                  disabled={busy}
+                  colorless
+                />
                 <Field
                   label="Description"
                   compact={false}
@@ -131,7 +146,13 @@ export function MailListEditor({
                 <ToggleRow label="Allow agent management" value={agent} onChange={setAgent} />
               </>
             )}
+            <View style={{ height: 80 }} />
           </KeyboardSheetBody>
+          <FormSave
+            label={mode === "create" ? "Add list" : "Save changes"}
+            disabled={busy || !title.trim()}
+            onPress={submit}
+          />
         </SafeAreaView>
       </SettingsAccentProvider>
     </Modal>
@@ -151,19 +172,20 @@ export function MailListFilters({
   choose: (id: string) => void;
 }) {
   const t = useTheme();
-  const { width, height } = useWindowDimensions();
-  const insets = useSafeAreaInsets();
-  const [menu, setMenu] = useState<Menu | null>(null);
+  const { width } = useWindowDimensions();
+  // The list stays known while its menu leaves.
+  const [held, setHeld] = useState<Held | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
   const [editor, setEditor] = useState<Editor | null>(null);
   const { api, save, busy } = useSaveList();
   const strip = useRef<ComponentRef<typeof ScrollView>>(null);
   const positions = useRef(new Map<string, number>());
   useEffect(() => {
-    if (selected)
-      strip.current?.scrollTo({
-        x: Math.max(0, (positions.current.get(selected) ?? 0) - 12),
-        animated: true,
-      });
+    // With no list chosen, All is the chip to show, at the start.
+    strip.current?.scrollTo({
+      x: selected ? Math.max(0, (positions.current.get(selected) ?? 0) - 12) : 0,
+      animated: true,
+    });
   }, [selected]);
   function chip(list?: ManagedMailList | { id: string; title: string; builtIn: true }) {
     const id = list?.id ?? "";
@@ -186,7 +208,10 @@ export function MailListFilters({
         accessibilityHint={editable ? "Touch and hold for list options" : undefined}
         onLongPress={
           list && !("builtIn" in list)
-            ? (e) => setMenu({ list, x: e.nativeEvent.pageX, y: e.nativeEvent.pageY })
+            ? (e) => {
+                setHeld({ list, anchor: touchAnchor(e) });
+                setMenuOpen(true);
+              }
             : undefined
         }
         onPress={() => choose(id)}
@@ -202,6 +227,7 @@ export function MailListFilters({
         >
           <Text
             numberOfLines={1}
+            maxFontSizeMultiplier={1.6}
             style={{
               maxWidth: width * 0.65,
               fontSize: 14,
@@ -215,102 +241,97 @@ export function MailListFilters({
       </Pressable>
     );
   }
-  function option(label: string, icon: IconName, action: () => void) {
-    return (
-      <Pressable
-        accessibilityRole="button"
-        onPress={() => {
-          setMenu(null);
-          action();
-        }}
+  const add = (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel="New list"
+      onPress={() => setEditor({ mode: "create" })}
+      style={{ minWidth: 44, minHeight: 44, justifyContent: "center", alignItems: "center" }}
+    >
+      <View
         style={{
-          flexDirection: "row",
-          gap: 10,
+          backgroundColor: t.surface,
+          borderRadius: 18,
+          width: 40,
+          height: 32,
           alignItems: "center",
-          minHeight: 44,
-          paddingHorizontal: 12,
+          justifyContent: "center",
         }}
       >
-        <Icon name={icon} color={t.ink} size={17} />
-        <Text numberOfLines={1} style={{ color: t.ink, flexShrink: 1 }}>
-          {label}
-        </Text>
-      </Pressable>
-    );
-  }
+        <Icon name="add" size={16} color={t.secondary} />
+      </View>
+    </Pressable>
+  );
   return (
     <>
-      <ScrollView
-        ref={strip}
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        keyboardShouldPersistTaps="handled"
-        contentContainerStyle={{ gap: 8, alignItems: "center" }}
+      <View
+        // On the phone the strip runs to both screen edges, so a chip leaves at the edge.
+        style={{
+          flexDirection: "row",
+          alignItems: "center",
+          ...(Platform.OS !== "web" && { marginHorizontal: -spacing.page }),
+        }}
       >
-        {chip()}
-        {filed && chip({ id: FILED_VIEW, title: "Filed", builtIn: true })}
-        {lists.map((list) => chip(list))}
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="New list"
-          onPress={() => setEditor({ mode: "create" })}
-          style={{ minWidth: 44, minHeight: 44, justifyContent: "center", alignItems: "center" }}
+        <ScrollView
+          ref={strip}
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+          style={{ flex: 1 }}
+          contentContainerStyle={{
+            gap: 8,
+            alignItems: "center",
+            ...(Platform.OS !== "web" && { paddingHorizontal: spacing.page }),
+          }}
         >
-          <View
-            style={{
-              backgroundColor: t.surface,
-              borderRadius: 18,
-              width: 40,
-              height: 32,
-              alignItems: "center",
-              justifyContent: "center",
-            }}
-          >
-            <Icon name="add" size={16} color={t.secondary} />
-          </View>
-        </Pressable>
-      </ScrollView>
-      {menu && (
-        <Modal transparent visible animationType="fade" onRequestClose={() => setMenu(null)}>
-          <View style={{ flex: 1 }} accessibilityViewIsModal>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Close list menu"
-              onPress={() => setMenu(null)}
-              style={{ position: "absolute", inset: 0 }}
-            />
-            <GlassSurface
-              style={{
-                position: "absolute",
-                top: Math.max(insets.top + 8, Math.min(height - insets.bottom - 184, menu.y + 12)),
-                left: Math.max(insets.left + 12, Math.min(menu.x - 70, width - insets.right - 218)),
-                width: 206,
-                borderRadius: 20,
-                paddingVertical: 6,
-                overflow: "hidden",
-              }}
-            >
-              {option("Rename", "edit", () => setEditor({ mode: "rename", list: menu.list }))}
-              {option("Edit details", "settings", () =>
-                setEditor({ mode: "edit", list: menu.list }),
-              )}
-              {option(
-                menu.list.agentManaged === false ? "Allow agent edits" : "Pause agent edits",
-                "agent",
-                () => {
-                  if (!busy)
+          {chip()}
+          {filed && chip({ id: FILED_VIEW, title: "Filed", builtIn: true })}
+          {lists.map((list) => chip(list))}
+          {Platform.OS === "web" && add}
+        </ScrollView>
+        {/* Beside the strip, not at its end, where many lists would push it out of sight. */}
+        {Platform.OS !== "web" && <View style={{ paddingRight: spacing.page }}>{add}</View>}
+      </View>
+      {held && (
+        <DropdownMenu
+          anchor={menuOpen ? held.anchor : null}
+          label={`Options for ${held.list.title}`}
+          onClose={() => setMenuOpen(false)}
+          groups={[
+            {
+              id: "list",
+              items: [
+                {
+                  id: "rename",
+                  label: "Rename",
+                  icon: "edit",
+                  onPress: () => setEditor({ mode: "rename", list: held.list }),
+                },
+                {
+                  id: "edit",
+                  label: "Edit details",
+                  icon: "settings",
+                  onPress: () => setEditor({ mode: "edit", list: held.list }),
+                },
+                {
+                  id: "agent",
+                  label:
+                    held.list.agentManaged === false ? "Allow agent edits" : "Pause agent edits",
+                  icon: "agent",
+                  disabled: busy,
+                  onPress: () =>
                     void save(
                       () =>
-                        api.updateManagedMailList(menu.list.id, {
-                          agentManaged: menu.list.agentManaged === false,
+                        api.updateManagedMailList(held.list.id, {
+                          agentManaged: held.list.agentManaged === false,
                         }),
                       () => {},
-                    );
+                    ),
                 },
-              )}
-            </GlassSurface>
-          </View>
-        </Modal>
+              ],
+            },
+          ]}
+        />
       )}
       {editor && (
         <MailListEditor

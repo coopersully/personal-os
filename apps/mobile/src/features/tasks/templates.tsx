@@ -1,15 +1,17 @@
 import type { TaskTemplate } from "@personal-os/domain";
 import { randomUUID } from "expo-crypto";
-import { router, Stack } from "expo-router";
+import { Stack } from "expo-router";
 import { useState } from "react";
 import { Text, View } from "react-native";
 import { AppToaster } from "../../components/app-toaster";
-import { editorActionsOptions, editorDismissOptions } from "../../components/editor-header";
+import { editorDismissOptions, editorOppositeActionsOptions } from "../../components/editor-header";
+import { DetailsBody } from "../../components/forms/details-body";
+import { leaveTo } from "../../navigation/leave-to";
 import { spacing, touchTarget, useTheme } from "../../theme";
 import { useAuth } from "../auth/context";
 import { useTaskApi, useTaskResources } from "./data";
 import { DateField } from "./date-field";
-import { FormSave } from "./form-save";
+import { FormSave, FormSaveSpace } from "./form-save";
 import { SearchableChoice } from "./searchable-choice";
 import { useTemplateActions, useTemplates } from "./template-data";
 import { templateItemDue, templateTaskCount, undoneMessage } from "./template-logic";
@@ -19,8 +21,9 @@ import { Action, FormBody, NavigationRow, Section, State, TitleField } from "./u
 export function TaskTemplatesScreen() {
   const t = useTheme();
   const query = useTemplates();
-  const [chosen, setChosen] = useState<string | null>(null);
-  const template = query.data?.find((item) => item.id === chosen);
+  const [chosen, setChosen] = useState<TaskTemplate | null>(null);
+  // A reread that no longer lists the template must not discard the project being set up.
+  const template = query.data?.find((item) => item.id === chosen?.id) ?? chosen;
   if (template)
     return <UseTemplate key={template.id} template={template} onBack={() => setChosen(null)} />;
   return (
@@ -28,11 +31,11 @@ export function TaskTemplatesScreen() {
       <Stack.Screen
         options={{
           title: "Templates",
-          ...editorActionsOptions("Template actions", [], t),
-          ...editorDismissOptions({ label: "Close", onPress: () => router.back() }),
+          ...editorOppositeActionsOptions("Template actions", [], t),
+          ...editorDismissOptions({ label: "Close", onPress: () => leaveTo("/tasks") }),
         }}
       />
-      <FormBody>
+      <DetailsBody refreshScope={["tasks"]}>
         {query.data?.length ? (
           <Section>
             {query.data.map((item) => (
@@ -40,7 +43,7 @@ export function TaskTemplatesScreen() {
                 key={item.id}
                 label={`${item.name} · ${templateTaskCount(item)}`}
                 icon="target"
-                onPress={() => setChosen(item.id)}
+                onPress={() => setChosen(item)}
               />
             ))}
           </Section>
@@ -51,7 +54,7 @@ export function TaskTemplatesScreen() {
             empty="Open a project’s details and choose Save as template to reuse it."
           />
         )}
-      </FormBody>
+      </DetailsBody>
       <AppToaster editor />
     </View>
   );
@@ -78,7 +81,7 @@ function UseTemplate({ template, onBack }: { template: TaskTemplate; onBack: () 
     void action.run(
       "Creating…",
       () => api.copyTaskTemplate(template.id, { id: copyId, listId, name: typed, date }),
-      () => router.back(),
+      () => leaveTo("/tasks"),
       undefined,
       (copy) => ({ message: `${copy.name} created` }),
       (copy) => api.undoTaskTemplateCopy(copy.id),
@@ -94,7 +97,7 @@ function UseTemplate({ template, onBack }: { template: TaskTemplate; onBack: () 
             disabled: action.pending,
             onPress: onBack,
           }),
-          ...editorActionsOptions(
+          ...editorOppositeActionsOptions(
             "Template actions",
             [
               {
@@ -186,6 +189,7 @@ function UseTemplate({ template, onBack }: { template: TaskTemplate; onBack: () 
           ))}
         </Section>
       </FormBody>
+      <FormSaveSpace always />
       <FormSave
         label="Create project"
         disabled={action.pending || !typed || !listId}

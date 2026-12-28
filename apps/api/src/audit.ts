@@ -1,5 +1,5 @@
 import { auditEvents, type Database } from "@personal-os/database";
-import { type ActorType, idSchema } from "@personal-os/domain";
+import { type ActorType, idSchema, routineActivityPattern } from "@personal-os/domain";
 import { and, desc, eq, getTableColumns, sql } from "drizzle-orm";
 import { decodeExactCursor, encodeExactCursor, exactCreatedAtKey } from "./pagination.js";
 import {
@@ -98,7 +98,15 @@ export function createAuditService(
     async list(principal: Principal, limit: number) {
       return (await this.listPage(principal, { limit })).events;
     },
-    async listPage(principal: Principal, query: { cursor?: string | undefined; limit: number }) {
+    async listPage(
+      principal: Principal,
+      query: {
+        actor?: "agent" | "user" | undefined;
+        changes?: "true" | undefined;
+        cursor?: string | undefined;
+        limit: number;
+      },
+    ) {
       const previous = query.cursor ? await resume(principal, query.cursor) : null;
       const cutoff = previous?.cutoff ?? (await activityWindow(db, 0, activityCutoff)).until;
       return readActivity(
@@ -111,7 +119,17 @@ export function createAuditService(
           access: activityAccess,
           resume: query.cursor ? previous : undefined,
         },
-        async (tx, predicate, attemptId) => {
+        async (tx, eligible, attemptId) => {
+          // `eligible` stays one operand, whatever it is made of.
+          const predicate = sql.join(
+            [
+              sql`(${eligible})`,
+              ...(query.changes ? [sql`${auditEvents.action} !~ ${routineActivityPattern}`] : []),
+              ...(query.actor === "user" ? [sql`${auditEvents.actorType} = 'user'`] : []),
+              ...(query.actor === "agent" ? [sql`${auditEvents.actorType} <> 'user'`] : []),
+            ],
+            sql` AND `,
+          );
           // A writer can commit an earlier timestamp after page one. Compare the
           // entire eligible population in the SAME statement as the selected page.
           // Only a fixed-size digest survives. Late commits invalidate the cursor.

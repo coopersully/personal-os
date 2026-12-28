@@ -8,7 +8,7 @@ import {
   users,
   workspaceDecisionDeferrals,
 } from "@personal-os/database";
-import { deferWorkspaceDecisionSchema, localDateAt, localDateToIso } from "@personal-os/domain";
+import { dateIn, deferWorkspaceDecisionSchema } from "@personal-os/domain";
 import { and, eq, isNull } from "drizzle-orm";
 import type { Hono } from "hono";
 import { AppError } from "../errors.js";
@@ -93,7 +93,7 @@ export function registerDecisionDeferrals(app: Hono<AppEnv>, db: Database, now: 
       columns: { planningTimezone: true },
     });
     if (!owner) throw new AppError("not_found", "Account unavailable.");
-    return localDateToIso(localDateAt(now(), owner.planningTimezone));
+    return dateIn(owner.planningTimezone, now());
   }
   app.get("/v1/decisions/deferred", requireHuman, async (c) => {
     const userId = c.get("principal").userId;

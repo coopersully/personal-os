@@ -82,7 +82,7 @@ export function setupGoalProgress(
   const progress = goal.progress;
   if (!progress) return { state: "unknown", reason: "missing_evidence" };
   if (progress.state === "unknown") return progress;
-  if (progress.version !== goal.version) return { state: "unknown", reason: "source_changed" };
+  if (progress.version > goal.version) return { state: "unknown", reason: "source_changed" };
   if (progress.currencyCode !== "USD") return { state: "unknown", reason: "currency_mismatch" };
   if (progress.asOf > asOf) return { state: "unknown", reason: "future_as_of" };
   return progress;

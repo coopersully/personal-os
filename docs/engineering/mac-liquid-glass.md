@@ -2,10 +2,13 @@
 
 The [Mac follow-up checklist](../issues/pr-562-mac-liquid-glass.md) tracks this
 work in Markdown by explicit request. The target
-is the Tauri main window on macOS 26 and later. It was built against the Vite renderer; local and
-CI builds now load the Expo web export with the Expo-native shell (see "Expo renderer" below), and
-signed releases stay on Vite until the desktop cutover. The audit uses the local full
+is the Tauri main window on macOS 26 and later. It was built against the Vite renderer; every
+Mac build now loads the Expo web export with the Expo-native shell (see "Expo renderer" below).
+The audit uses the local full
 demo account in the packaged app. No personal mailbox or hosted account is needed.
+
+The web pages' own glass styling (`glass.css` and the floating filter bubbles) was removed on
+December 26, 2026: no page used it once the Expo shell drew the window. Notes on it below are history.
 
 ## Current Mac controls
 
@@ -171,10 +174,10 @@ All data is synthetic. Screenshots stay local.
 ## Expo renderer (NOH-300)
 
 `tauri.conf.json` packages the Expo web export (`apps/mobile/dist-desktop`) built by
-`apps/desktop/scripts/expo-renderer.mjs` with `EXPO_PUBLIC_PERSONAL_OS_EXPO_SHELL=1` and
-`PERSONAL_OS_EXPO_DESKTOP=1`. `tauri dev` starts Expo's development server on port 5173, the
-debug origin `GlassOrigin` already accepts. `src-tauri/tauri.vite.conf.json` restores the Vite
-renderer; `release.yml` (through `PERSONAL_OS_TAURI_CONFIG`) and `release-windows.yml` use it.
+`apps/desktop/scripts/expo-renderer.mjs` with `PERSONAL_OS_EXPO_DESKTOP=1`;
+the Expo-native shell is the default. `tauri dev` starts Expo's development server on port 5173, the
+debug origin `GlassOrigin` already accepts. Signed releases (`release.yml`) use the same
+renderer.
 
 The bridge contract is unchanged. The shell frame (`apps/mobile/src/features/shell/shell-frame.tsx`
 with `mac-window.ts`) posts `{ controls }` to `nohmiGlass` (rail, sidebar, chat, Find, Compose and
@@ -198,9 +201,10 @@ The Expo shell also covers what the Vite renderer did for the Mac app:
 - **Quick actions and deep links.** `nohmi://open`, tray, widget and notification actions arrive
   through `desktop_take_action`; the shell frame runs them on Expo routes and the web host on its
   pages.
-- **External pages.** Policy links, Google authorization and the Apple password page open through
-  the opener plugin (`plugin:opener|open_url`); the capability allows the public site and
-  `account.apple.com/account/manage` besides Google and GitHub releases.
+- **External pages.** Every outside link (mail, chat, events, call links, directions, provider
+  sign-in, policy pages) opens in the system browser through the opener plugin
+  (`plugin:opener|open_url`), because the webview cannot open windows. `openLinksInSystemBrowser`
+  points `Linking.openURL` there; the capability allows web and email addresses.
 - **No service worker.** The desktop export contains no worker, registration script or install
   manifest, and no inline script (the release CSP allows only `script-src 'self'`);
   `node apps/desktop/scripts/expo-renderer.mjs check` fails otherwise, and `smoke` starts the

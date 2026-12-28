@@ -8,8 +8,11 @@ Last reviewed: October 29, 2026.
 John Cooper Sullivan operates nohmi. The user-confirmed support and privacy contact is
 `coopersully02@gmail.com`. Public documents are generated as complete HTML in `apps/web/public`:
 
-The browser root `/` checks the session and presents the product landing page to visitors.
-Authenticated visitors to `/`, `/login`, `/signup`, or `/forgot-password` redirect to `/today`.
+`nohmi.xyz` is the site: the landing page at `/` and the public documents. The app lives at
+`app.nohmi.xyz`, where `/` opens Today or sign-in. `deploy/nginx.conf` decides by host name and sends
+each address to the side that owns it, so older app links on `nohmi.xyz` still open the app. Any other
+host, such as a local run or the browser tests, serves both, with the landing at `/welcome/`.
+On the app, authenticated visitors to `/`, `/login`, `/signup`, or `/forgot-password` redirect to `/today`.
 Normal login opens `/today`, while a newly authenticated protected-link flow returns to its
 validated local destination. Public document pages remain accessible with or without a session.
 Email verification/reset links remain compatible; empty token parameters are ignored. Password reset clears cached account and
@@ -32,20 +35,19 @@ entry remains the application. Public page headers link home and to `/login`.
 
 Use the **actual deployed APP_BASE_URL** plus these paths for submission; do not substitute an API
 origin, localhost, or an unverified product domain. The documentation has no JavaScript or account
-requirement. Edit reviewed content in `apps/web/content/public`; `public:generate` renders nine documents, the published research essays and six redirects for the former nested guides
-through the shared public shell, editorial guide navigation and plain legal layout before dev/build. Vite publishes compiled stylesheet links
-for these documents; nginx serves directory indexes before the app
+requirement. Edit reviewed content in `apps/web/content/public`; the web export's public site step renders nine documents, the published research essays and six redirects for the former nested guides
+through the shared public shell, editorial guide navigation and plain legal layout, linked to the export's compiled stylesheets; nginx serves directory indexes before the app
 fallback. Extensionless public URLs redirect to a relative trailing-slash path, preserving the
 visitor's HTTPS origin behind the gateway rather than exposing the container's HTTP port.
 `deploy/mac-mini/public-nginx.test.mjs` exercises the document redirects and directory indexes using
 the production nginx image and configuration. The PWA navigation fallback excludes these paths. Full document links intentionally use
 anchors, not client-side routing. The sign-in footer and SMS enrollment link to the same documents.
 
-The root product page is also rendered from `ProductLanding` during `public:generate`. Vite
-embeds that shared markup in the root HTML before loading the client app, so the product page and
-its policy links remain readable without JavaScript. The generated fragment is ignored; edit the
-React component rather than maintaining a second copy of the landing text. Browser acceptance
-covers the root, the nine documents, the docs hub, the guide chapters and the six former guide addresses
+The landing is rendered from `LandingPage` in the same step into `welcome/index.html`, so it and
+its policy links stay readable without JavaScript. `landing-entry.tsx` is its own small browser
+bundle: it hydrates that markup and loads none of the signed-in app. Edit the React component
+rather than a second copy of the landing text. Browser acceptance
+covers the landing, the nine documents, the docs hub, the guide chapters and the six former guide addresses
 with JavaScript disabled on desktop and mobile. The nginx route test separately covers the document paths, a guide and an essay path included.
 
 The docs hub (`/docs/`, December 10, 2026) gathers the guide, the manifesto, the design research
@@ -72,21 +74,15 @@ The guide is one continuous page. `content/public/docs/guide.html` marks each ch
 `<!-- chapter:<id>:<Label> -->`; the generator turns chapters into numbered sections with stable
 anchors and a contents list. Search and the contents highlight come from `content/public/guide.js`,
 which the generator inlines into `/docs/guide/` only; without JavaScript the search field stays hidden and
-the page reads the same. At Cooper's direction (2026-12-05) the guide describes the finished
-product, not only what is deployed, and says so in its alpha note. That exception covers the guide
-alone and only its description of product capability: the landing page, about page, manifesto and
-legal pages keep the rule below, and the guide still may not make the promises that rule forbids.
+the page reads the same. The guide describes the app as it
+ships (rewritten December 25, 2026) and must stay consistent with the short pages people and agents read
+inside nohmi, `packages/domain/src/guide.ts`: change both when behavior changes. Its alpha note says that
+some parts reach the website before the iPhone and Mac apps.
 
 Every generated document carries a canonical URL, Open Graph and Twitter card tags and JSON-LD,
 using the production origin. `public/robots.txt` is maintained by hand; `sitemap.xml` is generated
-from the rendered pages into `apps/web/public` and into the export. Landing images declare their intrinsic size and load lazily below
-the first screen. `main.tsx` is a small entry: at the site root it checks `/v1/me` and, when the API
-confirms there is no session (a 401), mounts `landing-entry.tsx` alone, so the signed-in application
-bundle (`app-entry.tsx`) is not imported or run before the landing page appears. Every other route, a
-signed-in visit to the root, and a session check that fails or times out load the application as
-before. Only the application registers the service worker, whose precache holds every application
-chunk, so a landing visitor downloads none of it; `pnpm test:landing-pwa` checks this on a production
-build (`apps/web/dist`). A browser that already installed the worker keeps it until it is updated.
+from the rendered pages into the export. Landing images declare their intrinsic size and load lazily below
+the first screen. A browser that already installed the worker keeps it until it is updated.
 
 The external category is **“a personal harness.”** The landing page, about page, guide, and
 authentication brand panel explain context, tools, and controls in plain language.
@@ -119,11 +115,11 @@ Main through 0228 keeps its existing receipts. The four waitlist SQL files follo
 
 - `packages/connectors/src/twilio.ts` is the only Twilio SDK boundary: Verify SMS challenge/check,
   Programmable Messaging submission, message timestamp lookup, and signed webhook validation.
-- `apps/api/src/texting-service.ts` owns enrollment, consent history, guarded agent sends, inbound
+- `apps/api/src/texting/service.ts` owns enrollment, consent history, guarded agent sends, inbound
   messages, delivery updates, disconnect, provider STOP/START, and provider error 21610 handling.
 - `apps/api/src/routes/texting.ts` exposes authenticated account flows and signed, payload-bounded
   inbound/status webhooks. Workspace services and MCP tools use this boundary, not Twilio directly.
-- `apps/web/src/features/texting/page.tsx` has the unchecked, optional enrollment checkbox in Agent
+- `apps/mobile/src/features/settings/texting.tsx` has the unchecked, optional enrollment checkbox in Agent
   Texting and profile number enrollment. It sends a Verify code only after consent, then activates
   the connection after verification. `packages/domain/src/texting.ts` versions the consent text;
   October 7 disclosures use `2026-10-07-v2`. Enrollment submits that explicit version;

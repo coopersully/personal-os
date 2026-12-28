@@ -1,7 +1,31 @@
 import { describe, expect, it } from "vitest";
-import { decodeMailPreview, mailParagraphs } from "./message-content";
+import { decodeMailPreview, mailParagraphs, readableMail } from "./message-content";
 
 describe("mail display content", () => {
+  it("tells an email with nothing to read from one that is only a picture", () => {
+    expect(readableMail("", '<div dir="ltr"><br></div>')).toBe("blank");
+    expect(readableMail(" \n")).toBe("blank");
+    expect(
+      readableMail("", '<p>&nbsp;</p><img src="https://t.example/o" width="1" height="1">'),
+    ).toBe("blank");
+    expect(readableMail("", '<img src="cid:photo">')).toBe("html");
+    expect(readableMail("", '<div style="background:url(https://a.example/p.png)"></div>')).toBe(
+      "html",
+    );
+    expect(
+      readableMail(
+        "",
+        '<style>.p{height:9px;background-image:url(https://a.example/p.png)}</style><div class="p"></div>',
+      ),
+    ).toBe("html");
+    expect(readableMail("See attached")).toBe("text");
+    expect(readableMail('<img src="cid:photo">')).toBe("text");
+  });
+
+  it("falls back to the plain text when the HTML is empty", () => {
+    expect(readableMail("Please confirm by Friday", "<div><br></div>")).toBe("text");
+  });
+
   it("reads Gmail preview entities without interpreting escaped markup as active content", () => {
     expect(decodeMailPreview("You&#39;ve got&nbsp;a &ldquo;receipt&rdquo; &#x1f4e8;")).toBe(
       "You've got a “receipt” 📨",

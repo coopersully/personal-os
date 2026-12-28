@@ -5,6 +5,7 @@ import type { Task } from "@personal-os/domain";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { formatFocusClock } from "./clock";
+import { getItemAsync, setItemAsync } from "./focus-storage";
 import {
   FOCUS_INTERVAL_PLAN,
   focusStorageKey,
@@ -257,4 +258,64 @@ it("keeps another task's session and another account's session out of this task"
   expect(h.toast.error).toHaveBeenCalledWith("Focus not started", {
     description: "This task can't be focused on right now.",
   });
+});
+
+it("starts clean when what was saved can't be read", async () => {
+  for (const damaged of ["not json", "null", '{"taskId":4}']) {
+    h.store.set(key, damaged);
+    const view = setup();
+    await waitFor(() => expect(view.result.current.loading).toBe(false));
+    expect(view.result.current.timer).toBeNull();
+    expect(view.result.current.otherTaskInFocus).toBe(false);
+    view.unmount();
+  }
+  vi.mocked(getItemAsync).mockRejectedValueOnce(new Error("locked"));
+  const locked = setup();
+  await waitFor(() => expect(locked.result.current.loading).toBe(false));
+  expect(locked.result.current.timer).toBeNull();
+});
+
+it("says so when a session can't be saved on this device", async () => {
+  vi.mocked(setItemAsync).mockRejectedValueOnce(new Error("full"));
+  const view = setup();
+  await waitFor(() => expect(view.result.current.loading).toBe(false));
+  // Nothing runs yet, so a stray command does nothing.
+  act(() => view.result.current.command("pause"));
+  act(() => view.result.current.start({ workMinutes: 30 }));
+  await waitFor(() =>
+    expect(h.toast.error).toHaveBeenCalledWith("Focus not saved", {
+      description: "This session may not survive a restart.",
+    }),
+  );
+  expect(view.result.current.timer?.status).toBe("running");
+});
+
+it("drops an estimate that arrives after the account changed, and reports one that failed", async () => {
+  let current: typeof scope | null = scope;
+  const view = setup(task(), () => current);
+  await waitFor(() => expect(view.result.current.loading).toBe(false));
+  const finish = () => {
+    act(() => view.result.current.start({ workMinutes: 30 }));
+    h.now += 12 * minute;
+    act(() => view.result.current.command("end"));
+    return h.toast.success.mock.calls.at(-1)?.[1]?.action as Action;
+  };
+  const late = finish();
+  let resolve = (_: unknown) => {};
+  view.updateEstimate.mockReturnValueOnce(new Promise((done) => (resolve = done)) as never);
+  late.onClick();
+  current = null;
+  await act(async () => resolve(task({ estimateMinutes: 12 })));
+  expect(view.onTaskUpdated).not.toHaveBeenCalled();
+  current = scope;
+  view.updateEstimate.mockRejectedValueOnce(new Error("offline"));
+  finish().onClick();
+  await waitFor(() =>
+    expect(h.toast.error).toHaveBeenCalledWith(
+      "Update estimate",
+      expect.objectContaining({
+        description: "Couldn't save the estimate. Try again from the task.",
+      }),
+    ),
+  );
 });

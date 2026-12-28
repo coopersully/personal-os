@@ -1,40 +1,31 @@
-import * as SecureStore from "expo-secure-store";
 import { useEffect, useState } from "react";
-import { actionToast } from "../../components/action-toast";
+import { View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { HeaderCircle, headerTone } from "../../components/header-circle";
+import { useTheme } from "../../theme";
 import { SignIn } from "./sign-in";
-import { WorkspaceTourScreen } from "./workspace-tour-screen";
+import { noteSignIn } from "./tour-memory";
+import { Welcome } from "./welcome";
 
-const seenKey = "personal-os.mobile.workspace-tour.v1";
+/** Welcome, then sign-in. The tour follows, once permissions and first setup are done. */
 export default function SignInEntry() {
-  const [show, setShow] = useState<boolean | null>(null);
-  useEffect(() => {
-    let current = true;
-    SecureStore.getItemAsync(seenKey).then(
-      (value) => {
-        if (current) setShow(value !== "seen");
-      },
-      () => {
-        if (current) setShow(false);
-      },
-    );
-    return () => {
-      current = false;
-    };
-  }, []);
-  if (show === null) return null;
-  if (!show) return <SignIn />;
+  const t = useTheme();
+  const insets = useSafeAreaInsets();
+  const [signingIn, setSigningIn] = useState(false);
+  useEffect(noteSignIn, []);
+  if (!signingIn) return <Welcome onSignIn={() => setSigningIn(true)} />;
   return (
-    <WorkspaceTourScreen
-      finishLabel="Sign in"
-      onFinish={() => {
-        setShow(false);
-        // Access to sign-in does not depend on remembering the introduction.
-        void SecureStore.setItemAsync(seenKey, "seen").catch(() =>
-          actionToast("Save tour").error(
-            "The introduction may appear again the next time you open nohmi.",
-          ),
-        );
-      }}
-    />
+    <View style={{ flex: 1 }}>
+      <SignIn />
+      <View style={{ position: "absolute", left: 18, top: insets.top + 6 }}>
+        <HeaderCircle
+          icon="chevron"
+          label="Back"
+          back
+          tone={headerTone(t, null)}
+          onPress={() => setSigningIn(false)}
+        />
+      </View>
+    </View>
   );
 }

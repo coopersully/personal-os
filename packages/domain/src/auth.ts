@@ -104,6 +104,25 @@ const workspaceGrantsSchema = z
   .max(accountSetupWorkspaceSchema.options.length)
   .refine((items) => new Set(items).size === items.length, "Workspace grants must be unique.");
 
+/** Whether these grants open every workspace, and with them Today, Memory and the other shared pages. */
+export function hasFullAccess(workspaces: readonly AccountSetupWorkspace[] | undefined): boolean {
+  // Servers from before per-person access omit the grants; those accounts have every workspace.
+  return (
+    workspaces === undefined ||
+    accountSetupWorkspaceSchema.options.every((workspace) => workspaces.includes(workspace))
+  );
+}
+
+/** The scopes an account limited to these workspaces may hold or grant to an agent. */
+export function workspaceScopes<Scope extends string>(
+  scopes: Iterable<Scope>,
+  workspaces: readonly AccountSetupWorkspace[],
+): Scope[] {
+  return [...scopes].filter(
+    (scope) => hasFullAccess(workspaces) || workspaces.some((item) => scope.startsWith(`${item}:`)),
+  );
+}
+
 export const accountEntitlementsSchema = z.object({
   userId: idSchema,
   revision: z.int().positive(),
@@ -141,21 +160,41 @@ export const requestPasswordResetInputSchema = z.object({
 });
 export type RequestPasswordResetInput = z.infer<typeof requestPasswordResetInputSchema>;
 
+/** What a person types to delete their account. Capitals and stray spaces are not a mistake. */
+export const DELETE_ACCOUNT_CONFIRMATION = "delete my account";
+export const deleteAccountInputSchema = z.object({
+  confirmation: z
+    .string()
+    .max(100)
+    .refine((value) => value.trim().toLowerCase() === DELETE_ACCOUNT_CONFIRMATION, {
+      message: `Type “${DELETE_ACCOUNT_CONFIRMATION}” to confirm.`,
+    }),
+  password: loginInputSchema.shape.password,
+});
+export type DeleteAccountInput = z.infer<typeof deleteAccountInputSchema>;
+
 export const resetPasswordInputSchema = z.object({
+  /** Also ends every agent's access and personal token. */
+  disconnectAgents: z.boolean().default(false),
   password: passwordSchema,
   token: z.string().min(1).max(256),
 });
-export type ResetPasswordInput = z.infer<typeof resetPasswordInputSchema>;
+export type ResetPasswordInput = z.input<typeof resetPasswordInputSchema>;
 
 export const confirmEmailVerificationInputSchema = z.object({
   token: z.string().min(1).max(256),
 });
 export type ConfirmEmailVerificationInput = z.infer<typeof confirmEmailVerificationInputSchema>;
 
+const invitationExpiryRule = "Choose from 1 to 90 days before the invitation expires.";
 export const createInvitationInputSchema = z.strictObject({
   workspaces: workspaceGrantsSchema.optional(),
   email: emailAddressSchema.optional(),
-  expiresInDays: z.int().min(1).max(90).default(14),
+  expiresInDays: z
+    .int(invitationExpiryRule)
+    .min(1, invitationExpiryRule)
+    .max(90, invitationExpiryRule)
+    .default(14),
 });
 export type CreateInvitationInput = z.infer<typeof createInvitationInputSchema>;
 
@@ -165,6 +204,8 @@ export const invitationSchema = z.object({
   expiresAt: isoDateTimeSchema,
   id: idSchema,
   redeemedAt: isoDateTimeSchema.nullable(),
+  /** What the invited account can open. Older servers omit it. */
+  workspaces: workspaceGrantsSchema.optional(),
 });
 export type Invitation = z.infer<typeof invitationSchema>;
 
@@ -174,6 +215,8 @@ export const userSchema = z
     canManageInvitations: z.boolean().optional(),
     // Cache invalidation only. Older servers omit the revision.
     entitlementRevision: accountEntitlementsSchema.shape.revision.optional(),
+    /** The workspaces this account can open, set by its invitation. The API enforces them. */
+    workspaces: workspaceGrantsSchema.optional(),
     id: idSchema,
     displayName: z.string(),
     email: z.email(),
@@ -204,8 +247,19 @@ export const updateUserInputSchema = z
       .string()
       .regex(/^#[0-9a-fA-F]{6}$/)
       .optional(),
-    displayName: z.string().trim().min(1).max(80).optional(),
+    displayName: z
+      .string()
+      .trim()
+      .min(1, "Enter your name.")
+      .max(80, "Use 80 characters or fewer for your name.")
+      .optional(),
     email: emailAddressSchema.optional(),
+    /** Needed when `email` differs from the account's. */
+    currentPassword: z
+      .string()
+      .min(1, "Enter your password to change your email.")
+      .max(PASSWORD_MAX_LENGTH)
+      .optional(),
     theme: themeSchema.optional(),
     planningTimezone: timeZoneSchema.optional(),
     homeLocation: homeLocationSchema.nullable().optional(),
@@ -241,6 +295,8 @@ export const accessScopeSchema = z.enum([
   "mail:execute",
   "goals:read",
   "goals:write",
+  "notes:read",
+  "notes:write",
   "tracking:read",
   "tracking:write",
   "today:read",
@@ -254,6 +310,8 @@ export const accessScopeSchema = z.enum([
   "finances:execute",
   "finances:maintain",
   "bookmarks:read",
+  "storage:read",
+  "storage:write",
   "texting:read",
   "texting:write",
   "texting:execute",

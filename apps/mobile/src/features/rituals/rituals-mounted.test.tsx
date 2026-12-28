@@ -36,6 +36,12 @@ const h = vi.hoisted(() => ({
   error: vi.fn(),
   buttons: [] as { text: string; onPress?: () => void }[],
 }));
+vi.mock("./phone-editor", () => ({ PhoneRitualEditor: () => null }));
+vi.mock("../appearance/data", () => ({
+  useLooks: () => () => ({ icon: null, color: null, description: null }),
+  useRecordLook: () => ({ look: {}, drafted: false, saveFor: async () => {} }),
+}));
+vi.mock("../appearance/look-editor", () => ({ LookRow: () => null }));
 vi.mock("../auth/context", () => ({
   useOptionalAuth: () => null,
   useAuth: () => ({
@@ -68,6 +74,7 @@ vi.mock("expo-file-system", () => ({
     delete = h.deleteFile;
   },
 }));
+vi.mock("../../components/forms/reorder-list", () => ({ ReorderList: () => null }));
 vi.mock("react-native", async () => ({
   ...(await import("../../../test/native")),
   Switch: () => null,
@@ -142,7 +149,10 @@ vi.mock("../../components/record-row", () => ({
     );
   },
 }));
-vi.mock("../../components/forms/form-save", () => ({ FormSave: () => null }));
+vi.mock("../../components/forms/form-save", () => ({
+  FormSave: () => null,
+  FormSaveSpace: () => null,
+}));
 vi.mock("../../components/forms/enum-choice", () => ({
   EnumChoice: ({
     options,
@@ -227,6 +237,15 @@ it("retries failed ritual reads and navigates to configured/unconfigured kinds o
   expect(h.definitions).toHaveBeenCalledTimes(2);
   expect(h.error).toHaveBeenCalled();
 });
+it("offers to delete data only once there is a ritual with data", async () => {
+  h.definitions.mockResolvedValueOnce({ rituals: [] });
+  render(wrap(<RitualsSettingsScreen />));
+  expect(await screen.findAllByText(/Not configured/)).toHaveLength(2);
+  expect(screen.queryByText("Delete data")).not.toBeInTheDocument();
+  cleanup();
+  render(wrap(<RitualsSettingsScreen />));
+  expect(await screen.findByText("Delete data")).toBeVisible();
+});
 it("refreshes definitions from the authority and allows cancelling named deletion without mutation", async () => {
   render(wrap(<RitualsSettingsScreen />));
   await screen.findByRole("button", { name: /^Morning/ });
@@ -294,7 +313,7 @@ it("history retries failed reads and preserves server filtering and refresh sema
   expect(empty.closest('[data-testid="form-group"]')).not.toBeNull();
   expect(screen.queryByTestId("section-item")).toBeNull();
   expect(screen.getByRole("heading", { name: "Filters" })).toBeVisible();
-  fireEvent.click(screen.getByText("Oldest First"));
+  fireEvent.click(screen.getByText("Oldest first"));
   await waitFor(() =>
     expect(h.history).toHaveBeenLastCalledWith(
       undefined,
@@ -404,14 +423,18 @@ it("retains the selected occurrence and private responses after a transient500 r
   render(wrap(<RitualHistoryScreen />));
   fireEvent.click(await screen.findByText(/Private ritual/));
   expect(screen.getByText(/Private reflection answer/)).toBeVisible();
-  h.history.mockRejectedValueOnce(
-    new ApiClientError({ status: 500, code: "internal_error", message: "Temporary failure" }),
-  );
+  const failure = new ApiClientError({
+    status: 500,
+    code: "internal_error",
+    message: "Temporary failure",
+  });
+  h.history.mockRejectedValueOnce(failure).mockRejectedValueOnce(failure);
   fireEvent.click(screen.getByText("Refresh records"));
-  await waitFor(() => expect(h.error).toHaveBeenCalledOnce());
+  // The read is asked once more, a second later, before the failure is reported.
+  await waitFor(() => expect(h.error).toHaveBeenCalledOnce(), { timeout: 3_000 });
   expect(screen.getByText(/Private reflection answer/)).toBeVisible();
   expect(screen.getByText(/Private ritual/)).toBeVisible();
-  expect(h.history).toHaveBeenCalledTimes(2);
+  expect(h.history).toHaveBeenCalledTimes(3);
   expect(h.loading).not.toHaveBeenCalled();
   expect(h.success).not.toHaveBeenCalled();
 });

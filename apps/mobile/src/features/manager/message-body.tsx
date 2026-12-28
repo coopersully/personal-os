@@ -17,7 +17,17 @@ function safeLink(value: string) {
   return undefined;
 }
 
-export function MessageBody({ text, mine, color }: { text: string; mine: boolean; color: string }) {
+export function MessageBody({
+  text,
+  mine,
+  color,
+  fontSize,
+}: {
+  text: string;
+  mine: boolean;
+  color: string;
+  fontSize?: number;
+}) {
   const theme = useTheme();
   const doc = useMemo(
     () =>
@@ -26,7 +36,7 @@ export function MessageBody({ text, mine, color }: { text: string; mine: boolean
         : fromMarkdown(text, { extensions: [gfm()], mdastExtensions: [gfmFromMarkdown()] }),
     [mine, text],
   );
-  const normal = { color, lineHeight: 21, flexShrink: 1 };
+  const normal = { color, lineHeight: 21, flexShrink: 1, ...(fontSize ? { fontSize } : {}) };
   if (!doc)
     return (
       <Text selectable style={normal}>

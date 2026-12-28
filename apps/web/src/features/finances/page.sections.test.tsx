@@ -3127,3 +3127,169 @@ it.each(["/finances/health", "/finances/transactions?checks=1"])(
     );
   },
 );
+
+describe("Finance page answers", () => {
+  const recurring = (id: string, change: object = {}) => ({
+    cadence: "monthly",
+    confidence: 0.9,
+    displayName: id,
+    expectedAmount: 12,
+    id,
+    kind: "subscription",
+    nextExpectedDate: "2026-12-30",
+    revision: 3,
+    status: "needs_review",
+    ...change,
+  });
+
+  it("names the next step of the playbook and amounts that are not known", async () => {
+    api.getFinancePlaybook.mockResolvedValue({
+      assessment: { blockers: ["Confirm your pay"], nextActions: [], readiness: "needs_input" },
+      playbook: { steps: [{ id: "buffer", rank: 1, title: "Keep a buffer" }], version: "1.0.0" },
+    });
+    api.getFinanceWealthSummary.mockResolvedValue({
+      cash: null,
+      monthlyIncome: 4_000,
+      monthlyPlanRemaining: 500,
+      netWorth: null,
+      plannedThisMonth: 3_500,
+    });
+    renderPage("/finances");
+    expect(await screen.findByText("Next: Confirm your pay")).toBeVisible();
+    expect(screen.getByText("Keep a buffer")).toBeVisible();
+    expect(screen.getAllByText("Unavailable").length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("confirms subscriptions and expected money only at the revision shown", async () => {
+    const user = userEvent.setup();
+    api.listFinanceRecurringObligations.mockResolvedValue([
+      recurring("Music"),
+      recurring("Films", { revision: null, nextExpectedDate: null }),
+      recurring("News", { status: "active" }),
+      recurring("Rent", { kind: "bill" }),
+    ]);
+    const { unmount } = renderPage("/finances/subscriptions");
+    const item = async (name: string) =>
+      within((await screen.findByText(name)).closest("[data-slot=item]") as HTMLElement);
+    expect((await item("Films")).getByRole("button", { name: "Confirm" })).toBeDisabled();
+    expect((await item("News")).queryByRole("button", { name: "Confirm" })).toBeNull();
+    expect(screen.queryByText("Rent")).toBeNull();
+    await user.click((await item("Music")).getByRole("button", { name: "Confirm" }));
+    await waitFor(() =>
+      expect(api.updateFinanceRecurringObligation).toHaveBeenCalledWith(
+        "Music",
+        expect.objectContaining({ status: "active", expectedRevision: 3 }),
+      ),
+    );
+    unmount();
+
+    api.getFinanceForecast.mockResolvedValue({
+      safeToSpend: 120,
+      untilDate: "2026-12-31",
+      upcomingIncome: null,
+      upcomingObligations: null,
+    });
+    api.listFinanceIncomeStreams.mockResolvedValue([
+      { ...recurring("Pay"), nextExpectedDate: null },
+      { ...recurring("Tips"), revision: null, status: "active" },
+    ]);
+    api.listFinanceAlerts.mockResolvedValue([
+      { body: "Two charges match.", id: "alert", severity: "warning", title: "Possible duplicate" },
+    ]);
+    renderPage("/finances/cashflow");
+    expect(await screen.findByText("Safe to spend through 2026-12-31")).toBeVisible();
+    await user.click((await item("Pay")).getByRole("button", { name: "Confirm" }));
+    await waitFor(() =>
+      expect(api.updateFinanceIncomeStream).toHaveBeenCalledWith(
+        "Pay",
+        expect.objectContaining({ status: "active", expectedRevision: 3 }),
+      ),
+    );
+    await user.click((await item("Possible duplicate")).getByRole("button", { name: "Review" }));
+    await waitFor(() => expect(api.resolveFinanceAlert).toHaveBeenCalled());
+  });
+
+  it.each([
+    [150, true, "150% of plan", "Over plan", "Over pace"],
+    [0, true, "0% of plan", "Left to spend", "On pace"],
+    [10, false, null, "Remaining", null],
+  ])(
+    "judges this month's budget with $%i spent and complete evidence: %s",
+    async (spent, complete, share, label, pace) => {
+      const month = new Date().toISOString().slice(0, 7);
+      const budget = { category: "Dining", limit: 100, month };
+      const overview = await api.getFinanceOverview();
+      const budgeted = { ...overview, budgets: [budget] };
+      api.getFinanceOverviewForMonth.mockResolvedValue(budgeted);
+      api.getFinanceOverviewForAccounts.mockResolvedValue(budgeted);
+      api.getFinanceOverview.mockResolvedValue(budgeted);
+      api.getFinanceBudgetStatus.mockResolvedValue([
+        {
+          budget,
+          evidence: {
+            through: `${month}-28`,
+            coverage: complete ? "complete" : "partial",
+            unsupportedCurrencies: [],
+          },
+          remaining: 100 - spent,
+          spent,
+        },
+      ]);
+      renderPage(`/finances/budgets?month=${month}`);
+      expect(await screen.findByText(label)).toBeVisible();
+      if (share) {
+        expect(screen.getByText(share)).toBeVisible();
+        expect(screen.getByText(pace as string)).toBeVisible();
+      } else expect(screen.getByText(/Room unavailable/)).toBeVisible();
+    },
+  );
+
+  it("explains what each budget detail counts", () => {
+    const month = "2026-09";
+    const item = (id: string, change: object) =>
+      ({
+        accountId: "checking",
+        amount: 20,
+        category: "Dining",
+        currencyCode: "USD",
+        date: "2026-09-01",
+        direction: "expense",
+        id,
+        merchant: id,
+        needsReview: false,
+        ...change,
+      }) as never;
+    const transactions = [
+      item("Cafe", {}),
+      item("Books", { category: "Hobbies" }),
+      item("Mystery", { category: null }),
+      item("Refund", { direction: "income", amount: 5 }),
+      item("Paris", { currencyCode: "EUR" }),
+    ];
+    const show = (detail: Parameters<typeof FinanceBudgetDetailDialog>[0]["detail"]) =>
+      render(
+        <FinanceBudgetDetailDialog
+          budgets={[{ category: "Dining", limit: 100, month }]}
+          detail={detail}
+          month={month}
+          onOpenChange={vi.fn()}
+          statuses={[]}
+          transactions={transactions}
+        />,
+      );
+    show({ kind: "category", category: "Dining" });
+    expect(
+      screen.getByText(
+        /\$15\.00 spent against a \$100\.00 limit\. Only USD transactions count toward this budget\./,
+      ),
+    ).toBeVisible();
+    cleanup();
+    show({ kind: "spent" });
+    expect(screen.getByRole("dialog", { name: "Spending this month" })).toBeVisible();
+    expect(screen.getByText("No monthly limit")).toBeInTheDocument();
+    expect(screen.getAllByText("Uncategorized").length).toBeGreaterThan(0);
+    cleanup();
+    show({ kind: "planned" });
+    expect(screen.getByRole("dialog", { name: "Planned allocation" })).toBeVisible();
+  });
+});

@@ -53,7 +53,7 @@ subscription.
 
 ## The shape of the product
 
-- Four workspaces own records: Mail, Tasks, Calendar, Finances.
+- Five workspaces own records: Mail, Tasks, Calendar, Finances and, since December 25, Notes.
 - Today sits above them and answers "what needs me today, and is everything else fine?"
 - Memory (User Knowledge) is what nohmi knows about you.
 - Friends can share a Tasks Project.

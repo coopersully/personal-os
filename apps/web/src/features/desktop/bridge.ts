@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 export const isDesktop = () => "__TAURI_INTERNALS__" in window;
-export const hostedServer = "https://nohmi-api.coopersully.me";
+export const hostedServer = "https://api.nohmi.xyz";
 export type NotificationSettings = {
   enabled: boolean;
   tasks: boolean;
@@ -183,8 +183,6 @@ export const desktopFetch: typeof fetch = async (input, init) => {
     headers: { "content-type": "application/json" },
   });
 };
-
-export const previewPetScale = (scale: number) => invoke("desktop_preview_pet_scale", { scale });
 
 export type PetAppearanceSession = {
   sessionId: string;

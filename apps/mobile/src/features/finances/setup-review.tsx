@@ -8,15 +8,12 @@ import { useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { router } from "expo-router";
 import { useEffect, useRef, useState } from "react";
-
 import { actionToast, dismissToast } from "../../components/action-toast";
 import { EnumChoice } from "../../components/forms/enum-choice";
-
 import { Action, Actions, Group } from "../../components/forms/form-rows";
 import { useDirtyDismiss } from "../../components/forms/use-dirty-dismiss";
-
 import { SettingsAccentProvider } from "../../components/settings-accent";
-import { useCurrentSession } from "./budget-write";
+import { useCurrentSession } from "./current-session";
 import { useFinance, type useFinanceRead } from "./data";
 import { confirmedRejection, rejectionReason } from "./mutations";
 import { DisplayQuestion, type DisplayStep, displayTitles } from "./setup-display";
@@ -27,16 +24,16 @@ import { Card, Copy, FinanceRow, Section } from "./ui";
 
 const blockerCopy: Record<FinanceOnboardingBlocker, string> = {
   source_required: "Add an account or import records to continue.",
-  ownership_required: "Review account ownership to continue.",
+  ownership_required: "Say which accounts are yours to continue.",
   source_unavailable: "Your financial records could not be checked.",
-  context_review_required: "Review each financial context answer.",
-  context_unavailable: "Your financial context could not be checked.",
+  context_review_required: "Answer each question, or say you’re not sure.",
+  context_unavailable: "Your answers could not be checked.",
   display_review_required: "Review your display preferences.",
-  automation_choice_required: "Choose whether to set up automation now or later.",
-  registration_required: "Connect an authorized agent and choose its cadence, or select Later.",
+  automation_choice_required: "Choose whether to set up an agent now or later.",
+  registration_required: "Connect an agent and pick how often it runs, or choose Later.",
 };
 const automationOptions = [
-  { value: "later", label: "Later — use Finance manually" },
+  { value: "later", label: "Later. nohmi works without it" },
   { value: "now", label: "Set up automation now" },
 ] as const;
 
@@ -77,17 +74,30 @@ export function SetupReview({
   const [snapshot, setSnapshot] = useState(initial);
   const [answers, setAnswers] = useState(() => dispositions(initial));
   const [displayReviewed, setDisplayReviewed] = useState(initial.displayPreferences.reviewed);
-  const [choice, setChoice] = useState(initial.automationChoice);
+  // nohmi works without automation, so an unanswered choice starts at Later.
+  const [choice, setChoice] = useState<"later" | "now">(initial.automationChoice ?? "later");
   const [mustReload, setMustReload] = useState(false);
   const [pending, setPending] = useState(false);
   const busy = useRef(false);
 
-  const readiness = deriveFinanceOnboardingReadiness(snapshot);
   const complete = snapshot.completedAt !== null;
   const dirty =
     displayReviewed !== snapshot.displayPreferences.reviewed ||
-    choice !== snapshot.automationChoice ||
+    choice !== (snapshot.automationChoice ?? "later") ||
     snapshot.questions.some((question) => answers[question.questionId] !== question.disposition);
+  // One press saves the answers and finishes when nothing on this screen is left to answer.
+  const readiness = deriveFinanceOnboardingReadiness({
+    ...snapshot,
+    automationChoice: choice,
+    // Saving reviews these answers. With nothing to save, the server's own verdict stands.
+    contextReview:
+      dirty && snapshot.contextReview === "needs_review" ? "reviewed" : snapshot.contextReview,
+    displayPreferences: { ...snapshot.displayPreferences, reviewed: displayReviewed },
+    questions: snapshot.questions.map((question) => ({
+      ...question,
+      disposition: answers[question.questionId] ?? question.disposition,
+    })),
+  });
   const locked = pending || complete;
   useDirtyDismiss(dirty, pending);
 
@@ -95,7 +105,7 @@ export function SetupReview({
     setSnapshot(next);
     setAnswers(dispositions(next));
     setDisplayReviewed(next.displayPreferences.reviewed);
-    setChoice(next.automationChoice);
+    setChoice(next.automationChoice ?? "later");
   }
   // A newer server snapshot (say, after registering an automation) refreshes a review that has
   // no unsaved choices. It never replaces a draft, and never lifts the reload lock.
@@ -131,8 +141,15 @@ export function SetupReview({
       if (current()) setPending(false);
     }
   }
-  async function write(operation: "save" | "complete") {
-    if (busy.current || !choice || mustReload) return;
+  /** Saves what changed, then finishes in the same press once the server agrees it can. */
+  async function finish() {
+    if (!dirty && snapshot.automationChoice === choice) return void (await write("complete"));
+    const saved = await write("save");
+    if (saved && deriveFinanceOnboardingReadiness(saved).canComplete)
+      await write("complete", saved);
+  }
+  async function write(operation: "save" | "complete", from = snapshot) {
+    if (busy.current || mustReload) return;
     busy.current = true;
     setPending(true);
     const reviewed = snapshot.questions.flatMap((question) => {
@@ -143,13 +160,13 @@ export function SetupReview({
     });
     const slot = `${owner}:${JSON.stringify(
       operation === "save"
-        ? [operation, snapshot.revision, choice, displayReviewed, reviewed]
-        : [operation, snapshot.revision, choice],
+        ? [operation, from.revision, choice, displayReviewed, reviewed]
+        : [operation, from.revision, choice],
     )}`;
     const idempotencyKey = requestKeys.get(slot) ?? randomUUID();
     requestKeys.set(slot, idempotencyKey);
     const common = {
-      expectedRevision: snapshot.revision,
+      expectedRevision: from.revision,
       idempotencyKey,
       automationChoice: choice,
     };
@@ -175,6 +192,7 @@ export function SetupReview({
         actionToast("Finance setup finished").success({ id });
         onComplete?.();
       } else actionToast("Setup is still pending").info({ id });
+      return next;
     } catch (error) {
       const rejected = confirmedRejection(error);
       if (rejected) requestKeys.delete(slot);
@@ -253,13 +271,22 @@ export function SetupReview({
       backLabel={complete ? "Back" : "Later"}
       secondary={complete ? () => void reload() : leaveFinanceSetup}
       secondaryLabel={complete ? "Reload review" : "Finish later"}
-      next={complete ? leaveFinanceSetup : () => void write(dirty ? "save" : "complete")}
-      nextLabel={complete ? "Done" : dirty ? "Save review" : "Finish setup"}
-      disabled={
-        pending || (!complete && (mustReload || (dirty ? !choice : !readiness.canComplete)))
+      next={
+        complete
+          ? leaveFinanceSetup
+          : () => void (dirty && !readiness.canComplete ? write("save") : finish())
       }
+      nextLabel={
+        complete ? "Done" : dirty && !readiness.canComplete ? "Save review" : "Finish setup"
+      }
+      disabled={pending || (!complete && (mustReload || (!dirty && !readiness.canComplete)))}
     >
       <SettingsAccentProvider workspace="finances">
+        <Copy secondary>
+          {complete
+            ? "These are the answers nohmi uses. Tap Back when you’re done."
+            : "These are the last things nohmi needs to know. Tap any that need an answer. If you’re not sure, say so and move on."}
+        </Copy>
         <Section title="Financial questions">
           <Copy secondary>
             {snapshot.questions.length - questionsToReview.length} of {snapshot.questions.length}{" "}
@@ -311,20 +338,22 @@ export function SetupReview({
               label="Automation"
               icon="agent"
               value={choice}
-              valueLabel={
-                choice === "later" ? "Later" : choice === "now" ? "Set up now" : "Choose when"
-              }
+              valueLabel={choice === "later" ? "Later" : "Set up now"}
               disabled={locked}
               options={automationOptions}
               onChange={(next) => setChoice(next as "later" | "now")}
             />
           </Group>
         </Section>
+        <Copy secondary>
+          Automation means an AI agent you connect, like Claude, checks your finances on a schedule
+          and sorts charges for you. nohmi works without it.
+        </Copy>
         {choice === "now" && !complete && (
           <Card rows>
             <FinanceRow
               title="Finance automations"
-              subtitle="Register a host and the schedule you expect it to keep"
+              subtitle="Pick the agent and how often it checks"
               icon="agent"
               onPress={() => router.push("/finance-automations")}
             />
@@ -333,18 +362,11 @@ export function SetupReview({
         {complete ? (
           <Copy>Setup is complete. Your workspace remains available.</Copy>
         ) : (
-          readiness.blockers
-            .filter(
-              (blocker) =>
-                blocker !== "display_review_required" &&
-                blocker !== "automation_choice_required" &&
-                (blocker !== "context_review_required" || questionsToReview.length === 0),
-            )
-            .map((blocker) => (
-              <Copy key={blocker} secondary>
-                {blockerCopy[blocker]}
-              </Copy>
-            ))
+          readiness.blockers.map((blocker) => (
+            <Copy key={blocker} secondary>
+              {blockerCopy[blocker]}
+            </Copy>
+          ))
         )}
         {!complete && mustReload && (
           <>

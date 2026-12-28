@@ -100,7 +100,8 @@ on the operator side. The Mini needs only its runtime tunnel credential in the s
 Keep signing keys, registrar sessions, API tokens and device identifiers out of this repository.
 Do not copy broad administrative credentials into the runtime.
 
-Before a separate cutover, inventory DNS and mail records, verify the chosen zone and
+The code for the cutover and its live steps are tracked in
+[Move nohmi to nohmi.xyz](../issues/nohmi-xyz-domain.md). Before that cutover, inventory DNS and mail records, verify the chosen zone and
 ingress, stage TLS, callbacks, OAuth redirects, App Links, associated domains, cookies,
 MCP and webhook endpoints. Test externally and from the Mini. Keep existing origins
 available through rollback verification. The nameserver change leaves the current

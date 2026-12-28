@@ -6,11 +6,6 @@
     "typecheck": { "dependsOn": ["source"], "outputs": [] },
     "@personal-os/desktop#typecheck": { "cache": false, "passThroughEnv": ["*"] },
     "build": { "dependsOn": ["^build", "source"], "outputs": ["dist/**"] },
-    "@personal-os/web#build": {
-      "dependsOn": ["source"],
-      "cache": false,
-      "passThroughEnv": ["*"]
-    },
     "@personal-os/mobile#build": {
       "dependsOn": ["^build", "source"],
       "cache": false,

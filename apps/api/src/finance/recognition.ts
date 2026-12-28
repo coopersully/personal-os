@@ -4,7 +4,7 @@ import {
   matchedReimbursementCentsByCredit,
   personalAllocationCents,
   type ReimbursementAllocationProjection,
-} from "../finance-allocation-projections.js";
+} from "./allocation-projections.js";
 import { observesCardPurchases, settledCardPaymentIds } from "./card-payment.js";
 import { ownTransferDestination } from "./own-account-transfer.js";
 
@@ -269,6 +269,8 @@ export type FinanceResolvedSpendingEvidence = {
   excludedTransactionIds: ReadonlySet<string>;
   transferTransactionIds: ReadonlySet<string>;
   refundTransactionIds: ReadonlySet<string>;
+  /** Refund credit to the purchase it pays back, when exactly one is linked. */
+  refundedPurchaseByCredit: ReadonlyMap<string, string>;
   /** Internal hold IDs. Provider identifiers are unique only within an account. */
   replacedPendingIds: ReadonlySet<string>;
   matchedByCredit: ReadonlyMap<string, number>;
@@ -374,6 +376,7 @@ function recognize(input: RecognitionInput): {
   const transferDirectionUnknown = new Set<string>();
   const transferEvidenceIncomplete = new Set<string>();
   const refundTransactionIds = new Set<string>();
+  const refundedPurchaseByCredit = new Map<string, string>();
   const reimbursementRelationships: RecognitionRelationship[] = [];
   const recognizedTransferSets = new Set<string>();
   let investmentContributionsCents = 0;
@@ -407,6 +410,13 @@ function recognize(input: RecognitionInput): {
     for (const id of transactionIds) transferTransactionIds.add(id);
     if (relevant) investmentContributionsCents += contribution.amount;
   };
+  // Only one copy of a duplicate counts, so keep the one whose category or split says the most.
+  const categoryRank = (row: RecognitionTransaction) =>
+    row.categorySource === "user"
+      ? 0
+      : row.category !== null || activeAllocations.get(row.id)?.length
+        ? 1
+        : 2;
   for (const relationship of relationships) {
     if (relationship.relationship === "split") {
       const [parent] = relationship.transactionIds;
@@ -427,7 +437,9 @@ function recognize(input: RecognitionInput): {
         })
         .toSorted(
           (left, right) =>
-            Number(left.pending) - Number(right.pending) || left.id.localeCompare(right.id),
+            Number(left.pending) - Number(right.pending) ||
+            categoryRank(left) - categoryRank(right) ||
+            left.id.localeCompare(right.id),
         )[0]?.id;
       for (const duplicate of relationship.transactionIds) {
         if (representative && duplicate !== representative) excludedTransactionIds.add(duplicate);
@@ -437,7 +449,16 @@ function recognize(input: RecognitionInput): {
       recognizeTransfer(relationship.eventId, relationship.transactionIds);
     }
     if (relationship.relationship === "refund" || relationship.relationship === "reversal") {
-      for (const id of relationship.transactionIds) refundTransactionIds.add(id);
+      const purchases = relationship.transactionIds.filter((id) => {
+        const row = transactionById.get(id);
+        return row && direction(row) === "expense";
+      });
+      for (const id of relationship.transactionIds) {
+        refundTransactionIds.add(id);
+        const [purchase] = purchases;
+        if (purchase && purchases.length === 1 && id !== purchase)
+          refundedPurchaseByCredit.set(id, purchase);
+      }
     }
     if (relationship.relationship === "reimbursement") {
       reimbursementRelationships.push(relationship);
@@ -604,6 +625,7 @@ function recognize(input: RecognitionInput): {
     excludedTransactionIds,
     transferTransactionIds,
     refundTransactionIds,
+    refundedPurchaseByCredit,
     replacedPendingIds,
     matchedByCredit,
     relationshipReimbursementByCredit,

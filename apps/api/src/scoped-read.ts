@@ -1,7 +1,8 @@
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { accessTokens, auditEvents, type Database, sessions, users } from "@personal-os/database";
 import type { AccountSetupWorkspace } from "@personal-os/domain";
 import { and, eq, gte, inArray, lt, ne, notLike, or, type SQL, sql } from "drizzle-orm";
+import { sha256Json } from "./digest.js";
 import { AppError } from "./errors.js";
 import type { Principal } from "./types.js";
 
@@ -105,7 +106,7 @@ type ActivityScope = {
 };
 
 export function digest(value: unknown) {
-  return createHash("sha256").update(JSON.stringify(value)).digest("hex");
+  return sha256Json(value);
 }
 
 async function activityScope(
@@ -154,6 +155,10 @@ async function activityScope(
     eq(auditEvents.userId, principal.userId),
     sql`${auditEvents.createdAt} <= ${cutoff}::timestamptz`,
     principal.actorType === "user" ? undefined : notLike(auditEvents.action, "knowledge.%"),
+    // A page hidden from agents leaves no trace for them, not even that it was edited.
+    principal.actorType === "user" ? undefined : notLike(auditEvents.action, "note.%"),
+    // Which storage a person has is theirs until they turn it on for agents, and Google never is.
+    principal.actorType === "user" ? undefined : notLike(auditEvents.action, "cloud_storage.%"),
     // Receipt manifests are protected evidence. In particular, a previous
     // disclosure must never re-expose identifiers after the source is revoked.
     principal.actorType === "user" && !access

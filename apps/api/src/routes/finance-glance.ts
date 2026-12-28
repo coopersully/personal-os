@@ -13,17 +13,27 @@ export function registerFinanceGlanceRoutes({
   glance,
 }: {
   app: Hono<AppEnv>;
-  glance: Pick<ReturnType<typeof createFinanceGlanceService>, "getFinanceGlance">;
+  glance: Pick<
+    ReturnType<typeof createFinanceGlanceService>,
+    "getFinanceGlance" | "getFinanceNeedsYou"
+  >;
 }) {
   const root = "/v1/finances/glance";
-  app.use(root, async (context, next) => {
-    context.header("Cache-Control", "no-store");
-    await next();
-  });
+  const needsYou = `${root}/needs-you`;
+  for (const path of [root, needsYou])
+    app.use(path, async (context, next) => {
+      context.header("Cache-Control", "no-store");
+      await next();
+    });
   app.get(root, requireScope("finances:read"), async (context) => {
     z.strictObject({}).parse(context.req.query());
     return context.json({
       glance: await glance.getFinanceGlance(context.get("principal").userId),
     });
+  });
+  // The next yes-or-no question for the "Needs you" widget; answers use the Finance Inbox routes.
+  app.get(needsYou, requireScope("finances:read"), async (context) => {
+    z.strictObject({}).parse(context.req.query());
+    return context.json(await glance.getFinanceNeedsYou(context.get("principal").userId));
   });
 }

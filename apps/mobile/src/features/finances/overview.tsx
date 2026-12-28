@@ -2,26 +2,30 @@ import { financeMonthSpendingBasis } from "@personal-os/api-client";
 import { router } from "expo-router";
 import { View } from "react-native";
 import { AgentPortrait } from "../../components/agent-portrait";
+import { hasPictures } from "../../components/picture-screen";
 import { byDisplayName } from "../../lib/display-order";
 import { balanceHint, balancesFor, balanceTotal } from "./balances";
 import { useFinanceRead, useMonthSpending, useUpcoming } from "./data";
-import { DroppedAccountQuestion, droppedAccounts } from "./dropped-account";
+import { OverviewDecisions } from "./overview-decisions";
 import { OverviewMetric } from "./overview-metric";
-import { PaycheckQuestion, PaydayRow } from "./payday";
+import { OverviewPicturePage } from "./overview-phone";
+import { PaydayRow } from "./payday";
 import { expectedAmount, financeLabel, formatLocalDate, formatMoney } from "./presentation";
 import { FinishFinanceSetup } from "./setup";
 import { monthNavigation } from "./spending-data";
 import { Card, Copy, FinanceRow, FinanceScreen, ReadState, Section } from "./ui";
 import { upcomingCategory, useUpcomingCategories } from "./upcoming-category";
 
-export function FinanceOverviewScreen() {
+export const FinanceOverviewScreen = () =>
+  hasPictures ? <OverviewPicturePage /> : <OverviewList />;
+
+function OverviewList() {
   const spending = useMonthSpending();
   const upcoming = useUpcoming();
   const categories = useUpcomingCategories(
     !!upcoming.data?.occurrences.some((item) => item.source?.kind === "obligation"),
   );
   const accounts = useFinanceRead(["accounts"], (api) => api.listFinanceAccounts());
-  const dropped = droppedAccounts(accounts.data?.accounts);
   const balances = accounts.data ? balancesFor(accounts.data) : null;
   const totals =
     balances && accounts.data
@@ -75,14 +79,8 @@ export function FinanceOverviewScreen() {
       </Section>
     </>
   );
-  return (
-    <FinanceScreen title="Overview" tabBar>
-      <FinishFinanceSetup />
-      {dropped[0] && (
-        <DroppedAccountQuestion key={dropped[0].id} account={dropped[0]} waiting={dropped.length} />
-      )}
-      <PaycheckQuestion />
-      <PaydayRow />
+  const metrics = (
+    <>
       <ReadState query={spending}>
         {spending.data && (
           <OverviewMetric
@@ -171,69 +169,83 @@ export function FinanceOverviewScreen() {
           </View>
         )}
       </ReadState>
-      <Section title="Coming next">
-        <ReadState query={upcoming}>
-          {categories.isError && <ReadState query={categories}>{null}</ReadState>}
-          <Card rows>
-            {upcoming.data?.occurrences
-              .filter(
-                (item) =>
-                  item.inCurrentSchedule &&
-                  (item.matchState === "expected" || item.matchState === "partially_matched"),
-              )
-              .sort((a, b) => a.localDate.localeCompare(b.localDate))
-              .slice(0, 3)
-              .map((item) => (
-                <FinanceRow
-                  key={item.key}
-                  title={item.displayName}
-                  subtitle={`${formatLocalDate(item.localDate)} · ${upcomingCategory(item, categories.data).label} · expected`}
-                  value={expectedAmount(item)}
-                  valueTone={item.remainingExpectedCents == null ? "attention" : undefined}
-                  icon={upcomingCategory(item, categories.data).icon}
-                />
-              ))}
-            <FinanceRow
-              title="See upcoming income and bills"
-              subtitle="Next 30 days · expected amounts"
-              icon="calendar"
-              onPress={() =>
-                router.navigate({ pathname: "/finances/plan", params: { view: "Cash flow" } })
-              }
-            />
-          </Card>
-        </ReadState>
-      </Section>
-      <Section title="What changed">
-        <ReadState query={activity}>
-          <Card rows={!!activity.data?.entries.length}>
-            {activity.data?.entries.length ? (
-              activity.data.entries.map((entry) => (
-                <FinanceRow
-                  key={entry.id}
-                  title={financeLabel(entry.action)}
-                  subtitle={
-                    entry.agentAccount
-                      ? `${entry.agentAccount.displayName} · ${entry.explanation}`
-                      : entry.explanation
-                  }
-                  leading={entry.agentAccount && <AgentPortrait account={entry.agentAccount} />}
-                  value={financeLabel(entry.status)}
-                  icon="history"
-                  onPress={() =>
-                    router.navigate({
-                      pathname: "/finances/assistant",
-                      params: { view: "Activity" },
-                    })
-                  }
-                />
-              ))
-            ) : (
-              <Copy secondary>No recorded activity yet.</Copy>
-            )}
-          </Card>
-        </ReadState>
-      </Section>
+    </>
+  );
+  const next = (
+    <Section title="Coming next">
+      <ReadState query={upcoming}>
+        {categories.isError && <ReadState query={categories}>{null}</ReadState>}
+        <Card rows>
+          {upcoming.data?.occurrences
+            .filter(
+              (item) =>
+                item.inCurrentSchedule &&
+                (item.matchState === "expected" || item.matchState === "partially_matched"),
+            )
+            .sort((a, b) => a.localDate.localeCompare(b.localDate))
+            .slice(0, 3)
+            .map((item) => (
+              <FinanceRow
+                key={item.key}
+                title={item.displayName}
+                subtitle={`${formatLocalDate(item.localDate)} · ${upcomingCategory(item, categories.data).label} · expected`}
+                value={expectedAmount(item)}
+                valueTone={item.remainingExpectedCents == null ? "attention" : undefined}
+                icon={upcomingCategory(item, categories.data).icon}
+              />
+            ))}
+          <FinanceRow
+            title="See upcoming income and bills"
+            subtitle="Next 30 days · expected amounts"
+            icon="calendar"
+            onPress={() =>
+              router.navigate({ pathname: "/finances/plan", params: { view: "Cash flow" } })
+            }
+          />
+        </Card>
+      </ReadState>
+    </Section>
+  );
+  const changed = (
+    <Section title="What changed">
+      <ReadState query={activity}>
+        <Card rows={!!activity.data?.entries.length}>
+          {activity.data?.entries.length ? (
+            activity.data.entries.map((entry) => (
+              <FinanceRow
+                key={entry.id}
+                title={financeLabel(entry.action)}
+                subtitle={
+                  entry.agentAccount
+                    ? `${entry.agentAccount.displayName} · ${entry.explanation}`
+                    : entry.explanation
+                }
+                leading={entry.agentAccount && <AgentPortrait account={entry.agentAccount} />}
+                value={financeLabel(entry.status)}
+                icon="history"
+                onPress={() =>
+                  router.navigate({
+                    pathname: "/finances/assistant",
+                    params: { view: "Activity" },
+                  })
+                }
+              />
+            ))
+          ) : (
+            <Copy secondary>No recorded activity yet.</Copy>
+          )}
+        </Card>
+      </ReadState>
+    </Section>
+  );
+  return (
+    <FinanceScreen title="Overview" tabBar>
+      <FinishFinanceSetup />
+      <OverviewDecisions />
+      <PaydayRow />
+      {metrics}
+      {next}
+      {changed}
     </FinanceScreen>
   );
 }

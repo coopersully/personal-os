@@ -1,7 +1,6 @@
 import type { Calendar, CalendarEvent } from "@personal-os/domain";
 import { describe, expect, it } from "vitest";
 import {
-  agendaSections,
   attendeeLabel,
   calendarFreshness,
   calendarRange,
@@ -95,6 +94,15 @@ describe("calendar day model", () => {
     expect(eventOccursOnDay(localDayOff, saturday, zone)).toBe(false);
   });
 
+  it("puts an event with no length at midnight on the day it starts", () => {
+    const midnight = event("switch", "2026-11-14T05:00:00.000Z", "2026-11-14T05:00:00.000Z");
+    expect(eventOccursOnDay(midnight, friday, zone)).toBe(false);
+    expect(eventOccursOnDay(midnight, saturday, zone)).toBe(true);
+    // One that only ends at midnight still leaves the next day out.
+    const late = event("late", "2026-11-14T04:00:00.000Z", "2026-11-14T05:00:00.000Z");
+    expect(eventOccursOnDay(late, saturday, zone)).toBe(false);
+  });
+
   it("separates all-day events from the timeline and orders them", () => {
     const day = dayEvents([lunch, trip, standup, holiday, localDayOff, overnight], friday, zone);
     expect(day.allDay.map((item) => item.id)).toEqual(["holiday", "trip", "day off"]);
@@ -163,25 +171,6 @@ describe("calendar day model", () => {
     });
     expect([0, 9, 12, 15, 24].map(formatHour)).toEqual(["12 AM", "9 AM", "12 PM", "3 PM", "12 AM"]);
   });
-
-  it("groups an agenda by day and leaves empty days out", () => {
-    const sections = agendaSections(
-      [overnight, lunch, holiday, standup],
-      { ...friday, day: 12 },
-      4,
-      zone,
-    );
-    expect(
-      sections.map((section) => [
-        section.day.day,
-        section.allDay.map((item) => item.id),
-        section.timed.map((item) => item.id),
-      ]),
-    ).toEqual([
-      [13, ["holiday"], ["standup", "lunch", "overnight"]],
-      [14, [], ["overnight"]],
-    ]);
-  });
 });
 
 describe("calendar labels", () => {
@@ -210,6 +199,16 @@ describe("calendar labels", () => {
     expect(eventWhenLabel(holiday, zone)).toBe("Friday, November 13 · All day");
     expect(eventWhenLabel(trip, zone)).toBe("Fri, Nov 13 – Sun, Nov 15 · All day");
     expect(eventWhenLabel(localDayOff, zone)).toBe("Friday, November 13 · All day");
+  });
+
+  it("says the year only for a day in another one", () => {
+    const at = (year: number) => ({ year, month: 11, day: 13 });
+    expect(formatDay(at(2026), "short", at(2026))).toBe("Fri, Nov 13");
+    expect(formatDay(at(2026), "short", at(2027))).toBe("Fri, Nov 13, 2026");
+    expect(eventWhenLabel(standup, zone, at(2026))).toBe("Friday, November 13 · 9:00 AM – 9:30 AM");
+    expect(eventWhenLabel(standup, zone, at(2027))).toBe(
+      "Friday, November 13, 2026 · 9:00 AM – 9:30 AM",
+    );
   });
 
   it("names the source and reports only the freshness it knows", () => {

@@ -4,12 +4,12 @@ import {
   type MailRuleAction,
   type MailRuleCondition,
 } from "@personal-os/domain";
-import { router, Stack } from "expo-router";
+import { Stack } from "expo-router";
 import { useState } from "react";
 import { View } from "react-native";
 import { actionToast } from "../../components/action-toast";
 import { editorDismissOptions } from "../../components/editor-header";
-import { FormSave } from "../../components/forms/form-save";
+import { FormSave, FormSaveSpace } from "../../components/forms/form-save";
 import { SectionNote } from "../../components/forms/section-content";
 import { useDirtyDismiss } from "../../components/forms/use-dirty-dismiss";
 import { byDisplayName } from "../../lib/display-order";
@@ -197,9 +197,9 @@ export function MailRuleEditorScreen() {
           )}
         </Section>
       </FormBody>
+      <FormSaveSpace />
       <FormSave
         label="Create rule"
-        icon="add"
         workspace="mail"
         disabled={!ready || action.pending}
         onPress={create}

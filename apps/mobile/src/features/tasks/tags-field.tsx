@@ -8,13 +8,20 @@ import { spacing, useTheme } from "../../theme";
 export function TagsField({
   value,
   onChange,
+  onDraft,
 }: {
   value: string[];
   onChange: (tags: string[]) => void;
+  /** Told the tag being typed, for a form that can be saved before Add is pressed. */
+  onDraft?: (tag: string) => void;
 }) {
   const t = useTheme();
   const [adding, setAdding] = useState(false);
-  const [draft, setDraft] = useState("");
+  const [draft, keepDraft] = useState("");
+  const setDraft = (text: string) => {
+    keepDraft(text);
+    onDraft?.(text.trim());
+  };
   const add = () => {
     const tag = draft.trim();
     if (!tag || value.length >= 20) return;

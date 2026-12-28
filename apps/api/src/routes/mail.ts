@@ -3,6 +3,7 @@ import {
   activateMailRuleInputSchema,
   answerMailLearningInputSchema,
   bulkUpdateMailInputSchema,
+  clearMailThreadSchema,
   createMailDraftInputSchema,
   createMailRuleInputSchema,
   keepMailInInboxSchema,
@@ -18,6 +19,7 @@ import {
   screenMailSenderInputSchema,
   screenMailSendersInputSchema,
   sendMailDraftInputSchema,
+  summarizeMailSchema,
   undoMailRecapItemInputSchema,
   updateMailDraftInputSchema,
   updateMailRuleInputSchema,
@@ -25,12 +27,12 @@ import {
   upsertMailAttentionItemInputSchema,
 } from "@personal-os/domain";
 import type { Context, Hono } from "hono";
-import type { createMailService } from "../mail-service.js";
+import type { createMailService } from "../mail/service.js";
 import { attachmentReadBudget } from "../read-budget.js";
 import type { AppEnv, Principal } from "../types.js";
 import { requireWorkspaceExecutionRoute } from "../workspace-execution.js";
 import { registerManagedMailRoutes } from "./mail-managed.js";
-import { parseBody, requireFeatureAccess, requireHuman, requireScope } from "./support.js";
+import { parseBody, personOrDirectedAgent, requireFeatureAccess, requireScope } from "./support.js";
 
 type MutationContext = { principal: Principal; requestId: string };
 
@@ -149,7 +151,7 @@ export function registerMailRoutes({ app, db, mail, mutationContext }: MailRoute
       ),
     }),
   );
-  app.post("/v1/mail/rules/:id/decline", requireHuman, async (context) => {
+  app.post("/v1/mail/rules/:id/decline", personOrDirectedAgent("mail:write"), async (context) => {
     const { expectedVersion } = await parseBody(
       context,
       activateMailRuleInputSchema.pick({ expectedVersion: true }),
@@ -346,6 +348,34 @@ export function registerMailRoutes({ app, db, mail, mutationContext }: MailRoute
         context.get("principal").userId,
         context.req.param("id"),
         await parseBody(context, keepMailInInboxSchema),
+      ),
+    }),
+  );
+  app.post("/v1/mail/threads/:id/clear", async (context) =>
+    context.json({
+      result: await mail.clearThread(
+        context.get("principal").userId,
+        context.req.param("id"),
+        await parseBody(context, clearMailThreadSchema),
+      ),
+    }),
+  );
+  app.get("/v1/mail/threads/:id/brief", async (context) => {
+    context.header("Cache-Control", "no-store");
+    const principal = context.get("principal");
+    return context.json({
+      brief: await mail.brief.getBrief(principal.userId, context.req.param("id"), {
+        calendar: principal.scopes.has("calendar:read"),
+        signal: context.req.raw.signal,
+      }),
+    });
+  });
+  app.put("/v1/mail/threads/:id/summary", async (context) =>
+    context.json({
+      result: await mail.brief.summarize(
+        context.get("principal").userId,
+        context.req.param("id"),
+        await parseBody(context, summarizeMailSchema),
       ),
     }),
   );

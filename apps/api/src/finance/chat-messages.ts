@@ -8,7 +8,7 @@ import {
 } from "@personal-os/database";
 import type { FinanceConversationSendInput } from "@personal-os/domain";
 import { and, asc, eq, inArray, lte, sql } from "drizzle-orm";
-import { enqueueNativePushEvent } from "../native-push-service.js";
+import { enqueueNativePushEvent } from "../notifications/native-push-service.js";
 import { sqlState } from "./channel-outbox.js";
 
 type Writer = Pick<Database, "insert" | "delete">;

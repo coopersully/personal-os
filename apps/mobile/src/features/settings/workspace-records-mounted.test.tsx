@@ -51,13 +51,19 @@ const h = vi.hoisted(() => ({
   loading: vi.fn(),
   dismiss: vi.fn(),
 }));
+vi.mock("../../components/forms/details-body", () => ({
+  DetailsBody: ({ children }: PropsWithChildren) => <div>{children}</div>,
+}));
 vi.mock("../auth/context", () => ({
   useAuth: () => ({ state: { user: { id: h.owner } }, session: h.session }),
 }));
 vi.mock("sonner-native", () => ({
   toast: { error: h.error, success: h.success, loading: h.loading, dismiss: h.dismiss },
 }));
+vi.mock("../calendar/calendars-page", () => ({ CalendarsPage: () => null }));
+vi.mock("../../components/picture-chrome", () => ({ hasPictures: false }));
 vi.mock("react-native", () => ({
+  Platform: { OS: "ios" },
   Text: ({ children }: PropsWithChildren) => <span>{children}</span>,
   View: ({ children }: PropsWithChildren) => <div>{children}</div>,
 }));
@@ -73,6 +79,7 @@ vi.mock("../../theme", () => ({
 vi.mock("../../components/editor-header", () => ({ editorDismissOptions: () => ({}) }));
 vi.mock("../../components/forms/use-dirty-dismiss", () => ({ useDirtyDismiss: () => () => {} }));
 vi.mock("../../components/forms/form-save", () => ({
+  FormSaveSpace: () => null,
   FormSave: () => null,
   FloatingAdd: () => null,
 }));
@@ -97,6 +104,11 @@ vi.mock("./settings-row", () => ({
   ),
 }));
 vi.mock("../tasks/ui", () => ({
+  NavigationRow: ({ label, onPress }: { label: string; onPress: () => void }) => (
+    <button type="button" onClick={onPress}>
+      {label}
+    </button>
+  ),
   Section: ({ children }: PropsWithChildren) => <section>{children}</section>,
   FormBody: ({ children }: PropsWithChildren) => <div>{children}</div>,
   State: ({ loading, empty, retry }: { loading?: boolean; empty?: string; retry?: () => void }) =>
@@ -585,7 +597,6 @@ it("reverses a screened-out sender from Mail settings with one toast and Undo", 
     expect(h.success).toHaveBeenCalledWith(
       "Sender let in",
       expect.objectContaining({
-        duration: 10_000,
         action: expect.objectContaining({ label: "Undo" }),
       }),
     ),

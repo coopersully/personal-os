@@ -25,6 +25,12 @@ const h = vi.hoisted(() => ({
   error: vi.fn(),
   buttons: [] as { text: string; onPress?: () => void }[],
 }));
+vi.mock("./phone-editor", () => ({ PhoneRitualEditor: () => null }));
+vi.mock("../appearance/data", () => ({
+  useLooks: () => () => ({ icon: null, color: null, description: null }),
+  useRecordLook: () => ({ look: {}, drafted: false, saveFor: async () => {} }),
+}));
+vi.mock("../appearance/look-editor", () => ({ LookRow: () => null }));
 vi.mock("../auth/context", () => ({
   useOptionalAuth: () => null,
   useAuth: () => ({
@@ -56,6 +62,7 @@ vi.mock("expo-file-system", () => ({
     delete = h.deleteFile;
   },
 }));
+vi.mock("../../components/forms/reorder-list", () => ({ ReorderList: () => null }));
 vi.mock("react-native", async () => ({
   ...(await import("../../../test/native")),
   // These cases drive the iPhone confirmation; the browser asks with `confirm` instead.
@@ -274,10 +281,15 @@ it("requires exact ritual name and irreversible confirmation before permanent de
 });
 
 it("reports failed export and deletion through Sonner and retains named deletion draft", async () => {
-  h.exportData.mockRejectedValueOnce(new Error("Export unavailable"));
+  h.exportData.mockRejectedValueOnce(new TypeError("Network request failed"));
   render(wrap(<RitualsSettingsScreen />));
   fireEvent.click(screen.getByText("Export ritual data"));
-  await waitFor(() => expect(h.error).toHaveBeenCalledWith("Export unavailable", { id: "toast" }));
+  await waitFor(() =>
+    expect(h.error).toHaveBeenCalledWith("Couldn’t export your ritual data", {
+      id: "toast",
+      description: "Check your connection and try again.",
+    }),
+  );
   expect(h.share).not.toHaveBeenCalled();
   expect(screen.queryByText("Export unavailable")).toBeNull();
   h.remove.mockRejectedValueOnce(new Error("Deletion unavailable"));
@@ -286,7 +298,10 @@ it("reports failed export and deletion through Sonner and retains named deletion
   fireEvent.click(screen.getByText("Permanently delete data"));
   await act(async () => h.buttons.find((b) => b.text === "Delete")?.onPress?.());
   await waitFor(() =>
-    expect(h.error).toHaveBeenCalledWith("Deletion unavailable", { id: "toast" }),
+    expect(h.error).toHaveBeenCalledWith("Couldn’t delete your ritual data", {
+      id: "toast",
+      description: "Try again in a moment.",
+    }),
   );
   expect(screen.getByLabelText("Ritual name")).toHaveValue("Morning");
   expect(h.success).not.toHaveBeenCalled();

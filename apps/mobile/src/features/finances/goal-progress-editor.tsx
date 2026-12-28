@@ -1,30 +1,32 @@
-import { ApiClientError } from "@personal-os/api-client";
+import { isConflict } from "@personal-os/api-client";
 import type { FinanceGoal } from "@personal-os/domain";
-import { useQueryClient } from "@tanstack/react-query";
+import { dateIn } from "@personal-os/domain";
 import { randomUUID } from "expo-crypto";
 import { router, Stack, useLocalSearchParams } from "expo-router";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { View } from "react-native";
 import { actionToast, dismissToast } from "../../components/action-toast";
 import { editorDismissOptions } from "../../components/editor-header";
 import { PaddedSurfaceRows } from "../../components/forms/form-rows";
-import { FormSave, useFormKeyboardOffset } from "../../components/forms/form-save";
+import { FormSave, FormSaveSpace, useFormKeyboardOffset } from "../../components/forms/form-save";
 import { SettingsAccentProvider } from "../../components/settings-accent";
+import { useMounted } from "../../lib/use-mounted";
 import { DateField } from "../tasks/date-field";
 import { TextRow } from "./account-editor";
-import { useFinance, useFinanceRead } from "./data";
+import { useCurrentSession } from "./current-session";
+import { useFinance, useFinanceRead, useRefreshFinanceGoals } from "./data";
 import { confirmChoice } from "./goal-confirm";
 import { isCalendarDate, parseProgressCents } from "./goal-progress";
-import { confirmedRejection, localToday } from "./mutations";
+import { confirmedRejection } from "./mutations";
 import { Card, Copy, FinanceScreen, ReadState } from "./ui";
 
 function ProgressForm({ goal }: { goal: FinanceGoal }) {
-  const { api, owner, timezone } = useFinance();
-  const client = useQueryClient();
+  const { api, timezone } = useFinance();
+  const refresh = useRefreshFinanceGoals();
   const keyboardOffset = useFormKeyboardOffset();
   // The statement applies to the version that was open; a refresh never moves it.
   const [snapshot] = useState(goal);
-  const today = timezone ? localToday(timezone) : null;
+  const today = timezone ? dateIn(timezone) : null;
   const [amount, setAmount] = useState("");
   // A goal keeps one currency: offer the one its last statement used.
   const [currency, setCurrency] = useState(snapshot.planningEvidence?.currencyCode ?? "");
@@ -33,16 +35,8 @@ function ProgressForm({ goal }: { goal: FinanceGoal }) {
   const [pending, setPending] = useState(false);
   const lock = useRef(false);
   const attempt = useRef<{ payload: string; key: string } | null>(null);
-  const active = useRef(true);
-  const currentOwner = useRef(owner);
-  currentOwner.current = owner;
-  useEffect(() => {
-    active.current = true;
-    return () => {
-      active.current = false;
-    };
-  }, []);
-  const current = () => active.current && currentOwner.current === owner;
+  const active = useMounted();
+  const current = useCurrentSession();
   const edit = <T,>(set: (value: T) => void) => {
     return (value: T) => {
       set(value);
@@ -72,7 +66,6 @@ function ProgressForm({ goal }: { goal: FinanceGoal }) {
           onAccept: () => router.back(),
         })
       : router.back();
-  const refresh = () => client.invalidateQueries({ queryKey: ["finances", owner] });
 
   async function save() {
     if (lock.current || !edited || invalid || cents === undefined || !asOf) return;
@@ -110,7 +103,7 @@ function ProgressForm({ goal }: { goal: FinanceGoal }) {
       if (!current()) return void dismissToast(id);
       if (confirmedRejection(error)) attempt.current = null;
       actionToast(
-        error instanceof ApiClientError && error.status === 409
+        isConflict(error)
           ? "This goal changed elsewhere. Close and reopen it to confirm progress for the latest version."
           : confirmedRejection(error)
             ? "Couldn’t record this progress. Check the amount, currency and date; your entries are still here."
@@ -139,7 +132,7 @@ function ProgressForm({ goal }: { goal: FinanceGoal }) {
           }),
         }}
       />
-      <FinanceScreen title="Confirm progress">
+      <FinanceScreen editor title="Confirm progress">
         <Copy secondary>{snapshot.name}</Copy>
         <Card rows>
           <PaddedSurfaceRows>
@@ -187,6 +180,7 @@ function ProgressForm({ goal }: { goal: FinanceGoal }) {
         </Copy>
         <View style={{ height: 80 }} />
       </FinanceScreen>
+      <FormSaveSpace />
       <FormSave
         workspace="finances"
         keyboardOffset={keyboardOffset}

@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import type { PlaidTransactionSnapshot, PlaidTransactionWindow } from "@personal-os/connectors";
 import {
   auditEvents,
@@ -11,6 +11,8 @@ import {
 } from "@personal-os/database";
 import {
   type ApplyFinanceAccountRepairInput,
+  addDays,
+  daysInRange,
   emptyFinanceAccountRepairFindings,
   type FinanceAccountRepair,
   type FinanceAccountRepairFindings,
@@ -20,9 +22,8 @@ import {
 } from "@personal-os/domain";
 import { and, desc, eq, inArray, isNull, lte, or, sql } from "drizzle-orm";
 import { auditValues } from "../audit.js";
+import { sha256Json } from "../digest.js";
 import { AppError } from "../errors.js";
-import type { PreparedFinanceProviderTransaction } from "../finance-provider-item-sync-service.js";
-import { lockReimbursementTopology } from "../finance-reimbursement-locks.js";
 import { financeAccountDuplicateEvidence } from "./account-duplicate-service.js";
 import { diffRepairWindow, type RepairLedgerRow } from "./account-repair-diff.js";
 import { reconcileCardPurposeReviews } from "./card-purpose-review.js";
@@ -33,6 +34,8 @@ import {
   requireFinanceExecution,
   requireFinanceMutation,
 } from "./context.js";
+import type { PreparedFinanceProviderTransaction } from "./provider-item-sync-service.js";
+import { lockReimbursementTopology } from "./reimbursement-locks.js";
 
 type RepairRow = typeof financeAccountRepairs.$inferSelect;
 type SourceFact = {
@@ -126,10 +129,6 @@ const exhaustedFailures = {
 };
 
 const isoDate = (value: Date) => value.toISOString().slice(0, 10);
-const addDays = (value: string, days: number) =>
-  isoDate(new Date(Date.parse(`${value}T00:00:00Z`) + days * day));
-const spanDays = (start: string, end: string) =>
-  Math.round((Date.parse(end) - Date.parse(start)) / day) + 1;
 
 function findingsOf(row: RepairRow): FinanceAccountRepairFindings {
   const parsed = financeAccountRepairFindingsSchema.safeParse(row.findings);
@@ -362,9 +361,7 @@ export function createFinanceAccountRepairService(options: FinanceAccountRepairO
       (item) => !conflicted.has(item.transactionId),
     );
     findings.leftoverAccountIds = await leftoverAccountIds(row.userId, row.accountId);
-    const revision = createHash("sha256")
-      .update(JSON.stringify({ id: row.id, accountId: row.accountId, findings }))
-      .digest("hex");
+    const revision = sha256Json({ id: row.id, accountId: row.accountId, findings });
     await saveClaimed(
       row.id,
       claimId,
@@ -470,7 +467,7 @@ export function createFinanceAccountRepairService(options: FinanceAccountRepairO
         preflight = false;
         const { reason, state } = read.coverage;
         pagesLeft -= read.coverage.pages + (completedReadReasons.has(reason) ? 0 : 1);
-        const span = spanDays(start, end);
+        const span = daysInRange(start, end);
         // A first page too large to accept means the window is too big, not that the bank
         // refused it: halve it. A single day that still does not fit is read as incomplete.
         const oversized = state === "unavailable" && reason === "byte_limit";
@@ -955,10 +952,10 @@ export function createFinanceAccountRepairService(options: FinanceAccountRepairO
               reason: "amount_changed",
               // The question is the exact difference, never the repair that found it: a resolved
               // difference stays quiet, and a new one for the same transaction is asked.
-              fingerprint: createHash("sha256")
-                .update(JSON.stringify(fields.map((entry) => JSON.stringify(entry)).sort()))
-                .digest("hex")
-                .slice(0, 32),
+              fingerprint: sha256Json(fields.map((entry) => JSON.stringify(entry)).sort()).slice(
+                0,
+                32,
+              ),
               rationale:
                 "The bank's record of this transaction differs from nohmi's. Check which is right; nothing was changed.",
               evidence: { source: "account_repair", repairId: row.id, fields },

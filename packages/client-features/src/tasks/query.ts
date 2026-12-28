@@ -16,7 +16,7 @@ import {
  * options into its own `useQuery` and applies the returned cache plan with its own
  * QueryClient, so web (TanStack Query 5.83) and Expo (5.101) can differ in version.
  *
- * Server behavior this contract relies on (apps/api/src/task-service.ts `transition`,
+ * Server behavior this contract relies on (apps/api/src/tasks/service.ts `transition`,
  * route POST /v1/tasks/:id/complete):
  * - Completion is a compare-and-set on `expectedRevision`. The service rechecks the
  *   revision under a row lock, requires the Task to be `open`, increments the revision

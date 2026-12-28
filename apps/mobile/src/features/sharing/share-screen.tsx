@@ -6,16 +6,20 @@ import {
 } from "@personal-os/domain";
 import { useQuery } from "@tanstack/react-query";
 import { router, Stack, useLocalSearchParams } from "expo-router";
-import { Platform, Pressable, Share, Text, View } from "react-native";
+import { Platform, Share, Text, View } from "react-native";
 import { actionToast } from "../../components/action-toast";
+import { DetailsBody } from "../../components/forms/details-body";
 import { SectionNote } from "../../components/forms/section-content";
+import { hasPictures } from "../../components/picture-chrome";
+import { RowPressable } from "../../components/row-pressable";
 import { SettingDetail, SettingLabel } from "../../components/settings-row-content";
 import { spacing, useTheme, workspaceColor } from "../../theme";
 import { useAuth } from "../auth/context";
 import { useTaskAction, useTaskApi, useTaskResources } from "../tasks/data";
-import { Action, confirm, FormBody, Group, Section, State, styles } from "../tasks/ui";
+import { Action, confirm, Group, Section, State, styles } from "../tasks/ui";
 import { Avatar } from "./avatars";
 import { inviteUrl, sharingPrivacyLine, useSharedProjects } from "./data";
+import { ProjectSharePage } from "./share-page";
 
 export function ProjectShareScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -49,16 +53,24 @@ function ProjectShare({ projectId }: { projectId: string }) {
   const invitable = (friends.data?.friends ?? []).filter(
     (friend) => !members.some((member) => member.userId === friend.userId),
   );
-  if (!project && !own)
+  if (!project && !own) {
+    // A read that failed says nothing about whether the project is still shared.
+    const failed = shared.isError || resources.projects.isError;
+    const reread = () => {
+      void shared.refetch();
+      void resources.projects.refetch();
+    };
     return (
-      <FormBody>
+      <DetailsBody refreshScope={["tasks"]}>
         <Stack.Screen options={{ title: "Share" }} />
         <State
           loading={shared.isPending || resources.projects.isPending}
+          retry={failed ? reread : undefined}
           empty="This project isn’t shared with you anymore."
         />
-      </FormBody>
+      </DetailsBody>
     );
+  }
 
   const sendLink = () =>
     void action.run(
@@ -104,8 +116,16 @@ function ProjectShare({ projectId }: { projectId: string }) {
         ),
       true,
     );
+  if (hasPictures)
+    return (
+      <ProjectSharePage
+        {...{ project, own, members, me, owner, full, leave, remove, invite, sendLink }}
+        friends={invitable}
+        pending={action.pending}
+      />
+    );
   return (
-    <FormBody>
+    <DetailsBody refreshScope={["tasks"]}>
       <Stack.Screen options={{ title: `Share ${name}` }} />
       <Section title={members.length ? `People · ${members.length}` : "People"}>
         <Group>
@@ -187,7 +207,7 @@ function ProjectShare({ projectId }: { projectId: string }) {
           Tap a member to remove them.
         </Text>
       )}
-    </FormBody>
+    </DetailsBody>
   );
 }
 
@@ -196,7 +216,7 @@ async function deliverLink(url: string, name: string) {
   if (Platform.OS === "web") {
     try {
       await globalThis.navigator?.clipboard?.writeText(url);
-      actionToast("Invite link copied").success();
+      actionToast("Invite link copied").unseen();
     } catch {
       actionToast("Couldn’t copy the link. Select it from the address bar instead.").error();
     }
@@ -218,7 +238,7 @@ function PersonRow({
 }) {
   const role = member.role === "owner" ? "Owner" : "Member";
   return (
-    <Pressable
+    <RowPressable
       accessibilityRole={onPress ? "button" : "text"}
       accessibilityLabel={`${member.displayName}${me ? " (you)" : ""}, ${role}`}
       accessibilityHint={onPress ? "Remove from this project" : undefined}
@@ -232,7 +252,7 @@ function PersonRow({
         {me ? " (you)" : ""}
       </SettingLabel>
       <SettingDetail>{role}</SettingDetail>
-    </Pressable>
+    </RowPressable>
   );
 }
 
@@ -248,7 +268,7 @@ function FriendInviteRow({
   const t = useTheme();
   const color = workspaceColor(t, "tasks");
   return (
-    <Pressable
+    <RowPressable
       accessibilityRole="button"
       accessibilityLabel={`Invite ${friend.displayName}`}
       accessibilityState={{ disabled }}
@@ -261,6 +281,6 @@ function FriendInviteRow({
       <Text style={{ color, fontSize: 15, fontWeight: "600", paddingLeft: spacing.sm }}>
         Invite
       </Text>
-    </Pressable>
+    </RowPressable>
   );
 }

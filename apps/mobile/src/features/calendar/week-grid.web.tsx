@@ -23,7 +23,7 @@ import {
   shiftedEventTimes,
 } from "./grid-logic";
 import { type GridTheme, reset } from "./grid-style.web";
-import { dayEvents, eventTimeLabel, formatDay, formatHour } from "./logic";
+import { dayEvents, eventTimeLabel, formatDay, formatHour, occurrenceKey } from "./logic";
 import { CalendarEventNavigation, type CalendarsById, eventColor } from "./ui";
 
 export const hourHeight = 48;
@@ -414,7 +414,7 @@ export function WeekGrid({
                 }}
               >
                 {perDay[index]?.allDay.map((event) => (
-                  <li key={event.id}>
+                  <li key={occurrenceKey(event)}>
                     <EventChip
                       t={t}
                       event={event}
@@ -582,7 +582,7 @@ export function WeekGrid({
                       const lifted = preview?.event.id === event.id;
                       return (
                         <button
-                          key={event.id}
+                          key={occurrenceKey(event)}
                           type="button"
                           data-testid="calendar-timeline-event"
                           aria-label={[
@@ -640,10 +640,34 @@ export function WeekGrid({
                             touchAction: movable ? "none" : undefined,
                           }}
                         >
-                          <strong style={{ display: "block", fontWeight: 600 }}>
+                          {/* Whole lines only: the time has its own when there is room for it. */}
+                          <strong
+                            style={{
+                              display: "-webkit-box",
+                              WebkitBoxOrient: "vertical",
+                              WebkitLineClamp: Math.max(
+                                1,
+                                Math.floor((height - 4) / 16) - (height >= 36 ? 1 : 0),
+                              ),
+                              overflow: "hidden",
+                              fontWeight: 600,
+                            }}
+                          >
                             {event.title}
                           </strong>
-                          {height >= 36 && <span style={{ color: t.secondary }}>{time}</span>}
+                          {height >= 36 && (
+                            <span
+                              style={{
+                                display: "block",
+                                overflow: "hidden",
+                                whiteSpace: "nowrap",
+                                textOverflow: "ellipsis",
+                                color: t.secondary,
+                              }}
+                            >
+                              {time}
+                            </span>
+                          )}
                         </button>
                       );
                     },
@@ -710,7 +734,7 @@ export function WeekGrid({
                           >
                             {chip.events.map((event) => (
                               <EventChip
-                                key={event.id}
+                                key={occurrenceKey(event)}
                                 t={t}
                                 event={event}
                                 day={day}
@@ -780,6 +804,7 @@ export function EventChip({
   timeZone,
   calendars,
   open,
+  bare = false,
 }: {
   t: GridTheme;
   event: CalendarEvent;
@@ -787,6 +812,8 @@ export function EventChip({
   timeZone: string;
   calendars: CalendarsById;
   open: () => void;
+  /** No room for the time or the dot: the name alone, on the calendar's color. */
+  bare?: boolean;
 }) {
   const color = eventColor(event, calendars);
   const time = event.allDay ? null : eventTimeLabel(event, day, timeZone);
@@ -809,15 +836,15 @@ export function EventChip({
         whiteSpace: "nowrap",
         textOverflow: "ellipsis",
         borderRadius: 6,
-        padding: "1px 6px",
+        padding: bare ? "1px 3px" : "1px 6px",
         fontSize: 12,
         lineHeight: "18px",
         color: t.ink,
-        backgroundColor: event.allDay ? `${color}4D` : "transparent",
+        backgroundColor: event.allDay || bare ? `${color}4D` : "transparent",
         opacity: event.status === "cancelled" ? 0.6 : 1,
       }}
     >
-      {!event.allDay && (
+      {!event.allDay && !bare && (
         <span
           aria-hidden="true"
           style={{
@@ -830,7 +857,9 @@ export function EventChip({
           }}
         />
       )}
-      {time && <span style={{ color: t.secondary, marginRight: 4 }}>{time.split(" – ")[0]}</span>}
+      {time && !bare && (
+        <span style={{ color: t.secondary, marginRight: 4 }}>{time.split(" – ")[0]}</span>
+      )}
       {event.title}
     </button>
   );

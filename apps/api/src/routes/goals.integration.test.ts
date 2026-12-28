@@ -19,7 +19,7 @@ import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testconta
 import { and, eq } from "drizzle-orm";
 import { Hono } from "hono";
 import { errorResponse } from "../errors.js";
-import { createGoalsService } from "../goals-service.js";
+import { createGoalsService } from "../goals/service.js";
 import type { AppEnv, Principal } from "../types.js";
 import { registerGoalsRoutes } from "./goals.js";
 

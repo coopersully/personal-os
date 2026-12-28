@@ -12,14 +12,13 @@ set -euo pipefail
 : "${PERSONAL_OS_KEYCHAIN_ACCESS_GROUP:?Provisioned shared Keychain group required}"
 : "${PERSONAL_OS_UPDATER_PUBLIC_KEY:?Updater public key required}"
 : "${VITE_API_BASE_URL:?Production API required}"
-[[ "$VITE_API_BASE_URL" == "https://nohmi-api.coopersully.me" ]] || { echo "Official installers require the production nohmi API" >&2; exit 1; }
+[[ "$VITE_API_BASE_URL" == "https://api.nohmi.xyz" ]] || { echo "Official installers require the production nohmi API" >&2; exit 1; }
 # The separate publication runner alone receives the updater key.
 unset TAURI_SIGNING_PRIVATE_KEY TAURI_SIGNING_PRIVATE_KEY_PASSWORD
 root="$(cd "$(dirname "$0")/.." && pwd)"
 desktop="$(cd "$root/.." && pwd)"
-# Validate the workflow override or the standalone fallback before touching the keychain.
-renderer_config="${PERSONAL_OS_TAURI_CONFIG:-src-tauri/tauri.vite.conf.json}"
-node "$desktop/scripts/signed-renderer.mjs" "$renderer_config"
+# Check the renderer configuration before touching the keychain.
+node "$desktop/scripts/signed-renderer.mjs"
 workspace="$(mktemp -d)"
 keychain="$workspace/signing.keychain-db"
 keychain_password="$(uuidgen)"
@@ -63,7 +62,7 @@ codesign --force --timestamp --keychain "$keychain" --sign "$APPLE_SIGNING_IDENT
 codesign --verify --strict "$workspace/signing-probe"
 cd "$desktop"
 # The initial bundle is ad-hoc; embedding signs the complete bundle exactly once with Developer ID.
-env -u APPLE_CERTIFICATE -u APPLE_CERTIFICATE_PASSWORD -u APPLE_SIGNING_IDENTITY -u APPLE_ID -u APPLE_PASSWORD -u APPLE_TEAM_ID pnpm exec tauri build --bundles app --ci --config "$renderer_config"
+env -u APPLE_CERTIFICATE -u APPLE_CERTIFICATE_PASSWORD -u APPLE_SIGNING_IDENTITY -u APPLE_ID -u APPLE_PASSWORD -u APPLE_TEAM_ID pnpm exec tauri build --bundles app --ci
 app="$desktop/src-tauri/target/release/bundle/macos/nohmi.app"
 export PERSONAL_OS_SIGNING_IDENTITY="$APPLE_SIGNING_IDENTITY" PERSONAL_OS_SIGNING_KEYCHAIN="$keychain"
 export PERSONAL_OS_HOST_ENTITLEMENTS="$root/Widgets/Host.entitlements"
@@ -92,4 +91,4 @@ xcrun stapler validate "$image"
 archive="$desktop/src-tauri/target/release/bundle/dmg/nohmi_${version}_${update_arch}.app.tar.gz"
 COPYFILE_DISABLE=1 tar -czf "$archive" -C "$(dirname "$app")" "$(basename "$app")"
 # Hash the final distribution bytes without modifying either signed artifact.
-node "$desktop/scripts/signed-renderer.mjs" "$renderer_config" "$image" "$archive"
+node "$desktop/scripts/signed-renderer.mjs" "$image" "$archive"

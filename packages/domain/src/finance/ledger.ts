@@ -137,7 +137,7 @@ export type StartFinanceAccountConnectionInput = z.infer<
 const financeAccountChanges = z.object({
   expectedUpdatedAt: isoDateTimeSchema.optional(),
   balance: z.number().finite().nullable().optional(),
-  /** Owner may identify a previously unqualified export account once. */
+  /** Owner may give a hand-entered or export account without a currency one, once. */
   currencyCode: z
     .string()
     .regex(/^[A-Z]{3}$/)
@@ -163,7 +163,7 @@ const financeAccountChanges = z.object({
     .optional(),
 });
 export const updateFinanceAccountInputSchema = financeAccountChanges.and(financeMutationMetaSchema);
-/** Only the owner may identify a legacy export's original currency. */
+/** Only the owner may set the currency of an account that has none. */
 export const updateFinanceAccountAgentInputSchema = financeAccountChanges
   .omit({ currencyCode: true })
   .and(financeMutationMetaSchema);
@@ -236,20 +236,29 @@ export const manageFinanceRuleInputSchema = z.union([
 ]);
 export type ManageFinanceRuleInput = z.infer<typeof manageFinanceRuleInputSchema>;
 
-export const manageFinanceRecurringItemInputSchema = z.discriminatedUnion("operation", [
-  z.object({
-    expectedRevision: z.int().positive(),
-    idempotencyKey: z.string().trim().min(1).max(200),
-    itemId: idSchema,
-    itemType: z.enum(["income", "obligation"]),
-    operation: z.enum(["pause", "resume", "cancel"]),
-  }),
-  financeConfirmObligationPlanningEvidenceInputSchema.omit({ obligationId: true }).extend({
+const changeRecurringStatusSchema = z.object({
+  expectedRevision: z.int().positive(),
+  idempotencyKey: z.string().trim().min(1).max(200),
+  itemId: idSchema,
+  itemType: z.enum(["income", "obligation"]),
+  operation: z.enum(["pause", "resume", "cancel"]),
+});
+const confirmRecurringCostSchema = financeConfirmObligationPlanningEvidenceInputSchema
+  .omit({ obligationId: true })
+  .extend({
     idempotencyKey: z.string().trim().min(1).max(200),
     itemId: idSchema,
     itemType: z.literal("obligation"),
     operation: z.literal("confirm_cost"),
-  }),
+  });
+export const manageFinanceRecurringItemInputSchema = z.discriminatedUnion("operation", [
+  changeRecurringStatusSchema,
+  confirmRecurringCostSchema,
+]);
+/** Only the owner may also change what a bill is expected to cost. */
+export const manageFinanceRecurringItemAgentInputSchema = z.discriminatedUnion("operation", [
+  changeRecurringStatusSchema,
+  confirmRecurringCostSchema.omit({ newAmountCents: true }),
 ]);
 export type ManageFinanceRecurringItemInput = z.infer<typeof manageFinanceRecurringItemInputSchema>;
 

@@ -1,1 +1,1 @@
-export { AgentPolicyScreen as default } from "../../../features/settings/agents";
+export { AgentPolicyScreen as default } from "../../../features/settings/agent-policy";

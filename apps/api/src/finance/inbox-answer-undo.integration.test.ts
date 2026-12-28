@@ -15,13 +15,14 @@ import {
   financeTransactionAllocations,
   financeTransactions,
   migrateDatabase,
+  workspaceDecisionDeferrals,
 } from "@personal-os/database";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { and, eq } from "drizzle-orm";
 import { createApp } from "../app.js";
-import { createAuthService } from "../auth-service.js";
+import { createAuthService } from "../auth/service.js";
 import { loadConfig } from "../config.js";
-import { loadQaFixtures, qaFixtureAccounts } from "../qa-fixtures.js";
+import { loadQaFixtures, qaFixtureAccounts } from "../qa/fixtures.js";
 
 /** The Finance Inbox answer's inverse, through the HTTP route and the app's decision helpers. */
 describe.sequential("Finance Inbox answer undo", { timeout: 60_000 }, () => {
@@ -106,6 +107,42 @@ describe.sequential("Finance Inbox answer undo", { timeout: 60_000 }, () => {
           eq(financeTransactionAllocations.state, "active"),
         ),
       );
+
+  it("asks the widget the same first question, and drops it once it is put off for today", async () => {
+    const decision = await card();
+    const { question, openQuestions } = await api.getFinanceNeedsYou();
+    expect(question).toMatchObject({
+      id: decision.id,
+      revision: decision.revision,
+      transactionRevision: decision.transaction.revision,
+      merchant: decision.transaction.merchant,
+      category: decision.category,
+      proposal: decision.proposal,
+    });
+    expect(openQuestions).toBe((await api.getFinanceGlance()).openQuestions);
+    const defer = (date: string) =>
+      database.db
+        .insert(workspaceDecisionDeferrals)
+        .values({
+          userId: owner,
+          workspace: "finances",
+          id: decision.id,
+          revision: decision.revision,
+          planningDate: date,
+        })
+        .onConflictDoUpdate({
+          target: [
+            workspaceDecisionDeferrals.userId,
+            workspaceDecisionDeferrals.workspace,
+            workspaceDecisionDeferrals.id,
+          ],
+          set: { planningDate: date },
+        });
+    await defer("2026-12-17");
+    expect((await api.getFinanceNeedsYou()).question?.id).not.toBe(decision.id);
+    await defer("2026-12-16");
+    expect((await api.getFinanceNeedsYou()).question?.id).toBe(decision.id);
+  });
 
   it("undoes a category answer exactly: category, breakdown, classification and the case", async () => {
     const decision = await card();

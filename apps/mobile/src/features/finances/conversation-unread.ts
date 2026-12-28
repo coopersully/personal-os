@@ -1,5 +1,6 @@
 import { financeConversationUnreadSchema } from "@personal-os/domain";
 import { useQuery } from "@tanstack/react-query";
+import { useShownInterval } from "../../navigation/shown";
 import { useFinance } from "./data";
 
 export const conversationUnreadKey = (owner: string | undefined) =>
@@ -20,7 +21,7 @@ export function useConversationUnread() {
     enabled: !!owner,
     retry: false,
     staleTime: 30_000,
-    refetchInterval: 30_000,
+    refetchInterval: useShownInterval(30_000),
   });
   if (query.isError || !query.data) return undefined;
   return {

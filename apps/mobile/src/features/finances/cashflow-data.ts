@@ -1,12 +1,15 @@
-import { ApiClientError } from "@personal-os/api-client";
+import { type ApiClientError, isConflict } from "@personal-os/api-client";
+import { dateIn } from "@personal-os/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { router } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { actionToast, dismissToast } from "../../components/action-toast";
+import { useMounted } from "../../lib/use-mounted";
 import type { RecurringItem, RecurringKind } from "./cashflow-rules";
+import { useCurrentSession } from "./current-session";
 import { useFinance, useFinanceRead } from "./data";
-import { confirmedRejection, financeWriteFailure, localToday, revokedAccess } from "./mutations";
+import { confirmedRejection, financeWriteFailure, revokedAccess } from "./mutations";
 
 /** Opens a Cash flow page; `view` names it. */
 export const cashflowPage = (view: string, params: Record<string, string> = {}) =>
@@ -52,7 +55,7 @@ export function useRecurringItem(kind: string | undefined, id: string | undefine
     item,
     kind: kind as RecurringKind,
     account,
-    today: timezone ? localToday(timezone) : null,
+    today: timezone ? dateIn(timezone) : null,
     timezone,
   };
 }
@@ -105,15 +108,8 @@ export function useFinanceWrite() {
   const [unread, setUnread] = useState(false);
   const lock = useRef(false);
   const attempt = useRef<{ payload: string; key: string } | null>(null);
-  const active = useRef(true);
-  const currentOwner = useRef(owner);
-  currentOwner.current = owner;
-  useEffect(() => {
-    active.current = true;
-    return () => {
-      active.current = false;
-    };
-  }, []);
+  const active = useMounted();
+  const current = useCurrentSession();
 
   useEffect(() => {
     if (!unread) return;
@@ -140,7 +136,6 @@ export function useFinanceWrite() {
     if (lock.current || !owner) return false;
     lock.current = true;
     setPending(true);
-    const current = () => active.current && currentOwner.current === owner;
     const refresh = () => client.invalidateQueries({ queryKey: ["finances", owner] });
     const id = actionToast(copy.loading).loading();
     const gone = () => {
@@ -174,7 +169,7 @@ export function useFinanceWrite() {
       actionToast(
         financeWriteFailure(error) === "revoked"
           ? revokedAccess
-          : error instanceof ApiClientError && error.status === 409
+          : isConflict(error)
             ? copy.conflict
             : rejected
               ? typeof copy.rejected === "string"

@@ -66,6 +66,14 @@ it("follows a private Mail search through partial history to the older invoice a
     bodyText: invoice.bodyText,
     attachments: [file],
   };
+  const brief = {
+    threadId: invoice.id,
+    messageId: message.id,
+    summary: null,
+    opening: invoice.bodyText,
+    event: null,
+    next: "done",
+  };
   const threads = "/v1/mail/threads";
   const download = `/v1/mail/messages/${message.id}/attachments/part%2F1%2B2`;
   const fetch = vi.fn<typeof globalThis.fetch>(async (url, init) => {
@@ -80,6 +88,8 @@ it("follows a private Mail search through partial history to the older invoice a
         return Response.json({ thread: invoice });
       case `${threads}/${invoice.id}/messages`:
         return Response.json({ messages: [message] });
+      case `${threads}/${invoice.id}/brief`:
+        return Response.json({ brief });
       case download:
         return Response.json({ attachment: { ...file, data: "JVBERg==" } });
       default:
@@ -165,7 +175,7 @@ it("follows a private Mail search through partial history to the older invoice a
     const denied = await client.callTool({ name: "download_mail_attachment", arguments: args });
     expect(denied.isError).toBe(true);
     expect(denied.structuredContent).toMatchObject({ error: { code: "forbidden", status: 403 } });
-    expect(fetch).toHaveBeenCalledTimes(7);
+    expect(fetch).toHaveBeenCalledTimes(8);
     for (const [url, init] of fetch.mock.calls) {
       expect(new URL(String(url)).search).toBe("");
       expect(new Headers(init?.headers).get("authorization")).toBe("Bearer fixture-read-only");

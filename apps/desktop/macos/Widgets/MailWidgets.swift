@@ -153,128 +153,20 @@ struct MailNeedsYouProvider: AppIntentTimelineProvider {
     generatedAt: ISO8601DateFormatter().string(from: Date()))
 }
 
-struct MailNeedsYouRow: View {
-  enum Style { case stacked, inline, detailed }
-  let row: MailGlanceNeedsReply
-  let now: Date
-  let style: Style
-  var linked = true
-  var body: some View {
-    if linked {
-      Link(destination: widgetRoute(mailThreadPath(row.threadId))) { label }
-        .accessibilityElement(children: .combine)
-    } else {
-      label
-    }
-  }
-  private var waited: some View {
-    Text(MailGlanceText.waited(row.waitingSince, now: now))
-      .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-  }
-  @ViewBuilder private var label: some View {
-    switch style {
-    case .inline:
-      HStack(alignment: .firstTextBaseline, spacing: 6) {
-        Text(row.from.display).font(.callout.weight(.semibold)).lineLimit(1).layoutPriority(1)
-        Text(row.subject).font(.callout).foregroundStyle(.secondary).lineLimit(1)
-        Spacer(minLength: 4)
-        waited
-      }
-    case .stacked, .detailed:
-      HStack(alignment: .firstTextBaseline, spacing: 6) {
-        VStack(alignment: .leading, spacing: 1) {
-          Text(row.from.display).font(.callout.weight(.semibold)).lineLimit(1)
-          Text(row.subject).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-          if style == .detailed, let reason = row.reason {
-            Text(reason).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
-          }
-        }
-        Spacer(minLength: 4)
-        VStack(alignment: .trailing, spacing: 1) {
-          waited
-          if row.draftReady && style == .detailed {
-            Text("Draft ready").font(.caption2).foregroundStyle(.secondary)
-          }
-        }
-      }
-    }
-  }
-}
-
 struct MailNeedsYouView: View {
   let entry: MailNeedsYouEntry
   @Environment(\.widgetFamily) private var family
-  var body: some View {
-    MailNeedsYouContent(entry: entry, family: family)
-      .containerBackground(.background, for: .widget)
-      .widgetURL(widgetRoute("/mail"))
-  }
-}
-
-/// The widget's layout for one size, separate from WidgetKit's environment so it can be rendered
-/// and checked outside a widget host. Small shows two people, medium four on one line each and
-/// large six with the agent's reason. No count of what needs you: the names are the answer.
-struct MailNeedsYouContent: View {
-  let entry: MailNeedsYouEntry
-  let family: WidgetFamily
-  var linked = true
-  private var limit: Int {
-    switch family {
-    case .systemSmall: return 2
-    case .systemMedium: return 4
-    default: return 6
-    }
-  }
-  private var style: MailNeedsYouRow.Style {
-    switch family {
-    case .systemSmall: return .stacked
-    case .systemMedium: return .inline
-    default: return .detailed
+  private var state: MailWidgetState {
+    switch entry.state {
+    case .ready(let glance, let stale): return .ready(glance, stale: stale)
+    case .signedOut: return .signedOut
+    case .needsKeychain: return .message("Open nohmi to finish setting up widgets")
+    case .unavailable: return .message("Mail isn't available right now")
     }
   }
   var body: some View {
-    VStack(alignment: .leading, spacing: family == .systemLarge ? 8 : 5) {
-      Text("Needs you").font(.headline).foregroundStyle(DesignTokens.Role.workspaceMail)
-      switch entry.state {
-      case .ready(let glance, let stale):
-        if glance.needsReply.isEmpty {
-          Spacer(minLength: 0)
-          Text("Nothing needs you.").font(.title3.weight(.semibold))
-          Spacer(minLength: 0)
-        } else {
-          let rows = Array(glance.needsReply.prefix(limit))
-          ForEach(rows) { MailNeedsYouRow(row: $0, now: entry.date, style: style, linked: linked) }
-          let more = glance.counts.needReply - rows.count
-          if more > 0 && family == .systemLarge {
-            Text("and \(more) more").font(.caption).foregroundStyle(.secondary)
-          }
-          Spacer(minLength: 0)
-        }
-        footer(glance, stale: stale)
-      case .signedOut:
-        message("Sign in to nohmi to see who needs you.")
-      case .needsKeychain:
-        message("Open nohmi to finish setting up widgets.")
-      case .unavailable:
-        message("Mail couldn't be checked. Open nohmi.")
-      }
-    }
-    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-  }
-  private func footer(_ glance: MailGlance, stale: Bool) -> some View {
-    // Small widgets keep only the freshness; the rest is one tap away.
-    let text =
-      stale
-      ? "May be outdated"
-      : family == .systemSmall
-        ? (MailGlanceText.checked(glance.checkedAt) ?? "") : MailGlanceText.footer(glance)
-    return Text(text).font(.caption2.monospacedDigit()).foregroundStyle(.secondary).lineLimit(1)
-  }
-  private func message(_ text: String) -> some View {
-    VStack(alignment: .leading, spacing: 6) {
-      Text(text).font(.callout).foregroundStyle(.secondary)
-      Spacer(minLength: 0)
-    }
+    MailNeedsYouContent(state: state, now: entry.date, family: family)
+      .widgetURL(MailNeedsYouContent.url(state, family: family))
   }
 }
 
@@ -287,6 +179,7 @@ struct MailNeedsYouWidget: Widget {
     .configurationDisplayName("Needs you")
     .description("Who needs a reply, by name and longest waiting first.")
     .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
+    .contentMarginsDisabled()
   }
 }
 
@@ -343,7 +236,6 @@ enum MailIntentAnswer {
 
 /// The Mac side of the widgets shared with the iPhone (MailNewSenderWidget.swift).
 enum MailWidgetBackend {
-  static var mailAccent: Color { DesignTokens.Role.workspaceMail }
   static var mailURL: URL { widgetRoute("/mail") }
   static func threadURL(_ threadId: String) -> URL { widgetRoute(mailThreadPath(threadId)) }
   /// Opens a reply on the thread, as the web app's `compose=reply` does; nothing is sent.

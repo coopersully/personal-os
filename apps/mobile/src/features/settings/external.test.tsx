@@ -2,12 +2,9 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { PropsWithChildren } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import {
-  ConnectionAccountScreen,
-  ConnectionsSettingsScreen,
-  openAuthorization,
-} from "./connections";
+import { ConnectionAccountScreen, ConnectionsSettingsScreen } from "./connections";
 import { GlobalNotificationPolicyScreen, NotificationsSettingsScreen } from "./notifications";
+import { openOutside } from "./open-outside";
 import { TextingSettingsScreen } from "./texting";
 
 vi.mock("react", async () => {
@@ -19,6 +16,7 @@ vi.mock("@tanstack/react-query", () => ({
 }));
 vi.hoisted(() => vi.stubGlobal("require", (path: string) => path));
 const h = vi.hoisted(() => ({
+  workspaces: undefined as string[] | undefined,
   resources: {} as Record<string, unknown>,
   pending: false,
   navigate: vi.fn(),
@@ -44,11 +42,18 @@ const h = vi.hoisted(() => ({
   },
   listeners: [] as ((state: string) => void)[],
 }));
+vi.mock("../../components/forms/details-body", () => ({
+  DetailsBody: ({ children }: PropsWithChildren) => <div>{children}</div>,
+}));
 vi.mock("../auth/context", () => ({
   useOptionalAuth: () => null,
-  useAuth: () => ({ state: { user: { id: "fixture" } }, session: { epoch: () => 1 } }),
+  useAuth: () => ({
+    state: { user: { id: "fixture", workspaces: h.workspaces } },
+    session: { epoch: () => 1 },
+  }),
 }));
 vi.mock("./data", () => ({
+  useAccountsChanged: () => () => {},
   useSettingsResource: (key: string) => ({
     data: h.resources[key],
     isPending: false,
@@ -78,6 +83,7 @@ vi.mock("./data", () => ({
   }),
 }));
 vi.mock("../../components/forms/form-save", () => ({
+  FormSaveSpace: () => null,
   FormSave: ({
     label,
     disabled,
@@ -104,6 +110,7 @@ vi.mock("react-native", () => ({
   Image: ({ accessibilityLabel }: { accessibilityLabel?: string }) => (
     <span role="img" aria-label={accessibilityLabel} />
   ),
+  Platform: { OS: "web" },
   Pressable: ({
     children,
     onPress,
@@ -181,6 +188,7 @@ vi.mock("expo-router", () => ({
   usePreventRemove: () => vi.fn(),
   router: { push: h.navigate, back: vi.fn() },
   useLocalSearchParams: () => ({ id: "account" }),
+  Redirect: ({ href }: { href: string }) => <p>redirected to {href}</p>,
   Stack: { Screen: () => null },
 }));
 vi.mock("../notifications/provider", () => ({
@@ -362,9 +370,9 @@ it("hands Google authorization to the browser only after explicit confirmation a
     services: ["mail", "calendar"],
   });
   expect(h.open).toHaveBeenCalledWith("https://accounts.google.com/oauth");
-  expect(h.success).toHaveBeenCalledWith(
-    "Browser opened. Finish authorization, then return to nohmi.",
-  );
+  expect(h.success).toHaveBeenCalledWith({
+    unseen: "Browser opened. Come back to nohmi from there to finish.",
+  });
   act(() =>
     h.listeners.forEach((listener) => {
       listener("active");
@@ -373,8 +381,8 @@ it("hands Google authorization to the browser only after explicit confirmation a
   expect(h.refetch).toHaveBeenCalled();
 });
 it("rejects non-HTTPS authorization handoffs", async () => {
-  await expect(openAuthorization("file:///etc/passwd")).rejects.toThrow();
-  await expect(openAuthorization("https://user:password@example.com")).rejects.toThrow();
+  await expect(openOutside("file:///etc/passwd")).rejects.toThrow();
+  await expect(openOutside("https://user:password@example.com")).rejects.toThrow();
   expect(h.open).not.toHaveBeenCalled();
 });
 it("uses remote bookmark folder identity", async () => {
@@ -635,4 +643,16 @@ it("checks the phone number before requesting a code and rereads only when the a
   expect(h.refetch).not.toHaveBeenCalled();
   for (const listener of h.listeners) listener("active");
   expect(h.refetch).toHaveBeenCalled();
+});
+it("sends a Finances-only account from Mail and Calendar connections to its agents", () => {
+  h.workspaces = ["finances"];
+  try {
+    const list = render(<ConnectionsSettingsScreen />);
+    expect(screen.getByText("redirected to /settings/agents")).toBeInTheDocument();
+    list.unmount();
+    render(<ConnectionAccountScreen />);
+    expect(screen.getByText("redirected to /settings/agents")).toBeInTheDocument();
+  } finally {
+    h.workspaces = undefined;
+  }
 });

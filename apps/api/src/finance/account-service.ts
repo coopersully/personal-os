@@ -41,8 +41,8 @@ import {
   type FinanceMutationContext,
   requireFinanceExecution,
 } from "./context.js";
-
 import { providerHistoryGaps } from "./provider-history-gaps.js";
+import { completedResult } from "./tool-result.js";
 
 type AccountChange = {
   expectedUpdatedAt?: string | undefined;
@@ -64,21 +64,6 @@ function editsAccountStructure(change: AccountChange) {
   return (
     change.role !== undefined || change.kind !== undefined || change.parentAccountId !== undefined
   );
-}
-
-function result<T>(
-  data: T,
-  headline: string,
-  changes: FinanceToolResult<T>["changes"] = [],
-): FinanceToolResult<T> {
-  return {
-    changes,
-    communication: { headline, optionalDetails: [], requiredDisclosures: [] },
-    data,
-    outcome: "completed",
-    remainingWork: { categories: [], count: 0 },
-    schemaVersion: 1,
-  };
 }
 
 function accountAudit(row: typeof financeAccounts.$inferSelect) {
@@ -516,7 +501,7 @@ export function createFinanceAccountService(input: { db: Database; now: () => Da
           requestId: context.requestId,
           userId: context.userId,
         });
-        return result(
+        return completedResult(
           serializeFinanceAccount(updated, undefined, now()),
           closed
             ? "Account marked closed; ledger history was preserved."
@@ -579,7 +564,7 @@ export function createFinanceAccountService(input: { db: Database; now: () => Da
         )
         .limit(1);
       if (!row) throw new AppError("not_found", "The account connection was not found.");
-      return result(connection(row, includeHandoff, now()), "Account connection loaded.");
+      return completedResult(connection(row, includeHandoff, now()), "Account connection loaded.");
     },
 
     async update(
@@ -612,19 +597,16 @@ export function createFinanceAccountService(input: { db: Database; now: () => Da
           }
           if (change.currencyCode !== undefined) {
             if (context.actorType !== "user" || context.actorId !== context.userId)
-              throw new AppError(
-                "forbidden",
-                "Only the account owner can confirm an export currency.",
-              );
+              throw new AppError("forbidden", "Only the account owner can set its currency.");
             if (
               !change.expectedUpdatedAt ||
               before.currencyCode !== null ||
-              !isFinanceExportProvider(before.provider) ||
+              (before.provider !== "manual" && !isFinanceExportProvider(before.provider)) ||
               !isFinanceAccountSourceIdentified(before, undefined)
             )
               throw new AppError(
                 "conflict",
-                "Only an export account without a currency can be identified. Reload the account.",
+                "Only a hand-entered or export account without a currency can be given one. Reload the account.",
               );
             // Imports take the same account lock. Unknown currency was common on
             // older files. Never reinterpret evidence with an explicit unit.
@@ -642,7 +624,7 @@ export function createFinanceAccountService(input: { db: Database; now: () => Da
             if (conflict)
               throw new AppError(
                 "conflict",
-                "The currency conflicts with imported transactions. Check the original export.",
+                "The currency conflicts with this account's transactions. Check their original currency.",
               );
           }
           const ownershipType = change.ownershipType ?? before.ownershipType;
@@ -722,7 +704,7 @@ export function createFinanceAccountService(input: { db: Database; now: () => Da
             requestId: context.requestId,
             userId: context.userId,
           });
-          return result(serialized, "Account updated.", [
+          return completedResult(serialized, "Account updated.", [
             {
               affectedEntityId: id,
               description: "Updated the account details.",
@@ -758,7 +740,7 @@ export function createFinanceAccountService(input: { db: Database; now: () => Da
         const keptAccount = serialized.find((row) => row.id === keepAccountId);
         if (!redundantAccount || !keptAccount)
           throw new AppError("not_found", "The financial account was not found.");
-        return result(
+        return completedResult(
           {
             keptAccount,
             redundantAccount,

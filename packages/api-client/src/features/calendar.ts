@@ -3,6 +3,7 @@ import type {
   Calendar,
   CalendarCommitmentProposal,
   CalendarEvent,
+  CalendarEventCopies,
   CalendarEventMutationRevision,
   CalendarReview,
   CalendarStatus,
@@ -22,6 +23,7 @@ import type {
   UpdateLocalCalendarInput,
   UpsertCalendarAttentionItemInput,
 } from "@personal-os/domain";
+import { toQuery } from "../request.js";
 
 export type ApiRequest = <T>(path: string, init?: RequestInit) => Promise<T>;
 
@@ -139,6 +141,13 @@ export function createCalendarApiClient(request: ApiRequest) {
       const response = await request<{ calendars: Calendar[] }>("/v1/calendars");
       return response.calendars;
     },
+    /** The records folded into the events `listEvents` returns for the same range. */
+    async listEventCopies(query: EventListQuery): Promise<CalendarEventCopies[]> {
+      const response = await request<{ copies: CalendarEventCopies[] }>(
+        `/v1/events/copies?${toQuery(query)}`,
+      );
+      return response.copies;
+    },
     async listEvents(query: EventListQuery): Promise<CalendarEvent[]> {
       const response = await request<{ events: CalendarEvent[] }>(`/v1/events?${toQuery(query)}`);
       return response.events;
@@ -215,13 +224,4 @@ export function createCalendarApiClient(request: ApiRequest) {
       return response.item;
     },
   };
-}
-
-function toQuery(value: object): string {
-  const parameters = new URLSearchParams();
-  for (const [key, item] of Object.entries(value)) {
-    if (item === undefined || item === null || item === "") continue;
-    parameters.set(key, Array.isArray(item) ? item.join(",") : String(item));
-  }
-  return parameters.toString();
 }

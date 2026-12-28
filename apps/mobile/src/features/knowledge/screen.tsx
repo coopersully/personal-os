@@ -1,23 +1,31 @@
 import {
+  type KnowledgeCluster,
+  type KnowledgeOverview,
+  type KnowledgeOverviewMemory,
   type KnowledgeQuery,
   type KnowledgeRecord,
   knowledgeOriginSchema,
   knowledgeTagsMax,
   knowledgeWorkspaceSchema,
 } from "@personal-os/domain";
-import { Stack, useFocusEffect, usePreventRemove } from "expo-router";
-import { type ReactNode, useCallback, useMemo, useRef, useState } from "react";
-import { Keyboard, ScrollView, View } from "react-native";
+import { randomUUID } from "expo-crypto";
+import { Stack, useFocusEffect, useLocalSearchParams, usePreventRemove } from "expo-router";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ScrollView, View } from "react-native";
 import { actionToast } from "../../components/action-toast";
-import { editorDismissOptions } from "../../components/editor-header";
+import { editorDismissOptions, stackChromeOptions } from "../../components/editor-header";
 import { FilterChip } from "../../components/filter-chip";
+import { SearchField } from "../../components/forms/form-rows";
 import { FloatingAdd } from "../../components/forms/form-save";
 import { Icon } from "../../components/icons";
+import { hasPictures } from "../../components/picture-chrome";
 import { RecordRow } from "../../components/record-row";
 import { SettingsAccentProvider, useSettingsAccent } from "../../components/settings-accent";
+import { WorkspaceChrome } from "../../components/workspace-chrome";
+import { leaveTo } from "../../navigation/leave-to";
 import { useTheme } from "../../theme";
 import { useAuth } from "../auth/context";
-import { confirmDiscard, Field, Section } from "../goals/controls";
+import { confirmDiscard, Section } from "../goals/controls";
 import { SettingsActionRow } from "../settings/settings-row";
 import { SettingsViewSwitcher } from "../settings/view-switcher";
 import {
@@ -34,24 +42,41 @@ import {
 import { MemoryBody, MemoryChoice, MemoryReadState, MemoryText, plainHeader } from "./controls";
 import { type BackHandler, MemoryDetail } from "./detail";
 import { MemoryEditor } from "./editor";
+import { MemoryPage } from "./page";
 import {
   memoryContent,
   memoryFreshness,
   memoryKinds,
   memoryLabels,
+  memoryStatement,
   memoryStatus,
   memorySummary,
   originLabels,
 } from "./presentation";
+import { type MemoryHold, useMemoryHold } from "./row-actions";
 import { memoryShareAvailable, shareMemoryPage } from "./share";
+import { MemoryGroup, MemorySky, useMemoryOverview } from "./sky";
 import { MemoryTags } from "./tags";
 
 type Destination =
   | { kind: "list" }
-  | { kind: "detail"; id: string; edit?: KnowledgeRecord["content"] }
+  | {
+      kind: "detail";
+      id: string;
+      edit?: KnowledgeRecord["content"];
+      editing?: boolean;
+      more?: boolean;
+    }
   | { kind: "add" }
   | { kind: "tags" };
 const listDestination: Destination = { kind: "list" };
+/** What "list" is on iPhone, which opens on the sky. The browser always shows every memory. */
+type Place =
+  | { kind: "sky" }
+  | { kind: "all" }
+  | { kind: "cluster"; id: KnowledgeCluster }
+  | { kind: "private" };
+const home: Place = hasPictures ? { kind: "sky" } : { kind: "all" };
 
 const views = ["all", "conflicts", "archived", "trash"] as const;
 type ViewMode = (typeof views)[number];
@@ -101,6 +126,7 @@ function listQuery({ view, text, tags, kind, workspace, origin }: ListState): Kn
 
 export function MemoryScreen() {
   const { state, session } = useAuth();
+  const { id: linked } = useLocalSearchParams<{ id?: string }>();
   const [focused, setFocused] = useState(false);
   const focusedRef = useRef(false);
   useFocusEffect(
@@ -123,7 +149,12 @@ export function MemoryScreen() {
   if (!focused || state.status !== "signedIn") return null;
   return (
     <SettingsAccentProvider>
-      <MemoryVisit key={`${state.user.id}:${epoch}`} apiFactory={session.api} signedIn={signedIn} />
+      <MemoryVisit
+        key={`${state.user.id}:${epoch}:${linked ?? ""}`}
+        apiFactory={session.api}
+        signedIn={signedIn}
+        linked={linked}
+      />
     </SettingsAccentProvider>
   );
 }
@@ -131,14 +162,22 @@ export function MemoryScreen() {
 function MemoryVisit({
   apiFactory,
   signedIn,
+  linked,
 }: {
   apiFactory: () => MemoryApi;
   signedIn: () => boolean;
+  /** The memory this page was opened on, from search. Closing it goes back there. */
+  linked?: string | undefined;
 }) {
   const [api] = useState(apiFactory);
   const visit = useVisitAuthority(signedIn);
   const [generation, setGeneration] = useState(0);
-  const [destination, setDestination] = useState<Destination>(listDestination);
+  const [destination, setDestination] = useState<Destination>(
+    linked ? { kind: "detail", id: linked } : listDestination,
+  );
+  const [place, setPlace] = useState(home);
+  // What the last read showed, so a change doesn't empty the sky. It ends with this visit.
+  const kept = useRef<KnowledgeOverview | undefined>(undefined);
   const [list, setList] = useState(initialList);
   const seenEpoch = useRef<number>(undefined);
   const operations = useMemoryCommands(visit.capture);
@@ -179,7 +218,7 @@ function MemoryVisit({
   return (
     <PrivateMemory
       key={generation}
-      {...{ api, access, list, setList, revalidate }}
+      {...{ api, access, list, setList, revalidate, place, setPlace, kept, linked }}
       initial={destination}
       retain={finish}
     />
@@ -194,16 +233,40 @@ type PrivateProps = {
   setList: (update: (list: ListState) => ListState) => void;
   revalidate: (next?: Destination) => void;
   retain: (id: string, feedback: Feedback) => void;
+  place: Place;
+  setPlace: (place: Place) => void;
+  kept: { current: KnowledgeOverview | undefined };
+  linked: string | undefined;
 };
-function PrivateMemory({ api, access, initial, list, setList, revalidate, retain }: PrivateProps) {
+function PrivateMemory({
+  api,
+  access,
+  initial,
+  list,
+  setList,
+  revalidate,
+  retain,
+  place,
+  setPlace,
+  kept,
+  linked,
+}: PrivateProps) {
+  const t = useTheme();
   const [destination, setDestination] = useState<Destination>(initial);
   const [dirty, setDirty] = useState(false);
   const commands = useMemoryCommands(access.capture, access.recover);
   const back: BackHandler = useRef(undefined);
+  const overview = useMemoryOverview(api, access, kept);
+  const [leaving, setLeaving] = useState(false);
+  useEffect(() => {
+    if (leaving) leaveTo("/memory");
+  }, [leaving]);
   const close = () => {
     setDirty(false);
-    setDestination(listDestination);
+    if (destination.kind === "detail" && destination.id === linked && !leaving) setLeaving(true);
+    else setDestination(listDestination);
   };
+  const goHome = () => setPlace(home);
   function closeAdd() {
     // Leaving during a save fences it: its result no longer reaches this screen.
     if (commands.busy) revalidate();
@@ -211,30 +274,53 @@ function PrivateMemory({ api, access, initial, list, setList, revalidate, retain
     else close();
   }
   // Native back leaves an open memory, the editor or tags for the list, not the Memory screen.
-  usePreventRemove(destination.kind !== "list", () => {
-    if (destination.kind === "add") closeAdd();
+  usePreventRemove(!leaving && (destination.kind !== "list" || place.kind !== home.kind), () => {
+    if (destination.kind === "list") goHome();
+    else if (destination.kind === "add") closeAdd();
     else if (destination.kind === "detail") (back.current ?? close)();
     else close();
   });
   const open = (id: string) => setDestination({ kind: "detail", id });
 
+  const hold = useMemoryHold({
+    api,
+    access,
+    commands,
+    retain,
+    correct: (id) => setDestination({ kind: "detail", id, editing: true }),
+    // The sky and its groups draw from one read, so they keep their place. The full list reloads.
+    changed: () => (place.kind === "all" ? revalidate() : void overview.refresh()),
+    nameOf: (id) => overview.value?.memories.find((memory) => memory.id === id)?.statement,
+  });
+
+  const onAdd = () => setDestination({ kind: "add" });
+  const onTags = () => setDestination({ kind: "tags" });
+
   if (destination.kind === "detail") {
+    const { more } = destination;
     return (
       <MemoryDetail
         key={destination.id}
-        {...{ api, access, open, retain, close, back }}
+        {...{ api, access, open, retain, close, back, more }}
         id={destination.id}
         edit={destination.edit}
-        changed={(id, edit) => revalidate(id ? { kind: "detail", id, edit } : listDestination)}
+        editing={destination.editing}
+        onMore={(shown) => setDestination({ kind: "detail", id: destination.id, more: shown })}
+        changed={(id, edit) =>
+          revalidate(
+            id
+              ? { kind: "detail", id, edit, ...(id === destination.id && more && { more }) }
+              : listDestination,
+          )
+        }
       />
     );
   }
   if (destination.kind === "tags") {
     return (
-      <>
-        <Stack.Screen options={{ title: "Tags", ...plainHeader }} />
+      <MemoryPage title="Tags" onBack={close}>
         <MemoryTags {...{ api, access, retain }} changed={() => revalidate({ kind: "tags" })} />
-      </>
+      </MemoryPage>
     );
   }
   if (destination.kind === "add") {
@@ -242,36 +328,126 @@ function PrivateMemory({ api, access, initial, list, setList, revalidate, retain
       <>
         <Stack.Screen
           options={{
-            title: "Add memory",
+            // Memory's sky was here a moment ago, and options stay set until they are named again.
+            ...stackChromeOptions(t),
+            title: hasPictures ? "Remember something" : "Add memory",
             ...plainHeader,
+            headerShown: true,
             ...editorDismissOptions({ label: dirty ? "Cancel" : "Close", onPress: closeAdd }),
           }}
         />
-        <AddMemory {...{ api, commands, revalidate, retain }} onDirty={() => setDirty(true)} />
+        <AddMemory
+          {...{ api, access, commands, revalidate, retain }}
+          known={overview.value?.memories ?? []}
+          onDirty={() => setDirty(true)}
+        />
       </>
     );
   }
 
+  if (place.kind === "sky") {
+    const show = (view: ViewMode) => {
+      setList((current) => ({ ...current, view }));
+      setPlace({ kind: "all" });
+    };
+    return (
+      <WorkspaceChrome place="memory">
+        <MemorySky
+          {...{ api, access, overview, open, hold, onAdd }}
+          openCluster={(id) => setPlace({ kind: "cluster", id })}
+          openPrivate={() => setPlace({ kind: "private" })}
+          menu={[
+            ...listMenu.map(({ value, label, icon }) => ({
+              id: `memory-${value}`,
+              label,
+              icon,
+              onPress: () => show(value),
+            })),
+            { id: "memory-tags", label: "Tags", icon: "categoryTags", onPress: onTags },
+          ]}
+        />
+      </WorkspaceChrome>
+    );
+  }
+  if (place.kind !== "all")
+    return (
+      <WorkspaceChrome place="memory">
+        <MemoryGroup
+          key={place.kind === "cluster" ? place.id : "private"}
+          {...{ overview, open, hold }}
+          cluster={place.kind === "cluster" ? place.id : undefined}
+          onBack={goHome}
+        />
+      </WorkspaceChrome>
+    );
   return (
-    <>
-      <Stack.Screen options={{ title: "Memory", ...plainHeader }} />
-      <MemoryList
-        {...{ api, access, open, list, setList }}
-        onAdd={() => setDestination({ kind: "add" })}
-        onTags={() => setDestination({ kind: "tags" })}
-      />
-    </>
+    <MemoryPage title={hasPictures ? "All memories" : "Memory"} onBack={goHome}>
+      <MemoryList {...{ api, access, open, hold, list, setList, onAdd, onTags }} />
+    </MemoryPage>
   );
+}
+
+const listMenu = [
+  { value: "all", label: "All memories", icon: "views" },
+  { value: "conflicts", label: "Conflicts", icon: "agent" },
+  { value: "archived", label: "Archived", icon: "archive" },
+  { value: "trash", label: "Trash", icon: "trash" },
+] as const;
+
+/** Replaces a memory with the one just saved. False when it changed or couldn't be reached. */
+async function retire(api: MemoryApi, id: string, replacementId: string) {
+  try {
+    const old = await api.getKnowledge({ id });
+    if ("state" in old) return true;
+    await api.updateKnowledge({
+      action: "supersede",
+      recordId: id,
+      expectedRevision: old.revision,
+      replacementId,
+      mutationKey: randomUUID(),
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** The memory a new one will replace, or a word on why it can't be replaced from here. */
+async function readReplaced(api: MemoryApi, access: MemoryAccess, id: string) {
+  try {
+    const old = await readMemory(access, new AbortController().signal, () =>
+      api.getKnowledge({ id }),
+    );
+    if (!old) return undefined;
+    if ("state" in old || old.trashedAt || old.status === "superseded") {
+      actionToast("That memory is already gone.").info();
+      return undefined;
+    }
+    // A new memory is readable until it is blocked. Editing the old one never opens it.
+    if (old.agentAccess === "blocked") {
+      actionToast("That memory is hidden from agents.").info({
+        description: "Open it and choose Correct it, so it stays hidden.",
+      });
+      return undefined;
+    }
+    return old;
+  } catch {
+    actionToast("Couldn’t read the memory to replace.").error();
+    return undefined;
+  }
 }
 
 /** One Add session. It owns the mutation keys, so leaving the editor starts the next one fresh. */
 function AddMemory({
   api,
+  access,
   commands,
   revalidate,
   retain,
   onDirty,
-}: Pick<PrivateProps, "api" | "revalidate" | "retain"> & {
+  known,
+}: Pick<PrivateProps, "api" | "access" | "revalidate" | "retain"> & {
+  known: readonly KnowledgeOverviewMemory[];
   commands: ReturnType<typeof useMemoryCommands>;
   onDirty: () => void;
 }) {
@@ -279,22 +455,37 @@ function AddMemory({
   return (
     <MemoryEditor
       mode="add"
+      known={known}
       disabled={commands.busy}
       onDirty={onDirty}
       onInvalid={() => actionToast("Check the memory fields and try again.").error()}
-      onSave={(input) => {
+      onReplace={(id) => readReplaced(api, access, id)}
+      onSave={(input, replaces) => {
         if ("action" in input) return;
         const { mutationKey: _key, ...body } = input;
         void commands.run({
           loading: "Saving memory…",
           failure: "Couldn’t confirm this memory was saved. You can retry the same entry.",
-          request: () => api.saveKnowledge({ ...input, mutationKey: mutationKey(body) }),
-          complete: (value) => {
+          request: async () => {
+            const value = await api.saveKnowledge({ ...input, mutationKey: mutationKey(body) });
+            const kept =
+              replaces && value.outcome === "readable"
+                ? !(await retire(api, replaces, value.record.id))
+                : false;
+            return { value, kept };
+          },
+          complete: ({ value, kept }) => {
             revalidate(
               value.outcome === "readable"
                 ? { kind: "detail", id: value.record.id }
                 : listDestination,
             );
+            if (kept)
+              return {
+                message: "Memory saved.",
+                description: "The old one couldn’t be replaced. Both are kept.",
+                tone: "info",
+              };
             return {
               message:
                 value.outcome === "readable" ? "Memory saved." : "This memory is unavailable.",
@@ -314,12 +505,13 @@ type ListProps = {
   list: ListState;
   setList: PrivateProps["setList"];
   open: (id: string) => void;
+  hold: MemoryHold;
   onAdd: () => void;
   onTags: () => void;
 };
 type SearchPage = Awaited<ReturnType<MemoryApi["searchKnowledge"]>>;
 
-function MemoryList({ api, access, list, setList, open, onAdd, onTags }: ListProps) {
+function MemoryList({ api, access, list, setList, open, hold, onAdd, onTags }: ListProps) {
   // Typing a search or opening filters changes the list state, not the query: no reload.
   const queryKey = JSON.stringify(listQuery(list));
   const query = useMemo<KnowledgeQuery>(() => JSON.parse(queryKey), [queryKey]);
@@ -387,7 +579,7 @@ function MemoryList({ api, access, list, setList, open, onAdd, onTags }: ListPro
   return (
     <MemoryListResults
       key={queryKey}
-      {...{ api, access, query, load, open }}
+      {...{ api, access, query, load, open, hold }}
       view={list.view}
       filtered={Object.keys(query).some((key) => key !== "status" && key !== "hasConflict")}
       refreshTags={tagIndex.refresh}
@@ -407,29 +599,23 @@ function MemoryList({ api, access, list, setList, open, onAdd, onTags }: ListPro
               if (view && !pending) change({ view });
             }}
           />
-          <Section>
-            <Field
-              label="Search memory"
+          {/* On iPhone the header searches memory with everything else; this narrows the list. */}
+          {(!hasPictures || list.filters || !!list.text) && (
+            <SearchField
+              accessibilityLabel="Search memory"
+              placeholder="Search memory"
+              clearButtonMode="while-editing"
+              editable={!pending}
               value={list.draft}
-              onChange={(value) => change({ draft: clipText(value, 500) })}
-              disabled={pending}
-            />
-            <SettingsActionRow
-              label="Search"
-              icon="search"
-              disabled={pending || list.draft.trim() === list.text}
-              onPress={() => {
-                Keyboard.dismiss();
-                change({ text: list.draft.trim() });
+              onChangeText={(value) => {
+                const draft = clipText(value, 500);
+                // Emptying the field ends the search; anything else waits for the Search key.
+                change(draft ? { draft } : { draft, text: "" });
               }}
+              onSubmitEditing={() => change({ text: list.draft.trim() })}
             />
-            {list.text && (
-              <SettingsActionRow
-                label="Clear search"
-                disabled={pending}
-                onPress={() => change({ text: "", draft: "" })}
-              />
-            )}
+          )}
+          <Section>
             <SettingsActionRow
               label={list.filters ? "Hide filters" : "Filters"}
               disabled={pending}
@@ -536,11 +722,12 @@ function MemoryListResults({
   load,
   refreshTags,
   open,
+  hold,
   header,
   footer,
   add,
   disabled,
-}: Pick<ListProps, "api" | "access" | "open"> & {
+}: Pick<ListProps, "api" | "access" | "open" | "hold"> & {
   query: KnowledgeQuery;
   view: ViewMode;
   filtered: boolean;
@@ -598,6 +785,7 @@ function MemoryListResults({
                 open={() => {
                   if (!pending) open(record.id);
                 }}
+                hold={hold}
               />
             ))}
           </View>
@@ -640,8 +828,18 @@ function MemoryListResults({
   );
 }
 
-function MemoryRow({ record, open }: { record: KnowledgeRecord; open: () => void }) {
-  const summary = memorySummary(memoryContent(record));
+function MemoryRow({
+  record,
+  open,
+  hold,
+}: {
+  record: KnowledgeRecord;
+  open: () => void;
+  hold: MemoryHold;
+}) {
+  const { title, text } = hasPictures
+    ? { title: memoryStatement(record), text: "" }
+    : memorySummary(memoryContent(record));
   const t = useTheme();
   const meta = [...memoryLabels(record), memoryStatus(record), memoryFreshness(record)].filter(
     Boolean,
@@ -649,7 +847,7 @@ function MemoryRow({ record, open }: { record: KnowledgeRecord; open: () => void
   const tags = record.tags.map((tag) => `#${tag}`).join(" ");
   return (
     <RecordRow
-      title={summary.title}
+      title={title}
       leading={
         <Icon
           name={record.origin === "inferred" ? "agent" : "profile"}
@@ -657,8 +855,9 @@ function MemoryRow({ record, open }: { record: KnowledgeRecord; open: () => void
           color={t.secondary}
         />
       }
-      subtitle={[summary.text, tags, meta.join(" · ")].filter(Boolean).join("\n")}
+      subtitle={[text === title ? "" : text, tags, meta.join(" · ")].filter(Boolean).join("\n")}
       onPress={open}
+      hold={hold(record)}
     />
   );
 }

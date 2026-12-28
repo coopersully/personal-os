@@ -1,3 +1,4 @@
+import { isKnownCurrency } from "../currency-codes.js";
 /** Confirmed schedule evidence; a next-expected date alone is not a schedule anchor. */
 export interface RecurringScheduleEvidence {
   scheduleVersionId: string;
@@ -85,7 +86,7 @@ export function expandRecurringOccurrences(
     throw new RangeError("Expected bounded nonnegative integer cents.");
   if (
     !/^[A-Z]{3}$/.test(schedule.currencyCode) ||
-    !Intl.supportedValuesOf("currency").includes(schedule.currencyCode) ||
+    !isKnownCurrency(schedule.currencyCode) ||
     new Intl.NumberFormat("en", {
       style: "currency",
       currency: schedule.currencyCode,

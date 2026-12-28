@@ -12,12 +12,12 @@ import {
 import { PostgreSqlContainer } from "@testcontainers/postgresql";
 import { eq } from "drizzle-orm";
 import { expect, it } from "vitest";
-import { createFinanceStatusService } from "../finance-status-service.js";
 import { createFinanceAccountService } from "./account-service.js";
 import { readFinanceLeftToSpendRows } from "./payday-read.js";
 import { createFinancePositionService } from "./position-service.js";
 import { createFinanceSpendingService } from "./spending-service.js";
 import { createStatementCoverageService } from "./statement-coverage.js";
+import { createFinanceStatusService } from "./status-service.js";
 
 it("attests exact posted periods and permanently retires changed, disconnected or revoked evidence", async () => {
   const pg = await new PostgreSqlContainer("postgres:17.5-alpine").start();
@@ -254,7 +254,7 @@ it("qualifies owner-verified export history separately from checking and live ba
         currencyCode: "EUR",
       };
       await expect(accounts.update(accountId, update, context)).rejects.toThrow(
-        "conflicts with imported",
+        "conflicts with this account",
       );
       const updated = await accounts.update(
         accountId,

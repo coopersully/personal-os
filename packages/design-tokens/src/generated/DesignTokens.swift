@@ -20,10 +20,12 @@ enum DesignTokens {
     static let workspaceFillCalendar = DesignTokens.color(light: 0x005be6, dark: 0x005be6)
     static let workspaceFillFinances = DesignTokens.color(light: 0x007f3d, dark: 0x007f3d)
     static let workspaceFillMail = DesignTokens.color(light: 0xd4005a, dark: 0xd4005a)
+    static let workspaceFillNotes = DesignTokens.color(light: 0xa65f00, dark: 0xa65f00)
     static let workspaceFillTasks = DesignTokens.color(light: 0x7928ff, dark: 0x7928ff)
     static let workspaceCalendar = DesignTokens.color(light: 0x005be6, dark: 0x78aaff)
     static let workspaceFinances = DesignTokens.color(light: 0x007f3d, dark: 0x71d5a0)
     static let workspaceMail = DesignTokens.color(light: 0xd4005a, dark: 0xff84b5)
+    static let workspaceNotes = DesignTokens.color(light: 0xa65f00, dark: 0xefbe6a)
     static let workspaceTasks = DesignTokens.color(light: 0x7928ff, dark: 0xb69aff)
     static let workspaceToday = DesignTokens.color(light: 0x202024, dark: 0xfafafa)
   }

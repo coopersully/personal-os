@@ -1,4 +1,6 @@
 import type { Goal, Motive, UpdateGoalInput, UpdateMotiveInput } from "@personal-os/domain";
+import { plainReason } from "../../lib/plain-reason";
+
 export type PersonalDraft = {
   title: string;
   detail: string;
@@ -47,4 +49,10 @@ export function motiveChanges(draft: PersonalDraft, initial?: Motive): UpdateMot
       ([key, value]) => !initial || initial[key as keyof Motive] !== value,
     ),
   );
+}
+/** Why nothing was saved. A draft the contract refuses names the field to correct. */
+export function saveFailureReason(error: unknown): string {
+  const [issue] =
+    error instanceof Error && "issues" in error ? (error.issues as { message: string }[]) : [];
+  return issue?.message ?? plainReason(error);
 }

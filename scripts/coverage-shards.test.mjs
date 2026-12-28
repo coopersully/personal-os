@@ -158,9 +158,12 @@ test("direct and two-shard V8 reports agree across Node and jsdom and enforce fl
   const source = join(root, "packages", "probe", "src");
   mkdirSync(source, { recursive: true });
   mkdirSync(join(root, "scripts"));
+  mkdirSync(join(root, "apps/mobile/test"), { recursive: true });
   for (const file of [
     "vitest.config.ts",
     "vitest.setup.ts",
+    "apps/mobile/test/setup.ts",
+    "apps/mobile/test/feedback.ts",
     "scripts/coverage-shard-provider.mjs",
     "scripts/vitest-shard-sequencer.mjs",
   ])

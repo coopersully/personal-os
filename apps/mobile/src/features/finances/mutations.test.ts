@@ -1,4 +1,5 @@
 import { ApiClientError } from "@personal-os/api-client";
+import { dateIn } from "@personal-os/domain";
 import { expect, it } from "vitest";
 import {
   appliedTransaction,
@@ -6,7 +7,6 @@ import {
   describeTally,
   financeUndo,
   financeWriteFailure,
-  localToday,
   parseAmount,
   parseBalance,
   rejectionReason,
@@ -37,6 +37,12 @@ it("reads exact balances and keeps blank distinct from invalid", () => {
   expect(parseBalance("  ")).toBeNull();
   expect(parseBalance("12.345")).toBeUndefined();
   expect(parseBalance("twelve")).toBeUndefined();
+});
+it("never reads a balance's comma decimal as a hundred times its value", () => {
+  for (const text of ["12,50", "-12,50", "1,2", "1234,5", "12,345,6", ",50"])
+    expect(parseBalance(text), text).toBeUndefined();
+  expect(parseBalance("1,250")).toBe(1250);
+  expect(parseBalance("-12,345,678.9")).toBe(-12345678.9);
 });
 it("recognizes accounts whose tracking already stopped", () => {
   expect(
@@ -72,8 +78,8 @@ it("rejects a negative amount in every spelling; direction carries the sign", ()
 });
 it("uses the planning timezone's calendar date, not the device's or UTC's", () => {
   const lateEvening = new Date("2026-11-04T03:30:00Z");
-  expect(localToday("America/New_York", lateEvening)).toBe("2026-11-03");
-  expect(localToday("Asia/Tokyo", lateEvening)).toBe("2026-11-04");
+  expect(dateIn("America/New_York", lateEvening)).toBe("2026-11-03");
+  expect(dateIn("Asia/Tokyo", lateEvening)).toBe("2026-11-04");
 });
 it("never counts an unreported or unapplied categorization as applied", () => {
   const result = (transactionId: string, status: string, applied: boolean, code?: string) => ({

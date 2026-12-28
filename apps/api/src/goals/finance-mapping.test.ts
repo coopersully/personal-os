@@ -210,3 +210,77 @@ it("rejects removed Finance goals even with an explicit association or prior map
     }),
   ).toThrow("archive-aware migration");
 });
+
+describe("Finance Goal identity bridge refusals", () => {
+  const goal = (id: string, userId = "owner") => ({
+    id,
+    userId,
+    title: "Direction",
+    description: null,
+    status: "active" as const,
+    horizon: null,
+    priority: "medium" as const,
+    reviewCadence: null,
+    measure: null,
+    progress: 0,
+    targetDate: null,
+    createdAt: date,
+    updatedAt: date,
+  });
+  const link = { ownerId: "owner", financeGoalId: "a", goalId: "one", evidenceId: "confirmed" };
+
+  it("stops on another person's receipt, a repeated ID or a removed Finance goal", () => {
+    const input = fixture();
+    const plan = planFinanceGoalMapping(input);
+    expect(() => planFinanceGoalMapping(input, { ...plan, ownerId: "other" })).toThrow("Receipt");
+    const [first] = input.financeGoals;
+    expect(() =>
+      planFinanceGoalMapping({
+        ...input,
+        financeGoals: [requiredFixture(first), requiredFixture(first)],
+      }),
+    ).toThrow("Duplicate source ID");
+    requiredFixture(first).status = "removed";
+    expect(() => planFinanceGoalMapping(input)).toThrow("archive-aware");
+  });
+
+  it.each([
+    ["another person", { ...link, ownerId: "other" }],
+    ["no evidence", { ...link, evidenceId: " " }],
+    ["an unknown Finance goal", { ...link, financeGoalId: "missing" }],
+    ["an unknown goal", { ...link, goalId: "missing" }],
+  ])("refuses an association with %s", (_case, association) => {
+    expect(() =>
+      planFinanceGoalMapping({ ...fixture(), goals: [goal("one")], associations: [association] }),
+    ).toThrow("Invalid owner-confirmed association");
+  });
+
+  it("never joins two Finance goals into one or follows a missing budget line", () => {
+    const input = { ...fixture(), goals: [goal("one")] };
+    expect(() =>
+      planFinanceGoalMapping({
+        ...input,
+        associations: [link, { ...link, financeGoalId: "b" }],
+      }),
+    ).toThrow("Many-to-one");
+    const line = { id: "line", userId: "owner", amount: 1 };
+    expect(
+      planFinanceGoalMapping({ ...input, allocations: [{ ...line, goalId: null }] })
+        .allocationLinks,
+    ).toEqual([]);
+    expect(() =>
+      planFinanceGoalMapping({ ...input, allocations: [{ ...line, goalId: "missing" }] }),
+    ).toThrow("unavailable Finance goal");
+  });
+
+  it("applies and rolls back only the same person's unchanged rows", () => {
+    const plan = planFinanceGoalMapping(fixture());
+    const [created] = plan.creates;
+    const changed = { ...requiredFixture(created), title: "Renamed" };
+    expect(() => applyFinanceGoalMapping([goal("one", "other")], plan)).toThrow("owner mismatch");
+    expect(() => applyFinanceGoalMapping([changed], plan)).toThrow("changed since dry run");
+    expect(() => rollbackFinanceGoalMapping([goal("one", "other")], plan)).toThrow(
+      "owner mismatch",
+    );
+  });
+});

@@ -13,7 +13,7 @@ import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { createWriteStream, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
-import { qaFixtureAccounts } from "../apps/api/src/qa-fixtures.js";
+import { qaFixtureAccounts } from "../apps/api/src/qa/fixtures.js";
 import {
   assertJourneyStart,
   assertSingleCompletion,

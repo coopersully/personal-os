@@ -4,6 +4,9 @@ Cooper approved the [design](https://claude.ai/artifact/ENGKjo3wfVk6ecb9jyzJxj) 
 The rules are in [Today](../design/pages/today.md#iphone-page-approved-december-22-2026) and
 [rituals](../design/redesigns/rituals/spec.md#card-and-opened-ritual-on-iphone-cooper-december-22-2026).
 
+The opened ritual and its card were replaced on December 24. See
+[Rituals in any order](rituals-any-order.md).
+
 ## Today and opened rituals
 
 - [x] The title says what the day needs, with one line of detail and never a check time.

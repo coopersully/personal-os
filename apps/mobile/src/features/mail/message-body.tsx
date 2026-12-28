@@ -6,6 +6,6 @@ export type MessageBodyProps = {
   onComposeEmail?: ((url: string) => void) | undefined;
   message?: MailMessage;
 };
-export function MailMessageBody({ source, html }: MessageBodyProps) {
-  return <MailMessageText source={source} html={html} />;
+export function MailMessageBody({ source, html, onComposeEmail }: MessageBodyProps) {
+  return <MailMessageText source={source} html={html} onComposeEmail={onComposeEmail} />;
 }

@@ -1,9 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../../components/ui/tabs.js";
 import { MessageBubble } from "../texting/message-bubble.js";
-import { DeviceScreen } from "./device-screen.js";
-import { PremiereCalendar, PremiereFinances, PremiereMail } from "./premiere-records.js";
-import { PremiereTasks } from "./premiere-tasks.js";
+import { type AppScreen, DeviceScreen } from "./device-screen.js";
 
 const workspaceNames = ["mail", "tasks", "calendar", "finances"] as const;
 
@@ -39,54 +37,60 @@ function WorkspaceHeadline() {
   );
 }
 
-const liveWorkspaces = {
-  tasks: PremiereTasks,
-  mail: PremiereMail,
-  calendar: PremiereCalendar,
-  finances: PremiereFinances,
+type Preview = {
+  workspace: "today" | "mail" | "calendar" | "tasks" | "finances";
+  voice: string;
+  caption: string;
+  suggestion: string;
+  screens: readonly [main: AppScreen, detail: AppScreen];
+  alt: string;
 };
 
-const previews = [
+const previews: readonly [Preview, ...Preview[]] = [
   {
-    workspace: "tasks",
-    voice: "Tasks",
-    caption: "A list that ends.",
-    suggestion: "I’d check the projection before printing the programs.",
-    alt: "Premiere checklist with four completed tasks and four remaining.",
+    workspace: "today",
+    voice: "Today",
+    caption: "Your day in a sentence.",
+    suggestion: "Dana is still waiting on the lease. I put it at the top.",
+    screens: ["today", "today-midday"],
+    alt: "Today in the morning and again before lunch, with the letters and tasks that need you.",
   },
   {
     workspace: "mail",
     voice: "Mail",
     caption: "Sorted before you look.",
-    suggestion: "The booking is confirmed. Shall I thank the cinema?",
-    alt: "Cinema booking confirmation and the filmmaker’s reply.",
+    suggestion: "Only Dana needs a reply. I drafted one.",
+    screens: ["mail", "mail-decisions"],
+    alt: "Mail with one letter to answer, and a short stack of filing decisions.",
   },
   {
     workspace: "calendar",
     voice: "Calendar",
     caption: "Time you can see.",
-    suggestion: "There’s an hour free before the screening for a final edit.",
-    alt: "Calendar showing production sessions and opening night.",
+    suggestion: "Leave by 10:10 for Studio 3. You’re free from lunch until 3:00.",
+    screens: ["calendar", "calendar-day"],
+    alt: "Calendar with the next event and its leave-by time, and the same day hour by hour.",
+  },
+  {
+    workspace: "tasks",
+    voice: "Tasks",
+    caption: "A list that ends.",
+    suggestion: "Renew your passport first. It takes about 20 minutes.",
+    screens: ["tasks", "tasks-goals"],
+    alt: "Tasks with five of eight done today, and a goal to save for a car by December.",
   },
   {
     workspace: "finances",
     voice: "Finances",
-    caption: "Every charge filed.",
-    suggestion: "The crew is paid. Want to set aside the remaining grant for next month?",
-    alt: "Production budget with grant income and settled expenses.",
+    caption: "Know if you’re okay.",
+    suggestion: "You can spend $180 a day until payday and still cover the bills.",
+    screens: ["finances", "finances-spending"],
+    alt: "Finances with what’s left to spend by payday, and this month’s spending by bucket.",
   },
-] as const;
+];
 
-function WorkspacePreview({
-  preview,
-  live = false,
-}: {
-  preview: (typeof previews)[number];
-  live?: boolean;
-}) {
-  const { workspace, voice, caption, suggestion, alt } = preview;
-  const LiveScreen = liveWorkspaces[workspace];
-  const src = `/brand/devices/${workspace}-premiere.jpg`;
+function WorkspacePreview({ preview }: { preview: Preview }) {
+  const { workspace, voice, caption, suggestion, screens, alt } = preview;
   return (
     <div className="site-preview">
       <div className="site-preview__copy">
@@ -95,14 +99,13 @@ function WorkspacePreview({
           <span className="site-label">{voice}</span>
           <MessageBubble human={false}>{suggestion}</MessageBubble>
         </div>
-        <a className="site-link" href={live ? `/docs/guide/#${workspace}` : src}>
-          {live ? `${workspace} guide` : `view ${workspace} screen`}
+        <a className="site-link" href={`/docs/guide/#${workspace}`}>
+          {workspace} guide
         </a>
       </div>
-      <div className="site-preview__screen">
-        <DeviceScreen workspace={workspace} alt={alt}>
-          {live && <LiveScreen />}
-        </DeviceScreen>
+      <div className="site-preview__screens">
+        <DeviceScreen screen={screens[0]} alt={alt} />
+        <DeviceScreen screen={screens[1]} alt="" />
       </div>
     </div>
   );
@@ -122,7 +125,7 @@ export function ProductPreviews() {
         <WorkspaceHeadline />
       </div>
       {interactive ? (
-        <Tabs defaultValue="tasks" className="w-full items-center gap-8">
+        <Tabs defaultValue="today" className="w-full items-center gap-8">
           <TabsList aria-label="Workspace previews" className="h-11 max-w-full">
             {previews.map(({ workspace }) => (
               <TabsTrigger key={workspace} value={workspace} className="px-2 sm:px-4">
@@ -138,7 +141,7 @@ export function ProductPreviews() {
                 key={preview.workspace}
                 value={preview.workspace}
               >
-                <WorkspacePreview preview={preview} live />
+                <WorkspacePreview preview={preview} />
               </TabsContent>
             ))}
           </div>

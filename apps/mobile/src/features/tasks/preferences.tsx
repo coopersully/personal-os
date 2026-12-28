@@ -1,20 +1,22 @@
 import type { TasksWorkspacePreferences, WorkspaceSettings } from "@personal-os/domain";
 import { router, Stack } from "expo-router";
 import { type ReactNode, useState } from "react";
-import { View } from "react-native";
-import { editorActionsOptions, editorDismissOptions } from "../../components/editor-header";
-import { FormSave } from "../../components/forms/form-save";
+import { Platform, View } from "react-native";
+import { editorDismissOptions, editorOppositeActionsOptions } from "../../components/editor-header";
 import { SectionNote } from "../../components/forms/section-content";
+import { useKeepEdits } from "../../components/forms/use-keep-edits";
 import { wordLabel } from "../../presentation-words";
 import { useTheme } from "../../theme";
 import { useAuth } from "../auth/context";
+import { useContainerOption } from "./container-options";
 import { useTaskAction, useTaskApi, useTaskResources } from "./data";
-import { listOption } from "./list-presentation";
+import { FormSave, FormSaveSpace } from "./form-save";
 import { SearchableChoice } from "./searchable-choice";
 import { Action, Choice, confirm, FormBody, NavigationRow, Section, State, ToggleRow } from "./ui";
 export function TaskPreferencesScreen({ relatedSettings }: { relatedSettings?: ReactNode } = {}) {
   const { state, session } = useAuth();
   const resources = useTaskResources();
+  const containerOption = useContainerOption();
   if (!resources.settings.data)
     return (
       <State
@@ -29,7 +31,7 @@ export function TaskPreferencesScreen({ relatedSettings }: { relatedSettings?: R
       initial={resources.settings.data}
       lists={(resources.lists.data ?? [])
         .filter((row) => row.availability === "active")
-        .map(listOption)}
+        .map((row) => containerOption("list", row))}
     />
   );
 }
@@ -47,6 +49,7 @@ function Preferences({
   const action = useTaskAction();
   const [initial, setInitial] = useState(opened);
   const [edited, setEdited] = useState(false);
+  useKeepEdits(edited && !action.pending);
   const [needsReview, setNeedsReview] = useState(false);
   const [draft, setDraft] = useState(initial.preferences);
   const update = <K extends keyof TasksWorkspacePreferences>(
@@ -73,7 +76,7 @@ function Preferences({
                   )
                 : router.back(),
           }),
-          ...editorActionsOptions("Preference actions", [], t),
+          ...editorOppositeActionsOptions("Preference actions", [], t),
         }}
       />
       <FormBody>
@@ -213,13 +216,16 @@ function Preferences({
             onChange={(value) => update("includeArchivedInSearch", value)}
           />
         </Section>
-        <Section title="Related settings">
-          <NavigationRow
-            label="iPhone notifications"
-            icon="notification"
-            onPress={() => router.push("/settings/notifications")}
-          />
-        </Section>
+        {/* A browser has no notifications of its own to set. */}
+        {Platform.OS !== "web" && (
+          <Section title="Related settings">
+            <NavigationRow
+              label="iPhone notifications"
+              icon="notification"
+              onPress={() => router.push("/settings/notifications")}
+            />
+          </Section>
+        )}
         {relatedSettings}
         {needsReview && (
           <Action
@@ -280,6 +286,7 @@ function Preferences({
           />
         )}
       </FormBody>
+      <FormSaveSpace always />
       <FormSave
         disabled={!edited || action.pending || needsReview}
         onPress={() =>

@@ -34,11 +34,12 @@ export function criticalExportFiles(html, files) {
 
 export async function addExportPwa(output) {
   const manifestMarkup =
-    '<link rel="manifest" href="/manifest.webmanifest"><script src="/register-pwa.js" defer></script>';
+    '<script src="/load-recovery.js"></script><link rel="manifest" href="/manifest.webmanifest"><script src="/register-pwa.js" defer></script>';
   const html = (await readFile(join(output, "index.html"), "utf8")).replace(manifestMarkup, "");
   await cp(join(appRoot, "../web/pwa-manifest.json"), join(output, "manifest.webmanifest"));
   await cp(join(webHost, "offline.html"), join(output, "offline.html"));
   await cp(join(webHost, "register-pwa.js"), join(output, "register-pwa.js"));
+  await cp(join(webHost, "load-recovery.js"), join(output, "load-recovery.js"));
   // The Vite PWA's script URL: a browser still running that worker updates to the retiring one.
   await cp(join(webHost, "retire-vite-worker.js"), join(output, "sw.js"));
   const entries = await readdir(output, { recursive: true, withFileTypes: true });

@@ -18,7 +18,7 @@ The [connector design](../implementation/specs/2026-08-06-notification-driven-co
 ## Evidence
 
 - `pnpm install --frozen-lockfile --ignore-scripts --prefer-offline --network-concurrency=2` passed with one replacement. The API resolved `jose/package.json` to 6.3.0. Only the API importer, JOSE package and snapshot differ from main in the lockfile.
-- `node_modules/.bin/vitest run apps/api/src/google-pubsub-auth.test.ts --maxWorkers=1` passed 8/8. A separate local replay of a stalled response body returned `ERR_JOSE_GENERIC` on 6.2.8 and `ERR_JWKS_TIMEOUT` on 6.3.0. The API can now distinguish this retryable failure from rejected credentials.
+- `node_modules/.bin/vitest run apps/api/src/connectors/google-pubsub-auth.test.ts --maxWorkers=1` passed 8/8. A separate local replay of a stalled response body returned `ERR_JOSE_GENERIC` on 6.2.8 and `ERR_JWKS_TIMEOUT` on 6.3.0. The API can now distinguish this retryable failure from rejected credentials.
 - Biome check and format passed for the API manifest and test.
 - The provider network contract passed.
 - `tsc --noEmit` passed with the API configuration scoped to the verifier and test. `GOMAXPROCS=1 nice -n 15 pnpm --filter @personal-os/api build` and `node --check apps/api/dist/main.js` passed.
@@ -27,7 +27,7 @@ The [connector design](../implementation/specs/2026-08-06-notification-driven-co
 
 ## Security review
 
-[GitGuardian’s PR comment](https://github.com/coopersully/personal-os/pull/563#issuecomment-7655732427) identifies incident 43121422, occurrence 323876538, as a generic high-entropy value at `apps/api/src/google-pubsub-auth.test.ts:12` in `788a7c8e`. Check run 150713688587 reported one finding across five commits on `35965fd1`.
+[GitGuardian’s PR comment](https://github.com/coopersully/personal-os/pull/563#issuecomment-7655732427) identifies incident 43121422, occurrence 323876538, as a generic high-entropy value at `apps/api/src/connectors/google-pubsub-auth.test.ts:12` in `788a7c8e`. Check run 150713688587 reported one finding across five commits on `35965fd1`.
 
 The exact literal already appeared in the same test on main at `409f1dad`. The flagged commit moved it into a constant. Local decoding confirmed a test key identifier, empty claims and a nine-byte placeholder instead of an RSA signature. It cannot authenticate a request. The test exercises key lookup before signature verification. A tracked-tree search found zero exact matches on `39d4b438` and `35965fd1`. The current test constructs the same synthetic input from readable fields.
 

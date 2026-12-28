@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import {
   auditEvents,
   type Database,
@@ -13,6 +12,7 @@ import {
 import {
   type AddFinanceSetupBillInput,
   type AddFinanceSetupBillResult,
+  addDays,
   type ConfirmFinanceSetupDraftInput,
   type ConfirmFinanceSetupDraftResult,
   type FinanceProvenance,
@@ -41,10 +41,12 @@ import { ownerPostingDay } from "./posting-day.js";
 
 export { readFinanceLeftToSpendRows, readFinancePlanningDate } from "./payday-read.js";
 
+import { sha256Json } from "../digest.js";
+import { detectBill, expectedBillAmount } from "./bill-detection.js";
 import { isCreditCardPaymentMovement } from "./card-payment.js";
 import { executeFinanceIdempotently, type FinanceMutationContext } from "./context.js";
 import { normalizedMerchant, titleCaseMerchant } from "./merchant-identity.js";
-import { resolvePayrollLinks } from "./payroll-links.js";
+import { correctedPayCadence, resolvePayrollLinks } from "./payroll-links.js";
 import { appendFinanceProfile } from "./profile-writer.js";
 import { resolveFinanceSpendingEvidence } from "./recognition.js";
 import { carrySchedule } from "./schedule-revision.js";
@@ -53,6 +55,47 @@ import { loadFinanceSpendingEvidence } from "./spending-evidence.js";
 import { localPostingDates } from "./spending-local-date.js";
 
 type Reader = Pick<Database, "select">;
+
+/**
+ * The charges that show a bill, newest first. A bill whose amount varies was found from its whole
+ * series, so matching each charge to the expected amount would hide its evidence.
+ */
+function billCharges(
+  bill: Parameters<typeof financeSetupChargeIsBill>[0],
+  history: readonly (typeof financeTransactions.$inferSelect)[],
+) {
+  const own = history.filter(
+    (row) =>
+      (!bill.accountId || row.accountId === bill.accountId) &&
+      (!bill.currencyCode || row.currencyCode === bill.currencyCode) &&
+      ((bill.merchantId !== null && row.merchantId === bill.merchantId) ||
+        normalizedMerchant(row.merchant) === normalizedMerchant(bill.merchant)),
+  );
+  const found = detectBill(own, own.at(-1)?.transactionDate ?? "");
+  // A bill the person added is tied to one charge's dates, and another series can share its price.
+  const isThisBill =
+    found &&
+    !bill.anchorDate &&
+    found.cadence.cadence === bill.cadence &&
+    Math.abs(expectedBillAmount(found.rows) - bill.expectedAmountCents) <=
+      financeSetupBillTolerance(bill);
+  const rows = isThisBill
+    ? found.rows
+    : own.filter((row) =>
+        financeSetupChargeIsBill(bill, {
+          accountId: row.accountId,
+          amountCents: row.amount,
+          currencyCode: row.currencyCode,
+          date: row.transactionDate,
+          merchant: row.merchant,
+          merchantId: row.merchantId,
+        }),
+      );
+  return rows
+    .slice(-3)
+    .reverse()
+    .map((row) => ({ date: row.transactionDate, amountCents: row.amount }));
+}
 
 export async function lockSetupSources(tx: Reader, userId: string) {
   await tx.select({ id: users.id }).from(users).where(eq(users.id, userId)).for("update");
@@ -81,9 +124,6 @@ const setAsideHistoryDays = 730;
 const notSpendingWindowDays = 60;
 /** How far back a bill added by hand looks for earlier charges from the same merchant. */
 const addedBillWindowDays = 366;
-
-const isoDaysBefore = (date: string, days: number) =>
-  new Date(Date.parse(`${date}T00:00:00Z`) - days * 86_400_000).toISOString().slice(0, 10);
 
 /**
  * Guided setup over synced facts: reads what nohmi found and applies the person's yes/no
@@ -141,7 +181,7 @@ export function createFinanceSetupDraftService({ db, now }: { db: Database; now:
           eq(financeTransactions.pending, false),
           lte(ownerPostingDay(userId), asOf),
           isNotNull(financeTransactions.categoryId),
-          gte(ownerPostingDay(userId), isoDaysBefore(asOf, setAsideHistoryDays)),
+          gte(ownerPostingDay(userId), addDays(asOf, -setAsideHistoryDays)),
           or(...ranges),
         ),
       )
@@ -234,7 +274,7 @@ export function createFinanceSetupDraftService({ db, now }: { db: Database; now:
       .filter((row) => row.transactionDate >= monthStart(3) && row.transactionDate <= asOf);
     const cardPayments = recognized.cardPayments;
     const refundIds = recognized.refundTransactionIds;
-    const recentFrom = isoDaysBefore(asOf, notSpendingWindowDays);
+    const recentFrom = addDays(asOf, -notSpendingWindowDays);
     const notSpending: FinanceSetupNotSpending[] = [];
     const seenGroups = new Set<string>();
     for (const row of rows) {
@@ -268,12 +308,17 @@ export function createFinanceSetupDraftService({ db, now }: { db: Database; now:
       ).map((row) => [row.id, row.name]),
     );
     const setupAccounts = facts.accounts;
+    // A yearly bill may last have been charged long before the spending average starts.
+    const billHistory = postings
+      .filter((row) => !row.pending && row.direction === "expense")
+      .toSorted((a, b) => a.transactionDate.localeCompare(b.transactionDate));
     const draft = projectFinanceSetupDraft({
       asOf,
       incomeStreams: facts.incomeStreams,
       obligations: facts.obligations.map((row) => ({
         ...row,
         historyCategoryId: historyCategories.get(row.id) ?? null,
+        recentCharges: billCharges(row, billHistory),
       })),
       accounts: setupAccounts,
       expenses: snapshot.contributions
@@ -309,23 +354,19 @@ export function createFinanceSetupDraftService({ db, now }: { db: Database; now:
     });
     const projection = await qualifyPayday(db, tx, userId, now(), asOf, facts, true);
     draft.verdict = projection.left.verdict;
-    draft.reviewRevision = createHash("sha256")
-      .update(
-        JSON.stringify([
-          userId,
-          asOf,
-          [...setupAccounts].sort((a, b) => a.id.localeCompare(b.id)),
-          [...facts.incomeStreams].sort((a, b) => a.id.localeCompare(b.id)),
-          [...facts.obligations].sort((a, b) => a.id.localeCompare(b.id)),
-          draft.verdict,
-          draft.plan,
-          coveredMonths,
-          ledger.coverageIntervals.map((row) => [row.id, row.recordedAt]),
-          snapshot.contributions,
-          draft.unavailableReason,
-        ]),
-      )
-      .digest("hex");
+    draft.reviewRevision = sha256Json([
+      userId,
+      asOf,
+      [...setupAccounts].sort((a, b) => a.id.localeCompare(b.id)),
+      [...facts.incomeStreams].sort((a, b) => a.id.localeCompare(b.id)),
+      [...facts.obligations].sort((a, b) => a.id.localeCompare(b.id)),
+      draft.verdict,
+      draft.plan,
+      coveredMonths,
+      ledger.coverageIntervals.map((row) => [row.id, row.recordedAt]),
+      snapshot.contributions,
+      draft.unavailableReason,
+    ]);
     return { draft, reserveCents: financeSetupReserveCents(setupAccounts) };
   }
 
@@ -511,7 +552,7 @@ export function createFinanceSetupDraftService({ db, now }: { db: Database; now:
                   eq(financeTransactions.pending, false),
                   gte(financeTransactions.amount, charge.amount - tolerance),
                   lte(financeTransactions.amount, charge.amount + tolerance),
-                  gte(ownerPostingDay(userId), isoDaysBefore(asOf, addedBillWindowDays)),
+                  gte(ownerPostingDay(userId), addDays(asOf, -addedBillWindowDays)),
                   lte(ownerPostingDay(userId), asOf),
                 ),
               )
@@ -735,11 +776,16 @@ export function createFinanceSetupDraftService({ db, now }: { db: Database; now:
             const dateOf = (row: typeof current) =>
               input.pay.find((decision) => decision.id === row.id)?.nextDate ??
               row.nextExpectedDate;
+            const cadenceOf = (row: typeof current) =>
+              correctedPayCadence(
+                row,
+                input.pay.find((decision) => decision.id === row.id),
+              );
             if (
               !previous.accountId ||
               !current.accountId ||
               previous.accountId === current.accountId ||
-              previous.cadence !== current.cadence ||
+              cadenceOf(previous) !== cadenceOf(current) ||
               dateOf(previous) !== dateOf(current) ||
               !dateOf(current)
             )
@@ -780,17 +826,14 @@ export function createFinanceSetupDraftService({ db, now }: { db: Database; now:
               throw new AppError("invalid_request", "Choose an upcoming payday.");
             const correctedDays = decision.semimonthlyDays;
             const anchor = decision.nextDate ?? before.nextExpectedDate;
+            const cadence = correctedPayCadence(before, decision);
             if (
-              (correctedDays && (!input.payReview || before.cadence !== "semimonthly")) ||
+              (correctedDays && (!input.payReview || cadence !== "semimonthly")) ||
               (input.payReview &&
                 decision.keep &&
-                before.cadence === "semimonthly" &&
+                cadence === "semimonthly" &&
                 (!anchor ||
-                  !nextPayCalendarDate(
-                    anchor,
-                    before.cadence,
-                    correctedDays ?? before.payCalendarDays,
-                  )))
+                  !nextPayCalendarDate(anchor, cadence, correctedDays ?? before.payCalendarDays)))
             )
               throw new AppError(
                 "invalid_request",
@@ -811,8 +854,10 @@ export function createFinanceSetupDraftService({ db, now }: { db: Database; now:
               .set({
                 source: "user",
                 ...review,
+                cadence,
                 status: decision.keep ? "active" : "paused",
                 scheduleCarry: carrySchedule(before, {
+                  cadence,
                   payCalendarDays: input.payReview ? payCalendarDays : before.payCalendarDays,
                   status: decision.keep ? "active" : "paused",
                   expectedAmount: decision.amountCents ?? before.expectedAmount,
@@ -834,6 +879,7 @@ export function createFinanceSetupDraftService({ db, now }: { db: Database; now:
               auditValues({
                 action: "finance.income_stream_updated",
                 before: {
+                  cadence: before.cadence,
                   jobId: before.payrollJobId,
                   transition: before.payrollTransition,
                   status: before.status,
@@ -841,6 +887,7 @@ export function createFinanceSetupDraftService({ db, now }: { db: Database; now:
                   nextExpectedDate: before.nextExpectedDate,
                 },
                 after: {
+                  cadence: after?.cadence,
                   status: after?.status,
                   expectedAmount: after?.expectedAmount,
                   nextExpectedDate: after?.nextExpectedDate,
@@ -1032,9 +1079,15 @@ export function createFinanceSetupDraftService({ db, now }: { db: Database; now:
                 : (priorPlanning?.obligations ?? []),
             }),
           } as const;
-          const profile = await appendFinanceProfile(tx, { changes }, context, stamp, {
-            evidence: { source: "finance_setup", asOf },
-          });
+          const profile = await appendFinanceProfile(
+            tx,
+            { changes, keepUnchanged: true },
+            context,
+            stamp,
+            {
+              evidence: { source: "finance_setup", asOf },
+            },
+          );
           return { draft, profileVersion: profile.version };
         },
       );

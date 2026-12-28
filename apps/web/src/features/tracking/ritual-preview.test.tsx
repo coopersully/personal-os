@@ -1,12 +1,16 @@
 // @vitest-environment jsdom
-import type { RitualDefinition, RitualState } from "@personal-os/domain";
+import {
+  type RitualDefinition,
+  type RitualState,
+  ritualDefinitionForDate,
+} from "@personal-os/domain";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { nearestPreviewWeekday } from "./ritual-card-header.js";
-import { makeRitualPreview, RitualPreview, RitualPreviewChecklist } from "./ritual-preview.js";
+import { RitualPreviewChecklist } from "./ritual-preview.js";
 
-const mocks = vi.hoisted(() => ({ history: vi.fn(), desktop: vi.fn(), close: vi.fn() }));
+const mocks = vi.hoisted(() => ({ desktop: vi.fn(), close: vi.fn() }));
 vi.mock("../../api.js", () => ({
-  api: { getMe: async () => ({ displayName: "Alex Morgan" }), listRitualHistory: mocks.history },
+  api: { getMe: async () => ({ displayName: "Alex Morgan" }) },
   errorMessage: (e: Error) => e.message,
 }));
 vi.mock("../desktop/bridge.js", () => ({ isDesktop: mocks.desktop }));
@@ -38,34 +42,38 @@ const definition: RitualDefinition = {
     { id: "choice", kind: "multiple_choice", label: "Mood", options: ["Good", "Okay"] },
   ],
 };
+const previewOf = (ritual: RitualDefinition): RitualState => {
+  const now = new Date().toISOString();
+  const date = now.slice(0, 10);
+  return {
+    definitions: [ritual],
+    serverNow: now,
+    syncStatus: "saved",
+    preview: true,
+    current: {
+      id: "preview",
+      ritualId: ritual.id,
+      definitionRevision: ritual.revision,
+      scheduledLocalDate: date,
+      timeZone: ritual.timeZone,
+      dueAt: now,
+      expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
+      definition: ritualDefinitionForDate(ritual, date),
+      revision: 1,
+      status: "pending",
+      settledAt: null,
+      responses: [],
+      actions: [],
+    },
+  };
+};
 beforeEach(() => {
   vi.resetAllMocks();
-  mocks.history.mockResolvedValue({ items: [], nextCursor: null });
 });
 afterEach(cleanup);
-it("prefills only today's matching definition without writing account data", async () => {
-  const date = new Date().toISOString().slice(0, 10);
-  const responses = [{ stepId: "check", value: true, submitted: true }];
-  mocks.history.mockResolvedValue({
-    items: [
-      { definitionRevision: 1, scheduledLocalDate: date, responses: [] },
-      { definitionRevision: 2, scheduledLocalDate: date, responses },
-    ],
-    nextCursor: null,
-  });
-  const state = await makeRitualPreview(definition);
-  expect(state.preview).toBe(true);
-  expect(state.current?.status).toBe("pending");
-  expect(state.current?.responses).toEqual(responses);
-  expect(mocks.history).toHaveBeenCalledWith(undefined, {
-    ritualId: "evening",
-    dateFrom: date,
-    dateTo: date,
-  });
-});
 it("supports all six responses locally and keeps the preview close action available", async () => {
   mocks.desktop.mockReturnValue(true);
-  const state = await makeRitualPreview(definition);
+  const state = previewOf(definition);
   const close = vi.fn();
   render(<RitualPreviewChecklist initialState={state} onClose={close} />);
   expect(screen.queryByText("Preview only")).not.toBeInTheDocument();
@@ -87,11 +95,10 @@ it("supports all six responses locally and keeps the preview close action availa
   const complete = await screen.findByRole("button", { name: "Close Preview" });
   fireEvent.click(complete);
   await waitFor(() => expect(close).toHaveBeenCalledTimes(1));
-  expect(mocks.history).toHaveBeenCalledTimes(1);
 });
 it("closes a preview through its escape or close control", async () => {
   const close = vi.fn();
-  const state: RitualState = await makeRitualPreview(definition);
+  const state: RitualState = previewOf(definition);
   render(<RitualPreviewChecklist initialState={state} onClose={close} />);
   fireEvent.keyDown(window, { key: "Escape" });
   expect(close).toHaveBeenCalledTimes(1);
@@ -100,7 +107,7 @@ it("closes a preview through its escape or close control", async () => {
 });
 
 it("previews another weekday with its scheduled steps and resets local answers", async () => {
-  const state = await makeRitualPreview({
+  const state = previewOf({
     ...definition,
     steps: [
       { id: "daily", kind: "checkbox", label: "Daily" },
@@ -109,7 +116,7 @@ it("previews another weekday with its scheduled steps and resets local answers",
   });
   state.current!.scheduledLocalDate = "2026-10-18";
   state.current!.definition = {
-    ...state.current!.definition,
+    ...definition,
     steps: [{ id: "daily", kind: "checkbox", label: "Daily" }],
   };
   render(<RitualPreviewChecklist initialState={state} onClose={vi.fn()} />);
@@ -124,7 +131,6 @@ it("previews another weekday with its scheduled steps and resets local answers",
     expect(screen.getByRole("checkbox", { name: "Monday only" })).toBeInTheDocument(),
   );
   expect(screen.getByText("0/2 done")).toBeInTheDocument();
-  expect(mocks.history).toHaveBeenCalledTimes(1);
 });
 
 it("chooses the nearest weekday using the ritual time zone across month boundaries", () => {
@@ -135,32 +141,13 @@ it("chooses the nearest weekday using the ritual time zone across month boundari
   expect(nearestPreviewWeekday(3, "America/New_York", instant)).toBe("2026-10-28");
 });
 
-it("opens the full preview without a drawer and keeps its close action available", async () => {
-  const state = await makeRitualPreview(definition);
-  const close = vi.fn();
-  const view = render(<button type="button">Preview routine</button>);
-  const trigger = screen.getByRole("button", { name: "Preview routine" });
-  trigger.focus();
-  view.rerender(
-    <>
-      <button type="button">Preview routine</button>
-      <RitualPreview state={state} onClose={close} />
-    </>,
-  );
-  const preview = await screen.findByRole("dialog", { name: "Ritual preview" });
-  expect(preview).not.toHaveAttribute("data-vaul-drawer");
-  expect(screen.queryByRole("button", { name: "Close" })).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole("button", { name: "Close Preview" }));
-  await waitFor(() => expect(close).toHaveBeenCalledOnce());
-});
-
 it("keeps local answers when the same weekday or an unknown ritual is chosen", async () => {
-  const state = await makeRitualPreview({
+  const state = previewOf({
     ...definition,
     steps: [{ id: "daily", kind: "checkbox", label: "Daily" }],
   });
   const weekdays = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-  const today = weekdays[new Date(`${state.current!.scheduledLocalDate}T12:00:00`).getDay()]!;
+  const today = weekdays[new Date(`${state.current?.scheduledLocalDate}T12:00:00`).getDay()]!;
   const other = weekdays[(weekdays.indexOf(today) + 3) % 7]!;
   render(<RitualPreviewChecklist initialState={{ ...state, definitions: [] }} onClose={vi.fn()} />);
   fireEvent.click(await screen.findByRole("checkbox", { name: "Daily" }));
@@ -172,12 +159,4 @@ it("keeps local answers when the same weekday or an unknown ritual is chosen", a
     fireEvent.click(await screen.findByRole("menuitemradio", { name: day }));
     expect(screen.getByText("1/1 done")).toBeInTheDocument();
   }
-});
-
-it("closes the full preview with Escape", async () => {
-  const close = vi.fn();
-  render(<RitualPreview state={await makeRitualPreview(definition)} onClose={close} />);
-  await screen.findByRole("dialog", { name: "Ritual preview" });
-  fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
-  await waitFor(() => expect(close).toHaveBeenCalled());
 });

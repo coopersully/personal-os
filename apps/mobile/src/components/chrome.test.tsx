@@ -4,7 +4,12 @@ import type { PropsWithChildren, ReactElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { BackLink } from "./back-link";
 import { EditorClose } from "./editor-close";
-import { editorActionsOptions, editorDismissOptions, stackChromeOptions } from "./editor-header";
+import {
+  editorActionsOptions,
+  editorDismissOptions,
+  editorOppositeActionsOptions,
+  stackChromeOptions,
+} from "./editor-header";
 import { GlassButton, glassButtonSize } from "./glass-button";
 import { SheetHeader } from "./sheet-header";
 
@@ -213,21 +218,21 @@ describe("SheetHeader", () => {
     expect(heading).toHaveAttribute("data-max-scale", "1.3");
     expect(heading).toHaveAttribute("data-fit", "true");
     expect(sides()).toEqual([0, 0]);
-    // The leading control is the wider side; the empty trailing slot must match it.
+    // The wider side sets the width of both slots.
     act(() => h.layouts[0]?.({ nativeEvent: { layout: { width: 83.4 } } }));
     act(() => h.layouts[1]?.({ nativeEvent: { layout: { width: 0 } } }));
     expect(sides()).toEqual([84, 84]);
     fireEvent.click(screen.getByRole("button", { name: label }));
     expect(close).toHaveBeenCalledOnce();
   });
-  it("balances a wider trailing action and keeps the wider width when a label shrinks", () => {
-    const done = vi.fn();
+  it("balances a wider leading menu and keeps the wider width when a label shrinks", () => {
+    const actions = vi.fn();
     const view = render(
       <SheetHeader
         title="Appearance"
         label="Cancel"
         onClose={vi.fn()}
-        trailing={<GlassButton label="Done" onPress={done} />}
+        leading={<GlassButton label="Actions" onPress={actions} />}
       />,
     );
     act(() => h.layouts[0]?.({ nativeEvent: { layout: { width: 70 } } }));
@@ -238,7 +243,7 @@ describe("SheetHeader", () => {
         title="Appearance"
         label="Close"
         onClose={vi.fn()}
-        trailing={<GlassButton label="Done" onPress={done} />}
+        leading={<GlassButton label="Actions" onPress={actions} />}
       />,
     );
     act(() => h.layouts[0]?.({ nativeEvent: { layout: { width: 60 } } }));
@@ -246,8 +251,8 @@ describe("SheetHeader", () => {
     // A control that narrows gives its width back, so the title is not left short.
     act(() => h.layouts[1]?.({ nativeEvent: { layout: { width: 40 } } }));
     expect(sides()).toEqual([60, 60]);
-    fireEvent.click(screen.getByRole("button", { name: "Done" }));
-    expect(done).toHaveBeenCalledOnce();
+    fireEvent.click(screen.getByRole("button", { name: "Actions" }));
+    expect(actions).toHaveBeenCalledOnce();
   });
   it("keeps the title hidden until both sides are measured, so no frame is off-center", () => {
     render(<SheetHeader title="Filters" onClose={vi.fn()} />);
@@ -266,7 +271,7 @@ describe("SheetHeader", () => {
     "puts a confirming-only %s sheet's %s on the trailing side, still centered",
     (title, label) => {
       const close = vi.fn();
-      render(<SheetHeader title={title} label={label} dismiss="trailing" onClose={close} />);
+      render(<SheetHeader title={title} label={label} onClose={close} />);
       const done = screen.getByRole("button", { name: label });
       expect(screen.getByTestId("sheet-header-trailing").contains(done)).toBe(true);
       expect(screen.getByTestId("sheet-header-leading").contains(done)).toBe(false);
@@ -304,19 +309,49 @@ describe("stack header options", () => {
     destructive,
     onPress: vi.fn(),
   });
-  it.each(["Close", "Cancel", "Back"])(
+  it.each(["Close", "Cancel"])("declares %s as an X at the top right on iOS", (label) => {
+    const press = vi.fn();
+    const options = editorDismissOptions({ label, onPress: press });
+    expect(options).toMatchObject({ headerBackVisible: false, headerLeft: undefined });
+    expect(
+      "unstable_headerRightItems" in options && options.unstable_headerRightItems?.(),
+    ).toMatchObject([{ type: "button", accessibilityLabel: label, icon: { type: "image" } }]);
+    render(("headerRight" in options ? options.headerRight?.() : null) as ReactElement);
+    fireEvent.click(screen.getByRole("button", { name: label }));
+    expect(press).toHaveBeenCalledOnce();
+  });
+  it("puts record actions opposite the X on iOS and leaves them trailing elsewhere", () => {
+    expect(editorOppositeActionsOptions("Actions", [action("a")], theme)).toHaveProperty(
+      "unstable_headerLeftItems",
+    );
+    h.platform.OS = "web";
+    expect(editorOppositeActionsOptions("Actions", [action("a")], theme)).toHaveProperty(
+      "headerRight",
+    );
+  });
+  it.each(["Back", "Done"])(
     "declares %s as one native bar item on iOS with a glass fallback element",
     (label) => {
       const press = vi.fn();
-      const options = editorDismissOptions({ label, onPress: press, disabled: label === "Cancel" });
+      const options = editorDismissOptions({ label, onPress: press, disabled: label === "Done" });
       expect(options.unstable_headerLeftItems?.()).toEqual([
-        { type: "button", label, onPress: press, disabled: label === "Cancel" },
+        {
+          type: "button",
+          label,
+          onPress: press,
+          disabled: label === "Done",
+          // Back is the system's arrow, as on a pushed screen; Done stays a word.
+          ...(label === "Back" && {
+            accessibilityLabel: "Back",
+            icon: { type: "sfSymbol", name: "chevron.backward" },
+          }),
+        },
       ]);
-      render(options.headerLeft() as ReactElement);
+      render(options.headerLeft?.() as ReactElement);
       const button = screen.getByRole("button", { name: label });
-      expect((button as HTMLButtonElement).disabled).toBe(label === "Cancel");
-      if (label !== "Cancel") fireEvent.click(button);
-      expect(press).toHaveBeenCalledTimes(label === "Cancel" ? 0 : 1);
+      expect((button as HTMLButtonElement).disabled).toBe(label === "Done");
+      if (label !== "Done") fireEvent.click(button);
+      expect(press).toHaveBeenCalledTimes(label === "Done" ? 0 : 1);
     },
   );
   it("uses only the fallback control where native bar items are unavailable", () => {
@@ -362,11 +397,29 @@ describe("stack header options", () => {
       headerTintColor: "ink",
       statusBarStyle: status,
       headerUserInterfaceStyle: bar,
-      headerStyle: { backgroundColor: "canvas" },
+      // The bar lies over the page, which passes behind it blurred.
+      headerTransparent: true,
+      headerStyle: { backgroundColor: "transparent" },
+      scrollEdgeEffects: { top: "hidden" },
       contentStyle: { backgroundColor: "canvas" },
       headerShadowVisible: false,
       headerBackButtonDisplayMode: "minimal",
     });
+  });
+  it("keeps an opaque bar where the page does not pass behind it", () => {
+    h.platform.OS = "android";
+    const options = stackChromeOptions({ dark: false, ink: "ink", canvas: "canvas" });
+    expect(options).toMatchObject({ headerStyle: { backgroundColor: "canvas" } });
+    expect(options).not.toHaveProperty("headerTransparent");
+  });
+  it("draws the trailing control in the ink the bar has over a picture", () => {
+    for (const actions of [[action("Edit")], [action("Edit"), action("Share")]]) {
+      const { headerRight } = editorActionsOptions("Actions", actions, theme);
+      const color = (item?: { tintColor?: string }) =>
+        (headerRight?.(item) as ReactElement<{ color?: string }> | undefined)?.props;
+      expect(color({ tintColor: "#ffffff" })).toMatchObject({ color: "#ffffff" });
+      expect(color()).toMatchObject({ color: undefined });
+    }
   });
   it("keeps a single destructive action red in the screen's theme", () => {
     const archive = action("Archive", true);
@@ -401,7 +454,8 @@ describe("BackLink", () => {
     expect(link.textContent).toBe("Mailboxes");
     expect(styleOf(link)).toMatchObject({ minHeight: 44, flexDirection: "row", opacity: 1 });
     const chevron = screen.getByTestId("back-link-chevron");
-    expect(styleOf(chevron)).toEqual({ transform: [{ rotate: "180deg" }] });
+    // The box is the drawn arrow's own size, so the gap beside it is the one a person sees.
+    expect(styleOf(chevron)).toMatchObject({ width: (16 * 11) / 24, height: (16 * 20) / 24 });
     expect(chevron.querySelector('[data-icon="chevron"]')).not.toBeNull();
     expect(h.icons).toEqual([expect.objectContaining({ name: "chevron", size: 16 })]);
     fireEvent.click(link);

@@ -1,11 +1,16 @@
 import { expect, it, vi } from "vitest";
-import { arcPoints, climbingPath } from "./ritual-geometry";
-import { cardPalette, ritualPalette, skyAt } from "./ritual-palette";
+import { arcs } from "../auth/setup-sky";
+import { arcPoints, moonPath, starLine, stars, sunHeight } from "./ritual-geometry";
 import { timerClock, timerLeft } from "./ritual-timer";
 
 vi.mock("react-native", () => import("../../../test/native"));
 vi.mock("react-native-svg", () => import("../../../test/svg"));
 vi.mock("expo-haptics", () => ({}));
+vi.mock("expo-linear-gradient", () => ({ LinearGradient: () => null }));
+vi.mock("react-native-safe-area-context", () => ({}));
+vi.mock("../../components/glass-surface", () => ({ GlassSurface: () => null }));
+vi.mock("../../components/icons", () => ({ Icon: () => null }));
+vi.mock("../auth/setup-buttons", () => ({ PressableFade: () => null }));
 
 it("spreads the steps along the arc, highest in the middle, and centers a lone one", () => {
   const points = arcPoints(320, 40, 5);
@@ -15,15 +20,19 @@ it("spreads the steps along the arc, highest in the middle, and centers a lone o
   expect(arcPoints(320, 40, 1)[0]?.x).toBeCloseTo(160);
 });
 
-it("climbs from the bottom, filling the screen until the steps need more room", () => {
-  const short = climbingPath(540, 7);
-  expect(short.height).toBe(540);
-  expect(short.points[0]?.y).toBeGreaterThan(short.points[6]?.y ?? Infinity);
-  const long = climbingPath(540, 20);
-  expect(long.height).toBeGreaterThan(540);
-  expect(long.points.at(-1)?.y).toBeGreaterThan(0);
-  expect(long.line).toMatch(/^M[\d.]+ [\d.]+L/);
-  expect(climbingPath(540, 1).points).toHaveLength(1);
+it("raises the sun with how much is done, and never past the top", () => {
+  expect(sunHeight(0)).toBeGreaterThan(sunHeight(0.5));
+  expect(sunHeight(0.5)).toBeGreaterThan(sunHeight(1));
+  expect([sunHeight(-1), sunHeight(2)]).toEqual([sunHeight(0), sunHeight(1)]);
+});
+
+it("has a star of its own for every step a ritual can hold, joined in order", () => {
+  expect(new Set(stars.map(({ x, y }) => `${x},${y}`)).size).toBe(20);
+  expect(starLine(2)).toBe(`M${stars[0]?.x} ${stars[0]?.y}L${stars[1]?.x} ${stars[1]?.y}`);
+});
+
+it("draws a different moon for each rating", () => {
+  expect(new Set([1, 2, 3, 4, 5, 9].map(moonPath)).size).toBe(5);
 });
 
 it("counts down from the clock, not from ticks", () => {
@@ -35,22 +44,11 @@ it("counts down from the clock, not from ticks", () => {
   expect(timerClock(0)).toBe("0:00");
 });
 
-it("draws the card in Today's own sky with the ritual's sun or moon", () => {
-  const card = cardPalette("evening", { ink: "ink", secondary: "quiet", dark: false });
-  expect(card).toMatchObject({ ink: "ink", secondary: "quiet", dark: false });
-  // A pale moon would vanish in a light sky.
-  expect(card.orb).not.toBe(ritualPalette("evening").orb);
-  expect(cardPalette("evening", { ink: "i", secondary: "s", dark: true }).orb).toBe(
-    ritualPalette("evening").orb,
-  );
-  expect(cardPalette("morning", { ink: "i", secondary: "s", dark: true }).dark).toBe(true);
-});
-
-it("knows the sky's color at any height, so a fading edge matches it", () => {
-  const sky = { top: "#000000", bottom: "#ff8000" };
-  expect([skyAt(sky, -1), skyAt(sky, 0.5), skyAt(sky, 2)]).toEqual([
-    "#000000",
-    "#804000",
-    "#ff8000",
-  ]);
+it("gives setup's skies room for their whole sun", () => {
+  for (const { top, width, height, sun } of Object.values(arcs)) {
+    expect(sun.x - sun.halo).toBeGreaterThanOrEqual(0);
+    expect(sun.x + sun.halo).toBeLessThanOrEqual(width);
+    expect(sun.y - sun.halo).toBeGreaterThanOrEqual(top);
+    expect(sun.y + sun.halo).toBeLessThanOrEqual(top + height);
+  }
 });

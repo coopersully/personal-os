@@ -8,6 +8,7 @@ import {
   SparklesIcon,
   UserIcon,
 } from "@/components/icons";
+import { useWorkspaceAccess } from "@/navigation/access";
 import { ProfileRow, ProfileSection } from "./profile-rows";
 import { settingsPath } from "./settings-routes";
 
@@ -34,9 +35,14 @@ export function RelatedSettings({
   title: string;
   items: Array<{ label: string; description: string; section: string; workspace?: string }>;
 }) {
+  const access = useWorkspaceAccess();
+  const available = items.filter((item) =>
+    access.opens(relatedSettingsHref(item.section, item.workspace)),
+  );
+  if (!available.length) return null;
   return (
     <ProfileSection title={title}>
-      {items.map((item) => {
+      {available.map((item) => {
         const Icon = icons[item.section] ?? SettingsIcon;
         return (
           <ProfileRow

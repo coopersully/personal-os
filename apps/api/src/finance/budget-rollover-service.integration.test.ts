@@ -870,6 +870,17 @@ describe.sequential("budget rollover and monthly work reads", () => {
     const f = await owner();
     let at = new Date("2027-02-03T16:00:00Z");
     const { balance } = await bankFeed(f, at);
+    // Its balance moves with the market, so no activity could ever prove it. It must not wait on it.
+    await database.db.insert(financeAccounts).values({
+      userId: f.user.id,
+      institution: "Local fixture",
+      provider: "manual",
+      name: "Retirement",
+      kind: "investment",
+      currencyCode: "USD",
+      status: "manual",
+      includeInPlanning: true,
+    });
     await f.settings({ financeRolloverFlexible: "carry_over" });
     const lines = [
       {
@@ -912,6 +923,22 @@ describe.sequential("budget rollover and monthly work reads", () => {
     const later = createFinanceBudgetCloseService({ db: database.db, now: () => at });
     await later.closeDue();
     expect(await closed()).toEqual([]);
+    // Purchases on any other kind of account count as spending, so the close still covers it.
+    const [prepaid] = await database.db
+      .insert(financeAccounts)
+      .values({
+        userId: f.user.id,
+        institution: "Local fixture",
+        provider: "manual",
+        name: "Prepaid",
+        kind: "other",
+        currencyCode: "USD",
+        status: "manual",
+        includeInPlanning: true,
+      })
+      .returning();
+    expect(JSON.stringify((await later.status(f.user.id)).blockers)).toContain("Prepaid");
+    await database.db.delete(financeAccounts).where(eq(financeAccounts.id, required(prepaid).id));
     await f.spend({
       amount: 1000,
       direction: "income",

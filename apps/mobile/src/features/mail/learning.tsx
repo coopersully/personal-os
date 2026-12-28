@@ -1,5 +1,6 @@
 import type { AnswerMailLearningInput, MailLearning } from "@personal-os/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useRef, useState } from "react";
 import { actionToast, dismissToast } from "../../components/action-toast";
 import { Action, Section, SectionNote } from "../../components/forms/form-rows";
 import { useMail } from "./data";
@@ -25,14 +26,28 @@ export function useMailLearning() {
 }
 
 /**
- * Answers one learned preference with a single Sonner toast. Every answer has a ten-second Undo
+ * Answers one learned preference with a single Sonner toast. Every answer has an Undo
  * that puts the previous choice back: a removed habit or answered suggestion returns as it was,
  * and a removed domain rule is turned back on rather than left unanswered.
  */
 export function useAnswerMailLearning() {
   const { api, owner } = useMail();
   const cache = useQueryClient();
+  // One answer at a time for each preference; a second would be refused after the first worked.
+  const inFlight = useRef(new Set<string>());
+  const [pending, setPending] = useState<ReadonlySet<string>>(() => new Set());
   async function change(key: string, answer: Answer, undoable: boolean, undoing = false) {
+    if (inFlight.current.has(key)) return;
+    inFlight.current.add(key);
+    setPending(new Set(inFlight.current));
+    try {
+      await save(key, answer, undoable, undoing);
+    } finally {
+      inFlight.current.delete(key);
+      setPending(new Set(inFlight.current));
+    }
+  }
+  async function save(key: string, answer: Answer, undoable: boolean, undoing: boolean) {
     const text = undoing ? copy.restore : copy[answer];
     const id = actionToast(text.pending).loading();
     let next: MailLearning;
@@ -49,7 +64,6 @@ export function useAnswerMailLearning() {
       id,
       ...(undoable
         ? {
-            duration: 10_000,
             action: {
               label: "Undo",
               onClick: () => {
@@ -66,7 +80,10 @@ export function useAnswerMailLearning() {
     // The status line's "need a reply" count depends on these answers.
     await cache.invalidateQueries({ queryKey: ["mail", owner] });
   }
-  return (key: string, answer: Exclude<Answer, "restore">) => change(key, answer, true);
+  return Object.assign(
+    (key: string, answer: Exclude<Answer, "restore">) => change(key, answer, true),
+    { busy: (key: string) => pending.has(key) },
+  );
 }
 
 /**

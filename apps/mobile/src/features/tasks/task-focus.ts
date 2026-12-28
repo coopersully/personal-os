@@ -1,4 +1,4 @@
-import { ApiClientError } from "@personal-os/api-client";
+import { isConflict } from "@personal-os/api-client";
 import {
   advanceTaskFocus,
   startTaskFocus,
@@ -178,10 +178,9 @@ export function useTaskFocus({
             .catch((error: unknown) =>
               update.error({
                 id,
-                description:
-                  error instanceof ApiClientError && error.status === 409
-                    ? "This task changed. Your estimate was not updated."
-                    : "Couldn't save the estimate. Try again from the task.",
+                description: isConflict(error)
+                  ? "This task changed. Your estimate was not updated."
+                  : "Couldn't save the estimate. Try again from the task.",
               }),
             );
         },
@@ -217,7 +216,7 @@ export function useTaskFocus({
     if (minutes >= 1 && minutes !== task.estimateMinutes && task.lifecycle === "open")
       offerEstimate(minutes, task);
     else
-      actionToast("Focus ended").success(
+      actionToast("Focus ended").unseen(
         minutes >= 1
           ? `You worked ${minutes} min. The task is still open.`
           : "The task is still open.",

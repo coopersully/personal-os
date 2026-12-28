@@ -210,7 +210,8 @@ unrelated tools.
   counterpart for platform masking. Regenerate the web, PWA, Expo and Tauri raster assets with
   `node scripts/generate-app-mark.mjs`.
 - In-product, use the shared brand components to display the same SVG at the appropriate size.
-- No illustration or photography language is established yet. Add one only
+- The one established illustration is the [picture](pictures.md) at the top of a workspace page
+  on iPhone. For anything else, add one only
   from a real communication need and document its relationship to the quiet,
   material product character.
 

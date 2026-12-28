@@ -6,8 +6,11 @@ import * as SecureStore from "expo-secure-store";
 import { createContext, type PropsWithChildren, useContext, useEffect, useState } from "react";
 import { AppState } from "react-native";
 import { actionToast, dismissToast } from "../../components/action-toast";
+import { ownReason } from "../../lib/plain-reason";
 import { mobileApiOrigin, useAuth } from "../auth/context";
+import { originStorageScope } from "../auth/origin";
 import { Section, ToggleRow } from "../tasks/ui";
+import { alertsWanted, onAlertPermissionChange, syncNotice } from "./events";
 import { createFinancePush, financePushPayload } from "./finance-push";
 
 const Context = createContext<{
@@ -18,7 +21,7 @@ const Context = createContext<{
   supported: boolean;
   change: (enabled: boolean, channel?: "finance" | "mail") => void;
 } | null>(null);
-const originScope = encodeURIComponent(mobileApiOrigin).replace(/%/g, "_");
+const originScope = originStorageScope(mobileApiOrigin);
 const installationKey = `personal-os.finance-push.installation.v1.${originScope}`;
 let installation: Promise<string> | undefined;
 function installationId() {
@@ -98,10 +101,13 @@ export function FinancePushProvider({ children }: PropsWithChildren) {
     const mailKey = `personal-os.mail-push.enabled.v1.${originScope}.${owner}`;
     let mailConsent = false;
     let consent: boolean | null = null;
-    let reportedSyncFailure = false;
-    const reportSyncFailure = () => {
-      if (!current() || (consent === false && !mailConsent) || reportedSyncFailure) return;
-      reportedSyncFailure = true;
+    const reportSyncFailure = async () => {
+      const silent = () => !current() || (consent === false && !mailConsent) || syncNotice.shown;
+      if (silent()) return;
+      // Without permission there is nothing to sync, whatever else went wrong.
+      const allowed = await Notifications.getPermissionsAsync().then(permitted, () => false);
+      if (!allowed || silent()) return;
+      syncNotice.shown = true;
       actionToast(
         "Couldn’t sync iPhone notifications. Open Notifications settings to retry.",
       ).error({
@@ -117,7 +123,7 @@ export function FinancePushProvider({ children }: PropsWithChildren) {
       installationId,
       clearPresented,
       mail: {
-        read: async () => (await SecureStore.getItemAsync(mailKey)) === "enabled",
+        read: async () => alertsWanted(await SecureStore.getItemAsync(mailKey)),
         save: (value) => SecureStore.setItemAsync(mailKey, value ? "enabled" : "disabled"),
         update: (value) => {
           if (current()) {
@@ -128,7 +134,7 @@ export function FinancePushProvider({ children }: PropsWithChildren) {
       },
       readEnabled: async () => {
         await cleared;
-        return (await SecureStore.getItemAsync(key)) === "enabled";
+        return alertsWanted(await SecureStore.getItemAsync(key));
       },
       saveEnabled: (value) => SecureStore.setItemAsync(key, value ? "enabled" : "disabled"),
       update: (value) => {
@@ -177,15 +183,9 @@ export function FinancePushProvider({ children }: PropsWithChildren) {
       },
     });
     setController(next);
-    // Background success stays silent; repeated synchronization failures share one toast.
+    // Background success stays silent; a synchronization failure speaks once a launch.
     const refresh = () => {
-      void next
-        .refresh()
-        .then(() => {
-          reportedSyncFailure = false;
-          return replayResponse();
-        })
-        .catch(reportSyncFailure);
+      void next.refresh().then(replayResponse).catch(reportSyncFailure);
     };
     const response = (value: Notifications.NotificationResponse) => {
       if (!financePushPayload(value.notification.request.content.data)) return;
@@ -208,22 +208,18 @@ export function FinancePushProvider({ children }: PropsWithChildren) {
     const app = AppState.addEventListener("change", (value) => {
       if (value === "active") refresh();
     });
+    const stopPermission = onAlertPermissionChange(refresh);
     const tokens = Notifications.addPushTokenListener((token) => {
       // Asking APNs for another token inside this listener can trigger a token loop.
       if (token.type === "ios" && typeof token.data === "string")
-        void next
-          .refresh(token.data)
-          .then(() => {
-            reportedSyncFailure = false;
-            return replayResponse();
-          })
-          .catch(reportSyncFailure);
+        void next.refresh(token.data).then(replayResponse).catch(reportSyncFailure);
     });
     const responses = Notifications.addNotificationResponseReceivedListener(response);
     return () => {
       live = false;
       next.dispose();
       app.remove();
+      stopPermission();
       tokens.remove();
       responses.remove();
       void clearPresented().catch(() => {});
@@ -249,9 +245,10 @@ export function FinancePushProvider({ children }: PropsWithChildren) {
       })
       .catch((error: unknown) => {
         if (session.epoch() === epoch)
-          actionToast(
-            error instanceof Error ? error.message : "Couldn’t update Finance notifications.",
-          ).error({ id });
+          actionToast(`Couldn’t update ${name} notifications`).error({
+            id,
+            description: ownReason(error),
+          });
         else dismissToast(id);
       })
       .finally(() => {

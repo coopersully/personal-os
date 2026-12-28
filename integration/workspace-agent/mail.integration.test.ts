@@ -11,9 +11,9 @@ import {
 } from "@personal-os/database";
 import { coordinatorHostScopes } from "@personal-os/domain";
 import { and, eq, sql } from "drizzle-orm";
-import { mailAgentHostConfig } from "../../apps/api/src/mail-host-service.js";
-import { createWorkspaceAgentHostService } from "../../apps/api/src/workspace-agent-host-service.js";
-import { createWorkspaceMaintenanceService } from "../../apps/api/src/workspace-maintenance-service.js";
+import { createWorkspaceAgentHostService } from "../../apps/api/src/agents/workspace-agent-host-service.js";
+import { createWorkspaceMaintenanceService } from "../../apps/api/src/agents/workspace-maintenance-service.js";
+import { mailAgentHostConfig } from "../../apps/api/src/mail/host-service.js";
 import { createMcpWorkspaceFixture, type WorkspaceFixture } from "./fixture.js";
 import { connectHumanFinanceClient } from "./human-finance.js";
 
@@ -45,6 +45,8 @@ describe("Mail MCP execution", () => {
     const draft = (await call("create_mail_draft", input)) as { id: string; updatedAt: string };
     await call("update_mail_draft", {
       ...input,
+      cc: [],
+      threadId: null,
       draftId: draft.id,
       expectedUpdatedAt: draft.updatedAt,
       subject: "Edited",
@@ -490,7 +492,7 @@ describe("Manage Mail host binding", () => {
       arguments: {},
     });
     expect(setup.structuredContent).toMatchObject({
-      result: { bootstrap: expect.stringContaining("register_workspace_agent") },
+      result: { bootstrap: expect.stringContaining("Turn on my nohmi Mail agent") },
     });
     const first = await agent.client.callTool({
       name: "register_managed_mail_host",
@@ -571,7 +573,7 @@ describe("Manage Mail host binding", () => {
     ]);
     expect(loaded.structuredContent).toMatchObject({
       result: {
-        version: 5,
+        version: 7,
         instructions: expect.stringContaining("process_workspace_chat with workspace mail"),
         schedule: { lastObservedAt: "2026-10-11T15:00:00.000Z" },
       },

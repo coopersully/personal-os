@@ -1,5 +1,6 @@
 import {
   createFixedWindowRateLimiter,
+  createNewTokenLimiter,
   isAllowedOrigin,
   loadMcpSecurityConfig,
   requestIp,
@@ -59,9 +60,11 @@ describe("MCP HTTP security", () => {
   it("uses a forwarded client address only when proxy trust is enabled", () => {
     const request = {
       header: vi.fn().mockReturnValue("203.0.113.4, 10.0.0.2"),
+      socket: { remoteAddress: "198.51.100.7" },
     };
 
-    expect(requestIp(request, false)).toBe("direct");
+    expect(requestIp(request, false)).toBe("198.51.100.7");
+    expect(requestIp({ ...request, socket: {} }, false)).toBe("direct");
     expect(requestIp(request, true)).toBe("203.0.113.4");
     request.header.mockReturnValue(undefined);
     expect(requestIp(request, true)).toBe("direct");
@@ -104,5 +107,25 @@ describe("MCP HTTP security", () => {
     const limiter = createFixedWindowRateLimiter({ maxRequests: 1, windowMs: 1_000 });
     expect(limiter.check("default")).toEqual({ allowed: true });
     vi.restoreAllMocks();
+  });
+
+  it("limits new tokens by address without holding back an accepted one", () => {
+    const limiter = createNewTokenLimiter({
+      maxAccepted: 1,
+      maxRequests: 2,
+      now: () => 0,
+      windowMs: 1_000,
+    });
+    expect(limiter.check("mine", "192.0.2.1")).toEqual({ allowed: true });
+    limiter.accept("mine");
+    expect(limiter.check("made-up-1", "192.0.2.1")).toEqual({ allowed: true });
+    expect(limiter.check("made-up-2", "192.0.2.1").allowed).toBe(false);
+    expect(limiter.check("mine", "192.0.2.1")).toEqual({ allowed: true });
+    expect(limiter.check("made-up-2", "192.0.2.2")).toEqual({ allowed: true });
+    limiter.refuse("mine");
+    expect(limiter.check("mine", "192.0.2.1").allowed).toBe(false);
+    limiter.accept("a");
+    limiter.accept("b");
+    expect(limiter.check("a", "192.0.2.1").allowed).toBe(false);
   });
 });

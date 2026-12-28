@@ -373,8 +373,8 @@ immutable snapshot with a superseding review when necessary.
 
 ### F8 — Glance: "Am I okay?"
 
-**Target.** A person can tell whether they are okay without opening Finances. Widgets (Mac first,
-iPhone later) and Siri read one small server answer per person. The verdict leads, words come
+**Target.** A person can tell whether they are okay without opening Finances. Mac and iPhone
+widgets and Siri read one small server answer per person. The verdict leads, words come
 before numbers, and no number is made up. When nohmi can't tell, it says so and why; it never sends
 an old figure as if it were current. The glance carries no account numbers and no list of charges.
 
@@ -391,6 +391,7 @@ The contract is `financeGlanceSchema` in `packages/domain/src/finance/glance.ts`
 | `nextBill` | The next confirmed bill or subscription. When due by payday, covered is whether left-to-spend is not negative; after payday or without an amount it is null |
 | `openQuestions` | The Finance attention snapshot's active decisions waiting on the person |
 | `goal` | The highest-priority active Finance goal |
+| `timeZone` | The person's planning time zone; `untilDate` and `dueDate` are days there. A client without it shows no answer rather than the wrong day |
 | `computedAt`, `lastVerdictChange` | When the oldest spending balance behind it was read (a bank account's last sync, a manual account's last edit), and the last stored change of `state` |
 
 Rules:
@@ -405,6 +406,12 @@ Rules:
 - Pay into a spending account sets the payday. When every confirmed paycheck lands in savings, those
   paydays set it instead, and the pay is never counted as money to spend. Payday says so and asks
   no hold questions, because the money is not in checking.
+- On payday and for three days after, while the deposit has not matched, the amount runs to today,
+  leaves the paycheck out and says it is waiting ("$600 left until your paycheck arrives"). It is
+  withheld once a deposit of at least half the paycheck reaches that account unmatched, because the
+  balance may already hold it. A longer wait is can't tell.
+- A confirmed bill past its date stays reserved, with its original date, until a charge matches it.
+  One a whole cycle late withholds the amount.
 - An unreviewed regular deposit still withholds the amount when it could be a new job. Bank interest
   and a deposit worth under a tenth of confirmed pay do not: neither is ever counted.
 - During setup, if an unreviewed bill or subscription is due by payday, Glance and Forecast
@@ -429,8 +436,22 @@ Rules:
   records the previous state and the change time in the same transaction. A later widget refresh push will key off that
   change; no push is sent yet.
 
-**Shipped.** See the 2026-12-07 implementation log entry. The Mac widget, the iPhone widget, Siri,
-a settings screen for the category choice and the refresh push are not built.
+- On a locked iPhone, widgets and Siri give the verdict only, with no amounts or bill names, unless
+  the person turns on "Show amounts when locked".
+- Siri only reads. "Can I afford this?" always says what is left afterwards or how short it would
+  leave the person, never a bare yes or no. Left to spend is the lowest balance before payday, so a
+  purchase now lowers it by the whole price. Siri can't move money or change a budget.
+- "Finances needs you" asks one question a yes or no settles: is this charge the proposed category?
+  It takes the first open one in Finance Inbox order and skips any the person put off for today or
+  already left a note on. It asks only what the Inbox shows, at most three questions at a time, so
+  putting those off brings up no others. Yes files the charge and No leaves it as it was. Undo shows
+  for two minutes unless the answer was undone or replaced elsewhere; if the category changed some
+  other way, the server refuses and Undo goes away. Everything else says to open nohmi. No agent
+  answers for the person, and no answer moves money.
+
+**Shipped.** See the 2026-12-07 and 2026-12-23 implementation log entries. Mac and iPhone have Am I
+okay?, Left to spend, Next bill, Goal and Finances needs you widgets; iPhone has two Siri phrases and five Shortcuts
+actions. A settings screen for the category choice and the refresh push are not built.
 
 ### Payday
 

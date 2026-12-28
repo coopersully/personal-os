@@ -11,11 +11,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { toast } from "sonner";
 import { vi } from "vitest";
-import { ReviewFlowHost } from "../reviews/flow";
 import { FinanceReviewBacklog } from "./review-backlog";
-
-const viewport = vi.hoisted(() => ({ mobile: false }));
-vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => viewport.mobile }));
 
 const api = vi.hoisted(() => ({
   getFinanceReviewBacklog: vi.fn(),
@@ -25,7 +21,6 @@ const api = vi.hoisted(() => ({
   executeFinanceReviewBatch: vi.fn(),
   getFinanceTransaction: vi.fn(),
   getFinanceCategories: vi.fn(),
-  listAgentAccessWorkItems: vi.fn(),
 }));
 vi.mock("@/api", () => ({ api, errorMessage: (error: Error) => error.message }));
 const id = "11111111-1111-4111-8111-111111111111";
@@ -158,7 +153,6 @@ function mount() {
   return { ...view, client };
 }
 beforeEach(() => {
-  viewport.mobile = false;
   vi.resetAllMocks();
   api.getFinanceReviewBacklog.mockResolvedValue(assessment());
   api.listFinanceReviewBacklogItems.mockResolvedValue({
@@ -389,32 +383,6 @@ it("recovers an unavailable assessment without presenting it as an empty backlog
     screen.queryByRole("region", { name: "Review backlog unavailable" }),
   ).not.toBeInTheDocument();
 });
-
-it.each([false, true])(
-  "opens backlog in the shared review flow (mobile=%s) with no session decisions",
-  async (mobile) => {
-    viewport.mobile = mobile;
-    api.listAgentAccessWorkItems.mockResolvedValue({
-      items: [],
-      nextCursor: null,
-      unavailableDomains: [],
-    });
-    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    render(
-      <QueryClientProvider client={client}>
-        <MemoryRouter initialEntries={["/finances?review=open"]}>
-          <ReviewFlowHost userId="review-owner" workspace="finances" />
-        </MemoryRouter>
-      </QueryClientProvider>,
-    );
-    const user = userEvent.setup();
-    (await screen.findByRole("button", { name: "Review backlog and saved batches" })).focus();
-    await user.keyboard("{Enter}");
-    expect(await screen.findByText("Synthetic roundup")).toBeVisible();
-    expect(screen.getByRole("region", { name: "Saved review batches" })).toBeVisible();
-    expect(screen.getByText(/completed in this session. Check the review backlog/)).toBeVisible();
-  },
-);
 
 it("shows a saved transfer pair by its kind without asking for or inventing a category", async () => {
   const saved: FinanceReviewBatchRun = {

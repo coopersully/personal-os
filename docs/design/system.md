@@ -290,15 +290,12 @@ Drawer overscroll background extensions must not add scrollable blank space.
 Nested combobox popups mount within the containing dialog focus scope; Escape
 dismisses an open picker before dismissing its editor.
 
-### Mandatory settings action feedback
+### Action feedback
 
-Settings errors and discrete action feedback MUST use Sonner. Never render notification-test
-results, connection-test results, refresh results, or native-action progress/results as inline
-paragraphs, status rows, Alerts, banners, or cards. Update one loading toast to its actual outcome;
-keep diagnostic next steps in its description. Cached status must not replay action results.
-Actual permission/configuration state and field correction/retry controls may remain inline,
-but never substitute for a Sonner error. Silent autosave success remains silent.
-This requirement overrides the generic contextual-alert guidance below. See [feedback.md](feedback.md).
+Ask the [five questions](feedback.md#five-questions) before showing any result, in settings and everywhere else. Most
+successes show nothing because the page already changed. Pressed buttons show their own work, form
+problems stay in the form, lasting problems are alerts on the page, and toasts are for what can be
+undone or happened out of sight.
 
 ### Honest capability and feedback states
 
@@ -309,8 +306,8 @@ This requirement overrides the generic contextual-alert guidance below. See [fee
   it does not expose controls that cannot take effect there.
 - Persistent blockers use a semantic inline `Alert` with clear visual severity
   and an action only when that action works in the current environment.
-- Transient results—saved, refreshed, copied, or safely retryable failed
-  actions—prefer Sonner. Field validation stays beside the input; unresolved
+- Results the page cannot show, such as a copied link, and changes that can be undone use a
+  toast. Field validation stays beside the input; unresolved
   blockers and essential recovery stay visible beside the affected work.
   Follow the [feedback and validation rubric](feedback.md) to classify the
   cause, choose the surface, and check timing and accessibility.
@@ -334,7 +331,7 @@ colors, raw color utilities, or a second spacing scale.
 | Spacing | Use the shared 4 px rhythm. Block gaps are 24–32 px; row gaps are 8–12 px; dense metadata gaps are 4–8 px. |
 | Shape | Shared `--radius` owns component roundness. Use cards and controls from `src/components/ui`; do not invent parallel primitives. |
 | Color | Primary actions, selection, and current context use the monochrome ink scale. Warning, destructive, info, and success use semantic status tokens only. |
-| Effects | No decorative gradients, borders, elevation shadows, blur, glass, or translucent product surfaces. Hierarchy comes from spacing, type, and opaque tonal fields. A surface-colored edge fade with bounded backdrop blur is allowed only when it separates fixed navigation from scrolling content, as in Setup and Calendar. Scheduled routines and full ritual previews fill the viewport at every width, with a bounded question card and full-screen pixel sky. Their dithered atmospheric color transitions are an illustration exception, never a gradient surface for controls or cards; shared cards and dialogs remain flat. The macOS resting ritual card (its own small window) is the one card that sits on a blurred copy of that same sky; its text uses the ritual content tokens and no other card may borrow the treatment. The web Today ritual card is an ordinary flat card. |
+| Effects | The [picture](pictures.md) at the top of an iPhone workspace page is the one illustrated sky. Otherwise no decorative gradients, borders, elevation shadows, blur, glass, or translucent product surfaces. Hierarchy comes from spacing, type, and opaque tonal fields. A surface-colored edge fade with bounded backdrop blur is allowed only when it separates fixed navigation from scrolling content, as in Setup and Calendar. Scheduled routines and full ritual previews fill the viewport at every width, with a bounded question card and full-screen pixel sky. Their dithered atmospheric color transitions are an illustration exception, never a gradient surface for controls or cards; shared cards and dialogs remain flat. The macOS resting ritual card (its own small window) is the one card that sits on a blurred copy of that same sky; its text uses the ritual content tokens and no other card may borrow the treatment. The web Today ritual card is an ordinary flat card. |
 | Icons | Icons clarify an existing label or stand in only when the action has a familiar, accessible name. Icon-only actions require an accessible label and tooltip. |
 | Navigation | Active navigation keeps the same geometry as inactive navigation and uses the solid form of its icon; inactive items use the outline form. |
 | Motion | Motion confirms a spatial change and stays brief. It never conveys the only signal of urgency, completion, or error. Respect reduced motion. |
@@ -423,7 +420,7 @@ shadow.
 
 ### Interface copy
 
-Lead each decision title with its workspace icon. Keep all cards on the same horizontal centerline. Only the cards behind the active one have a slight resting rotation. In manager chat, a clear typed answer invokes the same choice as the visible card. Bind it to the decision visible when typing began. Questions and qualified replies continue the conversation.
+Every decision uses the one card in [decisions](decisions.md). In manager chat, a clear typed answer invokes the same choice as the visible card. Bind it to the decision visible when typing began. Questions and qualified replies continue the conversation.
 
 Flatten workspace reviews into swipeable decisions wherever the user can choose between two concrete outcomes. Show the evidence needed to decide on the card. For a proposed mail rule, show its condition, account scope, actions, timing and current match count. Let the user inspect individual matches inline. Swiping right accepts the reviewed rule and swiping left declines it. Give buttons and typed chat answers the same semantics. On Mac, keep the active question, alternate category and answer controls in the chat dock. Opening a decision must preserve the reply draft and work the same way in the sidebar and picture-in-picture.
 
@@ -498,8 +495,8 @@ Copy earns its space by changing a decision. Apply these rules mechanically:
   secondary surface/text tokens. See [Settings](pages/settings.md) for the full layout contract.
 - Settings forms compose shared `FieldGroup`, `Field`, and `FieldLabel`
   primitives. Consent uses a horizontal checkbox field with a separate label
-  and description; actual availability stays beside its control, while settings
-  errors and discrete action results use Sonner.
+  and description; actual availability stays beside its control, while action
+  results follow the [five questions](feedback.md#five-questions).
 - Connected providers use their recognizable service mark when one exists. Do
   not substitute a raw provider identifier; any necessary fallback name uses
   the provider's correct capitalization.
@@ -1232,8 +1229,8 @@ not evidence that every existing data page has been migrated.
 | No matches | Name the query scope; never imply the whole account is empty | Keep editable search/filters and an explicit clear/broaden action |
 | Empty period | Name the date-range scope; earlier records may exist | Keep period navigation and an all-time/broaden action |
 | Confirmed empty collection | Quiet Empty title plus at most one useful sentence | Offer create/connect/setup only when that is the actual next step and permitted; do not invent an action for read-only history |
-| Initial load unavailable | Distinct availability/retry region, never an empty result or a success-zero count | Keep criteria/navigation; safe Retry with pending/disabled feedback; announce the error via Sonner in settings |
-| Refresh failed with cached data | Keep last available rows; announce failed refresh in Sonner without inserting layout | Keep inspection and scope controls, with Retry in the toast; withhold operations that require confirmed current state |
+| Initial load unavailable | Distinct availability/retry region, never an empty result or a success-zero count | Keep criteria/navigation; safe Retry that shows its own progress |
+| Refresh failed with cached data | Keep last available rows; one alert at the top of the page | Keep inspection and scope controls, with Retry in the alert; withhold operations that require confirmed current state |
 | Access denied / expired session | Follow authoritative permission/session recovery; remove denied cached material | Sign in or request the correct access when supported; do not claim Retry alone repairs permissions |
 | Empty later cursor page | Do not infer a globally empty collection | Retain Previous Page or another bounded recovery path |
 
@@ -1652,19 +1649,60 @@ The consolidated [Mobile frontend standards](mobile-frontend.md) govern Expo-spe
 and link the detailed form contract. Prefer native iOS navigation/material/selection behavior.
 
 For mobile record rows and pinned cards, use the shared `RowActions` component: omit the
-control for zero actions, show one accessible icon button for one action, and use the native
-iOS vertical-ellipsis (`⋮`) menu for multiple actions. Keep the 44-point target. Action names remain explicit
+control for zero actions, show one accessible icon button for one action, and use the shared
+[menu](#expo-menus-and-arrowheads) behind the `more` icon for multiple actions. Keep the 44-point target. Action names remain explicit
 in accessibility labels and menus. Pinned Projects/Lists appear only in their pinned section;
 unpinning returns them to the ordinary directory.
 
 Mobile component geometry is anchored to its top edge: leading record icons, including
 icons prefixing wrapped titles, sit at the top left; trailing action buttons/menus sit at
 the top right. Never vertically center them against a multiline title or metadata block.
-Use the vertical ellipsis (`⋮`) consistently for overflow actions. Project/list detail headings
+Use the `more` icon consistently for overflow actions. Project/list detail headings
 prefix the title with their semantic icon. Task checkbox and title share the top inset; keep
 the gap compact, with an expanded 44-point hit area that does not steal text taps. This applies
 to content rows and cards. Settings-style key/value rows instead center the icon, label,
 value and accessory vertically, including entity association fields.
+
+### Expo menus and arrowheads
+
+Cooper, December 24, 2026: menus and arrowheads in the iPhone app are the app's own, the same
+color, size and alignment everywhere.
+
+[Menus and choices](menus.md) says when to use a menu and what goes in it. Read it before adding one.
+
+Every menu is `components/dropdown.tsx`, usually through `RowActions`, `EnumChoice` or the Tasks
+options menu. `DropdownMenu` opens one where a finger rests. What a held row offers, and what a
+swipe does, is in [press and hold](press-and-hold.md). Do not use Apple's SwiftUI Menu or
+Picker, or a context-menu library. Date and time pickers stay Apple's, and confirmations stay dialogs.
+
+- The surface is opaque: canvas in light and surface in dark, with a 20-point radius, a hairline
+  border and a soft shadow. It is as wide as its longest row, and at least 160 points.
+- Rows are at least 40 points with 16-point text and 18-point registry icons in ink. In a browser or
+  Mac window 768 points or wider, where there is a pointer, they are 32, 14 and 16. Rows touch, so
+  there is no dead space between them.
+- A pressed or pointed-at row has a rounded tint. The selected value has the tint, semibold text and a
+  trailing check. Disabled rows are dimmed. A hairline parts groups, and destructive rows are last, in
+  the destructive color.
+- An item with a `tile` shows its icon in white on its own color. A group with `buttons` is a row of
+  58-point buttons, an icon over one word. Above 1.3 times the text size they become rows again.
+- It opens under its control and lines up with the nearer side. It opens above when only there it
+  fits, stays inside the safe area and scrolls when it is tall.
+- Words wrap and stop growing at twice their size.
+- It scales and fades from its control. With Reduce Motion it appears at once.
+- A tap outside, the VoiceOver escape and the system's back request close it without acting.
+  VoiceOver moves to the first row and returns to the control.
+- What was picked runs after the menu has left, because iOS drops a sheet that opens while another
+  is closing. Never open a sheet from a menu of your own that skips this.
+
+Every arrowhead is `components/chevron.tsx`: `right` opens a page, `down` opens something in place,
+`up` closes it and `left` goes back. Use size `text` (14 points) beside words, with a 6-point gap,
+and `row` (16 points) at the end of a row, with nothing after it. It is secondary ink. Its box is as
+large as the drawing, so `alignItems: "center"` centers it against the whole label at every text size.
+Never type an arrow character or draw the `chevron` icon directly. A round Back button is the only
+exception.
+
+`components/menu-chevron-contract.test.ts` fails on a typed arrow, a directly drawn chevron and an
+imported system menu.
 
 ### Mobile entity vocabulary and time zones
 

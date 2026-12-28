@@ -77,12 +77,14 @@ struct AddToNohmiIntent: AppIntent {
   var text: String
 
   func perform() async throws -> some IntentResult & ProvidesDialog {
-    let title = String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(240))
+    let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    let title = String(words.prefix(240))
     guard !title.isEmpty else { return .result(dialog: "There was nothing to add.") }
+    var body: [String: Any] = ["title": title, "idempotencyKey": UUID().uuidString.lowercased()]
+    // A title holds 240 characters, so a longer thought keeps all its words in the notes.
+    if words.count > 240 { body["notes"] = words }
     do {
-      _ = try await NohmiWidgetAPI.write(
-        "/v1/tasks",
-        body: ["title": title, "idempotencyKey": UUID().uuidString.lowercased()])
+      _ = try await NohmiWidgetAPI.write("/v1/tasks", body: body)
       WidgetCenter.shared.reloadAllTimelines()
       return .result(dialog: "Added to your Tasks inbox.")
     } catch {

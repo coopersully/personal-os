@@ -153,6 +153,7 @@ App
 ├── Calendar
 ├── Mail
 ├── Finances
+├── Notes
 └── Account menu
     ├── About you / Your context
     ├── Settings
@@ -166,7 +167,7 @@ Settings
 ├── Experience: Appearance, wallpaper where supported, locale & time
 ├── History & access: Activity, sessions, invitations, account recovery, privacy, exports
 ├── Communications: Shared notification policy, channel connections/defaults, widgets
-└── Agents: Connected agents, Workspace overview
+└── Agents: connected apps and keys, who can see what, when they ask, upkeep
 
 Each workspace
 └── Workspace settings
@@ -198,6 +199,7 @@ Every object has `id`, owner, origin/provider, creator/actor, timestamps, access
 | Mail conversation/message | Account/mailbox/labels, participants, headers, body/attachments safe representation, importance/category, thread state, provider revision, derived commitments. |
 | Calendar/event | Calendar, organizer/attendees/RSVP, title, notes, location, conferencing, attachment references, start/end/timezone/all-day, recurrence, visibility, transparency, event type, travel/buffer relationship, source/block relationship. |
 | Task List | Persistent organizational context; one protected system Inbox per person; normalized unique name, availability, local source, revision, and soft-deletion state. |
+| Note page | Title, blocks in order, parent page, icon, color, whether agents can see it, revision, history and Trash state. Records on it are references by kind and id. |
 | Task Project | Finite outcome inside one List; lifecycle, availability, target date, notes, optional `why`, local source, revision, and explicit child-resolution behavior. |
 | Task | One independently completable action; exactly one List, optional same-List Project, title, notes, optional `why`, priority, estimate, tags, independent deadline and reserved time, lifecycle, local source, revision, and recoverable Trash state. Recurrence remains future work. |
 | Reminder | A currently separate lightweight actionable record and compatibility surface. The target model treats reminder delivery as a Prompt attached to a Task or Tracking check-in, but Prompt persistence and Reminder migration are not implemented. |
@@ -246,7 +248,8 @@ records what has shipped.
 - **Ownership.** Today is a home screen that owns no records. It owns only the briefing
   order, the morning and evening rituals and the morning notification. Every row links
   to its workspace record; checking a task in place writes to Tasks.
-- **Shape.** Today opens on a one-line verdict (“2 things need you” or “You're clear”),
+- **Shape.** Today opens on the day in one sentence, written by the coordinator when there is one
+  (Cooper, December 25, 2026; other glances keep the one-line verdict, “2 things need you”),
   then **needs you**, **coming up** and **handled for you**. “Needs you” shows at most five
   items across workspaces. Up to three Tasks daily-checklist items appear and can be
   checked in place. A due ritual's card sits at the top of Today, above needs you (see
@@ -617,7 +620,7 @@ capability. The wider Finance features below remain the master product direction
 
 ### 6.8 Agent controls, Reviews, and activity
 
-**Guided setup:** after connecting sources, the Ready step and Settings → Connected agents provide
+**Guided setup:** after connecting sources, the Ready step and Agents → Connect an app provide
 the deployment's remote MCP URL. Hosted OAuth with plain-language consent is primary; scoped
 personal tokens are an advanced local fallback. Each workspace's own Settings explains its actual
 read, write, approval, source-scope, and unavailable boundaries while supervising one server-owned

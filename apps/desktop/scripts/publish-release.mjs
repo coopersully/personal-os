@@ -13,14 +13,11 @@ const gh = (...args) => run("gh", args);
 const repo = "coopersully/personal-os";
 export async function productionReady(source, request = fetch) {
   try {
-    const response = await request(
-      `https://nohmi-api.coopersully.me/health/ready?release=${source}`,
-      {
-        signal: AbortSignal.timeout(8_000),
-        redirect: "error",
-        cache: "no-store",
-      },
-    );
+    const response = await request(`https://api.nohmi.xyz/health/ready?release=${source}`, {
+      signal: AbortSignal.timeout(8_000),
+      redirect: "error",
+      cache: "no-store",
+    });
     if (!response.ok || !response.body) {
       await response.body?.cancel();
       return false;

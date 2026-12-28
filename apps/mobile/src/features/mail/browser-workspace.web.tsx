@@ -6,6 +6,7 @@ import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Text, useWindowDimensions, View } from "react-native";
 import { actionToast } from "../../components/action-toast";
+import { Action } from "../../components/forms/form-rows";
 import { GlassButton } from "../../components/glass-button";
 import type { IconName } from "../../components/icons";
 import { useSettingsAccent } from "../../components/settings-accent";
@@ -24,7 +25,7 @@ import {
   staleMailThread,
 } from "./browser-state";
 import { MailComposer } from "./composer";
-import { leaveConversation } from "./composer-guard";
+import { type ComposerGuard, guardConversationComposer, leaveConversation } from "./composer-guard";
 import { useMail, useMailAccounts, useMailConversationLayout } from "./data";
 import { newStart } from "./draft-logic";
 import { MailFilterMenu } from "./filter-menu";
@@ -86,6 +87,13 @@ function Workspace({ destination }: { destination: MailDestination }) {
   const accountIds = pinned ?? destination.accounts;
   // Whether the open conversation was pushed over its list in this view, so closing it goes back.
   const pushed = useRef(false);
+  // A new message beside the drafts list is asked before the list is left, as any other is.
+  const releaseWriting = useRef<(() => void) | null>(null);
+  const guardWriting = (guard: ComposerGuard | null) => {
+    releaseWriting.current?.();
+    releaseWriting.current = guard && guardConversationComposer(guard);
+  };
+  const [draftOpen, setDraftOpen] = useState(false);
   const go = (change: MailLocationChange, options?: { replace?: boolean }) => {
     const move = () => {
       pushed.current = false;
@@ -252,7 +260,8 @@ function Workspace({ destination }: { destination: MailDestination }) {
         position: "absolute",
         right: 20,
         bottom: "var(--floating-action-bottom, 16px)",
-        zIndex: 1,
+        // Over the inbox summary's blur, as on the iPhone.
+        zIndex: 3,
       }}
     >
       <GlassButton
@@ -298,21 +307,17 @@ function Workspace({ destination }: { destination: MailDestination }) {
     return (
       <View style={{ padding: spacing.page }}>
         <Text style={{ color: t.ink }}>Search expired. Clear it to search again.</Text>
-        <button
-          type="button"
-          onClick={() => go({ q: null, thread: null, compose: null }, { replace: true })}
-        >
-          Clear search
-        </button>
+        <Action
+          label="Clear search"
+          onPress={() => go({ q: null, thread: null, compose: null }, { replace: true })}
+        />
       </View>
     );
   if (awaitingAccounts)
     return accounts.isError ? (
       <View style={{ padding: spacing.page }}>
         <Text style={{ color: t.ink }}>Couldn’t check the selected inbox.</Text>
-        <button type="button" onClick={() => void accounts.refetch()}>
-          Try again
-        </button>
+        <Action label="Try again" onPress={() => void accounts.refetch()} />
       </View>
     ) : (
       <ActivityIndicator accessibilityLabel="Checking inboxes" />
@@ -351,6 +356,13 @@ function Workspace({ destination }: { destination: MailDestination }) {
         </button>
       </View>
     );
+  const writingNew = !!sender && destination.compose === "new";
+  const pane = (flex: number, front: boolean) => ({
+    flex,
+    minWidth: 0,
+    minHeight: 0,
+    display: split || front ? ("flex" as const) : ("none" as const),
+  });
   return (
     <InboxControls.Provider value={{ accountIds: undefined, title: inboxTitle, heading: filters }}>
       <View
@@ -365,38 +377,38 @@ function Workspace({ destination }: { destination: MailDestination }) {
             <Text style={{ color: t.secondary }}>
               {stale ? (staleNotice ?? "Conversation unavailable.") : "Conversation unavailable."}
             </Text>
-            {!stale && (
-              <button type="button" onClick={() => void selected.refetch()}>
-                Try again
-              </button>
-            )}
-            <button type="button" onClick={close}>
-              Return to mailbox
-            </button>
+            {!stale && <Action label="Try again" onPress={() => void selected.refetch()} />}
+            <Action label="Return to mailbox" onPress={close} />
           </View>
         )}
         {scope === "drafts" ? (
           <>
-            {/* The web reader keeps a conversation open beside the drafts list; the split view
-              puts them side by side, as the conversation list does. */}
+            {/* The split view puts a conversation or a new message beside the drafts list. With
+              room for one, the newest shows and the rest wait behind it, keeping what was typed. */}
             <View
               accessibilityLabel="Drafts"
               style={{
                 flex: 1,
                 minHeight: 0,
-                flexDirection: split && selected.data ? "row" : "column",
+                flexDirection: split && (selected.data || writingNew) ? "row" : "column",
               }}
             >
-              <View style={split && selected.data ? { flex: 1, minWidth: 0 } : undefined}>
+              <View style={pane(1, !selected.data && !writingNew)}>
                 <View
                   style={{ minHeight: 44, paddingHorizontal: spacing.page, flexDirection: "row" }}
                 >
                   {filters}
                 </View>
-                <MailboxesScreen draftsOnly accountIds={[...accountIds]} search={query} />
+                <MailboxesScreen
+                  draftsOnly
+                  beside={split && !selected.data && !writingNew}
+                  onWriting={setDraftOpen}
+                  accountIds={[...accountIds]}
+                  search={query}
+                />
               </View>
               {selected.data && (
-                <View style={split ? { flex: 2, minWidth: 0 } : undefined}>
+                <View style={pane(2, !writingNew)}>
                   <MailReader
                     key={selected.data.id}
                     thread={selected.data}
@@ -410,11 +422,18 @@ function Workspace({ destination }: { destination: MailDestination }) {
                   />
                 </View>
               )}
+              {writingNew && (
+                <View style={pane(2, true)}>
+                  <MailComposer
+                    start={newStart(sender)}
+                    close={() => go({ compose: null })}
+                    onGuard={guardWriting}
+                  />
+                </View>
+              )}
             </View>
-            {sender && destination.compose !== "new" && composeAction}
-            {sender && destination.compose === "new" && (
-              <MailComposer start={newStart(sender)} close={() => go({ compose: null })} />
-            )}
+            {/* The button would lie over the draft being written. */}
+            {sender && destination.compose !== "new" && !draftOpen && composeAction}
           </>
         ) : (
           <MailThreadList

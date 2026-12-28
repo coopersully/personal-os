@@ -139,6 +139,7 @@ to live in one place in the Tasks domain service, never in each route or tool.
 | `user_low_id`, `user_high_id` | The two users, smaller UUID first, so a pair has exactly one row |
 | `state` | `active` or `blocked` |
 | `blocked_by_user_id` | Set when `state` is `blocked` |
+| `blocked_by_both` | The other person blocked too; each lifts only their own |
 | `created_at`, `updated_at` | |
 
 **`project_invites`**: one row per invite link.
@@ -324,7 +325,7 @@ one GitHub Issue and one pull request:
   left out too; the Shared section sorts by name. A shared project's tasks stay in the owner's
   tenant; a member reaches them only through an active `project_members` row.
 - **Invite, join, leave (#538):** `/v1/shared-projects`, `/v1/project-invites` and
-  `/v1/friends` routes. Links are `https://nohmi.coopersully.me/join?invite=…`, stored only as a
+  `/v1/friends` routes. Links are `https://app.nohmi.xyz/join?invite=…`, stored only as a
   SHA-256 hash, and claimed by the iPhone app as a Universal Link. Direct invites to friends wait as
   a decision card at the top of Tasks › Browse. Shared projects show in a Shared section on Browse
   and Projects. The Share pill on a project opens one sheet: people, friends to invite, and the

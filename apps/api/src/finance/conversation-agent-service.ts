@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import {
   accessTokens,
@@ -17,9 +16,10 @@ import {
 } from "@personal-os/domain";
 import { and, asc, desc, eq, gt, lt } from "drizzle-orm";
 import { auditValues } from "../audit.js";
+import { sha256Json } from "../digest.js";
 import { AppError } from "../errors.js";
 import { recordApplied, verifyCardUsageRetry } from "../knowledge/usage.js";
-import { enqueueNativePushEvent } from "../native-push-service.js";
+import { enqueueNativePushEvent } from "../notifications/native-push-service.js";
 import type { Principal } from "../types.js";
 import { insertFinanceChatMessages } from "./chat-messages.js";
 import { guardFinanceExecutionTransaction } from "./execution-owner-guard.js";
@@ -116,14 +116,10 @@ export function createFinanceAgentConversationService({
       const input = financeConversationAgentCardInputSchema.parse(raw);
       const { principal } = context;
       // Domain-owned namespace prevents collision with host replies or another connection.
-      const key = `agent-card:${createHash("sha256")
-        .update(
-          JSON.stringify([
-            principal.authorizationConnectionId ?? principal.actorId,
-            input.idempotencyKey,
-          ]),
-        )
-        .digest("hex")}`;
+      const key = `agent-card:${sha256Json([
+        principal.authorizationConnectionId ?? principal.actorId,
+        input.idempotencyKey,
+      ])}`;
       return db.transaction(async (tx) => {
         await authorize(tx, principal, true);
         await lockOwner(tx, principal.userId);

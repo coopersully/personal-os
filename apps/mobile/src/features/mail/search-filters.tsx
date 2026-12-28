@@ -7,11 +7,13 @@ import {
   parseMailSearch,
 } from "@personal-os/domain";
 import { useEffect, useState } from "react";
-import { Modal, Text, View } from "react-native";
+import { Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { EnumChoice } from "../../components/forms/enum-choice";
 import { Action, Field, ToggleRow } from "../../components/forms/form-rows";
+import { FormSave } from "../../components/forms/form-save";
 import { KeyboardSheetBody } from "../../components/keyboard-scroll-view";
+import { Modal } from "../../components/modal";
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { SheetHeader } from "../../components/sheet-header";
 import { spacing, useTheme } from "../../theme";
@@ -105,19 +107,7 @@ export function MailSearchFilters({
     <Modal visible presentationStyle="pageSheet" animationType="slide" onRequestClose={close}>
       <SettingsAccentProvider workspace="mail">
         <SafeAreaView style={{ flex: 1, backgroundColor: t.canvas }}>
-          <SheetHeader
-            title="Search filters"
-            onClose={close}
-            trailing={
-              <Action
-                label="Apply"
-                disabled={!!error}
-                onPress={() =>
-                  apply(next, next && restored && resolved ? [resolved.accountId] : restored)
-                }
-              />
-            }
-          />
+          <SheetHeader title="Search filters" onClose={close} />
           <KeyboardSheetBody contentContainerStyle={{ paddingHorizontal: spacing.page }}>
             <Action
               label={views ? "Hide saved views" : "Saved views"}
@@ -245,7 +235,15 @@ export function MailSearchFilters({
               onPress={() => set({ ...parseMailSearch(""), text: search.text })}
             />
             <AccountCapabilities accounts={accounts} stale={stale} />
+            <View style={{ height: 80 }} />
           </KeyboardSheetBody>
+          <FormSave
+            label="Apply"
+            disabled={!!error}
+            onPress={() =>
+              apply(next, next && restored && resolved ? [resolved.accountId] : restored)
+            }
+          />
         </SafeAreaView>
       </SettingsAccentProvider>
     </Modal>

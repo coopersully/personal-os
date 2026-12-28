@@ -1,8 +1,8 @@
 import type { AccessScope, CalendarReview, CalendarStatus } from "@personal-os/domain";
 import { Hono } from "hono";
-import type { createCalendarService } from "../calendar-service.js";
-import type { createCalendarStewardshipService } from "../calendar-stewardship-service.js";
-import type { createCalendarTodayService } from "../calendar-today-service.js";
+import type { createCalendarService } from "../calendar/service.js";
+import type { createCalendarStewardshipService } from "../calendar/stewardship-service.js";
+import type { createCalendarTodayService } from "../calendar/today-service.js";
 import { AppError, errorResponse } from "../errors.js";
 import type { AppEnv } from "../types.js";
 import { registerCalendarRoutes } from "./calendar.js";
@@ -190,6 +190,34 @@ describe("Calendar routes", () => {
     expect(today.today).toHaveBeenLastCalledWith(id, scopes, "redacted");
     expect((await app.request("/v1/calendars/today?privacy=nothing")).status).toBe(400);
     expect(today.today).toHaveBeenCalledTimes(2);
+  });
+
+  it("lists the copies folded into a range's events for a Calendar reader", async () => {
+    const app = new Hono<AppEnv>();
+    const listEventCopies = vi.fn(async () => [{ eventId: id, copies: [] }]);
+    app.use("*", async (context, next) => {
+      context.set("principal", {
+        actorId: id,
+        actorType: "user",
+        scopes: new Set<AccessScope>(["calendar:read"]),
+        userId: id,
+      });
+      context.set("requestId", "event-copies");
+      await next();
+    });
+    app.onError(errorResponse);
+    registerCalendarRoutes({
+      app,
+      calendar: { listEventCopies } as unknown as ReturnType<typeof createCalendarService>,
+      mutationContext: (c) => ({ principal: c.get("principal"), requestId: c.get("requestId") }),
+      stewardship: {} as ReturnType<typeof createCalendarStewardshipService>,
+      today: unusedToday,
+    });
+    const response = await app.request(`/v1/events/copies?from=${now}&to=2026-07-29T15:00:00.000Z`);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ copies: [{ eventId: id, copies: [] }] });
+    expect(listEventCopies).toHaveBeenCalledWith(id, { from: now, to: "2026-07-29T15:00:00.000Z" });
+    expect((await app.request("/v1/events/copies")).status).toBe(400);
   });
 
   it("keeps status and read-only review creation Calendar-read scoped", async () => {

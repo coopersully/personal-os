@@ -1,24 +1,29 @@
 // @vitest-environment jsdom
+import { ApiClientError } from "@personal-os/api-client";
 import type { Friend, ProjectInvite, SharedProject, Task } from "@personal-os/domain";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { PropsWithChildren } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import JoinPage from "../../app/join";
+import { DecisionStack, decideOwn } from "../decisions/decision-stack";
 import { SharedTaskSection } from "./assign";
 import { Avatar, AvatarStack } from "./avatars";
 import { inviteUrl, usePeople, useSharedProject, useSharedProjectNames } from "./data";
 import { initials, inviteFacts, namesLine } from "./format";
 import { FriendSettingsScreen, FriendsSettingsScreen } from "./friends";
-import { InviteDecisionCard } from "./invite-card";
 import {
   openSharedProject,
-  PendingInviteStack,
   ProjectInviteScreen,
   SharedProjectsSection,
+  useInviteDecisions,
 } from "./invites";
 import { ProjectShareBar } from "./project-bar";
 import { ProjectShareScreen } from "./share-screen";
 
+vi.mock("../../components/dropdown", () => import("../../../test/dropdown"));
+vi.mock("react-native-safe-area-context", () => ({
+  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+}));
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
   return createRequire(`${process.cwd()}/package.json`)("react");
@@ -31,6 +36,9 @@ vi.mock("react-native", async () => ({
   ...(await import("../../../test/native")),
   Share: { share: (...args: unknown[]) => h.share(...args) },
 }));
+// The iPhone page has its own tests in share-page.test.tsx.
+vi.mock("../../components/picture-chrome", () => ({ hasPictures: false }));
+vi.mock("./share-page", () => ({ ProjectSharePage: () => null }));
 vi.mock("../../components/icons", () => ({ Icon: () => null }));
 
 const h = vi.hoisted(() => ({
@@ -74,6 +82,7 @@ vi.mock("sonner-native", () => ({
   toast: Object.assign((message: string) => h.toasts.push(message), {
     success: (message: string) => h.toasts.push(message),
     error: (message: string) => h.toasts.push(`error: ${message}`),
+    info: (message: string) => h.toasts.push(message),
     loading: () => "toast",
     dismiss: () => {},
   }),
@@ -87,8 +96,11 @@ vi.mock("../auth/context", () => ({
 }));
 vi.mock("../auth/origin", () => ({ mobileAppOrigin: "https://nohmi.example" }));
 vi.mock("../tasks/data", () => ({
+  refreshTaskReads: async () => {},
   useTaskApi: () => h.api,
-  useTaskResources: () => ({ projects: { data: ownProjects, isPending: false } }),
+  useTaskResources: () => ({
+    projects: { data: ownProjects, isPending: false, isError: false, refetch: vi.fn() },
+  }),
   useTaskAction: () => ({
     pending: false,
     run: async <T,>(
@@ -314,49 +326,48 @@ it("reads shared projects, names and people, ignoring a malformed answer", async
   expect(read.names?.size).toBe(0);
 });
 
-it("shows an invite as one decision with No and Yes", () => {
-  const join = vi.fn();
-  const decline = vi.fn();
-  render(
-    <InviteDecisionCard
-      invite={invite}
-      waiting={2}
-      pending={false}
-      onJoin={join}
-      onDecline={decline}
-    />,
-  );
-  expect(screen.getByText("Join Weekend trip?")).toBeVisible();
-  expect(screen.getByText(/2 more waiting/)).toBeVisible();
-  expect(screen.getByText(/their agents can see these tasks/)).toBeVisible();
-  fireEvent.click(screen.getByRole("button", { name: "Yes, join" }));
-  fireEvent.click(screen.getByRole("button", { name: "No, not now" }));
-  expect(join).toHaveBeenCalledOnce();
-  expect(decline).toHaveBeenCalledOnce();
-});
+function Invites() {
+  return <DecisionStack decisions={useInviteDecisions()} decide={decideOwn} />;
+}
 
-it("stacks pending invites and joins or declines the front one", async () => {
-  await wrap(<PendingInviteStack />);
+it("asks about each pending invite in Tasks' one stack, and joins or declines it", async () => {
+  await wrap(<Invites />);
   await screen.findByText("Join Weekend trip?");
-  fireEvent.click(screen.getByRole("button", { name: "Yes, join" }));
+  expect(screen.getByText("1 of 2")).toBeVisible();
+  expect(screen.getByText(/invited you$/)).toBeVisible();
+  expect(screen.getByText(/their agents can see these tasks/)).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Join: Join Weekend trip?" }));
   await waitFor(() =>
     expect(h.api.acceptProjectInvite).toHaveBeenCalledWith({ inviteId: invite.id }),
   );
-  fireEvent.click(screen.getByRole("button", { name: "No, not now" }));
-  await waitFor(() => expect(h.api.declineProjectInvite).toHaveBeenCalledWith(invite.id));
-  expect(h.feedback).toEqual(["Joined Move to the new apartment", "Declined Weekend trip"]);
+  await waitFor(() => expect(screen.queryByText("1 of 2")).toBeNull());
+  fireEvent.click(screen.getByRole("button", { name: "Not now: Join Weekend trip?" }));
+  await waitFor(() => expect(h.api.declineProjectInvite).toHaveBeenCalledWith("second"));
   cleanup();
   h.api.listProjectInvites = vi.fn(async () => []);
-  const { container } = await wrap(<PendingInviteStack />);
+  const { container } = await wrap(<Invites />);
   await waitFor(() => expect(h.api.listProjectInvites).toHaveBeenCalled());
   expect(container).toBeEmptyDOMElement();
+});
+
+it("says why an invite can't be answered any more", async () => {
+  h.api.acceptProjectInvite = vi.fn(async () => {
+    throw new ApiClientError({
+      code: "conflict",
+      message: "This invite has expired.",
+      status: 409,
+    });
+  });
+  await wrap(<Invites />);
+  fireEvent.click(await screen.findByRole("button", { name: "Join: Join Weekend trip?" }));
+  await waitFor(() => expect(h.toasts).toContain("This invite has expired."));
 });
 
 it("opens an invite link as a decision and lands in the joined project", async () => {
   h.params = { token: "tok_en-1" };
   await wrap(<ProjectInviteScreen />);
   await screen.findByText("Join Weekend trip?");
-  fireEvent.click(screen.getByRole("button", { name: "Yes, join" }));
+  fireEvent.click(screen.getByRole("button", { name: /^Join: / }));
   await waitFor(() =>
     expect(h.replace).toHaveBeenCalledWith({
       pathname: "/task-browser",
@@ -367,11 +378,15 @@ it("opens an invite link as a decision and lands in the joined project", async (
   cleanup();
   await wrap(<ProjectInviteScreen />);
   await screen.findByText("Join Weekend trip?");
-  fireEvent.click(screen.getByRole("button", { name: "No, not now" }));
+  fireEvent.click(screen.getByRole("button", { name: /^Not now: / }));
   expect(h.back).toHaveBeenCalled();
   cleanup();
   h.api.previewProjectInvite = vi.fn(async () => {
-    throw new Error("This invite has expired. Ask for a new link.");
+    throw new ApiClientError({
+      status: 404,
+      code: "NOT_FOUND",
+      message: "This invite has expired. Ask for a new link.",
+    });
   });
   await wrap(<ProjectInviteScreen />);
   expect(await screen.findByText("This invite has expired. Ask for a new link.")).toBeVisible();
@@ -379,6 +394,34 @@ it("opens an invite link as a decision and lands in the joined project", async (
   h.params = {};
   await wrap(<ProjectInviteScreen />);
   expect(screen.getByText("This invite link isn’t valid. Ask for a new one.")).toBeVisible();
+});
+
+it("calls a cut-short invite link not valid instead of describing the request", async () => {
+  h.params = { token: "tok_en-1" };
+  h.api.previewProjectInvite = vi.fn(async () => {
+    throw new ApiClientError({
+      status: 400,
+      code: "invalid_request",
+      message: "The request did not match the expected shape.",
+    });
+  });
+  await wrap(<ProjectInviteScreen />);
+  expect(await screen.findByText("This invite link isn’t valid. Ask for a new one.")).toBeVisible();
+  expect(screen.queryByText("The request did not match the expected shape.")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Retry loading" })).toBeNull();
+});
+
+it("reads an invite link again after a lost connection, without calling the link bad", async () => {
+  h.params = { token: "tok_en-1" };
+  h.api.previewProjectInvite = vi.fn(async () => {
+    throw new TypeError("Failed to fetch");
+  });
+  await wrap(<ProjectInviteScreen />);
+  const retry = await screen.findByRole("button", { name: "Retry loading" });
+  expect(screen.queryByText("Failed to fetch")).toBeNull();
+  h.api.previewProjectInvite.mockImplementation(async () => invite);
+  fireEvent.click(retry);
+  expect(await screen.findByRole("button", { name: /^Join: / })).toBeVisible();
 });
 
 it("routes a web invite link to the invite screen", () => {
@@ -480,6 +523,19 @@ it("shares an unshared project the person owns, and handles a missing one", asyn
   ownProjects = [];
   await wrap(<ProjectShareScreen />);
   expect(await screen.findByText("This project isn’t shared with you anymore.")).toBeVisible();
+});
+
+it("offers to read a project again when it could not be read, and never calls it gone", async () => {
+  h.api.listSharedProjects = vi.fn(async () => {
+    throw new Error("offline");
+  });
+  h.params = { id: projectId };
+  await wrap(<ProjectShareScreen />);
+  const retry = await screen.findByRole("button", { name: "Retry loading" });
+  expect(screen.queryByText("This project isn’t shared with you anymore.")).toBeNull();
+  h.api.listSharedProjects.mockImplementation(async () => [sharedProject("member")]);
+  fireEvent.click(retry);
+  expect(await screen.findByRole("button", { name: "Leave project" })).toBeVisible();
 });
 
 it("lets a member see the people and leave", async () => {

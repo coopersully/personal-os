@@ -1,40 +1,47 @@
 import type { CalendarAccount } from "@personal-os/api-client";
 import { connectICloudInputSchema } from "@personal-os/domain";
-import { router, Stack, useLocalSearchParams } from "expo-router";
+import { Redirect, router, Stack, useLocalSearchParams } from "expo-router";
 import { useEffect, useState } from "react";
-import { AppState, Linking, Modal, Pressable, View } from "react-native";
+import { AppState, Pressable, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { actionToast } from "../../components/action-toast";
+import { Chevron } from "../../components/chevron";
 import { formRow } from "../../components/forms/form-row";
 import { SectionFootnote, SectionNote } from "../../components/forms/section-content";
+import { showInvalid } from "../../components/forms/show-invalid";
 import { Icon } from "../../components/icons";
+import { Modal } from "../../components/modal";
 import { Screen } from "../../components/screen";
 import { SettingDetail, SettingLabel, SettingValue } from "../../components/settings-row-content";
 import { SheetHeader } from "../../components/sheet-header";
+import { relativeTime } from "../../components/when";
 import { byDisplayName } from "../../lib/display-order";
+import { useWorkspaceAccess } from "../../navigation/access";
 import { wordLabel } from "../../presentation-words";
 import { useTheme } from "../../theme";
 import { useAuth } from "../auth/context";
 import { SearchableChoice } from "../tasks/searchable-choice";
 import { Action, confirm, Field, FormBody, Section, State, ToggleRow } from "../tasks/ui";
 import { AccountAvatar } from "./account-avatar";
-import { useSettingsAction, useSettingsRefresh, useSettingsResource } from "./data";
+import {
+  useAccountsChanged,
+  useSettingsAction,
+  useSettingsRefresh,
+  useSettingsResource,
+} from "./data";
 import { ImapConnectForm } from "./imap-connect-form";
+import { openOutside } from "./open-outside";
 import { ProviderMark } from "./provider-mark";
 import { SettingsActionRow, SettingsDetailRow, SettingsIdentity } from "./settings-row";
-export async function openAuthorization(url: string) {
-  const parsed = new URL(url);
-  if (parsed.protocol !== "https:" || parsed.username || parsed.password)
-    throw new Error("The authorization address is invalid.");
-  await Linking.openURL(url);
-}
 export function ConnectionsSettingsScreen() {
   const { state, session } = useAuth();
+  // These are Mail, Calendar and X accounts; a limited account connects agents and banks elsewhere.
+  if (!useWorkspaceAccess().full) return <Redirect href="/settings/agents" />;
   return state.user ? <Connections key={`${state.user.id}:${session.epoch()}`} /> : null;
 }
 export function ConnectionAccountScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { state, session } = useAuth();
+  if (!useWorkspaceAccess().full) return <Redirect href="/settings/agents" />;
   return state.user ? (
     <Connections key={`${state.user.id}:${session.epoch()}:${id}`} detailId={id} />
   ) : null;
@@ -47,6 +54,7 @@ function Connections({ detailId }: { detailId?: string } = {}) {
   const accounts = useSettingsResource("connectors", (api) => api.listConnectors());
   const x = useSettingsResource("x-account", (api) => api.getXBookmarkAccount());
   const folders = useSettingsResource("x-folders", (api) => api.listXBookmarkFolders(), !!x.data);
+  const accountsChanged = useAccountsChanged(accounts.data);
   const [googleSetup, setGoogleSetup] = useState(false);
   const [icloud, setIcloud] = useState(false);
   /** The address to prefill, or null while the mailbox sheet is closed. */
@@ -67,22 +75,25 @@ function Connections({ detailId }: { detailId?: string } = {}) {
   const google = (account?: CalendarAccount) =>
     confirm(
       "Continue in browser?",
-      "Finish Google authorization in your browser, then return to nohmi and refresh. Opening the browser does not confirm a connection.",
+      "Allow access in your browser, then come back to nohmi from there. The account connects once you do.",
       () =>
-        void action.run(async (api) => {
-          const services = account
-            ? [
-                ...(account.mailEnabled ? ["mail" as const] : []),
-                ...(account.calendarEnabled ? ["calendar" as const] : []),
-              ]
-            : [...(mail ? ["mail" as const] : []), ...(calendar ? ["calendar" as const] : [])];
-          const url = await api.getGoogleAuthorizationUrl({
-            ...(account ? { accountId: account.id } : {}),
-            returnTo: "/settings?section=connections",
-            services,
-          });
-          await openAuthorization(url);
-        }, "Browser opened. Finish authorization, then return to nohmi."),
+        void action.run(
+          async (api) => {
+            const services = account
+              ? [
+                  ...(account.mailEnabled ? ["mail" as const] : []),
+                  ...(account.calendarEnabled ? ["calendar" as const] : []),
+                ]
+              : [...(mail ? ["mail" as const] : []), ...(calendar ? ["calendar" as const] : [])];
+            const url = await api.getGoogleAuthorizationUrl({
+              ...(account ? { accountId: account.id } : {}),
+              returnTo: "/settings?section=connections",
+              services,
+            });
+            await openOutside(url);
+          },
+          { unseen: "Browser opened. Come back to nohmi from there to finish." },
+        ),
     );
   const { refresh } = useSettingsRefresh(
     [
@@ -163,7 +174,7 @@ function Connections({ detailId }: { detailId?: string } = {}) {
                 >
                   {account.health.state === "ready" ? "Connected" : "Needs attention"}
                 </SettingValue>
-                <Icon name="chevron" color={t.secondary} size={16} />
+                <Chevron />
               </Pressable>
             </View>
           ))}
@@ -202,9 +213,7 @@ function Connections({ detailId }: { detailId?: string } = {}) {
                 />
                 <SettingsDetailRow
                   label="Last synced"
-                  value={
-                    account.lastSyncedAt ? new Date(account.lastSyncedAt).toLocaleString() : "Never"
-                  }
+                  value={account.lastSyncedAt ? relativeTime(account.lastSyncedAt) : "Never"}
                   icon="clock"
                 />
                 {account.health.message && (
@@ -245,6 +254,7 @@ function Connections({ detailId }: { detailId?: string } = {}) {
                     void action.run(
                       async (api) => {
                         const result = await api.syncConnector(account.id);
+                        accountsChanged();
                         await accounts.refetch();
                         return result;
                       },
@@ -417,11 +427,11 @@ function Connections({ detailId }: { detailId?: string } = {}) {
               onPress={() =>
                 confirm(
                   "Continue in browser?",
-                  "Finish X authorization in the browser, then return to nohmi to refresh the connection.",
+                  "Allow access in your browser, then come back to nohmi from there. The account connects once you do.",
                   () =>
                     void action.run(
-                      async (api) => openAuthorization(await api.getXBookmarkAuthorizationUrl()),
-                      "Browser opened. Return to nohmi to check the connection.",
+                      async (api) => openOutside(await api.getXBookmarkAuthorizationUrl()),
+                      { unseen: "Browser opened. Return to nohmi to check the connection." },
                     ),
                 )
               }
@@ -598,9 +608,11 @@ function ICloudForm({
                   calendar: useCalendar,
                 });
                 if (!parsed.success) {
-                  actionToast(
-                    parsed.error.issues[0]?.message ?? "Check your iCloud credentials.",
-                  ).error();
+                  showInvalid(
+                    parsed.error,
+                    { email: "Apple Account", appSpecificPassword: "App-specific password" },
+                    "Check your iCloud credentials.",
+                  );
                   return;
                 }
                 void action

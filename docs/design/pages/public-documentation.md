@@ -11,8 +11,8 @@ previews. Editorial articles and workspace guides use a campaign hero and open r
 
 ## Access and rendering
 
-The browser root `/` checks the session: visitors see the product landing page, while signed-in
-users redirect to `/today`. The landing page introduces the workspaces, user control, mission,
+The landing page is `nohmi.xyz`, for everyone. The app is `app.nohmi.xyz`, which opens `/today` or
+sign-in ([hosts](../../engineering/public-documentation.md)). The landing page introduces the workspaces, user control, mission,
 and public documents. Public document pages remain readable with or without authentication.
 `/login`, `/signup`, and `/forgot-password` are separate, directly addressable authentication
 pages; existing authenticated sessions redirect from these routes to `/today`. Protected deep links preserve a safe local return destination through authentication;
@@ -57,11 +57,16 @@ build. A production deployment and Twilio approval require separate evidence.
 ## Exterior brand and composition
 
 The brand category and line are **“a personal harness.”** Explain it through the person's
-context, tools, and controls. The landing hero says “a little less to keep in your head.” Set the headline and invitation link on Paper. Place the pottery photograph in its own block. Keep the public nav, skip link, public documentation and grouped footer. The landing page stays light in either system theme. Keep authentication presentation with its existing owner.
+context, tools, and controls. The landing hero says “a little less to keep in your head.” Set the headline and invitation link on Paper. Keep the public nav, skip link, public documentation and grouped footer. The landing page stays light in either system theme. Keep authentication presentation with its existing owner.
 
 ## Product previews
 
-Show one interactive premiere workspace at a time. Lead with Tasks. Run the mobile Tasks list and record editor inside the phone with disposable sample records. Frame Mail and Calendar in the laptop and Finances in the tablet. On static HTML, provide the capture and working guide links. Pair each agent’s circular portrait and name with a proactive suggestion in the shared Texting message bubble. Follow the Manage Mail reply decision pattern for the cinema example. Visitors can select a suggestion, edit it, write their own, defer or simulate sending. Keep all preview edits local. Use standard rounding on inset surfaces and photography. Edge-to-edge sections have square edges. The public header uses the favicon and docks into a glass pill as the visitor scrolls. Keep access controls and the invitation requirement easy to find.
+Show the iPhone app's own screens, in a phone drawn in CSS. [Sources](../../../apps/web/public/brand/SOURCES.md)
+says where each came from; replace them when the app changes. The first tile lines up Calendar, Mail,
+Today, Tasks and Finances with Today largest. The workspaces tile has a tab for each, with two screens,
+one agent suggestion in the shared message bubble and a link to its guide chapter. On static HTML,
+show the first workspace and every guide link. The one live example is a yes-or-no decision drawn as the
+app draws it: No on the left, the recommended Yes filled on the right, and Undo after. Use standard rounding on inset surfaces and photography. Edge-to-edge sections have square edges. The public header uses the favicon and docks into a glass pill as the visitor scrolls. Keep access controls and the invitation requirement easy to find.
 
 Use the platform pointer throughout public and signed-in surfaces. Preserve native text selection, links, drag and resize affordances.
 

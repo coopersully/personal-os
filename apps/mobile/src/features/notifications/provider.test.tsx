@@ -1,9 +1,12 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { refreshDueAlerts } from "./events";
+import { alertPermissionChanged, refreshDueAlerts } from "./events";
 import { NotificationProvider, NotificationSettings } from "./provider.ios";
 
+vi.mock("react-native-safe-area-context", () => ({
+  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+}));
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
   return createRequire(`${process.cwd()}/package.json`)("react");
@@ -76,7 +79,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   h.state = { status: "signedIn", user: { id: "owner" } };
   h.permission = { granted: true, canAskAgain: true, ios: { status: 2 } };
-  h.getItem.mockReset().mockResolvedValue(null);
+  h.getItem.mockReset().mockResolvedValue("disabled");
   h.setItem.mockReset().mockResolvedValue(undefined);
   h.list.mockReset().mockResolvedValue({ items: [], nextCursor: null });
   h.scheduled.mockReset().mockResolvedValue([]);
@@ -164,10 +167,10 @@ it("keeps permission denial recoverable without saving an enabled preference", a
   await settle();
   fireEvent.click(toggle());
   await waitFor(() =>
-    expect(h.error).toHaveBeenCalledWith(
-      "Notifications are disabled. Allow them in iOS Settings.",
-      { id: "notification-toast" },
-    ),
+    expect(h.error).toHaveBeenCalledWith("Couldn’t update device alerts", {
+      id: "notification-toast",
+      description: "Notifications are disabled. Allow them in iOS Settings.",
+    }),
   );
   expect(h.request).not.toHaveBeenCalled();
   expect(h.setItem).not.toHaveBeenCalled();
@@ -176,6 +179,26 @@ it("keeps permission denial recoverable without saving an enabled preference", a
   h.openSettings.mockRejectedValue(new Error("unavailable"));
   fireEvent.click(screen.getByRole("button", { name: "Open iOS notification settings" }));
   await waitFor(() => expect(h.error).toHaveBeenCalledWith("Couldn’t open iOS Settings."));
+});
+it("is on by default once iOS allows it, and never asks on its own", async () => {
+  h.getItem.mockResolvedValue(null);
+  h.permission = { granted: false, canAskAgain: true, ios: { status: 0 } };
+  render(view());
+  await waitFor(() => expect(screen.getByText(/Not allowed by iOS/)).toBeVisible());
+  expect(toggle()).not.toBeChecked();
+  expect(h.request).not.toHaveBeenCalled();
+  h.permission = { granted: true, canAskAgain: true, ios: { status: 2 } };
+  await act(async () => alertPermissionChanged());
+  await waitFor(() => expect(toggle()).toBeChecked());
+  expect(h.list).toHaveBeenCalled();
+  expect(h.setItem).not.toHaveBeenCalled();
+});
+it("stays off for someone who turned it off, whatever iOS allows", async () => {
+  render(view());
+  await settle();
+  await act(async () => alertPermissionChanged());
+  expect(toggle()).not.toBeChecked();
+  expect(h.list).not.toHaveBeenCalled();
 });
 it("clears previous-account alerts while preserving unrelated notifications, then disables owned alerts", async () => {
   const own = request("owner"),
@@ -265,7 +288,11 @@ it("clears owned schedules when iOS revokes permission and reports refresh failu
   render(view());
   await waitFor(() => expect(h.cancel).toHaveBeenCalledWith(request("owner").identifier));
   expect(h.list).not.toHaveBeenCalled();
+  // Off on screen while iOS blocks them, and back without another tap once it allows them.
+  expect(toggle()).not.toBeChecked();
   h.permission.granted = true;
+  await act(async () => h.app?.("active"));
+  await waitFor(() => expect(toggle()).toBeChecked());
   h.list.mockRejectedValue(new Error("offline"));
   fireEvent.click(screen.getByRole("button", { name: "Refresh device schedule" }));
   await waitFor(() =>
@@ -355,8 +382,9 @@ it("does not enable a different owner's alerts after a delayed permission respon
   rerender(view());
   await act(async () => finish({ granted: true, canAskAgain: true, ios: { status: 2 } }));
   await waitFor(() =>
-    expect(h.error).toHaveBeenCalledWith("Your account changed. Please try again.", {
+    expect(h.error).toHaveBeenCalledWith("Couldn’t update device alerts", {
       id: "notification-toast",
+      description: "Your account changed. Please try again.",
     }),
   );
   expect(h.setItem).not.toHaveBeenCalled();
@@ -368,8 +396,9 @@ it("reports persistence failures without claiming alerts were enabled", async ()
   await settle();
   fireEvent.click(toggle());
   await waitFor(() =>
-    expect(h.error).toHaveBeenCalledWith("Couldn’t update device alerts.", {
+    expect(h.error).toHaveBeenCalledWith("Couldn’t update device alerts", {
       id: "notification-toast",
+      description: "Try again in a moment.",
     }),
   );
   expect(h.success).not.toHaveBeenCalled();
@@ -393,11 +422,40 @@ it("does not publish the previous owner's preference when Keychain finishes afte
   rerender(view());
   await act(async () => finish());
   await waitFor(() =>
-    expect(h.error).toHaveBeenCalledWith("Your account changed. Please try again.", {
+    expect(h.error).toHaveBeenCalledWith("Couldn’t update device alerts", {
       id: "notification-toast",
+      description: "Your account changed. Please try again.",
     }),
   );
   expect(h.success).not.toHaveBeenCalled();
   expect(toggle()).not.toBeChecked();
   expect(h.schedule).not.toHaveBeenCalled();
+});
+
+it("reports a lasting failure once, retries less and less often, and reports again after a success", async () => {
+  vi.useFakeTimers();
+  h.getItem.mockResolvedValue("enabled");
+  render(view());
+  const minutes = (count: number) => act(() => vi.advanceTimersByTimeAsync(count * 60_000));
+  await minutes(1);
+  h.list.mockReset().mockRejectedValue(new Error("offline"));
+  const reports = () =>
+    h.error.mock.calls.filter(([, options]) => options?.id === "due-alert-sync").length;
+  // Tries follow 1, 2, 4 and 8 minutes apart: at minutes 1, 2, 4, 8 and 16.
+  await minutes(16);
+  expect(h.list).toHaveBeenCalledTimes(5);
+  expect(reports()).toBe(1);
+  // Coming back to nohmi tries at once, still quietly.
+  await act(async () => h.app?.("active"));
+  expect(h.list).toHaveBeenCalledTimes(6);
+  expect(reports()).toBe(1);
+  h.list.mockResolvedValue({ items: [], nextCursor: null });
+  await act(async () => h.app?.("active"));
+  h.list.mockClear();
+  await minutes(2);
+  expect(h.list).toHaveBeenCalledTimes(2);
+  h.list.mockRejectedValue(new Error("offline"));
+  await minutes(3);
+  expect(reports()).toBe(2);
+  expect(screen.queryByText(/Couldn’t refresh device alerts/)).not.toBeInTheDocument();
 });

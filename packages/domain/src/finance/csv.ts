@@ -131,7 +131,8 @@ function legacyPostingDirection(provider: Provider, raw: number, type: string) {
 }
 
 function signedAmount(value: string) {
-  const normalized = value.replace(/^\((.*)\)$/, "-$1").replace(/^([+-]?)\$\s*/, "$1");
+  // Venmo writes a space after the sign: "- $25.00".
+  const normalized = value.replace(/^\((.*)\)$/, "-$1").replace(/^([+-]?)\s*\$\s*/, "$1");
   if (!/^[+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{1,2})?$/.test(normalized)) return null;
   const amount = Number(normalized.replaceAll(",", ""));
   return amount !== 0 && Math.abs(amount) <= maxFinanceStoredAmount ? amount : null;
@@ -195,9 +196,13 @@ export function previewFinanceCsv(
     const get = (...keys: string[]) => keys.map((key) => record.get(key)).find(Boolean) ?? "";
     const status = get("status", "transactionstatus", "paymentstatus").trim().toLowerCase();
     const type = get("type", "transactiontype").toLowerCase();
+    const rawText = get("amount", "amounttotal", "netamount", "net", "gross");
+    const dateText = get("date", "datetime", "dateandtime", "initiateddate");
+    // Venmo opens and closes a statement with rows that hold only its balance.
+    if (headerIndex >= 0 && !rawText && !dateText && !type && !get("transactionid", "id")) continue;
     if (
       (status &&
-        !/^(?:completed?|success(?:ful)?|settled|sent|received|posted|paid|processed|cleared)$/.test(
+        !/^(?:completed?|success(?:ful)?|settled|sent|received|posted|paid|processed|cleared|issued)$/.test(
           status,
         )) ||
       /cancel|pending|failed|declined|void|denied/.test(type)
@@ -205,7 +210,6 @@ export function previewFinanceCsv(
       unsupported++;
       continue;
     }
-    const rawText = get("amount", "amounttotal", "netamount", "net", "gross");
     const raw = signedAmount(rawText);
     if (raw === null)
       return {
@@ -213,7 +217,6 @@ export function previewFinanceCsv(
           ? "Line " + line + " has an amount that cannot be read: " + rawText
           : "Line " + line + " has no amount. The file needs an Amount column.",
       };
-    const dateText = get("date", "datetime", "dateandtime", "initiateddate");
     const posting = parseDate(dateText);
     let date = posting?.sourceDate;
     if (posting?.instant) {

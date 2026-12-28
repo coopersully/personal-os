@@ -7,6 +7,7 @@ import type {
   ChangeMailView,
   CreateMailDraftInput,
   CreateMailRuleInput,
+  MailBrief,
   Mailbox,
   MailDraft,
   MailGlance,
@@ -32,6 +33,7 @@ import type {
   ReconcileMailDraftInput,
   SavedMailViews,
   SendMailDraftInput,
+  SummarizeMail,
   UpdateMailDraftInput,
   UpdateMailRuleInput,
   UpdateMailThreadInput,
@@ -51,6 +53,12 @@ export type MailApiClient = {
   getMailNavigationCounts(accountIds?: string[]): Promise<MailNavigationCounts>;
   /** Counts behind the inbox status line, computed by plain rules. */
   getMailRuleSummary(): Promise<MailRuleSummary>;
+  /** Marks a conversation as needing nothing until its next message, or puts it back. */
+  clearMailThread(id: string, cleared: boolean, through?: string): Promise<{ cleared: boolean }>;
+  /** The summary, event and likely next step of a conversation's newest message. */
+  getMailBrief(id: string): Promise<MailBrief>;
+  /** Saves an agent's summary of a conversation's newest message. */
+  summarizeMail(id: string, input: SummarizeMail): Promise<{ messageId: string; summary: string }>;
   /** Keeps a conversation out of the plain rules, or lets them file it again. */
   keepMailInInbox(id: string, kept: boolean): Promise<{ kept: boolean }>;
   /** What was handled without the person since local midnight, each with its Undo key. */
@@ -315,6 +323,26 @@ export function createMailApiClient(
         body: JSON.stringify({ address, decision }),
         method: "PUT",
       });
+      return response.result;
+    },
+    async clearMailThread(id, cleared, through) {
+      const response = await request<{ result: { cleared: boolean } }>(
+        `/v1/mail/threads/${encodeURIComponent(id)}/clear`,
+        { body: JSON.stringify({ cleared, ...(through && { through }) }), method: "POST" },
+      );
+      return response.result;
+    },
+    async getMailBrief(id) {
+      const response = await request<{ brief: MailBrief }>(
+        `/v1/mail/threads/${encodeURIComponent(id)}/brief`,
+      );
+      return response.brief;
+    },
+    async summarizeMail(id, input) {
+      const response = await request<{ result: { messageId: string; summary: string } }>(
+        `/v1/mail/threads/${encodeURIComponent(id)}/summary`,
+        { body: JSON.stringify(input), method: "PUT" },
+      );
       return response.result;
     },
     async keepMailInInbox(id, kept) {

@@ -1,0 +1,2 @@
+CREATE INDEX "mail_messages_received_idx" ON "mail_messages" USING btree ("received_at","thread_id");--> statement-breakpoint
+CREATE INDEX "oauth_refresh_tokens_access_token_idx" ON "oauth_refresh_tokens" USING btree ("access_token_id");

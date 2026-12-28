@@ -62,8 +62,14 @@ describe.sequential("activity paging", { timeout: 30_000 }, () => {
       .values({ displayName: "Activity", email: "activity@example.com", passwordHash: "unused" })
       .returning();
     if (!owner) throw new Error("Owner missing.");
-    const stamps = [".300000", ".200002", ".200001", ".100000"];
-    const actions = ["task.created", "knowledge.saved", "reminder.created", "mail.updated"];
+    const stamps = [".300000", ".200002", ".200001", ".100000", ".050000"];
+    const actions = [
+      "task.created",
+      "knowledge.saved",
+      "reminder.created",
+      "mail.updated",
+      "note.edited",
+    ];
     for (const [index, action] of actions.entries())
       await database.db.insert(auditEvents).values({
         userId: owner.id,
@@ -88,9 +94,9 @@ describe.sequential("activity paging", { timeout: 30_000 }, () => {
       }
     };
     expect(await pageAll("user")).toEqual(actions);
-    // Agents never see memory activity, on any page.
+    // Agents never see memory or Notes activity, on any page.
     expect(await pageAll("agent")).toEqual(
-      actions.filter((action) => !action.startsWith("knowledge.")),
+      actions.filter((action) => !/^(?:knowledge|note)\./.test(action)),
     );
     expect(await audit.list(await credential(owner.id, "user"), 2)).toHaveLength(2);
   });

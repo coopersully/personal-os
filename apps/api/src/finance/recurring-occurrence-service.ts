@@ -25,14 +25,11 @@ import {
 import { and, desc, eq, gte, inArray, lte } from "drizzle-orm";
 import { auditValues } from "../audit.js";
 import { AppError } from "../errors.js";
-import {
-  lockReimbursementCases,
-  lockReimbursementMatches,
-} from "../finance-reimbursement-locks.js";
 import { readCashflowActuals } from "./balance-basis-service.js";
 import { executeFinanceIdempotently, type FinanceMutationContext } from "./context.js";
 import { requirePlanningConfirmation } from "./planning-evidence-service.js";
 import { cashflowResult } from "./recurring-schedule-service.js";
+import { lockReimbursementCases, lockReimbursementMatches } from "./reimbursement-locks.js";
 import { scheduleTermsRevision } from "./schedule-revision.js";
 
 type Executor = Pick<Database, "select">;

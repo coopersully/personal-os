@@ -24,7 +24,7 @@ before release work.
 - [Agents and automations](agents-and-automations.md): upkeep, coordinator, channels, who owns what.
 - Workspaces: [Finances](workspaces/finances.md), [Mail](workspaces/mail.md),
   [Calendar](workspaces/calendar.md), [Tasks](workspaces/tasks.md),
-  [Today and rituals](workspaces/today-and-rituals.md).
+  [Today and rituals](workspaces/today-and-rituals.md), [Notes](../specs/notes-workspace.md).
 - [Platforms and design](platforms-and-design.md): Expo everywhere, widgets and Siri, design rules,
   brand, public site, research essays.
 - [Operations](operations.md): where things live, merge authority, tracking, CI, Apple,

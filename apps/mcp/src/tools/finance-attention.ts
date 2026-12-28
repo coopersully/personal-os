@@ -107,10 +107,20 @@ export function registerFinanceAttentionTools(server: McpServer, api: PersonalOs
     {
       title: "Read the Finances glance",
       description:
-        "Read the one-line answer to \"Am I okay?\": okay, heads up, can't tell or not set up, with its plain reason, left to spend until payday, up to four budget categories, the next bill, open questions and one goal. A can't-tell answer carries no amount; it is not a stale figure. Reading it also records the verdict, and a changed verdict keeps the previous one; nothing else changes. Requires finances:read.",
+        "Read the one-line answer to \"Am I okay?\": okay, heads up, can't tell or not set up, with its plain reason, left to spend until payday, up to four budget categories, the next bill, open questions and one goal. A can't-tell answer carries no amount; it is not a stale figure. Every read works the answer out again from current records, so an edit shows at once. computedAt is when the oldest spending balance was read from the bank, not when the answer was worked out, so an edit does not move it. openQuestions counts only what the person has been asked; get_finance_review_backlog counts everything still to sort. Reading it also records the verdict, and a changed verdict keeps the previous one; nothing else changes. Requires finances:read.",
       inputSchema: z.strictObject({}),
     },
     async () => apiResult(() => api.getFinanceGlance()),
+  );
+  server.registerTool(
+    "get_finance_needs_you",
+    {
+      title: "Read the next Finance yes or no",
+      description:
+        'Read the one question the Finances "Needs you" widget asks: a proposed category for one charge, with the revisions its answer needs, or null when none of the questions the Inbox highlights now is a plain yes or no, or each was put off for today. Also returns how many Finance questions are open in all; page get_finance_review_queue for every open review. Relay the person\'s own answer with answer_finance_review; never answer for them. Requires finances:read.',
+      inputSchema: z.strictObject({}),
+    },
+    async () => apiResult(() => api.getFinanceNeedsYou()),
   );
   server.registerTool(
     "get_finance_payday",

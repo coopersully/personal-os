@@ -102,7 +102,7 @@ const prompts = {
     "Is there other income that may arrive but is not reliable enough to fund your monthly plan?",
   exceptionalResources:
     "Are there any one-time resources you want to consider separately from recurring income?",
-  obligations: "Which bills and debt minimums must this plan cover, and when are they due?",
+  obligations: "Which bills do you pay on a schedule, how much are they, and when are they due?",
   contributions: "Which savings goals do you want to contribute to each month, and when?",
   priorities:
     "Which spending priorities should your plan protect, and what monthly amounts do you choose?",

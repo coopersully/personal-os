@@ -83,9 +83,9 @@ the gap once implemented and verified.
 
 The producer and contract inventory distinguishes migrated Finance paths from remaining work:
 
-- `packages/domain/src/notification-policy.ts` and `apps/api/src/notification-service.ts`: SMS
+- `packages/domain/src/notification-policy.ts` and `apps/api/src/notifications/service.ts`: SMS
   composition and delivery now use the Finance flow; preserve their routing coverage.
-- `apps/api/src/assistant-service.ts`: assistant context approval links.
+- `apps/api/src/agents/assistant-service.ts`: assistant context approval links.
 - `apps/api/src/routes/texting-recovery.ts` and the literal `reviewHref` schema in
   `packages/domain/src/texting.ts`: Finance reply recovery links.
 - `apps/mcp/src/app-links.ts`, attached by `apps/mcp/src/tool-surface.ts`: every MCP `approvals`
@@ -93,7 +93,7 @@ The producer and contract inventory distinguishes migrated Finance paths from re
   Calendar, Tasks, and Reminders currently link to bare workspace routes without opening the
   review flow. Cover all mappings in `apps/mcp/src/app-links.test.ts` and navigation tests;
   arriving in a workspace alone does not prove that the requested review opens.
-- `apps/web/src/app.tsx`: legacy redirects and the single-workspace flow host.
+- `apps/mobile/src/navigation/dispatch.ts`: legacy redirects and which screen opens a review.
 
 Migration evidence must cover notification composition/delivery, assistant context, Texting schema
 and recovery route tests, MCP app-link/tool-result tests, and authenticated browser navigation.

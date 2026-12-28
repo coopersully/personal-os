@@ -1,4 +1,5 @@
 import { Alert, Platform } from "react-native";
+import { keepPress } from "../../components/feedback-store";
 
 /**
  * Asks before a goal change or before discarding a draft. The browser build's `Alert` does
@@ -21,7 +22,7 @@ export function confirmChoice(choice: {
     {
       text: choice.accept,
       style: choice.destructive ? "destructive" : "default",
-      onPress: choice.onAccept,
+      onPress: keepPress(choice.onAccept),
     },
   ]);
 }

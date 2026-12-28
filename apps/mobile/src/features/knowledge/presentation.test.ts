@@ -1,9 +1,10 @@
 import { type KnowledgeRecord, knowledgeClaimKey } from "@personal-os/domain";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import {
   contentDraft,
   fieldDraft,
   linkedMemoryIds,
+  memoryAge,
   memoryClaimFields,
   memoryContent,
   memoryFreshness,
@@ -109,6 +110,20 @@ it("describes_when_a_memory_was_added_and_confirmed_never_updated", () => {
   const sameTime = { ...saved, lastConfirmedAt: saved.createdAt };
   expect(memoryFreshness(sameTime, at("2026-01-01T13:00:00.000Z"))).toBe("Added today");
   expect(memoryFreshness(confirmed, at("2026-03-01T13:00:00.000Z"))).not.toMatch(/Updated/);
+});
+
+it("counts_the_days_since_a_memory_on_the_persons_clock", () => {
+  vi.stubEnv("TZ", "America/New_York");
+  // 9 PM on December 24 in New York, read the next morning and the morning after that.
+  const evening = "2026-12-25T02:00:00.000Z";
+  expect(memoryAge(evening, Date.parse("2026-12-25T04:30:00.000Z"))).toBe("today");
+  expect(memoryAge(evening, Date.parse("2026-12-25T13:00:00.000Z"))).toBe("yesterday");
+  expect(memoryAge(evening, Date.parse("2026-12-26T13:00:00.000Z"))).toBe("2 days ago");
+  // The day the clocks go forward is only 23 hours long.
+  expect(memoryAge("2026-03-08T04:30:00.000Z", Date.parse("2026-03-09T04:30:00.000Z"))).toBe(
+    "2 days ago",
+  );
+  vi.unstubAllEnvs();
 });
 
 it("lists_linked_memories_once_and_never_itself", () => {

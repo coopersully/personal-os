@@ -1,4 +1,4 @@
-import { ApiClientError } from "@personal-os/api-client";
+import { isConflict } from "@personal-os/api-client";
 import type { FinanceTransaction } from "@personal-os/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../../api.js";
@@ -26,7 +26,7 @@ export function useRulePreview(
   // A new match or a changed merchant rule can invalidate the preview even when
   // the transaction revision is identical. Keep Save pending through the reread.
   const onConflict = (error: unknown) => {
-    if (transaction && enabled && error instanceof ApiClientError && error.status === 409)
+    if (transaction && enabled && isConflict(error))
       return client.invalidateQueries({ queryKey: ["finance-rule-preview", transaction.id] });
   };
   const data =

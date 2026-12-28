@@ -5,13 +5,20 @@ import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
 import { Text, View } from "react-native";
 import { AppToaster } from "../../components/app-toaster";
-import { editorActionsOptions, editorDismissOptions } from "../../components/editor-header";
+import { editorDismissOptions, editorOppositeActionsOptions } from "../../components/editor-header";
+import { MoreOptions } from "../../components/forms/more-options";
 import { useDirtyDismiss } from "../../components/forms/use-dirty-dismiss";
 import { Icon, type IconName } from "../../components/icons";
+import { hasPictures } from "../../components/picture-chrome";
 import { spacing, touchTarget, useTheme } from "../../theme";
+import { useRecordLook } from "../appearance/data";
+import { standardColor } from "../appearance/look-colors";
+import { LookButton } from "../appearance/look-editor";
+import { NotesAbout } from "../notes/about";
 import { useTaskApi, useTaskResources } from "./data";
 import { DateField } from "./date-field";
-import { FormSave } from "./form-save";
+import { FormSave, FormSaveSpace } from "./form-save";
+import { useGoalMenu } from "./goal-actions";
 import { useGoalActions, useGoals, useMoneyGoals } from "./goal-data";
 import {
   type GoalDraft,
@@ -23,18 +30,9 @@ import {
   priorityOptions,
 } from "./goal-logic";
 import { useHabits } from "./habit-data";
+import { NewGoal } from "./new-goal-page";
 import { SearchableChoice } from "./searchable-choice";
-import {
-  Action,
-  Choice,
-  confirm,
-  Field,
-  FormBody,
-  Section,
-  State,
-  TitleField,
-  ToggleRow,
-} from "./ui";
+import { Action, Choice, Field, FormBody, Section, State, TitleField, ToggleRow } from "./ui";
 
 export function GoalEditorScreen() {
   const { id } = useLocalSearchParams<{ id?: string }>();
@@ -57,7 +55,7 @@ export function GoalEditorScreen() {
         <AppToaster editor />
       </>
     );
-  return <GoalForm key={id ?? "new"} goal={goal} />;
+  return !id && hasPictures ? <NewGoal /> : <GoalForm key={id ?? "new"} goal={goal} />;
 }
 
 function GoalForm({ goal }: { goal?: Goal | undefined }) {
@@ -67,6 +65,7 @@ function GoalForm({ goal }: { goal?: Goal | undefined }) {
   const [newId] = useState(randomUUID);
   // The draft is compared with what was opened, so a refresh never becomes an edit.
   const [opened] = useState(goal);
+  const look = useRecordLook("goal", opened?.id);
   const [draft, setDraft] = useState(() => goalDraft(opened));
   const change = (patch: Partial<GoalDraft>) => setDraft((now) => ({ ...now, ...patch }));
   const dirty = JSON.stringify(draft) !== JSON.stringify(goalDraft(opened));
@@ -79,7 +78,11 @@ function GoalForm({ goal }: { goal?: Goal | undefined }) {
     void action.run(
       "Saving…",
       async () => {
-        if (!opened) return api.createGoal(newGoal(newId, draft));
+        if (!opened) {
+          const created = await api.createGoal(newGoal(newId, draft));
+          await look.saveFor(created.id);
+          return created;
+        }
         const edits = goalEdits(opened, draft);
         return Object.keys(edits).length ? api.updateGoal(opened.id, edits) : opened;
       },
@@ -87,36 +90,11 @@ function GoalForm({ goal }: { goal?: Goal | undefined }) {
       undefined,
       () => ({ message: "Goal saved" }),
     );
-  const setStatus = (status: Goal["status"], message: string) => {
-    if (!opened) return;
-    const before = goal?.status ?? opened.status;
-    void action.run(
-      "Saving…",
-      () => api.updateGoal(opened.id, { status }),
-      close,
-      undefined,
-      () => ({ message }),
-      () => api.updateGoal(opened.id, { status: before }),
-    );
-  };
-  const remove = () =>
-    confirm(
-      "Delete this goal?",
-      "Its projects, habits and tasks stay. This can’t be undone.",
-      () => {
-        if (!opened) return;
-        void action.run(
-          "Deleting…",
-          () => api.deleteGoal(opened.id),
-          close,
-          undefined,
-          () => ({ message: "Goal deleted" }),
-        );
-      },
-      true,
-    );
-  const status = goal?.status ?? "active";
-  const blocked = action.pending || dirty;
+  const menu = useGoalMenu(opened && { ...opened, status: goal?.status ?? opened.status }, {
+    action,
+    disabled: action.pending || dirty,
+    done: close,
+  });
   return (
     <View style={{ flex: 1 }}>
       <Stack.Screen
@@ -128,72 +106,39 @@ function GoalForm({ goal }: { goal?: Goal | undefined }) {
             disabled: action.pending,
             onPress: () => router.back(),
           }),
-          ...editorActionsOptions(
-            "Goal actions",
-            opened
-              ? [
-                  ...(status === "active"
-                    ? [
-                        {
-                          id: "complete",
-                          label: "Mark complete",
-                          icon: "check" as const,
-                          disabled: blocked,
-                          onPress: () => setStatus("completed", "Goal completed"),
-                        },
-                        {
-                          id: "pause",
-                          label: "Pause goal",
-                          icon: "clock" as const,
-                          disabled: blocked,
-                          onPress: () => setStatus("paused", "Goal paused"),
-                        },
-                      ]
-                    : [
-                        {
-                          id: "resume",
-                          label: "Make active",
-                          icon: "refresh" as const,
-                          disabled: blocked,
-                          onPress: () => setStatus("active", "Goal active again"),
-                        },
-                      ]),
-                  {
-                    id: "delete",
-                    label: "Delete goal",
-                    icon: "trash" as const,
-                    destructive: true,
-                    disabled: blocked,
-                    onPress: remove,
-                  },
-                ]
-              : [],
-            t,
-          ),
+          ...editorOppositeActionsOptions("Goal actions", menu, t),
         }}
       />
       <FormBody>
-        <Section title={opened ? undefined : "What would you like to change?"}>
+        <Section title={opened ? undefined : "What do you want?"}>
           <TitleField
             label="Goal"
+            autoFocus={!opened}
+            leading={
+              <LookButton
+                record={look}
+                name={draft.title}
+                fallback="target"
+                standard={opened && { color: standardColor(opened.id) }}
+                disabled={action.pending}
+              />
+            }
             placeholder="Run a 10K"
             value={draft.title}
             onChangeText={(title) => change({ title })}
             maxLength={240}
           />
-          <Field
-            label="Why it matters"
-            placeholder="Keep up with the kids"
-            value={draft.description}
-            onChangeText={(description) => change({ description })}
-            multiline
-            maxLength={10000}
-          />
         </Section>
         <Section>
+          <DateField
+            dateOnly
+            label="By when"
+            value={draft.targetDate}
+            onChange={(targetDate) => change({ targetDate })}
+          />
           <ToggleRow
             label="Measure it"
-            detail="A direction is fine without one."
+            detail="How you’ll know. A direction is fine without one."
             value={draft.measured}
             onChange={(measured) => change({ measured })}
           />
@@ -215,49 +160,59 @@ function GoalForm({ goal }: { goal?: Goal | undefined }) {
               maxLength={40}
             />
           )}
-          {draft.measured && (
-            <Field
-              label="Started at"
-              placeholder="0"
-              keyboardType="numbers-and-punctuation"
-              value={draft.baseline}
-              onChangeText={(baseline) => change({ baseline })}
-            />
-          )}
-          {draft.measured && (
-            <Field
-              label="Now"
-              placeholder={draft.baseline || "0"}
-              keyboardType="numbers-and-punctuation"
-              value={draft.current}
-              onChangeText={(current) => change({ current })}
-            />
-          )}
         </Section>
-        <Section title="Plan">
-          <DateField
-            dateOnly
-            label="Target date"
-            value={draft.targetDate}
-            onChange={(targetDate) => change({ targetDate })}
-          />
-          <Choice
-            label="Timeframe"
-            icon="calendar"
-            value={draft.horizon}
-            options={horizonOptions}
-            onChange={(horizon) => change({ horizon })}
-          />
-          <Choice
-            label="Priority"
-            value={draft.priority}
-            options={priorityOptions}
-            onChange={(value) => change({ priority: value as Goal["priority"] })}
-          />
-        </Section>
+        <MoreOptions open={!!opened && !!(draft.description || draft.measured)}>
+          <Section>
+            <Field
+              label="Why it matters"
+              placeholder="Keep up with the kids"
+              value={draft.description}
+              onChangeText={(description) => change({ description })}
+              multiline
+              maxLength={10000}
+            />
+            {draft.measured && (
+              <Field
+                label="Started at"
+                placeholder="0"
+                keyboardType="numbers-and-punctuation"
+                value={draft.baseline}
+                onChangeText={(baseline) => change({ baseline })}
+              />
+            )}
+            {draft.measured && (
+              <Field
+                label="Now"
+                placeholder={draft.baseline || "0"}
+                keyboardType="numbers-and-punctuation"
+                value={draft.current}
+                onChangeText={(current) => change({ current })}
+              />
+            )}
+            <Choice
+              label="Timeframe"
+              icon="calendar"
+              value={draft.horizon}
+              options={horizonOptions}
+              onChange={(horizon) => change({ horizon })}
+            />
+            <Choice
+              label="Priority"
+              value={draft.priority}
+              options={priorityOptions}
+              onChange={(value) => change({ priority: value as Goal["priority"] })}
+            />
+          </Section>
+        </MoreOptions>
         {goal && <Connections goal={goal} />}
+        {goal && <NotesAbout record={{ kind: "goal", id: goal.id }} />}
       </FormBody>
-      <FormSave disabled={!dirty || !goalReady(draft) || action.pending} onPress={save} />
+      <FormSaveSpace always />
+      <FormSave
+        label={opened ? "Save changes" : "Add goal"}
+        disabled={!dirty || !goalReady(draft) || action.pending}
+        onPress={save}
+      />
       <AppToaster editor />
     </View>
   );

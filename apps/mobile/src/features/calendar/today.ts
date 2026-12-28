@@ -22,6 +22,12 @@ export function startsInLabel(startsAt: string, now: Date) {
   return `In ${durationLabel(minutes)}`;
 }
 
+/** "Until 11:30 AM · 20 min left", for an event in progress. */
+export function untilLabel(endsAt: string, timeZone: string, now: Date) {
+  const minutes = Math.max(1, Math.ceil((new Date(endsAt).getTime() - now.getTime()) / 60_000));
+  return `Until ${formatClock(endsAt, timeZone)} · ${durationLabel(minutes)} left`;
+}
+
 /** An occurrence as an event record with the occurrence's own span, for rows and labels. */
 export function occurrenceEvent(occurrence: CalendarOccurrence): CalendarEvent {
   return { ...occurrence.event, startsAt: occurrence.startsAt, endsAt: occurrence.endsAt };
@@ -34,45 +40,84 @@ export function freeBlockLabel(
   return `${formatClock(block.startsAt, timeZone)} – ${formatClock(block.endsAt, timeZone)}`;
 }
 
-export type TodayRow =
-  | { kind: "event"; key: string; occurrence: CalendarOccurrence; now: boolean }
-  | { kind: "free"; key: string; block: CalendarFreeBlock };
+/** Whether an occurrence can be the person's next commitment; answers before the flag count as true. */
+export const holdsTime = (occurrence: CalendarOccurrence) => occurrence.countsAsNext !== false;
+
+/**
+ * Whether an occurrence is part of the day on the iPhone's Next: also what is on a calendar the
+ * person shows but can't change, such as a family's. Free time stays the server's own rule.
+ */
+export const onYourDay = (occurrence: CalendarOccurrence) =>
+  holdsTime(occurrence) ||
+  (occurrence.event.status !== "cancelled" && occurrence.event.transparency !== "free");
+
+/** The answer with the first thing still ahead on the person's day as next, whoever's it is. */
+export function nextOnYourDay(today: CalendarToday, now: Date): CalendarToday {
+  const upcoming = [...(today.next ? [today.next.occurrence] : []), ...today.later].sort(
+    (one, other) => Date.parse(one.startsAt) - Date.parse(other.startsAt),
+  );
+  const next = upcoming.find(onYourDay);
+  if (!next || next === today.next?.occurrence) return today;
+  return {
+    ...today,
+    next: {
+      occurrence: next,
+      startsInMinutes: Math.ceil((Date.parse(next.startsAt) - now.getTime()) / 60_000),
+      joinUrl: null,
+    },
+    later: upcoming.filter((occurrence) => occurrence !== next),
+  };
+}
+
+type Stretch = { start: number; end: number };
+/** What is left of some free stretches once what is shown over them is taken out. */
+export const carve = (free: readonly Stretch[], taken: readonly Stretch[]) =>
+  taken.reduce<Stretch[]>(
+    (left, { start, end }) =>
+      left.flatMap((stretch) =>
+        start >= stretch.end || end <= stretch.start
+          ? [stretch]
+          : [
+              { start: stretch.start, end: start },
+              { start: end, end: stretch.end },
+            ].filter((piece) => piece.end > piece.start),
+      ),
+    [...free],
+  );
+
+/**
+ * The answer moved on to `now`, between two reads of it: ended events drop out, started ones are
+ * happening, and the first commitment still ahead is next.
+ */
+export function todayAt(today: CalendarToday, now: Date): CalendarToday {
+  const current = now.getTime();
+  const left = [
+    ...today.happeningNow,
+    ...(today.next ? [today.next.occurrence] : []),
+    ...today.later,
+  ]
+    .filter(({ endsAt }) => Date.parse(endsAt) > current)
+    .sort((one, other) => Date.parse(one.startsAt) - Date.parse(other.startsAt));
+  const upcoming = left.filter(({ startsAt }) => Date.parse(startsAt) > current);
+  const next = upcoming.find(holdsTime);
+  return {
+    ...today,
+    happeningNow: left.filter(({ startsAt }) => Date.parse(startsAt) <= current),
+    next: next
+      ? {
+          occurrence: next,
+          startsInMinutes: Math.ceil((Date.parse(next.startsAt) - current) / 60_000),
+          joinUrl: next === today.next?.occurrence ? today.next.joinUrl : null,
+        }
+      : null,
+    later: upcoming.filter((occurrence) => occurrence !== next),
+    nothingLeft: !left.length,
+  };
+}
 
 /** Only current, complete occupancy can support a capacity conclusion. */
 export function hasCompleteAvailability(today: CalendarToday) {
   return today.freeTime.coverage?.complete === true;
-}
-
-/**
- * The rest of today in time order: events in progress, the events after the next commitment,
- * and each free block placed where it falls between them.
- */
-export function restOfToday(today: CalendarToday): TodayRow[] {
-  const rows: (TodayRow & { at: number })[] = [
-    ...today.happeningNow.map((occurrence) => ({
-      kind: "event" as const,
-      key: `now-${occurrence.event.id}-${occurrence.startsAt}`,
-      occurrence,
-      now: true,
-      at: new Date(occurrence.startsAt).getTime(),
-    })),
-    ...today.later.map((occurrence) => ({
-      kind: "event" as const,
-      key: `later-${occurrence.event.id}-${occurrence.startsAt}`,
-      occurrence,
-      now: false,
-      at: new Date(occurrence.startsAt).getTime(),
-    })),
-    ...(hasCompleteAvailability(today) ? today.freeTime.blocks : []).map((block) => ({
-      kind: "free" as const,
-      key: `free-${block.startsAt}`,
-      block,
-      at: new Date(block.startsAt).getTime(),
-    })),
-  ];
-  return rows
-    .sort((left, right) => left.at - right.at || (left.kind === "free" ? 1 : -1))
-    .map(({ at: _at, ...row }) => row as TodayRow);
 }
 
 /** What Calendar says about free time it cannot fully see; empty when nothing is missing. */
@@ -102,13 +147,21 @@ export function freeTimeCaveats(today: CalendarToday): string[] {
  */
 export function dayNotes(checks: CalendarDayChecks, timeZone: string, now: Date) {
   const current = now.getTime();
-  const notes: { key: string; kind: "meal" | "overload"; text: string }[] = [];
+  const notes: {
+    key: string;
+    kind: "meal" | "overload";
+    title: string;
+    when: string;
+    startsAt: string;
+  }[] = [];
   for (const meal of checks.meals) {
     if (meal.hasRoom || Date.parse(meal.window.endsAt) <= current) continue;
     notes.push({
       key: `meal-${meal.meal}`,
       kind: "meal",
-      text: `No room for ${meal.meal}, ${freeBlockLabel(meal.window, timeZone)}.`,
+      title: `No room for ${meal.meal}`,
+      when: freeBlockLabel(meal.window, timeZone),
+      startsAt: meal.window.startsAt,
     });
   }
   const { overload } = checks;
@@ -116,7 +169,9 @@ export function dayNotes(checks: CalendarDayChecks, timeZone: string, now: Date)
     notes.push({
       key: "overload",
       kind: "overload",
-      text: `${durationLabel(overload.minutes)} with no break, ${freeBlockLabel(overload, timeZone)}.`,
+      title: `${durationLabel(overload.minutes)} with no break`,
+      when: freeBlockLabel(overload, timeZone),
+      startsAt: overload.startsAt,
     });
   return notes;
 }
@@ -131,4 +186,20 @@ export function mustDoSummary(mustDos: CalendarDayChecks["mustDos"], availabilit
     ? `${durationLabel(mustDos.estimatedMinutes)} of must-dos`
     : `${mustDos.tasks.length} must-do${mustDos.tasks.length === 1 ? "" : "s"}`;
   return availabilityComplete ? `${work} · ${free}` : work;
+}
+
+/**
+ * On reconnect a paused read resumes fetching with the old success still cached. Keep its event
+ * details, but wait for the new answer before showing free time.
+ */
+export function currentAnswer(
+  today: CalendarToday,
+  read: { isRefetchError: boolean; fetchStatus: string },
+): CalendarToday {
+  return read.isRefetchError || read.fetchStatus !== "idle"
+    ? {
+        ...today,
+        freeTime: { ...today.freeTime, coverage: { complete: false, reasons: ["stale"] } },
+      }
+    : today;
 }

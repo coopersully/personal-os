@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
 import { type WorkspaceSettings, workspacePreferenceSchemas } from "@personal-os/domain";
-import { type QueryClient, useQueryClient } from "@tanstack/react-query";
+import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { type PropsWithChildren, useEffect, useState } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { MobileDataProvider } from "../tasks/data";
-import { MailSettingsScreen } from "./workspaces";
+import { CalendarPreferencesScreen, MailSettingsScreen } from "./workspaces";
 
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
@@ -42,6 +42,7 @@ vi.mock("sonner-native", () => ({
   toast: { error: h.error, success: h.success, loading: h.loading, dismiss: h.dismiss },
 }));
 vi.mock("react-native", () => ({
+  Platform: { OS: "ios" },
   Text: ({ children }: PropsWithChildren) => <span>{children}</span>,
   View: ({ children }: PropsWithChildren) => <div>{children}</div>,
 }));
@@ -57,9 +58,12 @@ vi.mock("../../theme", () => ({
 vi.mock("../../components/editor-header", () => ({ editorDismissOptions: () => ({}) }));
 vi.mock("../../components/forms/use-dirty-dismiss", () => ({ useDirtyDismiss: () => () => {} }));
 vi.mock("../../components/forms/form-save", () => ({
+  FormSaveSpace: () => null,
   FormSave: () => null,
   FloatingAdd: () => null,
 }));
+vi.mock("../calendar/calendars-page", () => ({ CalendarsPage: () => null }));
+vi.mock("../../components/picture-chrome", () => ({ hasPictures: false }));
 vi.mock("./finance-settings", () => ({ FinanceConfigurationSettings: () => null }));
 vi.mock("../tasks/preferences", () => ({ TaskPreferencesScreen: () => null }));
 vi.mock("./settings-row", () => ({
@@ -68,6 +72,11 @@ vi.mock("./settings-row", () => ({
   SettingsDetailRow: () => null,
 }));
 vi.mock("../tasks/ui", () => ({
+  NavigationRow: ({ label, onPress }: { label: string; onPress: () => void }) => (
+    <button type="button" onClick={onPress}>
+      {label}
+    </button>
+  ),
   Section: ({ children }: PropsWithChildren) => <section>{children}</section>,
   FormBody: ({ children }: PropsWithChildren) => <div>{children}</div>,
   State: ({ retry, loading }: { retry?: () => void; loading?: boolean }) =>
@@ -347,4 +356,30 @@ it("rejects old-owner publication after an account epoch changes during cancella
     preferences: { mailListDensity: "comfortable" },
   });
   expect(h.error).not.toHaveBeenCalled();
+});
+
+it("rereads what Spending counts its weeks from when Calendar's week start changes", async () => {
+  const calendar = (revision: number, preferences: object) => ({
+    workspace: "calendar",
+    revision,
+    preferences: workspacePreferenceSchemas.calendar.parse(preferences),
+  });
+  h.getA.mockImplementation(async () => calendar(0, { weekStartsOn: "sunday" }));
+  h.writeA.mockImplementation(async (_workspace, input) => calendar(1, input.preferences));
+  const spending = vi.fn(async () => "preferences");
+  function Behind() {
+    useQuery({ queryKey: ["finances", "owner-a", "spending-preferences"], queryFn: spending });
+    return null;
+  }
+  render(
+    <MobileDataProvider>
+      <Behind />
+      <CalendarPreferencesScreen />
+    </MobileDataProvider>,
+  );
+  fireEvent.change(await screen.findByLabelText("Week starts on"), {
+    target: { value: "monday" },
+  });
+  await waitFor(() => expect(h.writeA).toHaveBeenCalledOnce());
+  await waitFor(() => expect(spending).toHaveBeenCalledTimes(2));
 });

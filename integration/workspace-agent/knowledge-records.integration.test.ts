@@ -20,6 +20,7 @@ import {
   type AccessScope,
   type KnowledgeMutationInput,
   knowledgeReceiptSchema,
+  type OAuthApproval,
 } from "@personal-os/domain";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { eq } from "drizzle-orm";
@@ -138,24 +139,27 @@ describe.sequential("persistent scoped knowledge", () => {
         resource,
       });
       if (scope !== undefined) params.set("scope", scope);
-      const consent = await apiApp.request(`/oauth/authorize?${params}`, {
-        headers: { authorization: `Session ${session}` },
+      const headers = { authorization: `Session ${session}` };
+      const asked = await apiApp.request(`/v1/oauth/approval?${params}`, { headers });
+      expect(asked.status).toBe(200);
+      const { approval } = (await asked.json()) as { approval: OAuthApproval };
+      const memory = approval.options.find(({ area }) => area === "memory");
+      if (scope === undefined || scope.includes("knowledge:")) expect(memory).toBeDefined();
+      else expect(memory).toBeUndefined();
+      const approved = await apiApp.request("/v1/oauth/approval", {
+        method: "POST",
+        headers: { ...headers, "content-type": "application/json" },
+        body: JSON.stringify({
+          request: Object.fromEntries(params),
+          access: Object.fromEntries(
+            approval.options.map(({ area, levels }) => [area, levels.at(-1)]),
+          ),
+          account: f.human.userId,
+        }),
       });
-      expect(consent.status).toBe(200);
-      const html = await consent.text();
-      if (scope === undefined || scope.includes("knowledge:")) {
-        expect(html).toContain("Memory: read and save what nohmi knows about you");
-      } else {
-        expect(html).not.toContain("knowledge:read");
-        expect(html).not.toContain("knowledge:write");
-        expect(html).not.toContain("Memory:");
-      }
-      const authorization = await apiApp.request("/oauth/authorize", {
-        ...form(params),
-        headers: { ...form(params).headers, authorization: `Session ${session}` },
-      });
-      expect(authorization.status).toBe(302);
-      const code = new URL(authorization.headers.get("location") ?? "").searchParams.get("code");
+      expect(approved.status).toBe(200);
+      const { redirectTo } = (await approved.json()) as { redirectTo: string };
+      const code = new URL(redirectTo).searchParams.get("code");
       expect(code).toMatch(/^oauth_code_/);
       const exchange = await apiApp.request(
         "/oauth/token",

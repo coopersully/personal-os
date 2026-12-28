@@ -1,28 +1,39 @@
-import { ApiClientError } from "@personal-os/api-client";
+import { isConflict } from "@personal-os/api-client";
 import type { FinanceGoal } from "@personal-os/domain";
-import { useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { router, Stack, useLocalSearchParams } from "expo-router";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { View } from "react-native";
 import { actionToast, dismissToast } from "../../components/action-toast";
 import { editorDismissOptions } from "../../components/editor-header";
 import { EnumChoice } from "../../components/forms/enum-choice";
-import { PaddedSurfaceRows } from "../../components/forms/form-rows";
-import { FormSave, useFormKeyboardOffset } from "../../components/forms/form-save";
+import {
+  Field,
+  FormBody,
+  Section,
+  SectionFootnote,
+  SectionNote,
+  TitleField,
+} from "../../components/forms/form-rows";
+import { FormSave, FormSaveSpace } from "../../components/forms/form-save";
+import { MoreOptions } from "../../components/forms/more-options";
+import { useDirtyDismiss } from "../../components/forms/use-dirty-dismiss";
+import { useUnsavedWarning } from "../../components/forms/use-unsaved-warning";
 import { SettingsAccentProvider } from "../../components/settings-accent";
+import { useMounted } from "../../lib/use-mounted";
+import { useRecordLook } from "../appearance/data";
+import { LookButton } from "../appearance/look-editor";
 import { DateField } from "../tasks/date-field";
-import { TextRow } from "./account-editor";
-import { useFinance, useFinanceRead } from "./data";
+import { useCurrentSession } from "./current-session";
+import { useFinance, useFinanceRead, useRefreshFinanceGoals } from "./data";
 import { confirmChoice } from "./goal-confirm";
 import { goalPriorities, isCalendarDate, parseTarget } from "./goal-progress";
 import { confirmedRejection } from "./mutations";
-import { Card, Copy, FinanceScreen, ReadState } from "./ui";
+import { Copy, FinanceScreen, ReadState } from "./ui";
 
 function GoalForm({ record, known }: { record: FinanceGoal | null; known: string[] }) {
-  const { api, owner, timezone } = useFinance();
-  const client = useQueryClient();
-  const keyboardOffset = useFormKeyboardOffset();
+  const { api, timezone } = useFinance();
+  const refresh = useRefreshFinanceGoals();
   // Keep the reviewed version with the draft; background refresh never overwrites edits.
   const [snapshot] = useState(record);
   const [knownIds] = useState(known);
@@ -30,22 +41,21 @@ function GoalForm({ record, known }: { record: FinanceGoal | null; known: string
   const [target, setTarget] = useState(snapshot ? String(snapshot.targetAmount) : "");
   const [deadline, setDeadline] = useState(snapshot?.deadline ?? null);
   const [priority, setPriority] = useState<FinanceGoal["priority"]>(snapshot?.priority ?? "medium");
+  const look = useRecordLook("finance_goal", snapshot?.id);
   const [edited, setEdited] = useState(false);
   const [pending, setPending] = useState(false);
+  const permitDismiss = useDirtyDismiss(edited, pending);
+  useUnsavedWarning(edited || pending);
+  const leave = () => {
+    permitDismiss();
+    router.back();
+  };
   const lock = useRef(false);
   const attempt = useRef<{ payload: string; key: string } | null>(null);
   // A create whose outcome is unknown: the payload it was sent with and the name to look for.
   const unconfirmed = useRef<{ payload: string; name: string } | null>(null);
-  const active = useRef(true);
-  const currentOwner = useRef(owner);
-  currentOwner.current = owner;
-  useEffect(() => {
-    active.current = true;
-    return () => {
-      active.current = false;
-    };
-  }, []);
-  const current = () => active.current && currentOwner.current === owner;
+  const active = useMounted();
+  const current = useCurrentSession();
   const edit = <T,>(set: (value: T) => void) => {
     return (value: T) => {
       set(value);
@@ -64,10 +74,9 @@ function GoalForm({ record, known }: { record: FinanceGoal | null; known: string
           cancel: "Keep editing",
           accept: "Discard",
           destructive: true,
-          onAccept: () => router.back(),
+          onAccept: leave,
         })
-      : router.back();
-  const refresh = () => client.invalidateQueries({ queryKey: ["finances", owner] });
+      : leave();
   /** Reports a write the server answered; returns whether it was applied. */
   const applied = (
     result: { outcome: string; communication: { headline: string } },
@@ -107,7 +116,7 @@ function GoalForm({ record, known }: { record: FinanceGoal | null; known: string
         actionToast(
           `Your earlier attempt already added “${earlier.name}”. Open that goal to change it.`,
         ).info({ id });
-        router.back();
+        leave();
         return;
       }
       unconfirmed.current = null;
@@ -123,6 +132,7 @@ function GoalForm({ record, known }: { record: FinanceGoal | null; known: string
       attempt.current = null;
       unconfirmed.current = null;
       if (!applied(result, id)) return;
+      if (result.data) await look.saveFor(result.data.id);
     } catch (error) {
       if (!current()) return void dismissToast(id);
       const rejected = confirmedRejection(error);
@@ -138,7 +148,7 @@ function GoalForm({ record, known }: { record: FinanceGoal | null; known: string
     await refresh();
     if (!current()) return void dismissToast(id);
     actionToast("Goal added").success({ id });
-    router.back();
+    leave();
   }
 
   async function update(goal: FinanceGoal, targetAmount: number, id: string | number) {
@@ -150,7 +160,7 @@ function GoalForm({ record, known }: { record: FinanceGoal | null; known: string
     };
     if (!Object.keys(changes).length) {
       actionToast("No changes to save").info({ id });
-      router.back();
+      leave();
       return;
     }
     const input = { goalId: goal.id, expectedVersion: goal.version, changes };
@@ -168,12 +178,12 @@ function GoalForm({ record, known }: { record: FinanceGoal | null; known: string
       await refresh();
       if (!current()) return void dismissToast(id);
       actionToast("Goal updated").success({ id });
-      router.back();
+      leave();
     } catch (error) {
       if (!current()) return void dismissToast(id);
       if (confirmedRejection(error)) attempt.current = null;
       actionToast(
-        error instanceof ApiClientError && error.status === 409
+        isConflict(error)
           ? "This goal changed elsewhere. Close and reopen it to review the latest version; your draft is still here."
           : confirmedRejection(error)
             ? "Couldn’t save this goal. Your draft is still here."
@@ -201,8 +211,7 @@ function GoalForm({ record, known }: { record: FinanceGoal | null; known: string
     <View style={{ flex: 1 }}>
       <Stack.Screen
         options={{
-          // The page heading below names the screen; the bar carries only dismissal.
-          title: "",
+          title: snapshot ? "Goal" : "New goal",
           gestureEnabled: false,
           headerBackVisible: false,
           ...editorDismissOptions({
@@ -212,61 +221,77 @@ function GoalForm({ record, known }: { record: FinanceGoal | null; known: string
           }),
         }}
       />
-      <FinanceScreen title={snapshot ? "Edit goal" : "Add goal"}>
-        <Card rows>
-          {/* Shared rows pad themselves; let them span the card so every row lines up. */}
-          <PaddedSurfaceRows>
-            <TextRow
+      <SettingsAccentProvider workspace="finances">
+        <FormBody>
+          <Section title={snapshot ? undefined : "What are you saving for?"}>
+            <TitleField
               label="Name"
+              leading={
+                <LookButton
+                  record={look}
+                  name={name}
+                  fallback="target"
+                  describe="Three months of expenses."
+                  disabled={pending}
+                />
+              }
+              placeholder="Emergency fund"
               value={name}
               onChangeText={edit(setName)}
               editable={!pending}
               maxLength={240}
-              placeholder="Required"
+              autoFocus={!snapshot}
             />
-            <TextRow
+          </Section>
+          <Section>
+            <Field
               label="Target"
+              placeholder="5,000"
+              keyboardType="decimal-pad"
               value={target}
               onChangeText={edit(setTarget)}
               editable={!pending}
-              correction={
-                invalidTarget ? "Enter an amount such as 5000.00, up to 21,474,836.47." : undefined
-              }
-              keyboardType="decimal-pad"
-              placeholder="Required"
             />
-            <SettingsAccentProvider workspace="finances">
-              <DateField
-                label="Deadline"
-                dateOnly
-                value={deadline}
-                onChange={(value) => {
-                  if (!lock.current) edit(setDeadline)(value ? value.slice(0, 10) : null);
-                }}
+            {invalidTarget && (
+              <SectionNote warning>
+                Enter an amount such as 5000.00, up to 21,474,836.47.
+              </SectionNote>
+            )}
+            <DateField
+              label="Deadline"
+              dateOnly
+              value={deadline}
+              onChange={(value) => {
+                if (!lock.current) edit(setDeadline)(value ? value.slice(0, 10) : null);
+              }}
+            />
+            {invalidDeadline && (
+              <SectionNote warning>Enter the deadline as a date such as 2028-03-01.</SectionNote>
+            )}
+          </Section>
+          <MoreOptions open={priority !== "medium"}>
+            <Section>
+              <EnumChoice
+                label="Priority"
+                value={priority}
+                disabled={pending}
+                options={goalPriorities}
+                onChange={(value) => edit(setPriority)(value as FinanceGoal["priority"])}
               />
-            </SettingsAccentProvider>
-            <EnumChoice
-              label="Priority"
-              value={priority}
-              disabled={pending}
-              options={goalPriorities}
-              onChange={(value) => edit(setPriority)(value as FinanceGoal["priority"])}
-            />
-          </PaddedSurfaceRows>
-        </Card>
-        {invalidDeadline && <Copy>Enter the deadline as a date such as 2028-03-01.</Copy>}
-        <Copy secondary>
-          Name and Target are required. Deadline is optional.
-          {timezone ? "" : " Set your account timezone in Settings to choose a deadline."}
-          {snapshot
-            ? " Saving a change starts a new version of the goal, so its progress will need confirming again."
-            : " Progress is confirmed separately once the goal exists."}
-        </Copy>
-        <View style={{ height: 80 }} />
-      </FinanceScreen>
+            </Section>
+          </MoreOptions>
+          <SectionFootnote>
+            {timezone ? "" : "Set your account timezone in Settings to choose a deadline. "}
+            {snapshot
+              ? "Your confirmed progress stays as it is."
+              : "Progress is confirmed separately once the goal exists."}
+          </SectionFootnote>
+        </FormBody>
+      </SettingsAccentProvider>
+      <FormSaveSpace />
       <FormSave
+        label={snapshot ? "Save changes" : "Add goal"}
         workspace="finances"
-        keyboardOffset={keyboardOffset}
         disabled={!edited || pending || invalid}
         onPress={() => void save()}
       />

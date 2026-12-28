@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { syncNotice } from "./events";
 import {
   FinancePushProvider,
   FinancePushSettings,
@@ -8,6 +9,9 @@ import {
   useFinancePush,
 } from "./finance-push-provider.ios";
 
+vi.mock("react-native-safe-area-context", () => ({
+  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+}));
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
   return createRequire(`${process.cwd()}/package.json`)("react");
@@ -18,6 +22,7 @@ const h = vi.hoisted(() => ({
   epoch: 1,
   enabled: false,
   mailEnabled: false,
+  readFails: false,
   register: vi.fn(async () => ({ audience: "audience" })),
   disable: vi.fn(async () => ({ disabled: true })),
   target: vi.fn(async () => ({ audience: "audience", destination: "finance_chat" })),
@@ -54,12 +59,14 @@ vi.mock("expo-constants", () => ({
 }));
 vi.mock("expo-crypto", () => ({ randomUUID: () => "installation" }));
 vi.mock("expo-secure-store", () => ({
-  getItemAsync: async (key: string) =>
-    key.includes("installation")
+  getItemAsync: async (key: string) => {
+    if (h.readFails) throw new Error("Keychain unavailable");
+    return key.includes("installation")
       ? "installation"
       : (key.includes("finance-push") && h.enabled) || (key.includes("mail-push") && h.mailEnabled)
         ? "enabled"
-        : "disabled",
+        : "disabled";
+  },
   setItemAsync: vi.fn(async () => {}),
 }));
 vi.mock("expo-router", () => ({ router: { push: h.push, navigate: h.navigate } }));
@@ -124,6 +131,8 @@ function Settings() {
 }
 beforeEach(() => {
   vi.clearAllMocks();
+  syncNotice.shown = false;
+  h.readFails = false;
   h.owner = "owner";
   h.extra.apnsEnvironment = "production";
   h.disable.mockResolvedValue({ disabled: true });
@@ -181,8 +190,9 @@ it("reports permission denial through Sonner without inline action-result copy",
   await waitFor(() => expect(toggle).not.toBeDisabled());
   fireEvent.click(toggle);
   await waitFor(() =>
-    expect(h.error).toHaveBeenCalledWith("Allow notifications in iOS Settings to receive alerts.", {
+    expect(h.error).toHaveBeenCalledWith("Couldn’t update Finance notifications", {
       id: "finance-toast",
+      description: "Allow notifications in iOS Settings to receive alerts.",
     }),
   );
   expect(screen.queryByText("Allow notifications in iOS Settings to receive alerts.")).toBeNull();
@@ -317,8 +327,9 @@ it("offers a retry when the native token API returns an unsupported token", asyn
   await waitFor(() => expect(h.lastResponse).toHaveBeenCalled());
   fireEvent.click(toggle);
   await waitFor(() =>
-    expect(h.error).toHaveBeenCalledWith("Native iPhone push registration is unavailable.", {
+    expect(h.error).toHaveBeenCalledWith("Couldn’t update Finance notifications", {
       id: "finance-toast",
+      description: "Native iPhone push registration is unavailable.",
     }),
   );
   expect(h.register).not.toHaveBeenCalled();
@@ -367,7 +378,7 @@ it("ignores unrelated taps, retains a failed lookup and opens Activity on retry"
   );
 });
 
-it("deduplicates foreground sync failures until a successful sync", async () => {
+it("speaks once per launch about a lasting sync failure", async () => {
   h.enabled = true;
   h.register.mockRejectedValue(new Error("offline"));
   render(<Settings />);
@@ -382,7 +393,30 @@ it("deduplicates foreground sync failures until a successful sync", async () => 
   expect(h.success).not.toHaveBeenCalled();
 
   await act(async () => h.app?.("active"));
-  expect(h.error).toHaveBeenCalledTimes(2);
+  expect(h.register).toHaveBeenCalledTimes(4);
+  cleanup();
+  render(<Settings />);
+  await waitFor(() => expect(h.register).toHaveBeenCalledTimes(5));
+  await act(async () => {});
+  expect(h.error).toHaveBeenCalledOnce();
+});
+
+it.each([
+  ["the unregister call fails", () => h.disable.mockRejectedValue(new Error("offline"))],
+  [
+    "this iPhone's saved choice can't be read",
+    () => {
+      h.readFails = true;
+    },
+  ],
+])("stays silent after notifications are declined, even when %s", async (_case, fail) => {
+  h.enabled = true;
+  h.permission.mockResolvedValue({ granted: false, canAskAgain: false });
+  fail();
+  render(<Settings />);
+  await act(async () => {});
+  for (let page = 0; page < 3; page += 1) await act(async () => h.app?.("active"));
+  expect(h.error).not.toHaveBeenCalled();
 });
 
 it("does not show a sync error after logout while registration was pending", async () => {

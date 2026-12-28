@@ -1,9 +1,4 @@
-import {
-  availableFinancePlanningQuestions,
-  type FinanceAccount,
-  type FinanceProfileVersion,
-  financeSetupPlanningSchema,
-} from "@personal-os/domain";
+import type { FinanceAccount } from "@personal-os/domain";
 
 export function financeAccountNeedsConnectionAttention(account: FinanceAccount, now = Date.now()) {
   if (account.provider !== "plaid" || account.status === "manual") return false;
@@ -12,16 +7,6 @@ export function financeAccountNeedsConnectionAttention(account: FinanceAccount, 
     account.synchronization.state === "blocked" ||
     !account.lastSyncedAt ||
     now - Date.parse(account.lastSyncedAt) > 24 * 60 * 60 * 1000
-  );
-}
-export function financeProfileNeedsAttention(profile: FinanceProfileVersion | null) {
-  return (
-    !profile ||
-    availableFinancePlanningQuestions(
-      financeSetupPlanningSchema.parse(profile.planning ?? {}),
-      [],
-      profile.version,
-    ).length > 0
   );
 }
 

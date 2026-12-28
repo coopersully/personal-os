@@ -1,6 +1,7 @@
 import type { Task } from "@personal-os/domain";
 import { router } from "expo-router";
 import { Pressable, Text, View } from "react-native";
+import { Chevron } from "../../components/chevron";
 import { Icon } from "../../components/icons";
 import { spacing, touchTarget, useTheme } from "../../theme";
 import { useGoals } from "./goal-data";
@@ -34,7 +35,7 @@ export function TaskGoalLine({ task, disabled }: { task: Task; disabled: boolean
         <View style={{ flex: 1, minWidth: 0 }}>
           <Text style={{ color: t.ink, fontSize: 17 }}>{goal.title}</Text>
         </View>
-        <Icon name="chevron" size={16} color={t.secondary} />
+        <Chevron />
       </Pressable>
     </Section>
   );

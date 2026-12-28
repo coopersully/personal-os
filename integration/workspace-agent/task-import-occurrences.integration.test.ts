@@ -4,8 +4,8 @@ import { resolve } from "node:path";
 import { createDatabaseClient, migrateDatabase, users } from "@personal-os/database";
 import type { AccessScope } from "@personal-os/domain";
 import { PostgreSqlContainer } from "@testcontainers/postgresql";
-import { createTaskImportService } from "../../apps/api/src/task-import-service.js";
-import { createTaskService } from "../../apps/api/src/task-service.js";
+import { createTaskImportService } from "../../apps/api/src/tasks/import-service.js";
+import { createTaskService } from "../../apps/api/src/tasks/service.js";
 import {
   advanceTaskFocus,
   startTaskFocus,
@@ -25,7 +25,7 @@ it("keeps imported tasks distinct through focus and a deadline change", async ()
     await migrateDatabase(database.db, resolve("packages/database/migrations"));
     await database.pool.query(
       await readFile(
-        new URL("../../apps/api/src/task-import.test-support.sql", import.meta.url),
+        new URL("../../apps/api/src/tasks/import.test-support.sql", import.meta.url),
         "utf8",
       ),
     );

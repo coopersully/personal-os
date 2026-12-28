@@ -44,8 +44,15 @@ const h = vi.hoisted(() => ({
   storeFails: false,
   storeReadFails: false,
   storeDeleteGate: null as Promise<void> | null,
-  toast: { error: vi.fn(), loading: vi.fn(), success: vi.fn(), dismiss: vi.fn() },
+  toast: Object.assign(vi.fn(), {
+    error: vi.fn(),
+    loading: vi.fn(),
+    success: vi.fn(),
+    dismiss: vi.fn(),
+  }),
 }));
+vi.mock("../../components/page-bar-backdrop", () => ({ PageBarBackdrop: () => null }));
+vi.mock("react-native-svg", async () => import("../../../test/svg"));
 vi.mock("react-native", async () => import("../../../test/native"));
 let requests = 0;
 const requestId = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -84,6 +91,7 @@ vi.mock("expo-secure-store", () => {
 });
 vi.mock("expo-router", () => ({
   router: { setParams: vi.fn() },
+  usePathname: () => "/mail",
   useLocalSearchParams: () => ({}),
   useFocusEffect: () => {},
 }));
@@ -204,7 +212,7 @@ const type = (label: string, value: string) =>
   fireEvent.change(field(label), { target: { value } });
 const press = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
 const composer = () => screen.queryByRole("textbox", { name: "Message" });
-/** Action results reach the person only as a toast, never as copy on the screen. */
+/** A result that is already visible, or that is a toast, is never also copy on the screen. */
 const noInlineResult = () =>
   expect(
     screen.queryByText(
@@ -610,7 +618,7 @@ it.each([
     expect(h.toast.error).toHaveBeenCalledExactlyOnceWith(text, { id: "toast-1" }),
   );
   expect(composer()).toBeTruthy();
-  noInlineResult();
+  expect(screen.getAllByText(text)).toHaveLength(1);
 });
 
 it("asks before closing over unsaved text, and closes a clean draft at once", async () => {
@@ -1210,7 +1218,7 @@ it("sends nothing when the device cannot store the mark first", async () => {
   press("Send message");
   await waitFor(() =>
     expect(h.toast.error).toHaveBeenCalledExactlyOnceWith(
-      "Couldn’t prepare this iPhone to send safely, so nothing was sent. Try again.",
+      "Couldn’t prepare this device to send safely, so nothing was sent. Try again.",
       { id: "toast-1" },
     ),
   );
@@ -1331,7 +1339,7 @@ it("sends nothing when stored marks cannot be read, even if they could be writte
   press("Send message");
   await waitFor(() =>
     expect(h.toast.error).toHaveBeenCalledExactlyOnceWith(
-      "Couldn’t prepare this iPhone to send safely, so nothing was sent. Try again.",
+      "Couldn’t prepare this device to send safely, so nothing was sent. Try again.",
       { id: "toast-1" },
     ),
   );
@@ -1512,8 +1520,9 @@ it("shows the sender of the saved draft on the review", async () => {
   expect(screen.queryByText("me@example.test")).toBeNull();
 });
 
-it("completes a known recipient in the iPhone composer and reviews the saved message before sending", async () => {
+it("completes a known recipient in the iPhone composer and holds the saved message for ten seconds", async () => {
   const platform = Platform.OS;
+  const close = vi.fn();
   Platform.OS = "ios";
   try {
     const to = { name: "Maya Chen", address: "maya@example.test" };
@@ -1533,10 +1542,10 @@ it("completes a known recipient in the iPhone composer and reviews the saved mes
       pages: [[cached("personal", "MayaOther")]],
       pageParams: [undefined],
     });
-    render(wrap(<MailComposer start={newStart("personal")} close={vi.fn()} />));
+    render(wrap(<MailComposer start={newStart("personal")} close={close} />));
     await screen.findByText("me@example.test");
     expect(screen.getByPlaceholderText("Compose email")).toBe(field("Message"));
-    expect(screen.getByRole("button", { name: "Review and send" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
     fireEvent.focus(field("To"));
     type("To", '"Doe, Jane" <jane@example.test>; ma');
     expect(screen.queryByRole("button", { name: /MayaWork|MayaOther/ })).toBeNull();
@@ -1544,22 +1553,46 @@ it("completes a known recipient in the iPhone composer and reviews the saved mes
     expect(field("To").value).toBe(
       '"Doe, Jane" <jane@example.test>; Maya Chen <maya@example.test>, ',
     );
-    expect(screen.getByRole("button", { name: "Review and send" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
     press("Add Cc");
     expect(field("Cc")).toBeTruthy();
     type("Subject", "Thursday");
-    expect(screen.getByRole("button", { name: "Review and send" })).toBeEnabled();
-    press("Review and send");
-    await screen.findByRole("button", { name: "Send message" });
+    expect(screen.getByRole("button", { name: "Send" })).toBeEnabled();
+    press("Send");
+    await waitFor(() => expect(close).toHaveBeenCalledTimes(1));
     expect(h.create.mock.calls[0]?.[0].to).toEqual([
       { name: "Doe, Jane", address: "jane@example.test" },
       to,
     ]);
     expect(h.send).not.toHaveBeenCalled();
-    expect(screen.getByText("See you at ten.")).toBeTruthy();
+    expect(h.toast).toHaveBeenCalledWith(
+      "Sending to Doe, Jane and 1 more",
+      expect.objectContaining({ action: expect.objectContaining({ label: "Undo" }) }),
+    );
+    // Undo keeps it as a draft, and nothing goes out later.
+    act(() => h.toast.mock.calls[0]?.[1].action.onClick());
+    expect(h.toast.success).toHaveBeenLastCalledWith(
+      "Not sent",
+      expect.objectContaining({ description: "Your message is in Drafts." }),
+    );
+    expect(h.send).not.toHaveBeenCalled();
   } finally {
     Platform.OS = platform;
   }
+});
+
+it("offers the draft waiting under a conversation, and opens it on its review", async () => {
+  h.drafts.mockResolvedValue([
+    draft({ id: "other", threadId: "elsewhere", body: "Not this one." }),
+    draft({ threadId: thread.id, body: "Yes to Thursday." }),
+  ]);
+  render(wrap(<MailReader thread={thread} compose inline onViewed={vi.fn()} close={vi.fn()} />));
+  expect(await screen.findByText("Yes to Thursday.")).toBeTruthy();
+  expect(screen.getByText("Draft reply, not sent")).toBeTruthy();
+  expect(screen.queryByText("Not this one.")).toBeNull();
+  press("Review and send");
+  expect(await screen.findByRole("button", { name: "Send message" })).toBeEnabled();
+  expect(h.send).not.toHaveBeenCalled();
 });
 
 it("suggests distinct recipients from the current account's cached conversations and drafts", async () => {
@@ -1617,8 +1650,8 @@ it("reopens in the browser the revision saved on the iPhone, and saves against i
     type("To", "maya@example.test");
     type("Subject", "Offsite");
     type("Message", "Written on the iPhone.");
-    // A new message's only draft option is to save it.
-    press("Save draft");
+    // Closing keeps what was typed.
+    press("Close");
     await waitFor(() => expect(h.toast.success).toHaveBeenCalledTimes(1));
     expect(h.create.mock.calls[0]?.[0]).toMatchObject({
       subject: "Offsite",

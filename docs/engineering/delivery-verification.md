@@ -128,7 +128,7 @@ Compare the workflow against the candidate's verifier inputs; check names alone 
 | `pnpm check:repo` | Repository contracts |
 | `pnpm lint` | Lint and format |
 | `pnpm check:node` (types, coverage, builds) | Node quality, which cannot succeed unless all eight Node tests shards, Node types and Node build did |
-| `pnpm test:e2e` | All six Browser acceptance shards for **each** of desktop-chromium and mobile-chromium |
+| `pnpm test:e2e` | Both Browser acceptance shards for **each** of desktop-chromium and mobile-chromium |
 
 Every row must name distinct stage jobs, include every matrix member, and be successful for hosted full equivalence, even if scoped CI omitted
 an unaffected stage. Omission is not evidence: if any core hosted stage is missing, use the
@@ -161,13 +161,8 @@ A full-scope configuration is not successful execution. Collect every distinct s
 matrix member and exact candidate identity required above, then check the normal metadata gate.
 Browser jobs allow 50 minutes including dependency downloads and artifact retention, with browser execution separately
 bounded to 30 minutes. Metadata uses [one bounded source observation](#ci-metadata-isolation)
-and releases its runner while source jobs are pending. Individual test timeouts and
-assertions remain unchanged. Synthetic duplicate-confirmation review retains its two explicitly
-named dialog PNGs and a numeric layout/scroll/viewport receipt as attempt/project/shard-bound
-artifacts for seven days, including on successful runs, so acceptance can inspect counts,
-consequence text and fixed heading/footer geometry. These use the
-existing artifact authority and add a separately bounded two-minute upload; no inbox or live
-provider content is captured.
+and releases its runner while source jobs are pending. These budgets do not change
+individual test timeouts.
 
 Hosted capacity, permissions, provider outages and native dependencies can still block delivery.
 Existing failure diagnosis and bounded retry rules continue to apply; a failed metadata gate after
@@ -175,7 +170,7 @@ source recovery needs the documented metadata rerun, not a PR-body edit.
 
 ## Bounded browser failure diagnostics
 
-The browser matrix preserves the original test command, both projects and six shards, one worker,
+The browser matrix preserves the original test command, both projects and two shards, one worker,
 configured single retry, 45-second case deadline and 30-minute test-step deadline. Existing Playwright
 `retain-on-failure` traces and `only-on-failure` screenshots can remain after a retry succeeds.
 Collection and upload therefore run independently of the terminal test-step result. No extra test,

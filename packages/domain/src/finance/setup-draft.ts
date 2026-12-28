@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { idSchema } from "../common.js";
+import { dateFromDayNumber, dayNumber } from "../time.js";
 import { type FinanceAccountRole, financeAccountRoleKind } from "./account-role.js";
 import { classifyFinanceSpendingAccounts, financeSpendingAccount } from "./spending-accounts.js";
 
@@ -66,6 +67,15 @@ export const financeSetupPaySchema = z.object({
 });
 export type FinanceSetupPay = z.infer<typeof financeSetupPaySchema>;
 
+/** How many days after its date a paycheck is still expected instead of missing. */
+const payArrivalDays = 3;
+
+/** A confirmed paycheck whose day has come but whose deposit nohmi has not matched yet. */
+export function isAwaitedPay(row: Pick<FinanceSetupPay, "nextDate">, asOf: string) {
+  if (!row.nextDate || row.nextDate > asOf) return false;
+  return dayNumber(asOf) - dayNumber(row.nextDate) <= payArrivalDays;
+}
+
 /** Only an unresolved current payroll candidate can supersede the old payday.
  * A paused payer, an expired schedule or an uncertain one-off deposit cannot. */
 export function needsCurrentPayReview(row: FinanceSetupPay, asOf: string) {
@@ -82,6 +92,11 @@ export function needsCurrentPayReview(row: FinanceSetupPay, asOf: string) {
 const interestDeposit =
   /\binterest\s+(?:earned|paid|payment|credit|deposit|posted)\b|^(?:(?:monthly|savings|bank|credit|accrued|deposit)\s+)*interest$/i;
 
+/** Interest the bank paid. It is money in, but never a paycheck, and never sets a payday. */
+export function isBankInterestDeposit(name: string) {
+  return interestDeposit.test(name.trim());
+}
+
 /**
  * The deposits that still have to be reviewed before a payday can be trusted. Bank interest is
  * never a paycheck, and a deposit worth less than a tenth of confirmed pay cannot be the job that
@@ -96,7 +111,7 @@ export function unresolvedCurrentPay(pay: readonly FinanceSetupPay[], asOf: stri
   return pay.filter(
     (row) =>
       needsCurrentPayReview(row, asOf) &&
-      !interestDeposit.test(row.name.trim()) &&
+      !isBankInterestDeposit(row.name) &&
       (row.reviewed || (monthly(row) ?? confirmed) * 10 >= confirmed),
   );
 }
@@ -108,7 +123,11 @@ export function unresolvedCurrentPay(pay: readonly FinanceSetupPay[], asOf: stri
 export function suggestedPaycheck(pay: readonly FinanceSetupPay[], asOf: string) {
   if (
     pay.some(
-      (row) => row.reviewed && row.status === "active" && row.nextDate && row.nextDate > asOf,
+      (row) =>
+        row.reviewed &&
+        row.status === "active" &&
+        row.nextDate &&
+        (row.nextDate > asOf || isAwaitedPay(row, asOf)),
     )
   )
     return null;
@@ -190,6 +209,12 @@ export const financeSetupBillSchema = z.object({
   cadence: financeSetupBillCadenceSchema,
   nextDate: isoDateSchema.nullable(),
   status: z.enum(["active", "needs_review"]),
+  accountLabel: z.string().nullable().optional(),
+  /** The newest charges behind this bill, latest first, so the person can see why it is here. */
+  recentCharges: z
+    .array(z.object({ date: isoDateSchema, amountCents: centsSchema }))
+    .max(3)
+    .optional(),
 });
 export type FinanceSetupBill = z.infer<typeof financeSetupBillSchema>;
 
@@ -222,6 +247,8 @@ export const financeSetupVerdictSchema = z.discriminatedUnion("state", [
     untilDate: isoDateSchema,
     /** Every confirmed paycheck lands in savings, so none of it is counted as money to spend. */
     payLandsInSavings: z.literal(true).optional(),
+    /** Payday has come and the deposit has not. The amount leaves the paycheck out. */
+    waitingForPay: z.literal(true).optional(),
     balanceCents: centsSchema,
     billsBeforePaydayCents: centsSchema,
     billsBeforePaydayCount: z.number().int().nonnegative(),
@@ -397,7 +424,7 @@ export function nextPayCalendarDate(
   if (anchors.length !== (cadence === "monthly" ? 1 : 2)) return null;
   for (const offset of [0, 1]) {
     const start = addMonths(`${date.slice(0, 8)}01`, offset);
-    const last = Number(fromDay(toDay(addMonths(start, 1)) - 1).slice(8));
+    const last = Number(dateFromDayNumber(dayNumber(addMonths(start, 1)) - 1).slice(8));
     const dates = anchors.map(
       (day) => start.slice(0, 8) + String(Math.min(day, last)).padStart(2, "0"),
     );
@@ -411,6 +438,25 @@ export function nextPayCalendarDate(
 const semimonthlyDaysSchema = z
   .tuple([z.number().int().min(1).max(27), z.number().int().min(2).max(31)])
   .refine(([first, second]) => first < second, "Enter two different days in order.");
+/** A corrected pay schedule: how often it arrives, both paydays when twice a month, the next one. */
+export const financePayScheduleSchema = z
+  .object({
+    cadence: financeSetupPayCadenceSchema.exclude(["irregular"]),
+    nextDate: isoDateSchema.describe("The next payday, after today."),
+    semimonthlyDays: semimonthlyDaysSchema
+      .optional()
+      .describe(
+        "Only for semimonthly pay: both days of the month in order, such as [15, 31]. A day past a month's end means its last day.",
+      ),
+  })
+  .strict()
+  .refine(
+    ({ cadence, nextDate, semimonthlyDays }) =>
+      cadence === "semimonthly"
+        ? !!semimonthlyDays && !!nextPayCalendarDate(nextDate, cadence, semimonthlyDays)
+        : semimonthlyDays === undefined,
+    { message: "Enter two payday numbers including the upcoming date.", path: ["semimonthlyDays"] },
+  );
 const manualSetupPaySchema = z
   .object({
     accountId: idSchema.optional(),
@@ -581,6 +627,8 @@ export interface FinanceSetupDraftInput {
     accountId?: string | null;
     currencyCode?: string | null;
     anchorDate?: string | null;
+    /** An earlier due date on the bill's own day of the month, when one is known. */
+    dueAnchorDate?: string | null;
     id: string;
     revision: number;
     displayName: string;
@@ -596,6 +644,8 @@ export interface FinanceSetupDraftInput {
      * `expenses`, for a quarterly or yearly bill that may not have been charged in that window.
      */
     historyCategoryId?: string | null;
+    /** The charges this bill was found from, newest first, over that longer history. */
+    recentCharges?: readonly { date: string; amountCents: number }[];
     nextExpectedDate: string | null;
     status: "active" | "cancelled" | "needs_review" | "paused";
   }[];
@@ -781,7 +831,7 @@ const cadenceMonths = (cadence: string) =>
  * charge within the same slot needs a separate decision. */
 export function matchesFinanceBillDate(anchor: string, cadence: string, date: string) {
   if (date === anchor) return true;
-  const diff = toDay(date) - toDay(anchor);
+  const diff = dayNumber(date) - dayNumber(anchor);
   const days = stepDays[cadence];
   const months = monthsBetween(anchor, date);
   const interval = cadenceMonths(cadence);
@@ -790,11 +840,11 @@ export function matchesFinanceBillDate(anchor: string, cadence: string, date: st
   return [index - 1, index, index + 1].some((i) => {
     if (!i) return false;
     const expected = nextOccurrence(anchor, cadence, i);
-    return expected !== null && Math.abs(toDay(expected) - toDay(date)) <= (days === 7 ? 2 : 3);
+    return (
+      expected !== null && Math.abs(dayNumber(expected) - dayNumber(date)) <= (days === 7 ? 2 : 3)
+    );
   });
 }
-const toDay = (value: string) => Date.parse(`${value}T00:00:00Z`) / 86_400_000;
-const fromDay = (value: number) => new Date(value * 86_400_000).toISOString().slice(0, 10);
 function addMonths(value: string, months: number) {
   const [year, month, day] = value.split("-").map(Number) as [number, number, number];
   const target = new Date(Date.UTC(year, month - 1 + months, 1));
@@ -806,7 +856,7 @@ function addMonths(value: string, months: number) {
 }
 function nextOccurrence(date: string, cadence: string, index: number): string | null {
   const step = stepDays[cadence];
-  if (step) return fromDay(toDay(date) + step * index);
+  if (step) return dateFromDayNumber(dayNumber(date) + step * index);
   // A single date cannot tell us the second day of a twice-monthly schedule.
   if (cadence === "semimonthly") return index === 0 ? date : null;
   const months = cadenceMonths(cadence);
@@ -823,6 +873,18 @@ function billCalendar(date: string, cadence: string, anchor?: string | null) {
       return { start: anchor, offset: months / step };
   }
   return { start: date, offset: 0 };
+}
+
+/** The first of `anchors` whose day of the month a bill due on `date` still keeps, if any does. */
+export function financeSetupBillAnchor(
+  date: string | null,
+  cadence: string,
+  ...anchors: readonly (string | null | undefined)[]
+): string | null {
+  if (!date) return null;
+  return (
+    anchors.find((anchor) => anchor && billCalendar(date, cadence, anchor).start === anchor) ?? null
+  );
 }
 
 /**
@@ -897,7 +959,16 @@ export function projectFinanceLeftToSpend(input: FinanceLeftToSpendInput): Finan
     : synced.every((account) => account.syncCurrent)
       ? "ready"
       : "syncing";
+  const debtIds = new Set(
+    input.accounts.filter((row) => row.kind === "debt").map((account) => account.id),
+  );
   const payRows: FinanceSetupPay[] = input.incomeStreams
+    // Asking whether bank interest, or a refund or payment on a card, is pay only wastes a tap.
+    .filter(
+      (row) =>
+        row.reviewed ||
+        !(isBankInterestDeposit(row.displayName) || (row.accountId && debtIds.has(row.accountId))),
+    )
     .map((row) => ({
       id: row.id,
       revision: row.revision,
@@ -952,10 +1023,13 @@ export function projectFinanceLeftToSpend(input: FinanceLeftToSpendInput): Finan
   const currencyCode = currencies.size === 1 ? ([...currencies][0] ?? null) : null;
   const unavailableReason = financeSetupBlocker(input);
   const paydays = financePaydaySources(pay, split);
-  const payday = paydays.pay
+  // On payday, and for a few days after, the estimate runs to today and leaves the paycheck out.
+  const waitingForPay = paydays.pay.some((row) => isAwaitedPay(row, input.asOf));
+  const upcoming = paydays.pay
     .filter((row) => row.nextDate && row.nextDate > input.asOf)
     .map((row) => row.nextDate as string)
     .sort()[0];
+  const payday = waitingForPay ? input.asOf : upcoming;
   let verdict: FinanceSetupVerdict;
   if (unavailableReason) verdict = { state: "unknown", reason: unavailableReason };
   else if (!payday) verdict = { state: "unknown", reason: "no_payday" };
@@ -972,13 +1046,25 @@ export function projectFinanceLeftToSpend(input: FinanceLeftToSpendInput): Finan
     const balanceCents = cash.reduce((sum, account) => sum + (account.balanceCents ?? 0), 0);
     let billsBeforePaydayCents = 0;
     let billsBeforePaydayCount = 0;
-    const anchors = new Map(input.obligations.map((row) => [row.id, row.anchorDate]));
+    const anchors = new Map(
+      input.obligations.map((row) => [row.id, row.dueAnchorDate ?? row.anchorDate]),
+    );
+    let chargedToCard = false;
+    const cardIds = new Set(
+      input.accounts.filter((account) => account.kind === "debt").map((account) => account.id),
+    );
     for (const bill of bills) {
+      // A bill charged to a card never leaves checking on its date. The card's balance is named
+      // as left out, so reserving the charge as well would count it twice once the card is paid.
+      if (bill.accountId && cardIds.has(bill.accountId)) {
+        chargedToCard = true;
+        continue;
+      }
       const dates = financeSetupOccurrencesBetween(
         bill.nextDate,
         bill.cadence,
         input.asOf,
-        fromDay(toDay(payday) + 1),
+        dateFromDayNumber(dayNumber(payday) + 1),
         anchors.get(bill.id),
       );
       billsBeforePaydayCents += dates.length * bill.amountCents;
@@ -989,12 +1075,13 @@ export function projectFinanceLeftToSpend(input: FinanceLeftToSpendInput): Finan
       amountCents: balanceCents - billsBeforePaydayCents,
       untilDate: payday,
       ...(paydays.landsInSavings ? { payLandsInSavings: true } : {}),
+      ...(waitingForPay ? { waitingForPay: true } : {}),
       balanceCents,
       billsBeforePaydayCents,
       billsBeforePaydayCount,
-      cardBalancesExcluded: synced.some(
-        (account) => account.kind === "debt" && account.providerType === "credit",
-      ),
+      cardBalancesExcluded:
+        chargedToCard ||
+        synced.some((account) => account.kind === "debt" && account.providerType === "credit"),
       assumptions,
     };
   }
@@ -1037,7 +1124,7 @@ export function financeSetupBlocker(
 
 /** Projects the setup draft from synced facts. Pure; the caller supplies every row. */
 export function projectFinanceSetupDraft(input: FinanceSetupDraftInput): FinanceSetupDraft {
-  const { source, currencyCode, pay, pastPay, bills, verdict } = projectFinanceLeftToSpend(input);
+  const { source, currencyCode, pay, pastPay, verdict, ...left } = projectFinanceLeftToSpend(input);
   const unavailableReason = financeSetupBlocker(input) ?? input.spendingBlocker;
   const { split } = classifySetupDeposits(input.accounts);
   const fundingAccounts = input.accounts
@@ -1055,6 +1142,24 @@ export function projectFinanceSetupDraft(input: FinanceSetupDraftInput): Finance
     (row) => row.status === "active" || row.status === "needs_review",
   );
 
+  const accountNames = new Map(input.accounts.map((row) => [row.id, row.name ?? null]));
+  const obligationsById = new Map(keptObligations.map((row) => [row.id, row]));
+  const bills = left.bills.map((bill) => {
+    const row = obligationsById.get(bill.id);
+    return {
+      ...bill,
+      accountLabel: bill.accountId ? (accountNames.get(bill.accountId) ?? null) : null,
+      recentCharges: (
+        row?.recentCharges ??
+        input.expenses.filter(
+          (expense) => expense.amountCents > 0 && row && financeSetupChargeIsBill(row, expense),
+        )
+      )
+        .toSorted((a, b) => b.date.localeCompare(a.date))
+        .slice(0, 3)
+        .map(({ date, amountCents }) => ({ date, amountCents })),
+    };
+  });
   const billsMonthlyCents = bills.reduce(
     (sum, row) => sum + (financeSetupMonthlyCents(row.amountCents, row.cadence) ?? 0),
     0,

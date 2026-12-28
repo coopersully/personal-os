@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>me.coopersully.nohmi.app-ship</string>
+  <key>ProgramArguments</key>
+  <array>
+    <!-- A login shell supplies the owner's node, corepack, cargo and CocoaPods paths. -->
+    <string>/bin/zsh</string>
+    <string>-lic</string>
+    <string>exec node "$HOME/Library/Application Support/nohmi-app-ship/bin/ship.mjs" pass >> "$HOME/Library/Application Support/nohmi-app-ship/ship.log" 2>&amp;1</string>
+  </array>
+  <key>RunAtLoad</key><true/>
+  <key>StartInterval</key><integer>180</integer>
+  <key>LimitLoadToSessionType</key><string>Aqua</string>
+</dict>
+</plist>

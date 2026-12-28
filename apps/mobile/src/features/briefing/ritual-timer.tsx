@@ -1,11 +1,11 @@
 import * as Haptics from "expo-haptics";
 import { useEffect, useState } from "react";
-import { Text, View } from "react-native";
+import { Pressable, Text } from "react-native";
 import Svg, { Circle } from "react-native-svg";
 import { tabular } from "../../theme";
-import type { RitualPalette } from "./ritual-palette";
+import { ritualSheet } from "./ritual-palette";
 
-const RADIUS = 116;
+const RADIUS = 98;
 const LENGTH = 2 * Math.PI * RADIUS;
 
 export type RitualTimerState = {
@@ -55,36 +55,51 @@ export function useRitualTimer(minutes: number) {
   return { left, total, label, toggle };
 }
 
+/** The whole ring starts and pauses it, so the thumb never has to aim. */
 export function RitualTimerRing({
   left,
   total,
-  palette,
+  label,
+  onPress,
 }: {
   left: number;
   total: number;
-  palette: RitualPalette;
+  label: string;
+  onPress: () => void;
 }) {
   return (
-    <View
-      accessible
-      accessibilityRole="timer"
-      accessibilityLabel={`${timerClock(left)} left`}
-      style={{ width: 250, height: 250, alignItems: "center", justifyContent: "center" }}
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`${timerClock(left)} left. ${label}`}
+      onPress={onPress}
+      style={{
+        width: 220,
+        height: 220,
+        alignSelf: "center",
+        alignItems: "center",
+        justifyContent: "center",
+      }}
     >
       <Svg
-        width={250}
-        height={250}
-        viewBox="0 0 250 250"
+        width={220}
+        height={220}
         style={{ position: "absolute", transform: [{ rotate: "-90deg" }] }}
       >
-        <Circle cx={125} cy={125} r={RADIUS} fill="none" stroke={palette.track} strokeWidth={10} />
         <Circle
-          cx={125}
-          cy={125}
+          cx={110}
+          cy={110}
           r={RADIUS}
           fill="none"
-          stroke={palette.orb}
-          strokeWidth={10}
+          stroke={ritualSheet.back}
+          strokeWidth={16}
+        />
+        <Circle
+          cx={110}
+          cy={110}
+          r={RADIUS}
+          fill="none"
+          stroke={ritualSheet.accent}
+          strokeWidth={16}
           strokeLinecap="round"
           strokeDasharray={`${LENGTH}`}
           strokeDashoffset={LENGTH * (1 - left / total)}
@@ -94,11 +109,14 @@ export function RitualTimerRing({
         maxFontSizeMultiplier={1.2}
         style={[
           tabular,
-          { color: palette.ink, fontSize: 64, fontWeight: "700", letterSpacing: -2 },
+          { color: ritualSheet.ink, fontSize: 50, fontWeight: "700", letterSpacing: -2 },
         ]}
       >
         {timerClock(left)}
       </Text>
-    </View>
+      <Text maxFontSizeMultiplier={1.2} style={{ color: ritualSheet.secondary, fontSize: 15 }}>
+        {label === "Pause" ? "Tap to pause" : "Tap to start"}
+      </Text>
+    </Pressable>
   );
 }

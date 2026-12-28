@@ -2,12 +2,15 @@ import {
   applyReviewedFinanceBatch,
   financeReviewBatchApprovalBlocker,
 } from "@personal-os/api-client";
-import { randomUUID } from "expo-crypto";
 import { router, useLocalSearchParams } from "expo-router";
 import { Fragment, useEffect, useRef, useState } from "react";
 import { actionToast, dismissToast } from "../../components/action-toast";
 import { Button } from "../../components/detail-content";
-import { categoryIcon } from "./category-presentation";
+import { hasPictures } from "../../components/picture-screen";
+import { useMounted } from "../../lib/use-mounted";
+import { BudgetReviewPhone, refreshReferenceData, useBudgetReview } from "./budget-review";
+
+import { useCategoryIcon } from "./category-look";
 import { ContextualQuestionReference } from "./contextual-answer";
 import { useFinance, useFinanceRead } from "./data";
 import { financeLabel, formatMoney } from "./presentation";
@@ -27,7 +30,11 @@ export function FinanceConversationReference() {
       </FinanceScreen>
     );
   if (kind === "budget_plan" && versionId)
-    return <BudgetReference key={`${owner}:${id}:${versionId}`} id={id} versionId={versionId} />;
+    return hasPictures ? (
+      <BudgetReviewPhone key={`${owner}:${id}:${versionId}`} id={id} versionId={versionId} />
+    ) : (
+      <BudgetReference key={`${owner}:${id}:${versionId}`} id={id} versionId={versionId} />
+    );
   if (kind === "review_batch") return <BatchReference key={`${owner}:${id}`} id={id} />;
   if (kind === "contextual_question")
     return <ContextualQuestionReference key={`${owner}:${id}`} id={id} />;
@@ -39,39 +46,10 @@ export function FinanceConversationReference() {
   );
 }
 
-function useMountedReference() {
-  const active = useRef(false);
-  useEffect(() => {
-    active.current = true;
-    return () => {
-      active.current = false;
-    };
-  }, []);
-  return active;
-}
-
-async function refreshReferenceData(
-  active: { current: boolean },
-  reads: Array<() => Promise<{ isError: boolean }>>,
-) {
-  const feedback = actionToast("Refreshing Finance details…").loading();
-  try {
-    const results = await Promise.all(reads.map((read) => read()));
-    if (results.some((result) => result.isError)) throw new Error("Refresh failed");
-    if (active.current) actionToast("Finance details refreshed").success({ id: feedback });
-    else dismissToast(feedback);
-  } catch {
-    if (active.current) actionToast("Could not refresh Finance details.").error({ id: feedback });
-    else dismissToast(feedback);
-  }
-}
-
 function BudgetReference({ id, versionId }: { id: string; versionId: string }) {
-  const { api } = useFinance();
-  const query = useFinanceRead(["chat-budget-plan", id], (api) => api.getFinanceBudget(id));
-  const currentPlan = query.data?.data;
-  const plan = currentPlan?.id === versionId ? currentPlan : null;
-  const readiness = query.data?.approvalReadiness;
+  const categoryIcon = useCategoryIcon();
+  const review = useBudgetReview(id, versionId);
+  const { query, currentPlan, plan, readiness, identitiesReady } = review;
   const month = plan
     ? new Date(`${plan.effectiveFrom}-01T12:00:00Z`).toLocaleDateString(undefined, {
         month: "long",
@@ -79,72 +57,7 @@ function BudgetReference({ id, versionId }: { id: string; versionId: string }) {
         timeZone: "UTC",
       })
     : "";
-  const categories = useFinanceRead(
-    ["categories"],
-    (api) => api.getFinanceCategories(),
-    !!plan?.allocations.some((item) => item.kind === "spending" && !!item.categoryId),
-  );
-  const needsAccounts = !!plan?.allocations.some((item) => item.kind === "debt");
-  const needsGoals = !!plan?.allocations.some((item) => "goalId" in item && !!item.goalId);
-  const accounts = useFinanceRead(["accounts"], (api) => api.listFinanceAccounts(), needsAccounts);
-  const goals = useFinanceRead(["goals"], (api) => api.listFinanceGoals(), needsGoals);
-  const identitiesReady = plan?.allocations.every((item) => {
-    if (item.kind === "debt")
-      return (
-        !accounts.isError &&
-        !accounts.isFetching &&
-        accounts.data?.accounts.some((account) => account.id === item.accountId)
-      );
-    if ("goalId" in item && item.goalId)
-      return (
-        !goals.isError &&
-        !goals.isFetching &&
-        goals.data?.data.some((goal) => goal.id === item.goalId)
-      );
-    return true;
-  });
   const [showAssumptions, setShowAssumptions] = useState(false);
-  const active = useMountedReference();
-  const approval = useRef<{ version: string; key: string } | null>(null);
-  const busy = useRef(false);
-  const [pending, setPending] = useState(false);
-  async function approve() {
-    if (!plan || busy.current || query.isError || !readiness?.ready || !identitiesReady) return;
-    if (approval.current?.version !== plan.id)
-      approval.current = { version: plan.id, key: randomUUID() };
-    busy.current = true;
-    setPending(true);
-    const feedback = actionToast("Approving budget…").loading();
-    try {
-      const result = await api.approveFinanceBudget({
-        budgetVersionId: plan.id,
-        expectedVersion: plan.version,
-        expectedProfileVersionId: plan.profileVersionId ?? null,
-        approvalSource: "user_instruction",
-        idempotencyKey: approval.current.key,
-      });
-      if (
-        result.data?.status !== "active" ||
-        result.data.id !== plan.id ||
-        result.data.version !== plan.version
-      )
-        throw new Error("Approval was not confirmed.");
-      if (active.current) actionToast("Budget approved").success({ id: feedback });
-      else dismissToast(feedback);
-    } catch {
-      if (active.current)
-        actionToast(
-          "Could not confirm approval. Review the current proposal before retrying.",
-        ).error({
-          id: feedback,
-        });
-      else dismissToast(feedback);
-    } finally {
-      if (active.current) await query.refetch();
-      busy.current = false;
-      if (active.current) setPending(false);
-    }
-  }
   return (
     <FinanceScreen title="Budget proposal">
       <ReadState query={query}>
@@ -168,14 +81,8 @@ function BudgetReference({ id, versionId }: { id: string; versionId: string }) {
             <Section title="Allocations">
               <Card rows>
                 {plan.allocations.map((allocation) => {
-                  const account =
-                    allocation.kind === "debt"
-                      ? accounts.data?.accounts.find((item) => item.id === allocation.accountId)
-                      : undefined;
-                  const goal =
-                    "goalId" in allocation && allocation.goalId
-                      ? goals.data?.data.find((item) => item.id === allocation.goalId)
-                      : undefined;
+                  const account = review.accountOf(allocation);
+                  const goal = review.goalOf(allocation);
                   return (
                     <FinanceRow
                       key={allocation.key}
@@ -200,19 +107,7 @@ function BudgetReference({ id, versionId }: { id: string; versionId: string }) {
                             ? `Goal target: ${formatMoney(goal.targetAmount, null)}`
                             : undefined
                       }
-                      title={
-                        (allocation.kind === "debt"
-                          ? (account?.name ?? "Debt account unavailable")
-                          : "goalId" in allocation && allocation.goalId
-                            ? (goal?.name ?? "Goal unavailable")
-                            : undefined) ??
-                        allocation.description ??
-                        (allocation.kind === "spending"
-                          ? (categories.data?.find((item) => item.id === allocation.categoryId)
-                              ?.name ?? allocation.legacyCategory)
-                          : undefined) ??
-                        financeLabel(allocation.key.replaceAll("-", " "))
-                      }
+                      title={review.nameOf(allocation)}
                       icon={
                         allocation.kind === "spending"
                           ? categoryIcon(allocation.legacyCategory ?? allocation.key)
@@ -245,28 +140,28 @@ function BudgetReference({ id, versionId }: { id: string; versionId: string }) {
               <FinanceRow
                 title="Refresh linked accounts and goals"
                 subtitle="Confirm the allocation recipients before approving."
-                onPress={
-                  accounts.isFetching || goals.isFetching
-                    ? undefined
-                    : () => {
-                        void refreshReferenceData(active, [
-                          ...(needsAccounts ? [accounts.refetch] : []),
-                          ...(needsGoals ? [goals.refetch] : []),
-                        ]);
-                      }
-                }
+                onPress={review.checking ? undefined : review.refreshLinked}
               />
             ) : null}
-            {readiness?.ready &&
-            identitiesReady &&
-            !query.isError &&
-            !query.isFetching &&
-            !pending ? (
-              <Button onPress={() => void approve()}>
+            {review.canApprove ? (
+              <Button onPress={() => void review.approve()}>
                 Approve {month} v{plan.version} · {formatMoney(plan.allocatedTotal, null)}
               </Button>
             ) : plan.status === "proposed" && readiness && !readiness.ready ? (
-              <Copy>{readiness.message}</Copy>
+              <>
+                <Copy>{readiness.message}</Copy>
+                {/* In place of this page, which is about a version that the change replaces. */}
+                <Button
+                  onPress={() =>
+                    router.replace({
+                      pathname: "/finance-budget-plan",
+                      params: { view: "edit", planId: id, versionId },
+                    })
+                  }
+                >
+                  Change this budget
+                </Button>
+              </>
             ) : null}
             {plan.status === "proposed" ? (
               <FinanceRow title="Ask for changes in Chat" onPress={() => router.back()} />
@@ -285,6 +180,7 @@ function BudgetReference({ id, versionId }: { id: string; versionId: string }) {
 }
 
 function BatchReference({ id }: { id: string }) {
+  const categoryIcon = useCategoryIcon();
   const { api } = useFinance();
   const query = useFinanceRead(["chat-review-batch", id], (api) => api.getFinanceReviewBatch(id));
   const [confirmed, setConfirmed] = useState<typeof query.data>();
@@ -311,7 +207,7 @@ function BatchReference({ id }: { id: string }) {
             (item.kind === "review" && item.action === "recategorize")) &&
           !categories.data?.some((category) => category.id === item.categoryId),
       ));
-  const active = useMountedReference();
+  const active = useMounted();
   const blocker = batch ? financeReviewBatchApprovalBlocker(batch) : null;
   const cancellation = useRef<AbortController | null>(null);
   const busy = useRef(false);

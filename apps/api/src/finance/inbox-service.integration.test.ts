@@ -22,11 +22,11 @@ import {
 import { financeProvenanceSchema } from "@personal-os/domain";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { eq } from "drizzle-orm";
-import { createFinanceService } from "../finance-service.js";
 import type { Principal } from "../types.js";
 import { loadFinanceAuthorization } from "./context.js";
 import { createInboxService } from "./inbox-service.js";
 import { reviewedLegs } from "./link-evidence.test-support.js";
+import { createFinanceService } from "./service.js";
 
 describe.sequential("transaction-backed Finance Inbox", () => {
   let container: StartedPostgreSqlContainer;

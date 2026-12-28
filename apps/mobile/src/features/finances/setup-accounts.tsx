@@ -14,11 +14,12 @@ import { useRef, useState } from "react";
 import { Linking, Pressable, Switch, Text, TextInput, View } from "react-native";
 import { actionToast, dismissToast } from "../../components/action-toast";
 import { Icon } from "../../components/icons";
+import { useSwitchColors } from "../../components/switch-colors";
 import { byDisplayName } from "../../lib/display-order";
 import { spacing, useTheme } from "../../theme";
 import { accountKindLabel, accountStructure, accountsInOrder } from "./account-kind";
 import { useBankLink } from "./bank-link";
-import { useCurrentSession } from "./budget-write";
+import { useCurrentSession } from "./current-session";
 import { useFinance } from "./data";
 import { InstitutionLogo } from "./institution-logo";
 import { confirmedRejection, rejectionReason } from "./mutations";
@@ -40,7 +41,7 @@ import {
 } from "./setup-pieces";
 
 /** The Finances chapter of the nohmi guide on the web. */
-export const financeGuideUrl = "https://nohmi.coopersully.me/docs/guide/#finances";
+export const financeGuideUrl = "https://nohmi.xyz/docs/guide/#finances";
 
 type Common = Omit<PageProps, "title" | "next" | "nextLabel" | "children">;
 
@@ -63,7 +64,10 @@ export function ConnectAccountsStep({ common }: { common: Common }) {
       disabled={common.disabled || link.pending}
     >
       <Lead>Connect your accounts</Lead>
-      <Hint>nohmi works from your real accounts, so it never has to guess.</Hint>
+      <Hint>
+        nohmi needs to read your balances and charges to work out your pay, your bills and what’s
+        left to spend. You connect each bank through a service called Plaid.
+      </Hint>
       <TrustLine
         icon="check"
         title="nohmi never sees your bank login."
@@ -143,7 +147,10 @@ export function AccountsFoundStep({
   return (
     <Page {...common} title="Your accounts" next={next} nextLabel="Check each one">
       <Lead>{count === 1 ? "1 account found. Right?" : `${count} accounts found. All right?`}</Lead>
-      <Hint>Next, nohmi asks about each one. You can add notes there.</Hint>
+      <Hint>
+        Check that every account you use is here: checking, savings, cards and loans. If one is
+        missing, nohmi can’t count its money or charges. Next, you tell nohmi what each one is for.
+      </Hint>
       <View style={[card(t), { gap: spacing.md }]}>
         {accountsInOrder(accounts, structure).map(({ account, parent }) => (
           <View
@@ -298,6 +305,7 @@ export function AccountStep({
   const client = useQueryClient();
   const current = useCurrentSession();
   const t = useTheme();
+  const switchColors = useSwitchColors(financeSetupPrimary);
   const structures = accountStructure(accounts);
   const structure = structures.get(account.id);
   // Details can change planning and ownership while this step stays mounted.
@@ -361,7 +369,6 @@ export function AccountStep({
       let used = false;
       actionToast(`Saved ${account.name}`).success({
         id,
-        duration: 10_000,
         action: {
           label: "Undo",
           onClick: () => {
@@ -447,7 +454,10 @@ export function AccountStep({
           <TextButton label="Use latest details" onPress={() => setEdit(null)} />
         </Question>
       )}
-      <Question title="What is it?">
+      <Question
+        title="What kind of account is it?"
+        detail="This decides how nohmi counts it. Checking is money you spend. Savings and vaults are money you’re keeping. Cards and loans are money you owe."
+      >
         <Chips
           options={financeAccountRoleChoices.map((role) => ({
             key: role,
@@ -463,7 +473,10 @@ export function AccountStep({
 
       {rules.problem && <Hint>{rules.problem}</Hint>}
       {answer.role === "vault" && (
-        <Question title="Inside which account?" detail="Counted once, as part of it.">
+        <Question
+          title="Inside which account?"
+          detail="A vault is a labeled pot of money inside a bank account. nohmi counts it once, as part of the account you pick."
+        >
           {parents.length ? (
             <Chips
               options={byDisplayName(parents, (parent) => parent.name).map((other) => ({
@@ -482,7 +495,7 @@ export function AccountStep({
       {answer.role === "credit_card" && (
         <Question
           title="What’s this card for?"
-          detail="Charges are still sorted by what they are. nohmi asks when one doesn’t fit."
+          detail="Pick what you mostly buy with it, or skip this. Each charge is still sorted by what it is; nohmi asks when one doesn’t fit."
         >
           {categories.length > 8 && (
             <TextInput
@@ -520,8 +533,8 @@ export function AccountStep({
           </Text>
           <Text style={{ color: t.secondary, fontSize: 14, lineHeight: 19 }}>
             {answer.role === "credit_card"
-              ? "Off for a work card your employer pays."
-              : "Counts in your net worth. Off for money you only manage."}
+              ? "Turn this off for a work card your employer pays."
+              : "It counts in your net worth: everything you own, less what you owe. Turn this off for money you only look after for someone else."}
           </Text>
         </View>
         <Switch
@@ -530,7 +543,7 @@ export function AccountStep({
           }
           value={answer.yours}
           onValueChange={(yours) => set({ yours })}
-          trackColor={{ true: financeSetupPrimary }}
+          {...switchColors}
         />
       </View>
       {answer.yours && account.ownershipType !== "joint" && (
@@ -545,7 +558,10 @@ export function AccountStep({
         </Pressable>
       )}
 
-      <Question title="Notes for nohmi" detail="Anything nohmi should know about this account.">
+      <Question
+        title="Notes for nohmi"
+        detail="Optional. Anything your bank can’t tell nohmi, like what the money is for."
+      >
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.sm }}>
           {suggestions.map((note) => (
             <Chip

@@ -12,7 +12,7 @@
 
 import { z } from "zod";
 import { isoDateTimeSchema } from "./common.js";
-import { localDateAt, localDateToIso, parseLocalDate, scheduledLocalInstant } from "./time.js";
+import { dateIn, parseLocalDate, scheduledLocalInstant } from "./time.js";
 import {
   type TodayGlance,
   type TodayGlanceWorkspace,
@@ -127,7 +127,7 @@ export function localClockAt(
     const hour = Number(parts.find((part) => part.type === "hour")?.value);
     const minute = Number(parts.find((part) => part.type === "minute")?.value);
     if (!Number.isFinite(hour) || !Number.isFinite(minute)) return null;
-    return { date: localDateToIso(localDateAt(instant, timeZone)), minute: hour * 60 + minute };
+    return { date: dateIn(timeZone, instant), minute: hour * 60 + minute };
   } catch {
     return null;
   }

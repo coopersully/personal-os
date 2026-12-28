@@ -33,15 +33,15 @@ import {
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { and, eq, sql } from "drizzle-orm";
 import type { PoolClient } from "pg";
-import { createFinanceReimbursementService } from "../finance-reimbursement-service.js";
-import { createFinanceService } from "../finance-service.js";
 import type { Principal } from "../types.js";
 import { readFinanceAttentionSnapshot } from "./attention-read.js";
 import { createFinanceBatchApprovalService } from "./batch-approval-service.js";
 import { captureFinanceBatchEffect } from "./batch-effect-state.js";
 import { insertFinanceChatMessages } from "./chat-messages.js";
 import { validateFinanceCompletionBatch } from "./completion-service.js";
+import { createFinanceReimbursementService } from "./reimbursement-service.js";
 import { createFinanceReviewBatchService } from "./review-batch-service.js";
+import { createFinanceService } from "./service.js";
 
 const stamp = new Date("2026-10-24T12:00:00.000Z");
 function required<T>(value: T | undefined): T {
@@ -1439,6 +1439,40 @@ describe.sequential("durable Finance review batches", () => {
         f.context,
       ),
     ).toEqual(result);
+  });
+  it("returns an uncategorized purchase to spending when its batch category is undone", async () => {
+    const f = await fixture();
+    const id = required(f.decisions[0]).transactionId;
+    await database.db
+      .update(financeAccounts)
+      .set({ currencyCode: "USD", ownershipType: "individual", ownershipShareBps: 10000 })
+      .where(eq(financeAccounts.userId, f.userId));
+    const spending = async () =>
+      (await f.finance.listOverview(f.userId, "2026-10")).spendingThisMonth;
+    expect(await spending()).toBe(15);
+    const preview = await f.service.preview(f.input, f.context);
+    await f.service.execute(preview.id, { fingerprint: preview.fingerprint }, f.context);
+    expect(await transaction(id)).toMatchObject({ category: "Food" });
+    const correction = await f.service.previewUndo(
+      { batchId: preview.id, outcomeIndexes: [0], idempotencyKey: randomUUID() },
+      f.context,
+    );
+    expect(
+      await f.service.executeUndo(
+        correction.id,
+        { fingerprint: correction.fingerprint },
+        f.context,
+      ),
+    ).toMatchObject({ status: "completed", outcomes: [{ status: "applied" }] });
+
+    expect(await transaction(id)).toMatchObject({ category: null, categoryId: null });
+    // An invalidated leftover would read as a split awaiting review and count as nothing.
+    expect(
+      await database.db.query.financeTransactionAllocations.findMany({
+        where: eq(financeTransactionAllocations.transactionId, id),
+      }),
+    ).toEqual([]);
+    expect(await spending()).toBe(15);
   });
   it("refuses undo after a later edit instead of overwriting that edit", async () => {
     const f = await pairFixture();
@@ -3063,9 +3097,11 @@ describe.sequential("durable Finance review batches", () => {
               // Allow normal writer/setup work room under parallel DB suites. On a
               // loaded runner the deadline can already pass inside the writer itself,
               // so the writer runs inside the same observation as the sleeps.
+              // Few long sleeps, not many short ones: a deadline that passes between two
+              // statements closes the connection, and the next one fails without a code.
               try {
                 await f.finance.applyCategorizations(...args);
-                for (let step = 0; step < 60; step++) await tx.execute(sql`SELECT pg_sleep(0.1)`);
+                for (let step = 0; step < 6; step++) await tx.execute(sql`SELECT pg_sleep(1)`);
               } catch (error) {
                 let cause: unknown = error;
                 while (typeof cause === "object" && cause !== null) {
@@ -3848,7 +3884,7 @@ describe.sequential("durable Finance review batches", () => {
         .from(financeChatMessages)
         .where(eq(financeChatMessages.userId, f.userId)),
     ).toEqual([
-      expect.objectContaining({ text: "Batch finished: 0 changes applied; 1 need another look." }),
+      expect.objectContaining({ text: "Batch finished: 0 changes applied; 1 needs another look." }),
     ]);
     await f.service.cancelContinuation(run.id, f.context);
     expect(await f.service.getContinuation(run.id, f.context)).toMatchObject({

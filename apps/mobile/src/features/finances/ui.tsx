@@ -9,21 +9,28 @@ import {
   useId,
   useRef,
 } from "react";
-import { ActivityIndicator, Platform, Pressable, Text, View } from "react-native";
+import { Platform, Pressable, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { actionToast, dismissToast } from "../../components/action-toast";
+import { Card } from "../../components/card";
+import { Chevron } from "../../components/chevron";
 import { Copy, PageTitle, SectionTitle } from "../../components/copy";
 import { FormSave } from "../../components/forms/form-save";
 import { Icon, type IconName } from "../../components/icons";
+import { Arrive } from "../../components/motion";
+import { Placeholder } from "../../components/placeholder";
 import { RecordRow } from "../../components/record-row";
+import type { RowAction } from "../../components/row-action-button";
+import { RowPressable } from "../../components/row-pressable";
 import { Screen } from "../../components/screen";
 import { useShellTitle } from "../../components/shell-title";
-import { radius, spacing, tabular, useTheme, workspaceColor } from "../../theme";
-import { FinanceBrowserFrame } from "./browser-frame";
+import { useShown } from "../../navigation/shown";
+import { spacing, tabular, touchTarget, useTheme, workspaceColor } from "../../theme";
+import { FinanceBrowserAction } from "./browser-action";
 import { useFinanceRefresh } from "./data";
 
 const refreshKeys: Record<string, readonly string[]> = {
-  Overview: ["spending", "upcoming", "accounts", "recent-activity", "payday"],
+  Overview: ["spending", "upcoming", "accounts", "recent-activity", "payday", "glance"],
   Payday: ["payday"],
   Spending: ["spending", "transactions", "spending-preferences"],
   Accounts: ["accounts"],
@@ -39,12 +46,17 @@ const refreshKeys: Record<string, readonly string[]> = {
   ],
 };
 const noKeys: readonly string[] = [];
+/** Every Finances page rereads its own records when the person returns to it. */
+export const useFinancePageRefresh = (title: string) =>
+  useFinanceRefresh(refreshKeys[title] ?? noKeys);
+export const financeReads = ["finances"];
 export function FinanceScreen({
   title,
   children,
   scroll = true,
   tabBar = false,
   browserPage = tabBar,
+  editor = false,
 }: PropsWithChildren<{
   title: string;
   scroll?: boolean;
@@ -52,27 +64,28 @@ export function FinanceScreen({
   tabBar?: boolean;
   /** Includes the browser chat route, which has no native tab of its own. */
   browserPage?: boolean;
+  /** Holds a draft, so it has no pull to refresh. */
+  editor?: boolean;
 }>) {
-  useFinanceRefresh(refreshKeys[title] ?? noKeys);
-  const frame = useContext(FinanceBrowserFrame);
+  useFinancePageRefresh(title);
+  const action = useContext(FinanceBrowserAction);
   const titled = useShellTitle();
-  const showHeading = !browserPage || !(frame?.shellTitle || titled);
+  const showHeading = !browserPage || !titled;
   const heading = <PageTitle>{title}</PageTitle>;
   return (
     <Screen
       chrome
       scroll={scroll}
       tabBar={tabBar}
-      contentMaxWidth={(frame?.shellTitle || titled) && browserPage ? 944 : undefined}
+      refreshScope={editor ? undefined : financeReads}
+      contentMaxWidth={titled && browserPage ? 944 : undefined}
     >
       <View
         style={{ gap: spacing.lg, paddingTop: 8, ...(!scroll ? { flex: 1, minHeight: 0 } : {}) }}
       >
-        {!showHeading && frame?.inlineAction ? (
-          <View style={{ alignItems: "flex-end" }}>{frame.inlineAction}</View>
-        ) : null}
+        {!showHeading && action ? <View style={{ alignItems: "flex-end" }}>{action}</View> : null}
         {showHeading &&
-          (frame?.inlineAction ? (
+          (action ? (
             <View
               style={{
                 flexDirection: "row",
@@ -82,7 +95,7 @@ export function FinanceScreen({
               }}
             >
               {heading}
-              {frame.inlineAction}
+              {action}
             </View>
           ) : (
             heading
@@ -93,30 +106,93 @@ export function FinanceScreen({
   );
 }
 export { Copy } from "../../components/copy";
-export function Section({ title, children }: PropsWithChildren<{ title: string }>) {
-  return (
-    <View style={{ gap: spacing.sm, marginTop: spacing.sm }}>
-      <SectionTitle>{title}</SectionTitle>
-      {children}
-    </View>
-  );
-}
-export function Card({ children, rows = false }: PropsWithChildren<{ rows?: boolean }>) {
+/** Returns from a part of a page to the page: its arrow points back, unlike a row that opens. */
+export function BackRow({ title, onPress }: { title: string; onPress: () => void }) {
   const t = useTheme();
   return (
-    <View
-      style={{
-        backgroundColor: t.surface,
-        borderRadius: radius.panel,
-        paddingHorizontal: spacing.lg,
-        paddingVertical: rows ? 2 : spacing.lg,
-        gap: rows ? 0 : spacing.md,
-      }}
+    <RowPressable
+      accessibilityRole="button"
+      onPress={onPress}
+      style={({ pressed }) => ({
+        flexDirection: "row",
+        alignItems: "center",
+        gap: spacing.sm,
+        minHeight: touchTarget,
+        opacity: pressed ? 0.6 : 1,
+      })}
     >
-      {children}
-    </View>
+      <Chevron testID="back-arrow" direction="left" size="button" color={t.ink} />
+      <Text style={{ flex: 1, color: t.ink, fontSize: 16, fontWeight: "600" }}>{title}</Text>
+    </RowPressable>
   );
 }
+/** The small + that adds a record to the list it heads. */
+export function AddControl({ label, onPress }: { label: string; onPress: () => void }) {
+  const t = useTheme();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      onPress={onPress}
+      style={({ pressed }) => ({
+        width: touchTarget,
+        height: touchTarget,
+        alignItems: "center",
+        justifyContent: "center",
+        opacity: pressed ? 0.6 : 1,
+      })}
+    >
+      <View
+        style={{
+          width: 40,
+          height: 32,
+          borderRadius: 18,
+          alignItems: "center",
+          justifyContent: "center",
+          backgroundColor: t.surface,
+        }}
+      >
+        <Icon name="add" size={16} color={t.secondary} />
+      </View>
+    </Pressable>
+  );
+}
+export function Section({
+  title,
+  action,
+  beside = false,
+  children,
+}: PropsWithChildren<{
+  title: string;
+  /** Puts the action right after the title, clear of the round button at the page's right edge. */
+  beside?: boolean;
+  /** A text action at the end of the heading's line. */
+  action?: ReactNode;
+}>) {
+  return (
+    <Arrive style={{ gap: spacing.sm, marginTop: spacing.sm }}>
+      {action ? (
+        <View
+          style={{
+            flexDirection: "row",
+            flexWrap: "wrap",
+            alignItems: "center",
+            justifyContent: beside ? "flex-start" : "space-between",
+            // The action pads its own label; this ends the word on the page's edge.
+            marginRight: -spacing.md,
+          }}
+        >
+          <SectionTitle>{title}</SectionTitle>
+          {action}
+        </View>
+      ) : (
+        <SectionTitle>{title}</SectionTitle>
+      )}
+      {children}
+    </Arrive>
+  );
+}
+export { Card };
 export function FinanceRow({
   title,
   subtitle,
@@ -127,6 +203,7 @@ export function FinanceRow({
   valueTone,
   accessibilityHint,
   onPress,
+  hold,
 }: {
   title: string;
   subtitle?: string;
@@ -137,6 +214,8 @@ export function FinanceRow({
   valueTone?: "attention" | "incorrect";
   accessibilityHint?: string;
   onPress?: () => void;
+  /** Pressing and holding the row, or right-clicking it, opens these. */
+  hold?: readonly RowAction[] | undefined;
 }) {
   const t = useTheme();
   return (
@@ -148,6 +227,7 @@ export function FinanceRow({
       valueTone={valueTone}
       accessibilityHint={accessibilityHint}
       onPress={onPress}
+      hold={hold}
       leading={leading ?? <Icon name={icon} color={workspaceColor(t, "finances")} />}
     />
   );
@@ -197,9 +277,9 @@ export function Metric({
     </Card>
   );
   return onPress ? (
-    <Pressable accessibilityRole="button" onPress={onPress}>
+    <RowPressable accessibilityRole="button" onPress={onPress}>
       {content}
-    </Pressable>
+    </RowPressable>
   ) : (
     content
   );
@@ -210,6 +290,18 @@ const readNotices = new Map<string, unknown>();
 const readHosts = new Map<string, Set<() => Promise<void>>>();
 function retryRead(key: string) {
   void readHosts.get(key)?.values().next().value?.();
+}
+
+/** Whether a read has something to show, rather than its placeholder or a way to try again. */
+export function readShown(query: {
+  isPending: boolean;
+  isError: boolean;
+  error?: unknown;
+  data: unknown;
+}) {
+  const unavailable =
+    query.error instanceof ApiClientError && [401, 403, 404].includes(query.error.status);
+  return !query.isPending && !(query.isError && (!query.data || unavailable));
 }
 
 export function ReadState({
@@ -232,7 +324,6 @@ export function ReadState({
   /** A containing action may already own feedback for this exact read failure. */
   notifyErrors?: boolean;
 }) {
-  const t = useTheme();
   const instanceId = useId();
   const toastId = query.feedbackKey ?? instanceId;
   const latest = useRef(query);
@@ -252,7 +343,7 @@ export function ReadState({
       actionToast("Finance data refreshed").success({ id: toastId });
     } catch {
       if (readHosts.has(toastId))
-        actionToast("Couldn’t refresh finance data").error({
+        actionToast("Couldn’t refresh finance data").problem({
           id: toastId,
           action: { label: "Retry", onClick: () => retryRead(toastId) },
         });
@@ -273,7 +364,10 @@ export function ReadState({
       }
     };
   }, [toastId, retry]);
+  // Only the page on screen says what failed. Opened again, it says so then.
+  const shown = useShown();
   useEffect(() => {
+    if (!shown) return;
     if (
       notifyErrors &&
       query.isError &&
@@ -282,7 +376,7 @@ export function ReadState({
       readNotices.get(toastId) !== query.error
     ) {
       readNotices.set(toastId, query.error);
-      actionToast("Couldn’t load finance data").error({
+      actionToast("Couldn’t load finance data").problem({
         id: toastId,
         action: { label: "Retry", onClick: () => retryRead(toastId) },
       });
@@ -290,7 +384,7 @@ export function ReadState({
       readNotices.delete(toastId);
       dismissToast(toastId);
     }
-  }, [query.isError, query.error, toastId, notifyErrors]);
+  }, [query.isError, query.error, toastId, notifyErrors, shown]);
   if (query.configurationMissing)
     return (
       <FinanceRow
@@ -300,17 +394,8 @@ export function ReadState({
         onPress={() => router.navigate("/settings")}
       />
     );
-  if (query.isPending)
-    return (
-      <ActivityIndicator
-        color={t.secondary}
-        accessibilityLabel="Loading finance data"
-        style={{ padding: 24 }}
-      />
-    );
-  const unavailable =
-    query.error instanceof ApiClientError && [401, 403, 404].includes(query.error.status);
-  if (query.isError && (!query.data || unavailable))
+  if (query.isPending) return <Placeholder label="Loading finance data" />;
+  if (!readShown(query))
     return <FinanceRow title="Retry loading" icon="disconnected" onPress={() => void retry()} />;
   return <>{children}</>;
 }

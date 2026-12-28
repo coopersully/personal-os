@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { addressSource } from "@personal-os/domain";
 import type { Request } from "express";
 import { z } from "zod";
 
@@ -37,14 +38,43 @@ export function isAllowedOrigin(origin: string | undefined, allowedOrigins: Set<
   return origin === undefined || allowedOrigins.has(origin);
 }
 
-export function requestIp(request: Pick<Request, "header">, trustProxy: boolean): string {
-  if (!trustProxy) return "direct";
+export function requestIp(
+  request: Pick<Request, "header"> & { socket: { remoteAddress?: string | undefined } },
+  trustProxy: boolean,
+): string {
+  if (!trustProxy) return request.socket.remoteAddress ?? "direct";
   return request.header("x-forwarded-for")?.split(",")[0]?.trim() || "direct";
 }
 
 /** Keep only a non-reversible token fingerprint in process memory and rate-limit keys. */
 export function tokenFingerprint(token: string): string {
   return createHash("sha256").update(token).digest("hex");
+}
+
+/**
+ * Bounds how many tokens nohmi has not yet accepted one address may try. Accepted tokens are
+ * remembered and exempt, so an address shared by many people never locks out a working connection.
+ */
+export function createNewTokenLimiter(options: {
+  maxAccepted?: number;
+  maxRequests: number;
+  now?: () => number;
+  windowMs: number;
+}) {
+  const limiter = createFixedWindowRateLimiter(options);
+  const accepted = new Set<string>();
+  const maxAccepted = options.maxAccepted ?? 10_000;
+  return {
+    check: (fingerprint: string, address: string): RateLimitResult =>
+      accepted.has(fingerprint) ? { allowed: true } : limiter.check(addressSource(address)),
+    accept(fingerprint: string) {
+      accepted.delete(fingerprint);
+      accepted.add(fingerprint);
+      const oldest = accepted.values().next().value;
+      if (accepted.size > maxAccepted && oldest !== undefined) accepted.delete(oldest);
+    },
+    refuse: (fingerprint: string) => void accepted.delete(fingerprint),
+  };
 }
 
 export function createFixedWindowRateLimiter(options: {

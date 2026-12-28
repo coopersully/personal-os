@@ -2,6 +2,7 @@ import { ApiClientError } from "@personal-os/api-client";
 import { MAIL_MESSAGE_RESOURCE, resourceQueryMeta } from "@personal-os/client-features/query";
 import {
   getDefaultWorkspacePreferences,
+  type MailFiling,
   type MailThreadSummary,
   mailThreadSummarySchema,
   parseMailSearch,
@@ -11,6 +12,7 @@ import { useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
 import { AppState } from "react-native";
 import { actionToast, dismissToast } from "../../components/action-toast";
+import { useShownInterval } from "../../navigation/shown";
 import { useAuth } from "../auth/context";
 import { useSettingsResource } from "../settings/data";
 import {
@@ -43,7 +45,7 @@ export async function retryMailRead(read: () => Promise<{ isError: boolean }>) {
     await confirmMailRead(read());
     actionToast("Mail loaded").success({ id });
   } catch {
-    actionToast("Couldn’t load mail.").error({
+    actionToast("Couldn’t load mail.").problem({
       id,
       action: { label: "Retry", onClick: () => void retryMailRead(read) },
     });
@@ -67,7 +69,7 @@ export function useMailUpkeep(poll = false) {
     queryKey: ["mail", owner, "managed-hosts"],
     queryFn: () => api.getManagedMailHostSetup(),
     enabled: !!owner,
-    refetchInterval: poll ? 5000 : false,
+    refetchInterval: useShownInterval(poll ? 5000 : false),
     meta: { scopedReadFeedback: true },
   });
 }
@@ -84,6 +86,8 @@ export function useMailThreads(
   listId?: string,
   /** Plain inbox rules: `sorted` for the main inbox, `filed` for what they filed. */
   rules?: "sorted" | "filed",
+  /** One kind of filed mail. */
+  filing?: MailFiling,
 ) {
   const { api, owner, epoch } = useMail();
   const typed = search.trim();
@@ -96,6 +100,7 @@ export function useMailThreads(
     parseMailSearch(typed).account,
     listId,
     rules,
+    filing,
     enabled,
   ]);
   const [settled, setQuery] = useState({ typed, context });
@@ -115,7 +120,7 @@ export function useMailThreads(
       ...(accountIds.length || !enabled ? [accountIds] : []),
       ...(query ? [{ epoch }] : []),
       ...(listId ? [{ listId }] : []),
-      ...(rules ? [{ rules }] : []),
+      ...(rules ? [{ rules, ...(filing && { filing }) }] : []),
       ...(scope.kind === "scheduled" ? [{ mailboxes: scope.mailboxIds }] : []),
       ...(scope.kind === "mailbox" && scope.filter ? [{ filter: scope.filter }] : []),
     ],
@@ -127,6 +132,7 @@ export function useMailThreads(
         limit: MAIL_PAGE_SIZE,
         ...(listId ? { listId } : {}),
         ...(rules ? { rules } : {}),
+        ...(filing ? { filing } : {}),
         ...(query ? { query, ...(accountIds.length ? { accountIds } : {}) } : {}),
         ...pageParam,
       };
@@ -159,6 +165,20 @@ export function useMailThreads(
   return { threads, query, searching };
 }
 
+/**
+ * Who needs the person, who they are waiting on and what was handled, by name. It counts with the
+ * same plain rules as the inbox status line, so the two always agree.
+ */
+export function useMailGlance(enabled: boolean) {
+  const { api, owner } = useMail();
+  return useQuery({
+    queryKey: ["mail", owner, "glance"],
+    meta,
+    enabled: !!owner && enabled,
+    queryFn: () => api.getMailGlance(),
+  });
+}
+
 /** Connected Mail accounts with their mailboxes and unread counts. */
 export function useMailAccounts() {
   const { api, owner } = useMail();
@@ -181,6 +201,22 @@ export function useMailMessages(threadId: string) {
     meta: messageMeta,
     enabled: !!owner,
     queryFn: () => api.listMailMessages(threadId, "rich"),
+    gcTime: MAIL_MESSAGE_RESOURCE.freshness.gcTimeMs,
+    staleTime: MAIL_MESSAGE_RESOURCE.freshness.staleTimeMs,
+  });
+}
+
+/**
+ * What a conversation comes down to. The email reads fine without it, so a failure stays silent.
+ */
+export function useMailBrief(threadId: string) {
+  const { api, owner } = useMail();
+  return useQuery({
+    queryKey: ["mail", owner, "brief", threadId],
+    meta: { ...messageMeta, scopedReadFeedback: true },
+    enabled: !!owner,
+    queryFn: () => api.getMailBrief(threadId),
+    retry: false,
     gcTime: MAIL_MESSAGE_RESOURCE.freshness.gcTimeMs,
     staleTime: MAIL_MESSAGE_RESOURCE.freshness.staleTimeMs,
   });
@@ -269,6 +305,29 @@ export function useMailThreadRead() {
       return null;
     }
   };
+}
+
+/**
+ * The conversations behind rows that carry only an id, so those rows offer the same actions as the
+ * list. What the list already has is used as it is. A row that can't be read keeps its tap.
+ */
+export function useNamedThreads(ids: readonly string[], listed: readonly MailThreadSummary[]) {
+  const { api, owner } = useMail();
+  const known = new Map(listed.map((thread) => [thread.id, thread]));
+  const missing = ids.filter((id) => !known.has(id));
+  const read = useQuery({
+    queryKey: ["mail", owner, "named-threads", missing],
+    enabled: !!owner && missing.length > 0,
+    meta,
+    queryFn: async () => {
+      const results = await Promise.allSettled(missing.map((id) => api.getMailThread(id)));
+      return results.flatMap((result) =>
+        result.status === "fulfilled" ? [mailThreadSummarySchema.parse(result.value)] : [],
+      );
+    },
+  });
+  for (const thread of read.data ?? []) if (!known.has(thread.id)) known.set(thread.id, thread);
+  return known;
 }
 
 /** Native tabs stay mounted; revalidate stale Mail reads on return and on foreground. */

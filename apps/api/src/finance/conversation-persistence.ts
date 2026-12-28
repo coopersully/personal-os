@@ -29,9 +29,9 @@ import {
   projectFinanceConversationReadiness,
 } from "@personal-os/domain";
 import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lt, ne, sql } from "drizzle-orm";
-import { activeHostConnectionGrant, financeHostSchedule } from "../automation-host-grant.js";
+import { activeHostConnectionGrant, financeHostSchedule } from "../agents/automation-host-grant.js";
 import { AppError } from "../errors.js";
-import { enqueueNativePushEvent } from "../native-push-service.js";
+import { enqueueNativePushEvent } from "../notifications/native-push-service.js";
 import type { Principal } from "../types.js";
 import { requireWorkspaceExecution } from "../workspace-execution.js";
 import { financeChatMessageFields, insertFinanceChatMessages } from "./chat-messages.js";
@@ -44,6 +44,7 @@ import {
   decodeConversationBatchCursor,
   encodeConversationBatchCursor,
   postgresConversationBatchStore,
+  releaseFailedRunMessages,
   requireConversationCausality,
   requireDeliveredConversationAcknowledgment,
 } from "./conversation-service.js";
@@ -542,6 +543,7 @@ export function createFinanceConversationService({
           .limit(1)
           .for("update");
         if (!turn) {
+          await releaseFailedRunMessages(tx, principal.userId);
           const pending = await tx
             .select()
             .from(financeChatMessages)

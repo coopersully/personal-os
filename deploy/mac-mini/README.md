@@ -27,19 +27,108 @@ migrations and schedulers; starting API permits writes immediately.
 
 Cloudflare operator access uses the official `cloudflared tunnel login` flow and
 the operator account's owner-only `~/.cloudflared/cert.pem`. This long-lived
-credential can manage account tunnels and DNS routes for the authorized
-`coopersully.me` zone; it is not an application credential. Revoke it through
+credential can manage account tunnels and DNS routes only for its authorized zone.
+The application uses the `nohmi.xyz` zone and the previous names use `coopersully.me`; it is not an application credential. Revoke it through
 Cloudflare's profile API-token settings when no longer needed. The dedicated
 remotely managed tunnel is `nohmi-mac-mini-production`. Its separate `tunnel-token`
 may run only that tunnel and must be the only Cloudflare credential mounted in
 production. Never reuse or modify `halara-mac-mini`.
 
 Preparing the tunnel's ingress configuration does not change DNS or publish the
-application. The approved public origins are `https://nohmi.coopersully.me`,
-`https://nohmi-api.coopersully.me`, and `https://nohmi-mcp.coopersully.me`.
+application. The approved public origins are `https://nohmi.xyz` (landing and
+documents), `https://app.nohmi.xyz` (the app),
+`https://api.nohmi.xyz`, and `https://mcp.nohmi.xyz`.
 These single-level names fit the zone's free Universal SSL wildcard; no Advanced
 Certificate Manager subscription is needed. Verify actual TLS after provisioning
 the new proxied tunnel CNAMEs. Keep the live sender verification records in place.
+
+### Previous addresses
+
+nohmi moved from `nohmi.coopersully.me`, `nohmi-api.coopersully.me` and
+`nohmi-mcp.coopersully.me`. Installed apps, agent connections and provider callbacks still use
+those names, so keep their DNS records and tunnel ingress.
+
+- The previous API and MCP names keep serving. OAuth tokens issued for them stay valid for
+  their original audience; Settings lists and revokes them with the current ones.
+- The gateway sends agent sign-in (`/oauth/authorize`) on the previous API name to
+  `api.nohmi.xyz`, which opens the approval page on the current website. Provider callbacks
+  use stored state and are served on either name.
+- A finance notification read through the previous API name links to the previous website,
+  because an installed iPhone app opens only the website it was built for.
+- The previous website name redirects to `app.nohmi.xyz` with the path and query. It still serves
+  `/.well-known/` and the worker scripts directly, which cannot follow a redirect.
+- `prepare` writes the `LEGACY_*` values and allows both website origins for a new runtime. It
+  never changes a prepared runtime, so an existing one needs the edits below.
+
+### The app's own address
+
+The app moved from `nohmi.xyz` to `app.nohmi.xyz`; `nohmi.xyz` keeps the landing page and the
+documents. One web image serves both, and `deploy/nginx.conf` in that image decides by host name, so
+the gateway only passes the new name on. Links to app pages on `nohmi.xyz` redirect to the app.
+
+To move a running host, follow the steps below with these differences:
+
+1. Add DNS and tunnel ingress for `app.nohmi.xyz` only.
+2. Install the merge commit's controller files and `gateway.conf`. In `api.env` set `APP_BASE_URL` to
+   `https://app.nohmi.xyz` and add it to `ALLOWED_ORIGINS`, keeping `https://nohmi.xyz` for the
+   waitlist form. In `mcp.env` set `APP_BASE_URL` and add the new origin to `MCP_ALLOWED_ORIGINS`.
+3. Nothing changes for the API and MCP names, provider callbacks or the installed apps' sessions.
+
+An installed iPhone app opens only finance notification links for the address it was built with, so
+ship a new iPhone build right after. Going back restores the same files together.
+
+#### Move a running host
+
+The installed builder compiles the website's API address, and nothing rebuilds a revision that is
+already deployed. Install the new controller before it can deploy the merge commit.
+
+1. Add DNS and tunnel ingress for `api.nohmi.xyz` and `mcp.nohmi.xyz`. Leave the apex alone.
+2. Confirm no operation is running, then unload the continuous controller. The current release
+   keeps serving. Merge, and wait for the merge commit's push CI to pass.
+3. Copy `api.env`, `mcp.env`, `gateway.conf`, `config.json`, `compose.json`, `activation.json`,
+   `continuous-state.json` and the installed controller folder to a private backup. Record the running image names.
+4. Install the merge commit's `deploy/mac-mini` files as the controller, and the same
+   `gateway.conf` in the runtime with mode 0444.
+5. In `api.env` set `API_BASE_URL`, `APP_BASE_URL`, `MCP_RESOURCE_URL` and `ALLOWED_ORIGINS` (both
+   websites), and add `LEGACY_API_BASE_URL`, `LEGACY_APP_BASE_URL` and
+   `LEGACY_MCP_RESOURCE_URL`. If set, `PLAID_WEBHOOK_URL`, `GOOGLE_GMAIL_PUSH_AUDIENCE` and
+   `GOOGLE_CALENDAR_WEBHOOK_URL` must match the new API address or the API will not start; change
+   the Pub/Sub subscription's audience at the same time. Keep `GOOGLE_REDIRECT_URI` and
+   `X_REDIRECT_URI` until the provider consoles list the new callbacks.
+6. In `mcp.env` set `APP_BASE_URL`, `OAUTH_AUTHORIZATION_SERVER_URL`, `MCP_PUBLIC_URL`,
+   `MCP_RESOURCE_URL` and `MCP_ALLOWED_ORIGINS`, and add `LEGACY_MCP_PUBLIC_URL` and
+   `LEGACY_OAUTH_AUTHORIZATION_SERVER_URL`. `environmentFiles` in `compose.mjs` has the values.
+7. Run the new controller's `cli.mjs check` while the old release still serves. It catches a
+   gateway or Compose mismatch, not a wrong environment value, so reread the edited URLs. A wrong
+   value stops the API only after the old release has stopped. Then load the controller. It builds the merge commit with the new addresses, backs up, and
+   recreates the application and gateway.
+8. Confirm the running website image calls `https://api.nohmi.xyz` by searching its built files
+   with `docker exec`; the public name still shows the parking page. Then point `nohmi.xyz` and
+   `www` at the tunnel and remove the parking redirect. Until this step the previous website
+   redirects to the parking page, so do it at once.
+
+To go back:
+
+1. Unload the controller and keep it unloaded until main has a newer commit that is safe to
+   deploy with the old addresses, such as a revert. Otherwise it deploys the merge commit again.
+2. Stop the application. Restore the backed-up environment files, gateway, `config.json`,
+   `compose.json`, `activation.json` and controller together. Do not mix them with the new ones:
+   the previous images reject agent connections under the new values.
+3. Keep the database. If the merge commit added a migration, confirm the previous images accept it.
+4. Archive the current `continuous-state.json` outside its active path, as
+   [recovery](continuous.md#transaction-maintenance-and-recovery) describes. Run `check`, then
+   `publish`.
+5. If step 8 was done, restore the parking redirect for `nohmi.xyz` and `www`.
+
+Website sessions and agent connections made on the new names stop working after a rollback. The
+website redirect is temporary (302), so browsers do not keep it.
+
+Browser storage does not follow a redirect. Before the move, check that no mail send is
+unconfirmed; device-only website preferences start fresh on the new address.
+
+Remove the previous names only after App Store review of build 21 ends, every tester has a
+build that uses `api.nohmi.xyz`, provider consoles list only the new callbacks, and no agent
+connection uses the previous MCP address.
 
 Prepare with the recorded Mac production configuration, including the canonical public
 origins, registered provider callbacks, and the verified sender. Preserve the encryption key.
@@ -47,13 +136,13 @@ origins, registered provider callbacks, and the verified sender. Preserve the en
 allowed in the Plaid dashboard and opens the iPhone app as a universal link; see "iPhone Plaid
 Link" in `docs/engineering/external-boundary-reliability.md`.
 `PLAID_WEBHOOK_URL` is forwarded the same way. Its only valid value is
-`https://nohmi-api.coopersully.me/v1/webhooks/plaid`; the gateway already routes every API path,
+`https://api.nohmi.xyz/v1/webhooks/plaid`; the gateway already routes every API path,
 so no tunnel or gateway change is needed. See "Plaid transaction webhooks and sync on open" in
 `docs/engineering/external-boundary-reliability.md` for the rollout order.
 Check any configured Plaid return URL, webhooks, and push audiences separately;
 rewriting a local value does not change provider registrations. Existing provider
-credentials and data remain intact; browser sessions and MCP connections must be
-re-established at the new origins. Finish any in-flight OAuth attempt before the
+credentials and data remain intact. People sign in to the website again after an origin
+change; agent connections on a previous address listed above keep working. Finish any in-flight OAuth attempt before the
 writer freeze, or restart it after cutover.
 
 All newly provisioned Mac runtime identities use `nohmi-production`: the macOS
@@ -121,7 +210,7 @@ verified. Cloudflare Tunnel uses outbound connections and does not depend on a
 fixed LAN/public IP or router port forwarding.
 
 Build API/MCP/web from one recorded, clean full Git commit using the checked-in
-Dockerfile and production `VITE_API_BASE_URL=https://nohmi-api.coopersully.me`. Label
+Dockerfile and production `VITE_API_BASE_URL=https://api.nohmi.xyz`. Label
 images `org.opencontainers.image.revision` with that commit. `build.mjs FULL_COMMIT
 /PRIVATE/new-images.json` automates clean committed-source extraction and all three
 build targets (preserving source file read permissions). Inspect the built image
@@ -202,7 +291,8 @@ project/root/service Docker labels and does not require working release files or
 images. It retains the database. `backup` accepts an activated or successfully
 restored database and creates an age-encrypted custom-format dump and hash manifest,
 removing its temporary plaintext dump. It currently creates a **local** backup only.
-Offsite upload, retention, key escrow, hourly scheduling, missed-backup alerting,
+The continuous controller deletes old ones, see **Bounds and evidence** in `continuous.md`.
+Offsite upload, key escrow, hourly scheduling, missed-backup alerting,
 and an offsite restore are deferred by the owner, not completed capabilities or
 gates for this initial cutover.
 Escrow the age private key and an encrypted provider-configuration export outside
@@ -234,8 +324,14 @@ An edge-cached worker script would keep browsers on a stale worker after a relea
 Verify this on the live zone when the Expo export first ships: request each script twice
 and confirm `cf-cache-status` is not `HIT` with a stale body.
 
-`deploy/mac-mini/build.mjs` builds the `web` image with `WEB_OUTPUT=vite` until the Expo
-cutover is approved; the Dockerfile default is the stamped Expo export.
+`deploy/mac-mini/build.mjs` builds the stamped Expo export on the Mini host, not in the Docker VM:
+the export needs about 5 GB of memory and the VM, which also runs the live services, has 4 GB. It
+installs the commit's locked packages with Corepack's pnpm in its private temporary directory,
+exports with two workers, and passes the result to the `web` image as the `web-export` build
+context. The host therefore needs `corepack` and access to the npm registry. The installed packages
+alone measured 1.4 GB, so the build refuses to start with less than 6 GiB free on the host. The commit's
+own build scripts run on the host as `nohmi-production`, outside Docker, with the controller's
+environment; the controller passes only commits on main with green CI to this step.
 
 ## Diagnostics and centralized monitoring
 

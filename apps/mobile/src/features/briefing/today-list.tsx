@@ -1,10 +1,21 @@
+import type { TodayGlanceWorkspace } from "@personal-os/domain";
 import { Children, type PropsWithChildren, type ReactNode } from "react";
-import { Pressable, Text, useWindowDimensions, View } from "react-native";
+import { Platform, Pressable, Text, useWindowDimensions, View } from "react-native";
+import { Chevron } from "../../components/chevron";
 import { Icon, type IconName } from "../../components/icons";
+import { Arrive } from "../../components/motion";
+import { RowPressable } from "../../components/row-pressable";
 import { separatorWidth } from "../../components/separator";
 import { spacing, tabular, useTheme } from "../../theme";
 
 const GROUP_RADIUS = 20;
+
+export const workspaceIcon: Record<TodayGlanceWorkspace, IconName> = {
+  tasks: "tasks",
+  calendar: "calendar",
+  mail: "mail",
+  finances: "finances",
+};
 
 /** A section of Today. Render it only with something under it: a title never stands alone. */
 export function TodaySection({
@@ -21,17 +32,22 @@ export function TodaySection({
 }>) {
   const t = useTheme();
   return (
-    <View style={{ gap: spacing.sm }}>
+    <Arrive style={{ gap: 10 }}>
       <View style={{ flexDirection: "row", alignItems: "baseline", gap: spacing.sm }}>
         <View style={{ flex: 1 }}>
           <Text
             accessibilityRole="header"
+            maxFontSizeMultiplier={1.6}
             style={{ color: t.ink, fontSize: 20, fontWeight: "700", letterSpacing: -0.2 }}
           >
             {title}
           </Text>
         </View>
-        {!!aside && <Text style={[tabular, { color: t.secondary, fontSize: 15 }]}>{aside}</Text>}
+        {!!aside && (
+          <Text maxFontSizeMultiplier={1.6} style={[tabular, { color: t.secondary, fontSize: 15 }]}>
+            {aside}
+          </Text>
+        )}
       </View>
       {plain ? (
         children
@@ -53,6 +69,25 @@ export function TodaySection({
           ))}
         </View>
       )}
+    </Arrive>
+  );
+}
+
+/** The owning workspace's mark: its glyph in white on its own color. */
+export function TodayMark({ icon, color }: { icon: IconName; color: string }) {
+  const t = useTheme();
+  return (
+    <View
+      style={{
+        width: 36,
+        height: 36,
+        borderRadius: 11,
+        alignItems: "center",
+        justifyContent: "center",
+        backgroundColor: color,
+      }}
+    >
+      <Icon name={icon} color={t.white} size={20} />
     </View>
   );
 }
@@ -87,6 +122,11 @@ export function TodayRow({
   const t = useTheme();
   // Accessibility text sizes fit a word or two per line, so a name gets the lines it needs.
   const large = useWindowDimensions().fontScale > 1.4;
+  const fact = !!value && (
+    <Text maxFontSizeMultiplier={1.6} style={[tabular, { color: t.ink, fontSize: 16 }]}>
+      {value}
+    </Text>
+  );
   return (
     <View
       style={{
@@ -98,7 +138,7 @@ export function TodayRow({
       }}
     >
       {leading}
-      <Pressable
+      <RowPressable
         accessibilityRole={onPress ? "button" : "text"}
         accessibilityLabel={[title, context, value].filter(Boolean).join(", ")}
         {...(reason ? { accessibilityHint: reason } : {})}
@@ -114,44 +154,40 @@ export function TodayRow({
           opacity: pressed ? 0.6 : 1,
         })}
       >
-        {icon && (
-          <View
-            style={{
-              width: 34,
-              height: 34,
-              borderRadius: 10,
-              alignItems: "center",
-              justifyContent: "center",
-              backgroundColor: color,
-            }}
-          >
-            <Icon name={icon} color={t.white} size={19} />
-          </View>
-        )}
+        {icon && <TodayMark icon={icon} color={color ?? t.ink} />}
         <View style={{ flex: 1, minWidth: 0 }}>
           <Text
             {...(large ? {} : { numberOfLines: 2 })}
+            maxFontSizeMultiplier={1.6}
             style={{ color: t.ink, fontSize: 16, fontWeight: "500" }}
           >
             {title}
           </Text>
           {!!context && (
-            <Text numberOfLines={large ? 3 : 1} style={{ color: t.secondary, fontSize: 14 }}>
+            <Text
+              numberOfLines={large ? 3 : 1}
+              maxFontSizeMultiplier={1.6}
+              style={{ color: t.secondary, fontSize: 13, lineHeight: 17, marginTop: 1 }}
+            >
               {context}
             </Text>
           )}
           {!!reason && (
-            <Text numberOfLines={2} style={{ color: t.secondary, fontSize: 14 }}>
+            <Text
+              numberOfLines={2}
+              maxFontSizeMultiplier={1.6}
+              style={{ color: t.secondary, fontSize: 13, lineHeight: 17 }}
+            >
               {reason}
             </Text>
           )}
+          {large && fact}
         </View>
-        {value ? (
-          <Text style={[tabular, { color: t.secondary, fontSize: 14 }]}>{value}</Text>
-        ) : (
-          onPress && !action && !leading && <Icon name="chevron" color={t.secondary} size={16} />
-        )}
-      </Pressable>
+        {value
+          ? !large && fact
+          : // A phone's rows carry no arrow; the whole row is the button.
+            Platform.OS === "web" && onPress && !action && !leading && <Chevron />}
+      </RowPressable>
       {action && (
         <Pressable
           accessibilityRole="button"

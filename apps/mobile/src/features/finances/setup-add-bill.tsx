@@ -1,5 +1,6 @@
 import {
   type AddFinanceSetupBillResult,
+  addDays,
   type FinanceSetupAddBillCadence,
   type FinanceTransaction,
   financeSetupNextDateAfter,
@@ -9,9 +10,10 @@ import { randomUUID } from "expo-crypto";
 import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Pressable, Text, TextInput, View } from "react-native";
 import { actionToast, dismissToast } from "../../components/action-toast";
+import { Chevron } from "../../components/chevron";
 import { Icon } from "../../components/icons";
 import { spacing, useTheme } from "../../theme";
-import { useCurrentSession } from "./budget-write";
+import { useCurrentSession } from "./current-session";
 import { useFinance } from "./data";
 import { confirmedRejection, rejectionReason } from "./mutations";
 import { formatLocalDate, formatMoney } from "./presentation";
@@ -63,9 +65,6 @@ export function chargeGroups(
   );
 }
 
-const isoDaysBefore = (date: string, days: number) =>
-  new Date(Date.parse(`${date}T00:00:00Z`) - days * 86_400_000).toISOString().slice(0, 10);
-
 /**
  * Add another bill: search the person's own charges, tap one, say how often it repeats.
  * nohmi fills in the amount, next date and category from the charges themselves.
@@ -107,7 +106,7 @@ export function AddBillStep({
     queryFn: () =>
       api.listFinanceTransactions({
         ...(term ? { search: term } : {}),
-        from: isoDaysBefore(asOf, 366),
+        from: addDays(asOf, -366),
         limit: 200,
       }),
     enabled: picked === null,
@@ -138,7 +137,6 @@ export function AddBillStep({
         `${result.restored ? "Brought back" : "Added"} ${result.bill.name} as a bill`,
       ).success({
         id,
-        duration: 10_000,
         action: {
           label: "Undo",
           onClick: () => {
@@ -206,7 +204,8 @@ export function AddBillStep({
         nextLabel="Add bill"
         disabled={common.disabled || pending || cadence === null}
       >
-        <Lead>{`How often does ${latest.merchant} repeat?`}</Lead>
+        <Lead>{`How often does ${latest.merchant} charge you?`}</Lead>
+        <Hint>nohmi uses this to know when the next one is due and how much to keep for it.</Hint>
         <Chips
           options={addBillCadences}
           selected={cadence}
@@ -237,7 +236,11 @@ export function AddBillStep({
       next={cancel}
       nextLabel="Done"
     >
-      <Lead>Which charge repeats?</Lead>
+      <Lead>Which charge is a bill?</Lead>
+      <Hint>
+        Find one charge from a bill nohmi missed. nohmi copies its amount and works out when the
+        next one is due.
+      </Hint>
       <Question title="Search your charges" detail="From your linked accounts, over the last year">
         <View
           style={{
@@ -306,7 +309,7 @@ export function AddBillStep({
               <Text style={{ color: t.ink, fontSize: 16 }}>
                 {formatMoney(Math.abs(group.latest.amount), group.latest.currencyCode)}
               </Text>
-              <Icon name="chevron" size={16} color={t.secondary} />
+              <Chevron />
             </Pressable>
           ))}
         </View>

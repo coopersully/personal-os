@@ -14,10 +14,11 @@ import {
   upsertMailProfileInputSchema,
 } from "@personal-os/domain";
 import type { Context, Hono } from "hono";
-import type { createAgentAccessWorkItemService } from "../agent-access-work-items.js";
-import type { createAssistantService } from "../assistant-service.js";
+import type { createAgentAccessWorkItemService } from "../agents/access-work-items.js";
+import type { createAssistantService } from "../agents/assistant-service.js";
+import type { createExecutionPolicyService } from "../agents/execution-policy-service.js";
+import { missingScope } from "../auth/google-agent-access.js";
 import { AppError } from "../errors.js";
-import type { createExecutionPolicyService } from "../execution-policy-service.js";
 import type { AppEnv, Principal } from "../types.js";
 import { parseBody, requireHuman } from "./support.js";
 
@@ -145,6 +146,6 @@ function assertDomainAccess(principal: Principal, domain: AssistantDomain, write
   const access = featureAccessPolicies[domain];
   const scope = write ? access.writeScope : access.readScope;
   if (!principal.scopes.has(scope)) {
-    throw new AppError("forbidden", `This token requires the ${scope} scope.`);
+    throw missingScope(principal, scope);
   }
 }

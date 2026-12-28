@@ -26,6 +26,8 @@ export {
   savedMailViewsSchema,
 } from "./mail-search.js";
 
+import { mailFilingSchema } from "./mail-rules.js";
+
 export const MAIL_RULE_EXECUTION_LIMIT_PER_RUN = 6;
 
 export const mailProviderSchema = z.enum(["google", "icloud", "imap"]);
@@ -202,11 +204,6 @@ export const mailThreadSchema = z.object({
   snippet: z.string(),
   /** When nohmi's snooze ends. Present only on conversations listed as snoozed. */
   snoozedUntil: isoDateTimeSchema.optional(),
-  /**
-   * Present on the rule-sorted inbox when the plain rules brought the conversation back because
-   * nobody answered the person. Archiving cannot dismiss it, so clients offer Snooze instead.
-   */
-  ruleReturned: z.literal(true).optional(),
   starred: z.boolean(),
   subject: z.string(),
   to: z.array(mailAddressSchema),
@@ -333,6 +330,8 @@ export const mailListQuerySchema = z.object({
    * the provider inbox unchanged.
    */
   rules: z.enum(["sorted", "filed"]).optional(),
+  /** With `rules: "filed"`, only what was filed as this kind. */
+  filing: mailFilingSchema.optional(),
   limit: z.coerce.number().int().min(1).max(200).default(100),
 });
 export type MailListQuery = z.infer<typeof mailListQuerySchema>;
@@ -770,7 +769,7 @@ export function mailRuleActionIsDue(
 
 export const connectICloudInputSchema = z
   .object({
-    appSpecificPassword: z.string().trim().min(1).max(128),
+    appSpecificPassword: z.string().trim().min(1, "Enter the app-specific password.").max(128),
     calendar: z.boolean().default(true),
     email: z.email().transform((value) => value.toLowerCase()),
     mail: z.boolean().default(true),
@@ -796,7 +795,7 @@ const mailServerHostSchema = z
   .string()
   .trim()
   .toLowerCase()
-  .min(1)
+  .min(1, "Enter the mail server address.")
   .max(253)
   .refine(
     (value) =>
@@ -849,7 +848,7 @@ export function mailServerPreset(id: MailServerPresetId): MailServerPreset | nul
 
 export const connectImapInputSchema = z
   .object({
-    appPassword: z.string().min(1).max(256),
+    appPassword: z.string().min(1, "Enter the app password.").max(256),
     email: z.email().transform((value) => value.toLowerCase()),
     imap: mailServerEndpointSchema,
     label: z.string().trim().min(1).max(80).optional(),

@@ -1,7 +1,8 @@
+import { dateIn } from "@personal-os/domain";
 import { describe, expect, it } from "vitest";
 import { workspacePages } from "../../navigation/workspace-pages";
-import { currencyForTotals, financeLabel, formatMoney } from "./presentation";
-import { spendingMonth, spendingRange, spendingToday } from "./spending-math";
+import { financeLabel, formatMoney } from "./presentation";
+import { spendingMonth, spendingRange } from "./spending-math";
 
 describe("mobile Finance presentation", () => {
   it("keeps missing balances unavailable and defaults legacy currency to USD", () => {
@@ -15,15 +16,9 @@ describe("mobile Finance presentation", () => {
   it("names a card-purpose question in plain words", () => {
     expect(financeLabel("card_purpose_mismatch")).toBe("Doesn’t fit the card");
   });
-  it("does not combine mixed or unknown currencies", () => {
-    expect(currencyForTotals([])).toBeNull();
-    expect(currencyForTotals([{ currencyCode: "USD" }])).toBe("USD");
-    expect(currencyForTotals([{ currencyCode: "USD" }, { currencyCode: "EUR" }])).toBeNull();
-    expect(currencyForTotals([{ currencyCode: "USD" }, { currencyCode: null }])).toBeNull();
-  });
   it("uses the account timezone for calendar periods including year boundaries", () => {
     const at = new Date("2026-01-01T01:00:00Z");
-    const today = spendingToday("America/New_York", at);
+    const today = dateIn("America/New_York", at);
     expect(spendingMonth("America/New_York", at)).toBe("2025-12");
     expect(spendingRange("month", today, "monday")).toEqual({
       from: "2025-12-01",

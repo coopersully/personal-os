@@ -2,9 +2,9 @@ import { randomUUID } from "node:crypto";
 import { resolve } from "node:path";
 import { createDatabaseClient, type DatabaseClient, migrateDatabase } from "@personal-os/database";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
-import { createFinanceService } from "../finance-service.js";
 import { createFinanceBudgetPolicyService } from "./budget-policy-service.js";
 import type { FinanceMutationContext } from "./context.js";
+import { createFinanceService } from "./service.js";
 
 // Exercises the existing shared account deletion implementation, not a substitute lock helper.
 describe("owner deletion, account deletion, and policy save admission", () => {

@@ -1,17 +1,16 @@
 import type { CalendarAccount } from "@personal-os/api-client";
+import { workspaceAccess } from "@personal-os/client-features/navigation";
 import {
   type AccountSetupStep,
   type AccountSetupWorkspace,
-  type ConnectorAuthorizationOutcome,
   connectICloudInputSchema,
+  finishConnectionPath,
   type UpdateAccountSetupInput,
   type User,
 } from "@personal-os/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { type Href, router } from "expo-router";
 import { type PropsWithChildren, type ReactNode, useEffect, useRef, useState } from "react";
 import {
-  ActivityIndicator,
   Linking,
   Pressable,
   ScrollView,
@@ -22,23 +21,23 @@ import {
 } from "react-native";
 import { actionToast, dismissToast } from "../../components/action-toast";
 import { Icon, type IconName } from "../../components/icons";
+import { Placeholder } from "../../components/placeholder";
 import { radius, spacing, useTheme } from "../../theme";
 import { AuthField } from "../auth/auth-field";
 import { useAuth } from "../auth/context";
 import { useBankLink } from "../finances/bank-link";
 import { canLinkBank } from "../finances/plaid-link";
+import { useConnectionReturn } from "../settings/use-connection-return";
 import { confirm } from "../tasks/ui";
-import { isDesktopHost, openDesktopUrl } from "./desktop-host";
+import { isDesktopHost, openDesktopUrl, receiveDesktopActions } from "./desktop-host";
 import { shellNavigate } from "./navigate";
 import {
   adjacentStep,
-  connectionReturn,
   isReplay,
   readSetupReplay,
   setupExit,
   setupSteps,
   shownStep,
-  withoutConnectionReturn,
   writeSetupReplay,
 } from "./setup-steps";
 
@@ -85,59 +84,6 @@ export function openProviderAuthorization(url: string) {
   window.location.assign(url);
 }
 
-const providerName = (provider: ConnectorAuthorizationOutcome["provider"]) =>
-  provider === "google" ? "Google" : provider === "x" ? "X" : "Account provider";
-
-/** The confirmed result of a connector callback, as one toast's title and description. */
-export function connectionOutcome(outcome: ConnectorAuthorizationOutcome): {
-  connected: boolean;
-  title: string;
-  description: string;
-} {
-  const provider = providerName(outcome.provider);
-  switch (outcome.status) {
-    case "connected":
-      return {
-        connected: true,
-        title: `${provider} connected`,
-        description: "nohmi will keep this account up to date automatically.",
-      };
-    case "cancelled":
-      return {
-        connected: false,
-        title: "Connection cancelled",
-        description: "Nothing changed. Try again whenever you’re ready.",
-      };
-    case "expired":
-      return {
-        connected: false,
-        title: "Connection link expired",
-        description: "For your security, connection links expire. Start again to continue.",
-      };
-    case "permission_incomplete":
-      return {
-        connected: false,
-        title: "Google needs permission",
-        description:
-          "Calendar and Mail need the permissions shown by Google. Start again and allow each selected service.",
-      };
-    case "failed":
-      return {
-        connected: false,
-        title: `${provider} couldn’t connect`,
-        description: outcome.retryable
-          ? "The provider was temporarily unavailable. Your existing connection was not changed."
-          : "Your existing connection was not changed. Start again to finish securely.",
-      };
-    default:
-      return {
-        connected: false,
-        title: "Restart the connection",
-        description: "This is taking longer than expected. Start again to finish securely.",
-      };
-  }
-}
-
 /** Whether a step's account read has loaded, is loading, or failed. */
 type ReadState = "loading" | "failed" | "loaded";
 const readState = (query: { data: unknown; isError: boolean }): ReadState =>
@@ -158,139 +104,50 @@ function useReadRetry(
   // biome-ignore lint/correctness/useExhaustiveDependencies: each new failure shows the toast again.
   useEffect(() => {
     if (!isError) return;
-    actionToast(title).error({
+    actionToast(title).problem({
       id,
       description: "Check your connection, then retry.",
-      duration: Number.POSITIVE_INFINITY,
       action: { label: "Retry", onClick: () => void refetch.current() },
     });
     return () => void dismissToast(id);
   }, [isError, errorUpdateCount, id, title]);
 }
 
-const pendingLimitMs = 30_000;
-const pollMs = 1_000;
-
-/**
- * The connector callback's return to `/setup` (D-12): one Sonner toast follows the attempt from
- * "confirming" to the outcome the server confirmed, then the address drops the callback's
- * parameters so a reload never repeats it. A pending attempt is re-read each second; after thirty
- * seconds, however long a request takes, the toast settles and later answers are ignored.
- */
-function useConnectionReturn(
-  search: string,
-  onConnected: () => void,
-  wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms)),
-) {
-  const { session } = useAuth();
-  const handled = useRef(false);
-  // The callback of the latest render, for an outcome that arrives after re-renders.
-  const connected = useRef(onConnected);
-  connected.current = onConnected;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: the entry's callback result, once.
-  useEffect(() => {
-    if (handled.current) return;
-    handled.current = true;
-    const back = connectionReturn(search);
-    const clean = withoutConnectionReturn(search);
-    if (clean !== `/setup${search}`) router.replace(clean as Href);
-    if (!back) return;
-    if (back.kind === "restart") {
-      actionToast("Restart the connection").error(
-        "That connection link is no longer available. Start a new connection to continue.",
-      );
-      return;
-    }
-    let live = true;
-    let settled = false;
-    const id = actionToast("Confirming your connection…").loading(
-      "Checking the secure result with nohmi.",
-    );
-    /** Settles the toast once; whatever arrives afterwards (a late answer) is ignored. */
-    const settle = (show: () => void) => {
-      if (settled || !live) return false;
-      settled = true;
-      clearTimeout(deadline);
-      show();
-      return true;
-    };
-    // The limit runs on its own clock, so a request that never answers cannot hold the toast.
-    const deadline = setTimeout(
-      () =>
-        settle(() =>
-          actionToast("Restart the connection").error({
-            id,
-            description: "This is taking longer than expected. Start the connection again.",
-          }),
-        ),
-      pendingLimitMs,
-    );
-    void (async () => {
-      try {
-        let outcome = await session.api().getConnectorAuthorizationAttempt(back.id);
-        while (!settled && live && outcome.status === "pending") {
-          await wait(pollMs);
-          if (settled || !live) return;
-          outcome = await session.api().getConnectorAuthorizationAttempt(back.id);
-        }
-        const view = connectionOutcome(outcome);
-        settle(() => {
-          if (view.connected) {
-            actionToast(view.title).success({ id, description: view.description });
-            connected.current();
-          } else actionToast(view.title).error({ id, description: view.description });
-        });
-      } catch {
-        settle(() =>
-          actionToast("Restart the connection").error({
-            id,
-            description:
-              "nohmi couldn’t confirm that connection. Start again; your existing account was not changed.",
-          }),
-        );
-      }
-    })();
-    return () => {
-      // Leaving setup mid-check must not strand the loading toast.
-      if (!settled) dismissToast(id);
-      live = false;
-      clearTimeout(deadline);
-    };
-  }, []);
-}
-
 /**
  * First-time account setup drawn by the Expo shell (the web `SetupPage`, NOH-156): choose the
  * workspaces, verify the email when Calendar or Mail needs it, connect Google, Apple and banks,
- * then open Today. Progress is saved on the server at each step, so a reload or a provider's
+ * then open the account's home. Progress is saved on the server at each step, so a reload or a provider's
  * callback resumes where it left off. From Settings (`?replay=1`) a finished account replays it
  * and only its workspace choice is saved. Feedback is Sonner; a successful save is silent.
  */
 export function AccountSetupScreen({ user, search }: { user: User; search: string }) {
   const { session } = useAuth();
   const client = useQueryClient();
+  const access = workspaceAccess(user);
+  const choose = access.full;
   const [replaying] = useState(() => isReplay(user, search));
   const [replayStep, setReplayStep] = useState<AccountSetupStep>(() => {
     const saved = readSetupReplay(user.id);
     return new URLSearchParams(search).get("replay") !== "1" &&
       saved &&
-      setupSteps(user.setup.selectedWorkspaces, false).includes(saved)
+      setupSteps(user.setup.selectedWorkspaces, false, choose).includes(saved)
       ? saved
       : "welcome";
   });
   useEffect(() => {
     if (replaying) writeSetupReplay(user.id, replayStep);
   }, [replaying, replayStep, user.id]);
-  const [selected, setSelected] = useState<AccountSetupWorkspace[]>(user.setup.selectedWorkspaces);
+  const [selected, setSelected] = useState<AccountSetupWorkspace[]>(
+    user.setup.selectedWorkspaces.filter(access.includes),
+  );
   const [pending, setPending] = useState(false);
   const [leaving, setLeaving] = useState<string | null>(null);
   const providers = selected.includes("calendar") || selected.includes("mail");
-  const step = shownStep(
-    replaying ? replayStep : user.setup.currentStep,
-    selected,
-    user.emailVerified,
-  );
-  const steps = setupSteps(selected, user.emailVerified);
+  const saved = replaying ? replayStep : user.setup.currentStep;
+  // An older app can save a step for a workspace this account does not have.
+  const reachable = choose || setupSteps(selected, false, false).includes(saved);
+  const step = shownStep(reachable ? saved : "welcome", selected, user.emailVerified);
+  const steps = setupSteps(selected, user.emailVerified, choose);
   const connectors = useQuery({
     queryKey: ["setup", user.id, "connectors"],
     enabled: providers && ["google", "icloud", "ready"].includes(step),
@@ -304,8 +161,21 @@ export function AccountSetupScreen({ user, search }: { user: User; search: strin
   useReadRetry(connectors, "setup-connectors-read", "Couldn’t load connected accounts");
   useReadRetry(finances, "setup-finance-read", "Couldn’t load financial institutions");
   useConnectionReturn(
-    search,
+    { pathname: "/setup", search },
     () => void client.invalidateQueries({ queryKey: ["setup", user.id, "connectors"] }),
+  );
+
+  // Google can send the person back to a browser that is not signed in, which returns here.
+  useEffect(
+    () =>
+      receiveDesktopActions({
+        run: (action) => {
+          if (action.action === "open" && action.path.startsWith(finishConnectionPath))
+            shellNavigate(action.path);
+        },
+        failed: () => {},
+      }),
+    [],
   );
 
   // Leave only once the saved account says setup is over, or the shell would send it back.
@@ -336,7 +206,7 @@ export function AccountSetupScreen({ user, search }: { user: User; search: strin
     } else await save({ action: "progress", currentStep: next, selectedWorkspaces: workspaces });
   };
   const leave = async (destination?: string) => {
-    const target = setupExit(replaying, destination);
+    const target = setupExit(replaying, destination, access);
     const saved = replaying
       ? await save({ action: "preferences", selectedWorkspaces: selected })
       : await save({ action: destination === undefined ? "dismiss" : "complete" });
@@ -345,7 +215,7 @@ export function AccountSetupScreen({ user, search }: { user: User; search: strin
   const exit = () => {
     if (replaying) {
       writeSetupReplay(user.id, null);
-      shellNavigate(setupExit(true), { replace: true });
+      shellNavigate(setupExit(true, undefined, access), { replace: true });
     } else void leave();
   };
   const checkVerification = async () => {
@@ -379,14 +249,14 @@ export function AccountSetupScreen({ user, search }: { user: User; search: strin
   const financeAccounts = finances.data ?? [];
   /** Continue past a provider step, asking first when nothing was connected there. */
   const continuePast = (count: number, question: string) => {
-    const next = adjacentStep(step, selected, true, 1);
+    const next = adjacentStep(step, selected, true, 1, choose);
     if (count > 0) return void progress(next);
     confirm(question, "You can connect one later in Settings.", () => void progress(next));
   };
   const back =
     step === "welcome"
       ? undefined
-      : () => void progress(adjacentStep(step, selected, user.emailVerified, -1));
+      : () => void progress(adjacentStep(step, selected, user.emailVerified, -1, choose));
   const forward =
     step === "ready"
       ? undefined
@@ -407,7 +277,7 @@ export function AccountSetupScreen({ user, search }: { user: User; search: strin
               financeAccounts.length,
               "You haven’t added a financial institution. Continue without one?",
             );
-          void progress(adjacentStep(step, selected, user.emailVerified, 1));
+          void progress(adjacentStep(step, selected, user.emailVerified, 1, choose));
         };
   return (
     <SetupFrame
@@ -505,9 +375,9 @@ export function AccountSetupScreen({ user, search }: { user: User; search: strin
             Ready when you connect nohmi from an MCP-compatible agent host.
           </Item>
           <Button
-            label="Open today"
+            label={access.full ? "Open today" : "Open Finances"}
             disabled={pending || leaving !== null}
-            onPress={() => void leave("/today")}
+            onPress={() => void leave(access.home)}
           />
           <Button
             label="Connect an agent"
@@ -624,7 +494,8 @@ function Choice({
       accessibilityRole="checkbox"
       accessibilityLabel={label}
       accessibilityHint={description}
-      accessibilityState={{ checked }}
+      // React Native Web renders `aria-checked`, not `accessibilityState`.
+      aria-checked={checked}
       onPress={() => onToggle(!checked)}
       style={[
         styles.item,
@@ -632,7 +503,7 @@ function Choice({
         { backgroundColor: t.surface, borderColor: checked ? t.ink : "transparent" },
       ]}
     >
-      {icon ? <Icon name={icon} color={t.ink} /> : null}
+      {icon ? <Icon name={icon} filled={checked} color={t.ink} /> : null}
       <View style={{ flex: 1, gap: spacing.xs }}>
         <Text style={[styles.itemTitle, { color: t.ink }]}>{label}</Text>
         <Text style={{ color: t.secondary }}>{description}</Text>
@@ -681,8 +552,7 @@ function AccountList({
   empty: string;
 }) {
   const t = useTheme();
-  if (state === "loading")
-    return <ActivityIndicator accessibilityLabel="Loading accounts" color={t.ink} />;
+  if (state === "loading") return <Placeholder label="Loading accounts" />;
   // A failed read is reported by its Retry toast; it never reads as "nothing connected".
   if (state === "failed") return null;
   if (!accounts.length) return <Text style={{ color: t.secondary }}>{empty}</Text>;
@@ -746,7 +616,7 @@ function VerifyEmailStep({ email }: { email: string }) {
     const id = actionToast("Sending another email…").loading();
     try {
       await session.api().resendEmailVerification();
-      actionToast("Email sent").success({ id, description: `Open the link sent to ${email}.` });
+      actionToast("Email sent").unseen({ id, description: `Open the link sent to ${email}.` });
     } catch {
       actionToast("Couldn’t send the email").error({
         id,

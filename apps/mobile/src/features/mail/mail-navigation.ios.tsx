@@ -2,15 +2,16 @@ import { QueryClientContext } from "@tanstack/react-query";
 import { router, usePathname } from "expo-router";
 import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Text, View } from "react-native";
+import { RoundButton } from "../../components/round-button";
 import { Dock, DockInsets } from "../../components/workspace-dock";
 import { WorkspaceTabs } from "../../components/workspace-tabs";
 import { byDisplayName } from "../../lib/display-order";
 import { useTheme } from "../../theme";
-import { useMailQueue } from "../decisions/mail-queue";
+import { useMailDecisionCount } from "../decisions/mail-asking";
 import { useSettingsResource } from "../settings/data";
 import { inboxName } from "./account-identity";
 import { MailComposer } from "./composer";
-import { useMail, useMailAccounts, useMailUpkeep } from "./data";
+import { useMail, useMailAccounts } from "./data";
 import { newStart } from "./draft-logic";
 import { MailFilterMenu } from "./filter-menu";
 import { type ConversationFolder, conversationFolders, InboxControls } from "./inbox-controls";
@@ -28,6 +29,9 @@ const folderIcons = {
   archive: "archive",
 } as const;
 
+/** Pages a new message goes back to. */
+const returnable = ["/mail", "/mail/sorted", "/mail/review", "/mail/chat"] as const;
+
 export function MailNavigation() {
   const { owner } = useMail();
   return <MailPages key={owner} />;
@@ -36,13 +40,13 @@ export function MailNavigation() {
 function MailPages() {
   const theme = useTheme();
 
-  const hosts = useMailUpkeep();
-  const installed = hosts.data?.schedules.some((s) => s.state === "active") === true;
+  const { agent, count: pending } = useMailDecisionCount();
+  const installed = agent.active;
   const mail = useMail();
   const client = useContext(QueryClientContext);
-  const queue = useMailQueue(mail, installed);
-  const pending = queue.deferrals.data ? queue.rows.length : 0;
   const path = usePathname();
+  // The page stays in the bar while it is open, so its last answer doesn't take it away.
+  const asking = installed || pending > 0 || path === "/mail/review";
   const accountQuery = useMailAccounts();
   const accounts = accountQuery.data ?? [];
   const [folder, setFolder] = useState<ConversationFolder>("inbox");
@@ -73,10 +77,10 @@ function MailPages() {
     router.setParams({ mailSearch: "" });
     setChosen(ids);
   };
-  const previous = useRef<"/mail" | "/mail/review" | "/mail/chat">("/mail");
+  const previous = useRef<(typeof returnable)[number]>("/mail");
   useEffect(() => {
-    if (path === "/mail" || path === "/mail/review" || path === "/mail/chat")
-      previous.current = path;
+    const page = returnable.find((known) => known === path);
+    if (page) previous.current = page;
   }, [path]);
   const name = (account: (typeof accounts)[number]) => inboxName(accounts, account);
   const all = chosen === undefined;
@@ -133,7 +137,11 @@ function MailPages() {
           toggle: () => setFolder(key),
         }))}
       />
-      <Text numberOfLines={1} style={{ fontSize: 14, fontWeight: "600", color: theme.secondary }}>
+      <Text
+        numberOfLines={1}
+        maxFontSizeMultiplier={1.4}
+        style={{ fontSize: 14, fontWeight: "600", color: theme.secondary }}
+      >
         {selected.length === 1 && !all ? "in" : "across"}
       </Text>
       <MailFilterMenu
@@ -176,15 +184,28 @@ function MailPages() {
             />
           ) : null,
         scope,
+        whole: () => {
+          setFolder("inbox");
+          setChosen(undefined);
+        },
       }}
     >
       <DockInsets>
         <WorkspaceTabs workspace="mail" />
+        {path !== "/mail/chat" && returnable.some((page) => page === path) && (
+          <RoundButton
+            icon="edit"
+            workspace="mail"
+            label="New message"
+            disabled={!sender}
+            onPress={() => router.navigate("/mail/compose")}
+          />
+        )}
       </DockInsets>
       {path.split("/")[1] === "mail" && (
         <Dock
-          hideDecisions={!installed}
-          composeEnabled={!!sender}
+          agentPages={installed}
+          asking={asking}
           // Only a real ask earns a badge; an unread count is not one (brand kit, No hooks).
           badges={{ review: mailBadge(pending, "pending") }}
         />

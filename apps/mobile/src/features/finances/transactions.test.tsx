@@ -4,12 +4,17 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { PropsWithChildren, ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { lastAnnouncement } from "../../components/feedback-store";
+import { FinanceAccountsScreen } from "./accounts";
 import { FinanceAccountScreen, FinanceTransactionScreen } from "./details";
 import { onboardingFixture } from "./onboarding-fixture";
 import { FinanceSpendingScreen, Transactions } from "./spending";
 import { FinanceTransactionEditor } from "./transaction-editor";
 import { MultiChoice } from "./transaction-filters";
 
+vi.mock("../../components/workspace-chrome", () => import("../../../test/workspace-chrome"));
+vi.mock("../../components/alert", () => ({ Alert: { alert: h.alert } }));
+vi.mock("react-native-svg", () => import("../../../test/svg"));
 vi.mock("expo-crypto", () => ({
   randomUUID: () => crypto.randomUUID(),
   CryptoDigestAlgorithm: { SHA256: "sha256" },
@@ -55,8 +60,13 @@ const h = vi.hoisted(() => ({
     removeFinanceTransaction: vi.fn(),
     createFinanceCategory: vi.fn(),
     applyFinanceCategorizations: vi.fn(),
+    linkFinanceTransactions: vi.fn(),
   },
 }));
+vi.mock("../../components/placeholder", () => ({
+  Placeholder: ({ label }: { label: string }) => <span role="progressbar" aria-label={label} />,
+}));
+vi.mock("../../components/dropdown", () => import("../../../test/dropdown"));
 vi.mock("react-native", () => {
   const Box = ({ children, testID }: PropsWithChildren<{ testID?: string }>) => (
     <div data-testid={testID}>{children}</div>
@@ -82,11 +92,13 @@ vi.mock("react-native", () => {
     Pressable: ({
       children,
       onPress,
+      onLongPress,
       disabled,
       accessibilityLabel,
       accessibilityState,
     }: PropsWithChildren<{
       onPress?: () => void;
+      onLongPress?: () => void;
       disabled?: boolean;
       accessibilityLabel?: string;
       accessibilityState?: { selected?: boolean; checked?: boolean };
@@ -97,6 +109,7 @@ vi.mock("react-native", () => {
         aria-pressed={accessibilityState?.selected ?? accessibilityState?.checked}
         disabled={disabled}
         onClick={onPress}
+        onContextMenu={onLongPress}
       >
         {children}
       </button>
@@ -271,11 +284,13 @@ const choose = (name: string | RegExp) =>
     within(screen.getAllByRole("dialog").at(-1) as HTMLElement).getByRole("button", { name }),
   );
 const save = () => screen.getByRole("button", { name: "Add transaction" });
-/** Action results are Sonner-only: no rendered copy may repeat a toast message. */
-function expectNoInlineResult() {
-  for (const toast of [h.error, h.success, h.info])
-    for (const [message] of toast.mock.calls)
-      expect(screen.queryByText(String(message))).toBeNull();
+/** A success is never written on the page, and a problem at most once: in the form or its alert. */
+function expectResultSaidOnce() {
+  for (const [message] of h.success.mock.calls)
+    expect(screen.queryByText(String(message))).toBeNull();
+  for (const said of [h.error, h.info])
+    for (const [message] of said.mock.calls)
+      expect(screen.queryAllByText(String(message)).length).toBeLessThan(2);
 }
 /** Opens the header's action menu, which holds the actions when there are several. */
 const openActions = async (label = "Transaction actions") =>
@@ -326,7 +341,7 @@ it("opens the new transaction form from Summary, the Transactions action row and
   // Summary offers Add as a command above its content, while the spending read is still loading.
   const summary = mount(<FinanceSpendingScreen />);
   const first = await screen.findByRole("button", { name: "Add transaction" });
-  expect(first.querySelector('[data-icon="add"]')).toBeNull();
+  expect(first.querySelector('[data-icon="add"]')).not.toBeNull();
   fireEvent.click(first);
   expect(h.push).toHaveBeenLastCalledWith("/finance-transaction-edit");
   summary.unmount();
@@ -338,14 +353,14 @@ it("opens the new transaction form from Summary, the Transactions action row and
   const add = screen.getByRole("button", { name: "Add transaction" });
   // Add sits in the same line of commands as Select and Filters, not over the list.
   expect(add.parentElement).toBe(select.parentElement);
-  expect(add.querySelector('[data-icon="add"]')).toBeNull();
+  expect(add.querySelector('[data-icon="add"]')).not.toBeNull();
   fireEvent.click(add);
   expect(h.push).toHaveBeenCalledWith("/finance-transaction-edit");
   view.unmount();
   h.params = { id: account.id };
   mount(<FinanceAccountScreen />);
   await openActions("Account actions");
-  press("Add transaction");
+  await chooseLoaded("Add transaction");
   expect(h.push).toHaveBeenLastCalledWith({
     pathname: "/finance-transaction-edit",
     params: { accountId: account.id },
@@ -381,8 +396,7 @@ it("adds a manual transaction once its required fields are valid", async () => {
   type("Date (ISO date/time)", "");
   expect(save()).toHaveProperty("disabled", true);
   type("Date (ISO date/time)", "2026-11-03");
-  press("Type, Expense");
-  choose("Income");
+  press("Income");
   type("Notes", " Refund for the cake ");
   fireEvent.click(save());
   await waitFor(() =>
@@ -404,7 +418,7 @@ it("adds a manual transaction once its required fields are valid", async () => {
   expect(h.api.createFinanceTransaction).toHaveBeenCalledOnce();
   expect(h.loading).toHaveBeenCalledOnce();
   expect(h.back).toHaveBeenCalledOnce();
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("defaults the date to today in the planning timezone and asks which manual account", async () => {
@@ -442,6 +456,8 @@ it("explains that a manual account is needed instead of offering a form that wou
   expect(await screen.findByText(/belongs to a manual account/)).toBeTruthy();
   expect(screen.queryByLabelText("Merchant")).toBeNull();
   expect(save()).toHaveProperty("disabled", true);
+  await chooseLoaded("Add a manual account");
+  expect(h.push).toHaveBeenLastCalledWith("/finance-account-edit");
 });
 
 it("does not show the empty-account explanation while accounts are loading or failed", async () => {
@@ -485,7 +501,7 @@ it("checks the account before retrying an unconfirmed add and never writes twice
   expect(h.api.listFinanceTransactions).not.toHaveBeenCalled();
   expect(h.api.createFinanceTransaction).toHaveBeenCalledOnce();
   expect(h.back).toHaveBeenCalledOnce();
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("writes again after an unconfirmed add that left no record, and stops if it cannot check", async () => {
@@ -547,7 +563,7 @@ it.each([
   expect(h.back).not.toHaveBeenCalled();
   // The submitted draft cannot be sent a second time.
   expect(save()).toHaveProperty("disabled", true);
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("asks before discarding an edited new transaction", async () => {
@@ -607,6 +623,10 @@ it("creates a category from the editor and selects it for the transaction", asyn
   mount(<FinanceTransactionEditor />);
   fireEvent.click(await screen.findByRole("button", { name: "New category" }));
   expect(screen.getByRole("button", { name: "Add category" })).toHaveProperty("disabled", true);
+  // The keyboard covers everything below the name, so its buttons share the name's own row.
+  const nameRow = screen.getByLabelText("New category name").parentElement as HTMLElement;
+  for (const name of ["Cancel new category", "Add category"])
+    expect(nameRow.contains(screen.getByRole("button", { name }))).toBe(true);
   type("New category name", "  Pet care ");
   press("Add category");
   await waitFor(() =>
@@ -628,7 +648,7 @@ it("creates a category from the editor and selects it for the transaction", asyn
   await waitFor(() =>
     expect(h.success).toHaveBeenLastCalledWith("Transaction updated", { id: "feedback" }),
   );
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("selects an existing category instead of creating it again", async () => {
@@ -664,7 +684,7 @@ it("keeps the typed category name when adding it fails, and says whether a retry
   );
   expect(screen.getByLabelText("New category name")).toHaveProperty("value", "Pet care");
   expect(screen.getByRole("button", { name: /Category.*Chosen by nohmi/ })).toBeTruthy();
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 // Editing guards
@@ -688,7 +708,7 @@ it("reports a stale revision when saving an edit and keeps the draft", async () 
   );
   expect(h.back).not.toHaveBeenCalled();
   expect(screen.getByRole("button", { name: /Category.*Travel/ })).toBeTruthy();
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 // Correcting a manual transaction's date
@@ -714,7 +734,7 @@ it("corrects a manual transaction by revision even when manual creation is hidde
   await waitFor(() =>
     expect(h.success).toHaveBeenCalledWith(
       "Transaction updated",
-      expect.objectContaining({ id: "feedback", duration: 10_000 }),
+      expect.objectContaining({ id: "feedback" }),
     ),
   );
   expect(h.api.updateFinanceTransaction).toHaveBeenCalledExactlyOnceWith(transaction.id, {
@@ -724,7 +744,7 @@ it("corrects a manual transaction by revision even when manual creation is hidde
   });
   expect(h.loading).toHaveBeenCalledExactlyOnceWith("Saving transaction…");
   expect(h.back).toHaveBeenCalledOnce();
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("undoes a date correction once, against the revision the save produced", async () => {
@@ -741,10 +761,9 @@ it("undoes a date correction once, against the revision the save produced", asyn
   action.onClick();
   // A bare conflict does not establish which guard refused the write.
   await waitFor(() =>
-    expect(h.error).toHaveBeenCalledWith("Undo", {
+    expect(h.error).toHaveBeenCalledWith("This change couldn’t be undone. Nothing was changed.", {
       id: "feedback",
       action: undefined,
-      description: "This change couldn’t be undone. Nothing was changed.",
     }),
   );
   expect(h.api.updateFinanceTransaction).toHaveBeenCalledTimes(2);
@@ -752,7 +771,7 @@ it("undoes a date correction once, against the revision the save produced", asyn
     date: "2026-11-10",
     expectedTransactionUpdatedAt: saved.updatedAt,
   });
-  expectNoInlineResult();
+  expectResultSaidOnce();
   expect(screen.queryByText("This change couldn’t be undone. Nothing was changed.")).toBeNull();
 });
 
@@ -771,7 +790,7 @@ it("restores the date and note together after closing the editor", async () => {
   type("Notes", saved.notes);
   press("Save changes");
   await waitFor(() => expect(h.success).toHaveBeenCalledOnce());
-  expectNoInlineResult();
+  expectResultSaidOnce();
   const action = h.success.mock.calls[0]?.[1].action;
   view.unmount();
   await act(async () => action.onClick());
@@ -781,10 +800,7 @@ it("restores the date and note together after closing the editor", async () => {
     date: transaction.date,
     expectedTransactionUpdatedAt: saved.updatedAt,
   });
-  expect(h.success).toHaveBeenLastCalledWith(
-    "Undo",
-    expect.objectContaining({ id: "feedback", description: "Change undone." }),
-  );
+  expect(lastAnnouncement().text).toBe("Change undone");
 });
 
 it("keeps the date of a synced transaction read-only", async () => {
@@ -906,7 +922,7 @@ it("says why a date change was rejected, and when it could not be confirmed", as
   expect(h.back).not.toHaveBeenCalled();
   expect(h.success).not.toHaveBeenCalled();
   expect(screen.getByLabelText(dateLabel)).toHaveProperty("value", "2026-11-02");
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 // Removing a manual transaction
@@ -965,7 +981,7 @@ it("removes a manual transaction only after confirmation", async () => {
   // Lists are re-read; the removed record is not fetched again, which would only fail.
   await waitFor(() => expect(h.api.listFinanceAccounts).toHaveBeenCalledTimes(2));
   expect(h.api.getFinanceTransaction).toHaveBeenCalledOnce();
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("keeps the removal key across an unconfirmed result and renews it after a rejection", async () => {
@@ -1007,7 +1023,7 @@ it("keeps the removal key across an unconfirmed result and renews it after a rej
   expect(keys[1]).toBe(keys[0]);
   expect(keys[2]).not.toBe(keys[0]);
   expect(h.back).not.toHaveBeenCalled();
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("requires a rendered revision before offering removal", async () => {
@@ -1034,7 +1050,7 @@ it("leaves a changed transaction open and refreshes it after a stale removal", a
   );
   await waitFor(() => expect(h.api.getFinanceTransaction).toHaveBeenCalledTimes(2));
   expect(h.back).not.toHaveBeenCalled();
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("leaves a transaction that was already removed elsewhere", async () => {
@@ -1097,8 +1113,7 @@ it("filters by categories and review state and sorts on the server", async () =>
       expect.objectContaining({ sortBy: "amount", sortDirection: "desc" }),
     ),
   );
-  press("Order, Highest first");
-  choose("Lowest first");
+  press("Lowest first");
   await waitFor(() =>
     expect(h.api.listFinanceTransactions).toHaveBeenLastCalledWith(
       expect.objectContaining({ sortBy: "amount", sortDirection: "asc", review: "needs_review" }),
@@ -1319,7 +1334,7 @@ it("categorizes the selected transactions against their displayed revisions", as
     "disabled",
     false,
   );
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("does nothing when the confirmation is cancelled", async () => {
@@ -1417,7 +1432,7 @@ it("requires a successful reload after an unconfirmed categorization before sele
       expectedTransactionUpdatedAt: "2026-11-12T08:00:00.000Z",
     }),
   ]);
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("reports a definitive rejection as nothing changed", async () => {
@@ -1475,7 +1490,7 @@ it("says access ended, records changed, or why when the whole categorization is 
     ),
   );
   expect(h.success).not.toHaveBeenCalled();
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("does not offer selection while transactions are loading, failed or empty", async () => {
@@ -1689,7 +1704,7 @@ it("keeps an edit made after an unconfirmed add that was recorded, and offers to
     expect.objectContaining({ amount: 9.45, merchant: "Corner bakery" }),
   );
   expect(h.back).toHaveBeenCalledOnce();
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("selects a category that already reads the same instead of creating its twin", async () => {
@@ -2053,7 +2068,7 @@ it("retains only a date correction when the newer transaction acquired a split",
     expectedEditRevision: changed.editRevision,
     expectedTransactionUpdatedAt: changed.updatedAt,
   });
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("keeps a category correction and adopts a cleared note after reviewing the newer version", async () => {
@@ -2088,7 +2103,7 @@ it("keeps a category correction and adopts a cleared note after reviewing the ne
     expectedEditRevision: changed.editRevision,
     expectedTransactionUpdatedAt: changed.updatedAt,
   });
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it.each(["lookup", "lookup failure", "refresh", "edit refusal", "edit refresh"] as const)(
@@ -2187,7 +2202,7 @@ it("recovers the original transaction after browser restart without storing its 
   expect(h.api.createFinanceTransaction).toHaveBeenCalledOnce();
   expect(localStorage.length).toBe(0);
   expect(h.back).toHaveBeenCalledOnce();
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("blocks creation when the browser cannot persist the original request key", async () => {
@@ -2204,7 +2219,7 @@ it("blocks creation when the browser cannot persist the original request key", a
     );
     expect(h.api.createFinanceTransaction).not.toHaveBeenCalled();
     expect(screen.getByLabelText("Merchant")).toHaveValue("  Corner bakery ");
-    expectNoInlineResult();
+    expectResultSaidOnce();
   } finally {
     write.mockRestore();
   }
@@ -2220,7 +2235,7 @@ it("opens the exact recovered transaction without writing its changed draft", as
   expect(screen.getByLabelText("Notes")).toHaveValue("Keep my edit");
   expect(h.api.createFinanceTransaction).toHaveBeenCalledOnce();
   expect(h.back).not.toHaveBeenCalled();
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("keeps a browser draft while another tab owns its creation lock", async () => {
@@ -2252,7 +2267,7 @@ it("keeps a browser draft while another tab owns its creation lock", async () =>
       expect.any(Function),
     );
     expect(h.api.createFinanceTransaction).toHaveBeenCalledOnce();
-    expectNoInlineResult();
+    expectResultSaidOnce();
   } finally {
     Reflect.deleteProperty(navigator, "locks");
   }
@@ -2280,7 +2295,7 @@ it("does not send an edited transaction when its browser receipt changes during 
   expect(h.api.createFinanceTransaction).toHaveBeenCalledOnce();
   expect(screen.getByLabelText("Amount")).toHaveValue("13.55");
   expect(h.back).not.toHaveBeenCalled();
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("requires a transaction ID even when the response says applied", async () => {
@@ -2297,7 +2312,7 @@ it("requires a transaction ID even when the response says applied", async () => 
   expect(h.success).not.toHaveBeenCalled();
   expect(localStorage.length).toBe(1);
   expect(screen.getByLabelText("Merchant")).toHaveValue("  Corner bakery ");
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("hides new transactions on both Spending views and on a direct link when automation is connected", async () => {
@@ -2322,4 +2337,220 @@ it("requires workspace access before recording a transaction", async () => {
   mount(<FinanceTransactionEditor />);
   await screen.findByText(/Finish setting up Finances/);
   expect(screen.queryByLabelText("Merchant")).toBeNull();
+});
+
+// Marking a deposit as a refund
+
+const credit = {
+  ...transaction,
+  id: "t-credit",
+  amount: 5,
+  direction: "income",
+  editRevision: "b".repeat(64),
+  date: "2026-11-12",
+};
+
+it("offers This is a refund only for unlinked money in", async () => {
+  h.params = { id: credit.id };
+  h.api.getFinanceTransaction.mockResolvedValue({ data: credit });
+  const view = mount(<FinanceTransactionScreen />);
+  await openActions();
+  press("This is a refund");
+  expect(h.push).toHaveBeenCalledWith({
+    pathname: "/finance-transaction-edit",
+    params: { id: credit.id, field: "refund" },
+  });
+  for (const item of [
+    transaction,
+    { ...credit, pending: true },
+    { ...credit, reconciliationStatus: "matched" },
+  ]) {
+    cleanup();
+    h.api.getFinanceTransaction.mockResolvedValue({ data: item });
+    mount(<FinanceTransactionScreen />);
+    await openActions();
+    expect(screen.queryByRole("button", { name: "This is a refund" })).toBeNull();
+  }
+  view.unmount();
+});
+
+it("links the chosen purchase after confirming, and keeps the key when the outcome is unknown", async () => {
+  h.params = { id: credit.id, field: "refund" };
+  h.api.getFinanceTransaction.mockResolvedValue({ data: credit });
+  h.api.listFinanceTransactions.mockImplementation(async (query: { from?: string }) => ({
+    items: query.from ? [transaction, other] : [transaction],
+    nextCursor: null,
+  }));
+  h.api.linkFinanceTransactions
+    .mockRejectedValueOnce(new Error("timeout"))
+    .mockRejectedValueOnce(rejection(409))
+    .mockResolvedValueOnce({ outcome: "completed", data: {} });
+  mount(<FinanceTransactionEditor />);
+  const purchase = await screen.findByText("Corner market");
+  // Listed once, under its own shop.
+  await screen.findByText("Harbor cafe");
+  expect(screen.getAllByText("Corner market")).toHaveLength(1);
+  expect(h.api.listFinanceTransactions).toHaveBeenCalledWith(
+    expect.objectContaining({
+      flow: "out",
+      minAmount: 5,
+      to: "2026-11-12",
+      search: "Corner market",
+    }),
+  );
+  const confirm = async () => {
+    fireEvent.click(purchase.closest("button") as HTMLElement);
+    const [, , buttons] = h.alert.mock.lastCall as [string, string, { onPress?: () => void }[]];
+    await act(async () => buttons[1].onPress?.());
+  };
+  await confirm();
+  expect(h.error).toHaveBeenLastCalledWith(
+    expect.stringContaining("Couldn’t confirm the refund"),
+    expect.anything(),
+  );
+  await confirm();
+  expect(h.back).not.toHaveBeenCalled();
+  await confirm();
+  const sent = h.api.linkFinanceTransactions.mock.calls.map(([input]) => input);
+  expect(sent[0]).toMatchObject({
+    relationship: "refund",
+    transactionIds: [transaction.id, credit.id],
+    expectedEdits: [
+      { transactionId: transaction.id, expectedEditRevision: transaction.editRevision },
+      { transactionId: credit.id, expectedEditRevision: credit.editRevision },
+    ],
+  });
+  expect(sent[1].idempotencyKey).toBe(sent[0].idempotencyKey);
+  expect(sent[2].idempotencyKey).not.toBe(sent[0].idempotencyKey);
+  expect(h.success).toHaveBeenCalledWith("Marked as a refund", expect.anything());
+  expect(h.back).toHaveBeenCalled();
+  expectResultSaidOnce();
+});
+
+it("reaches later purchases, says when a list failed, and refreshes after closing mid-save", async () => {
+  h.params = { id: credit.id, field: "refund" };
+  h.api.getFinanceTransaction.mockResolvedValue({ data: credit });
+  h.api.listFinanceTransactions.mockImplementation(
+    async (query: { from?: string; cursor?: string }) => {
+      if (query.from) throw new Error("offline");
+      return query.cursor
+        ? { items: [other], nextCursor: null }
+        : { items: [], nextCursor: "page-2" };
+    },
+  );
+  let finish!: (value: unknown) => void;
+  h.api.linkFinanceTransactions.mockReturnValue(
+    new Promise((resolve) => {
+      finish = resolve;
+    }),
+  );
+  const view = mount(<FinanceTransactionEditor />);
+  const more = await screen.findByText("Show more");
+  // Neither list may claim there is nothing: one has more, the other never loaded.
+  await waitFor(() => expect(h.error).toHaveBeenCalled());
+  expect(screen.queryByText("No purchase here is large enough.")).toBeNull();
+  fireEvent.click(more.closest("button") as HTMLElement);
+  const purchase = await screen.findByText("Harbor cafe");
+  fireEvent.click(purchase.closest("button") as HTMLElement);
+  const [, , buttons] = h.alert.mock.lastCall as [string, string, { onPress?: () => void }[]];
+  await act(async () => buttons[1].onPress?.());
+  const refreshed = vi.spyOn(QueryClient.prototype, "invalidateQueries");
+  view.unmount();
+  await act(async () => finish({ outcome: "completed", data: {} }));
+  expect(refreshed).toHaveBeenCalledWith({ queryKey: ["finances", "owner-a"] });
+  expect(h.success).not.toHaveBeenCalled();
+  refreshed.mockRestore();
+});
+
+it("points out a deposit that returns exactly one earlier purchase", async () => {
+  h.params = { id: credit.id };
+  h.api.getFinanceTransaction.mockResolvedValue({ data: credit });
+  const found = (items: unknown[], nextCursor: string | null = null) =>
+    h.api.listFinanceTransactions.mockResolvedValue({ items, nextCursor });
+  found([{ ...transaction, amount: 5 }]);
+  mount(<FinanceTransactionScreen />);
+  fireEvent.click((await screen.findByText("Is this a refund?")).closest("button") as HTMLElement);
+  expect(h.push).toHaveBeenCalledWith({
+    pathname: "/finance-transaction-edit",
+    params: { id: credit.id, field: "refund" },
+  });
+  expect(h.api.listFinanceTransactions).toHaveBeenCalledWith(
+    expect.objectContaining({ minAmount: 5, maxAmount: 5, from: "2026-08-14", to: "2026-11-12" }),
+  );
+  // Two equal purchases, or none, leave the question to the menu.
+  for (const items of [[transaction, other], []]) {
+    cleanup();
+    h.api.listFinanceTransactions.mockClear();
+    found(items);
+    mount(<FinanceTransactionScreen />);
+    await waitFor(() => expect(h.api.listFinanceTransactions).toHaveBeenCalled());
+    await screen.findByText("Message nohmi");
+    expect(screen.queryByText("Is this a refund?")).toBeNull();
+  }
+  // A purchase never asks.
+  cleanup();
+  h.api.listFinanceTransactions.mockClear();
+  h.api.getFinanceTransaction.mockResolvedValue({ data: transaction });
+  mount(<FinanceTransactionScreen />);
+  await screen.findByText("Message nohmi");
+  expect(h.api.listFinanceTransactions).not.toHaveBeenCalled();
+});
+
+/** The words of the menu that holding a row opens, in order. */
+function held(row: HTMLElement) {
+  fireEvent.contextMenu(row);
+  const menu = screen.getByRole("dialog");
+  return within(menu)
+    .getAllByRole("button")
+    .map((item) => item.textContent)
+    .filter(Boolean);
+}
+
+it("offers a transaction's own actions from its row, and selects from there too", async () => {
+  h.params = { mode: "Transactions" };
+  h.api.listFinanceTransactions.mockResolvedValue({
+    items: [
+      { ...transaction, manualEntry: true },
+      { ...other, direction: "income" },
+    ],
+    nextCursor: null,
+  });
+  mount(<FinanceSpendingScreen />);
+  const row = await screen.findByRole("button", { name: /Corner market/ });
+  // Only money in can be a refund, and only an entry made by hand can be removed.
+  expect(held(screen.getByRole("button", { name: /Harbor cafe/ }))).toEqual([
+    "Change category",
+    "Split transaction",
+    "This is a refund",
+    "Edit transaction",
+    "Select",
+  ]);
+  fireEvent.click(screen.getByRole("button", { name: "This is a refund" }));
+  expect(held(row)).toEqual([
+    "Change category",
+    "Split transaction",
+    "Edit transaction",
+    "Select",
+    "Remove transaction",
+  ]);
+  fireEvent.click(screen.getByRole("button", { name: "Change category" }));
+  expect(h.push).toHaveBeenLastCalledWith(
+    expect.objectContaining({ pathname: "/finance-transaction-edit" }),
+  );
+  fireEvent.contextMenu(row);
+  fireEvent.click(screen.getByRole("button", { name: "Select" }));
+  expect(
+    await screen.findByRole("button", { name: "Categorize 1 selected transaction" }),
+  ).toBeTruthy();
+});
+
+it("adds to and edits an account from its row", async () => {
+  mount(<FinanceAccountsScreen />);
+  const row = await screen.findByRole("button", { name: new RegExp(account.name) });
+  await waitFor(() => expect(held(row)).toEqual(["Add transaction", "Edit account"]));
+  fireEvent.click(screen.getByRole("button", { name: "Add transaction" }));
+  expect(h.push).toHaveBeenLastCalledWith({
+    pathname: "/finance-transaction-edit",
+    params: { accountId: account.id },
+  });
 });

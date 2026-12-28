@@ -8,6 +8,7 @@ import {
   financeTransactions,
 } from "@personal-os/database";
 import {
+  addDays,
   classifyFinanceSpendingAccounts,
   type FinanceMoneyFact,
   type FinancePersonFact,
@@ -17,13 +18,16 @@ import {
   financePersonFactIds,
   financePersonFactsSchema,
   financeProtectionHistoryDays,
+  financeSetupBillAnchor,
   financeSpendingAccount,
   inferFinancePersonFacts,
+  isBankInterestDeposit,
   type SetFinancePersonFactsInput,
 } from "@personal-os/domain";
 import { and, eq, gte, sql } from "drizzle-orm";
 import { AppError } from "../errors.js";
 import type { Principal } from "../types.js";
+import { withConfirmedBillTerms } from "./confirmed-bill-terms.js";
 import type { FinancePersonFactQuestions } from "./person-fact-questions.js";
 import { ownerPostingDay, readFinancePlanningDate } from "./posting-day.js";
 
@@ -103,6 +107,7 @@ export function createFinancePersonFactsService({
     const incomeStreams = await tx
       .select({
         accountId: financeIncomeStreams.accountId,
+        displayName: financeIncomeStreams.displayName,
         currencyCode: financeIncomeStreams.sourceCurrencyCode,
         payCalendarDays: financeIncomeStreams.payCalendarDays,
         status: financeIncomeStreams.status,
@@ -111,18 +116,22 @@ export function createFinancePersonFactsService({
       })
       .from(financeIncomeStreams)
       .where(eq(financeIncomeStreams.userId, userId));
-    const obligations = await tx
+    const bills = await tx
       .select({
+        id: financeRecurringObligations.id,
+        revision: financeRecurringObligations.revision,
+        scheduleCarry: financeRecurringObligations.scheduleCarry,
         accountId: financeRecurringObligations.accountId,
         anchorTransactionId: financeRecurringObligations.anchorTransactionId,
         lastObservedDate: financeRecurringObligations.lastObservedDate,
         anchorDate: ownerPostingDay(userId),
+        dueAnchorDate: financeRecurringObligations.dueAnchorDate,
         currencyCode: financeRecurringObligations.sourceCurrencyCode,
         displayName: financeRecurringObligations.displayName,
         kind: financeRecurringObligations.kind,
         status: financeRecurringObligations.status,
         cadence: financeRecurringObligations.cadence,
-        expectedAmountCents: financeRecurringObligations.expectedAmount,
+        expectedAmount: financeRecurringObligations.expectedAmount,
         nextExpectedDate: financeRecurringObligations.nextExpectedDate,
       })
       .from(financeRecurringObligations)
@@ -135,20 +144,22 @@ export function createFinancePersonFactsService({
         ),
       )
       .where(eq(financeRecurringObligations.userId, userId));
+    const obligations = await withConfirmedBillTerms(tx, userId, bills, today);
     const accounts = await tx
       .select()
       .from(financeAccounts)
       .where(eq(financeAccounts.userId, userId));
-    const spendingIds = new Set(
-      classifyFinanceSpendingAccounts(accounts.map(financeSpendingAccount)).spendingIds,
-    );
+    const split = classifyFinanceSpendingAccounts(accounts.map(financeSpendingAccount));
+    const spendingIds = new Set(split.spendingIds);
+    const reserveIds = new Set(split.reserveIds);
     const accountsById = new Map(accounts.map((account) => [account.id, account]));
-    const eligibleIncome = incomeStreams.filter((row) => {
+    const usableIncome = incomeStreams.filter((row) => {
       const account = row.accountId ? accountsById.get(row.accountId) : null;
       const currency = row.currencyCode ?? account?.currencyCode;
       return (
         account &&
-        spendingIds.has(account.id) &&
+        !isBankInterestDeposit(row.displayName) &&
+        (spendingIds.has(account.id) || reserveIds.has(account.id)) &&
         currency?.toUpperCase() === "USD" &&
         account.currencyCode?.toUpperCase() === "USD" &&
         (account.status === "connected" ||
@@ -157,12 +168,28 @@ export function createFinancePersonFactsService({
         (account.ownershipShareBps ?? 0) > 0
       );
     });
+    // Pay into a spending account sets the payday. When none does, pay into savings does.
+    const spendingIncome = usableIncome.filter(
+      (row) =>
+        row.accountId &&
+        spendingIds.has(row.accountId) &&
+        row.status === "active" &&
+        row.cadence !== "irregular" &&
+        row.nextExpectedDate !== null,
+    );
+    const eligibleIncome = spendingIncome.length ? spendingIncome : usableIncome;
     const normalizedObligations = obligations.map((row) => ({
       ...row,
-      anchorDate: row.anchorTransactionId ? (row.anchorDate ?? row.lastObservedDate) : null,
+      expectedAmountCents: row.expectedAmount,
+      datesBetween: row.confirmed?.datesBetween,
+      anchorDate:
+        financeSetupBillAnchor(row.nextExpectedDate, row.cadence, row.dueAnchorDate) ??
+        (row.anchorTransactionId ? (row.anchorDate ?? row.lastObservedDate) : null),
       currencyCode:
         (
-          row.currencyCode ?? (row.accountId ? accountsById.get(row.accountId)?.currencyCode : null)
+          row.confirmed?.currencyCode ??
+          row.currencyCode ??
+          (row.accountId ? accountsById.get(row.accountId)?.currencyCode : null)
         )?.toUpperCase() ?? null,
     }));
     const shareById = new Map(
@@ -171,11 +198,7 @@ export function createFinancePersonFactsService({
         account.ownershipType === "unknown" ? null : account.ownershipShareBps,
       ]),
     );
-    const from = new Date(
-      Date.parse(`${today}T00:00:00Z`) - (financeProtectionHistoryDays - 1) * 86_400_000,
-    )
-      .toISOString()
-      .slice(0, 10);
+    const from = addDays(today, 1 - financeProtectionHistoryDays);
     const snapshots = await tx
       .select({
         accountId: financeBalanceSnapshots.accountId,

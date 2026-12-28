@@ -1,10 +1,11 @@
 import * as SecureStore from "expo-secure-store";
 import { Platform } from "react-native";
 import { shareSessionWithWidgets } from "../widgets/mail-widget-session";
+import { originStorageScope } from "./origin";
 import type { SessionStorage } from "./session";
 
 export function sessionStorage(origin: string): SessionStorage {
-  const key = `personal-os.session.v1.${encodeURIComponent(origin).replace(/%/g, "_")}`;
+  const key = `personal-os.session.v1.${originStorageScope(origin)}`;
   // The web preview intentionally keeps its token in memory, never localStorage.
   let memory: string | null = null;
   return {

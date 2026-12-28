@@ -24,12 +24,19 @@ const conferenceHosts = [
   "zoom.us",
 ];
 
+/** Anyone can write an invitation, so this must stay linear; `/[.,;:!?]+$/` is not. */
+function withoutTrailingPunctuation(value: string): string {
+  let end = value.length;
+  while (end > 0 && ".,;:!?".includes(value.charAt(end - 1))) end -= 1;
+  return value.slice(0, end);
+}
+
 export function extractConferenceUrl(value: string | null | undefined): string | null {
   if (!value) return null;
   const candidates = value.match(/https?:\/\/[^\s<>()]+/giu) ?? [];
   for (const candidate of candidates) {
     try {
-      const url = new URL(candidate.replace(/[.,;:!?]+$/u, ""));
+      const url = new URL(withoutTrailingPunctuation(candidate));
       if (
         conferenceHosts.some((host) => url.hostname === host || url.hostname.endsWith(`.${host}`))
       ) {
@@ -291,6 +298,11 @@ export type MailSyncResult = CredentialResult<{
   continuation?: { notBefore: string; deferred?: boolean; caughtUp?: true };
   deletedThreadIds: string[];
   mailboxes: RemoteMailbox[];
+  /**
+   * Folders that lost messages, with every UID each one still holds. A stored conversation of the
+   * same folder and revision that is not listed is no longer there.
+   */
+  remainingMessages?: { mailboxId: string; providerRevision: string; uids: number[] }[];
   nextSyncToken: string | null;
   reset: boolean;
   threads: NormalizedRemoteMailThread[];
@@ -321,6 +333,8 @@ export type RemoteMailThreadState = {
 
 export type UpdateRemoteMailThreadInput = {
   addMailboxIds?: string[];
+  /** Finds an IMAP message again after a move gave it a new UID in another folder. */
+  messageId?: string;
   removeMailboxIds?: string[];
 };
 
@@ -362,9 +376,37 @@ export function throwIfProviderOperationCancelled(operation?: ProviderOperationO
   }
 }
 
-export type GoogleAuthorizationService = "calendar" | "mail";
+/** `storage` covers only how full the account is. `storage_files` adds names, sizes and dates. */
+export type GoogleAuthorizationService = "calendar" | "mail" | "storage" | "storage_files";
+
+export type GoogleStorage = {
+  /** Null when the plan has no limit. */
+  totalBytes: number | null;
+  /** Everything counted against the plan: Drive with its trash, Gmail and Photos. */
+  usedBytes: number;
+  /** Drive's share, its trash included. */
+  driveBytes: number;
+  trashBytes: number;
+};
+export type GoogleDriveFile = {
+  id: string;
+  name: string;
+  isFolder: boolean;
+  parentId: string | null;
+  size: number;
+  modifiedAt: string;
+  openedAt: string | null;
+};
 
 export type GoogleConnector = {
+  /** Withdraws nohmi's whole grant for this Google account. Access that is already gone counts. */
+  revokeAccess?: (credentials: GoogleCredentials) => Promise<void>;
+  getStorage?: (credentials: GoogleCredentials) => Promise<CredentialResult<GoogleStorage>>;
+  /** One page of the files this person owns, folders included. */
+  listDriveFiles?: (
+    credentials: GoogleCredentials,
+    pageToken: string | null,
+  ) => Promise<CredentialResult<{ files: GoogleDriveFile[]; nextPageToken: string | null }>>;
   downloadMailAttachment?: (
     credentials: GoogleCredentials,
     messageId: string,
@@ -532,6 +574,8 @@ export type ICloudConnector = {
 };
 
 export type XConnector = {
+  /** Withdraws this sign-in's tokens. Access that is already gone counts. */
+  revokeAccess?: (credentials: XCredentials) => Promise<void>;
   authorizationUrl: (state: string, codeChallenge: string) => string;
   exchangeCode: (code: string, codeVerifier: string, redirectUri?: string) => Promise<XCredentials>;
   getProfile: (credentials: XCredentials) => Promise<CredentialResult<XProfile>>;

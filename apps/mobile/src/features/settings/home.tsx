@@ -1,11 +1,16 @@
-import Constants from "expo-constants";
 import type { Href } from "expo-router";
 import { router } from "expo-router";
 import { useState } from "react";
-import { ScrollView, Text, View } from "react-native";
+import { Platform, ScrollView, Text, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useHeaderRoom } from "../../components/header-room";
 import type { SettingsWorkspace } from "../../components/settings-accent";
+import { useWorkspaceAccess } from "../../navigation/access";
+import { opensTour } from "../../navigation/tour-access";
 import { useTheme } from "../../theme";
+import { AppVersion } from "./app-version";
 import {
+  opensSettings,
   type SettingsDestinationId,
   searchSettings,
   settingsGroups,
@@ -16,17 +21,31 @@ import { settingsScreens } from "./settings-screen";
 import { SettingsSearch } from "./settings-search";
 export function SettingsHome() {
   const t = useTheme();
+  const room = useHeaderRoom();
+  const insets = useSafeAreaInsets();
+  const access = useWorkspaceAccess();
   const [query, setQuery] = useState("");
-  const destinations = searchSettings(query, [
-    ...Object.keys(settingsScreens),
-    "tour",
-  ] as SettingsDestinationId[]);
+  const available = [...Object.keys(settingsScreens), "tour"] as SettingsDestinationId[];
+  const destinations = searchSettings(
+    query,
+    available.filter(
+      (id) =>
+        (opensSettings(access, id) || opensTour(settingsPath(id))) &&
+        // The browser's Notifications page covers Mail and reminders; the iPhone's covers its alerts.
+        (access.full || Platform.OS !== "web" || id !== "notifications"),
+    ),
+  );
   return (
     <ScrollView
       keyboardShouldPersistTaps="handled"
-      contentInsetAdjustmentBehavior="automatic"
-      style={{ flex: 1, backgroundColor: t.canvas }}
-      contentContainerStyle={{ padding: 20, paddingBottom: 40, gap: 24 }}
+      {...room.scroll}
+      style={{ flex: 1, backgroundColor: t.canvas, ...room.up, ...room.clear }}
+      contentContainerStyle={{
+        padding: 20,
+        paddingTop: room.top + 20,
+        paddingBottom: 40 + insets.bottom,
+        gap: 24,
+      }}
     >
       <SettingsSearch value={query} onChangeText={setQuery} />
       {settingsGroups.map((group) => {
@@ -61,10 +80,7 @@ export function SettingsHome() {
           </View>
         ) : null;
       })}
-      <Text selectable style={{ color: t.secondary, textAlign: "center", fontSize: 13 }}>
-        nohmi {Constants.nativeAppVersion ?? Constants.expoConfig?.version ?? "Development"} · Build{" "}
-        {Constants.nativeBuildVersion ?? Constants.expoConfig?.ios?.buildNumber ?? "Development"}
-      </Text>
+      <AppVersion />
       {destinations.length === 0 && (
         <Text style={{ color: t.secondary, textAlign: "center" }}>No settings found</Text>
       )}

@@ -203,13 +203,14 @@ pub async fn action(app: tauri::AppHandle, value: Value) {
                     server_url,
                     path: format!("/v1/{kind}s/{id}/complete"),
                     method: "POST".into(),
-                    body: Some("{\"completed\":true}".into()),
+                    body: Some(crate::pet::completion_body(kind).to_string()),
                     expected_account_id: value["accountId"].as_str().map(str::to_owned),
                 },
             )
             .await;
             match result {
                 Ok(r) if (200..300).contains(&r.status) => {
+                    app.state::<DesktopState>().refresh.notify_one();
                     let _ = app.emit("desktop-material-changed", ());
                 }
                 _ => {

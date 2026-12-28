@@ -1,11 +1,11 @@
-import { ApiClientError } from "@personal-os/api-client";
+import { isConflict } from "@personal-os/api-client";
 import { type FinanceAccount, financeAccountReference } from "@personal-os/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useEffect, useRef, useState } from "react";
-import { Alert } from "react-native";
 import { actionToast, dismissToast } from "../../components/action-toast";
+import { Alert } from "../../components/alert";
 import { byDisplayName } from "../../lib/display-order";
 import { useFinance, useFinanceRead } from "./data";
 import { InstitutionLogo } from "./institution-logo";
@@ -120,7 +120,7 @@ function Resolution({
       const rejected = confirmedRejection(error);
       if (rejected) attempt.current = null;
       actionToast(
-        error instanceof ApiClientError && error.status === 409
+        isConflict(error)
           ? "These accounts changed, so nothing was stopped. Review the refreshed comparison."
           : rejected
             ? "Couldn’t stop tracking this duplicate. Nothing was stopped."
@@ -275,7 +275,7 @@ export function FinanceAccountDuplicate() {
     (item) => item.id !== id && related.has(item.id),
   );
   return (
-    <FinanceScreen title="Review duplicate">
+    <FinanceScreen editor title="Review duplicate">
       <Stack.Screen options={{ title: "Duplicate account" }} />
       <ReadState query={query}>
         {!account ? (

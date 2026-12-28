@@ -136,7 +136,7 @@ function fixture(active = false) {
     },
   };
   const rows = new Map<unknown, unknown[]>([
-    [users, [{ id: owner }]],
+    [users, [{ id: owner, workspaces: ["finances"] }]],
     [automationHostSchedules, active ? [schedule] : []],
     [accessTokens, [token]],
     [executionPolicySettings, [{ reviewBypassEnabled: true }]],

@@ -1,5 +1,6 @@
 import { Pressable, Text, type ViewStyle } from "react-native";
 import { useTheme } from "../theme";
+import { usePressFeedback } from "./feedback-places";
 import { GlassSurface } from "./glass-surface";
 import { Icon, type IconName } from "./icons";
 
@@ -35,6 +36,7 @@ export function GlassButton({
   style?: ViewStyle;
 }) {
   const t = useTheme();
+  const feedback = usePressFeedback(label);
   const height = glassButtonSize[size];
   const ink = on?.ink ?? t.ink;
   return (
@@ -54,15 +56,16 @@ export function GlassButton({
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={label}
-        accessibilityState={{ disabled }}
-        disabled={disabled}
-        onPress={onPress}
+        accessibilityState={{ disabled: disabled || feedback.busy, busy: feedback.busy }}
+        aria-busy={feedback.busy}
+        disabled={disabled || feedback.busy}
+        onPress={feedback.press(onPress)}
         style={({ pressed }) => ({
           flex: 1,
           alignItems: "center",
           justifyContent: "center",
           paddingHorizontal: icon ? 0 : 16,
-          opacity: disabled ? 0.5 : pressed ? 0.6 : 1,
+          opacity: disabled || feedback.busy ? 0.5 : pressed ? 0.6 : 1,
         })}
       >
         {icon ? (
@@ -77,7 +80,7 @@ export function GlassButton({
             maxFontSizeMultiplier={1.3}
             style={{ color: ink, fontSize: 17, fontWeight: "500" }}
           >
-            {label}
+            {feedback.label}
           </Text>
         )}
       </Pressable>

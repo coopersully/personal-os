@@ -1,18 +1,33 @@
 import {
+  answerChangedPaycheck,
   answerPaycheckQuestion,
   answerPaydayDecision,
   type DecisionUndoOutcome,
   undoPaydayDecision,
 } from "@personal-os/api-client/decisions";
 import type { FinancePayday, FinancePaydayDecision } from "@personal-os/domain";
+import { router } from "expo-router";
 import type { useFinance } from "../finances/data";
 import { formatLocalDate, formatMoney } from "../finances/presentation";
+import { PairPicture, ThingPicture } from "./decision-pictures";
 import type { DecisionResult, DecisionSide, StackDecision } from "./decision-stack";
 
 type Api = ReturnType<typeof useFinance>["api"];
 export type PaydayCard = StackDecision & { payday: FinancePaydayDecision };
 
+/** Whole dollars when there are no cents to lose. */
+export const wholeDollars = (cents: number) => paydayMoney(cents).replace(/\.00$/, "");
 export const paydayMoney = (cents: number) => formatMoney(cents / 100, "USD");
+
+/** What a day has left once this much is set aside, or nothing when there is no useful amount. */
+function afterwards(data: FinancePayday, cents: number) {
+  if (data.safeToSpendCents === null || !data.nextPayday) return null;
+  const days = Math.round((Date.parse(data.nextPayday) - Date.parse(data.asOf)) / 86_400_000);
+  const each = Math.floor((data.safeToSpendCents - cents) / Math.max(1, days) / 100);
+  return days > 1 && each > 0
+    ? `You’d still have ${paydayMoney(each * 100).slice(0, -3)} a day.`
+    : null;
+}
 
 /** One card per goal that could use part of the paycheck that arrived. */
 export function paydayCards(owner: string | undefined, data: FinancePayday | undefined) {
@@ -22,11 +37,27 @@ export function paydayCards(owner: string | undefined, data: FinancePayday | und
     (payday): PaydayCard => ({
       key: JSON.stringify([owner, "payday", payday.id, payday.revision, payday.amountCents]),
       workspace: "finances",
-      question: `Hold ${paydayMoney(payday.amountCents)} of this paycheck for ${payday.goalName}?`,
-      detail: `${paycheck.name} · ${paydayMoney(paycheck.amountCents)} on ${formatLocalDate(paycheck.receivedDate)}`,
-      reason: payday.reason,
-      yesLabel: "Hold",
-      noLabel: "Not this time",
+      helper: "Payday",
+      question: `Put ${wholeDollars(payday.amountCents)} toward ${payday.goalName}?`,
+      picture: (
+        <ThingPicture
+          icon="target"
+          workspace="finances"
+          title={payday.goalName}
+          sub={payday.reason}
+          value={wholeDollars(payday.amountCents)}
+        />
+      ),
+      detail: payday.reason,
+      reason: [
+        afterwards(data, payday.amountCents),
+        // A yes only holds the amount, so the card never sounds like a transfer.
+        "nohmi sets it aside. You move it at your bank.",
+      ]
+        .filter(Boolean)
+        .join(" "),
+      yesLabel: "Yes",
+      noLabel: "Not now",
       payday,
     }),
   );
@@ -65,13 +96,17 @@ export async function decidePaydayCard(
 type SuggestedPaycheck = NonNullable<FinancePayday["suggestedPaycheck"]>;
 export type PaycheckCard = StackDecision & { suggested: SuggestedPaycheck };
 
-const rhythm: Record<SuggestedPaycheck["cadence"], string> = {
-  weekly: "every week",
-  biweekly: "every two weeks",
-  semimonthly: "twice a month",
-  monthly: "every month",
-  irregular: "now and then",
-};
+const weekday = (date: string) =>
+  new Date(`${date}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "long", timeZone: "UTC" });
+
+/** How often it comes, naming the weekday when it always falls on one. */
+function rhythm({ cadence, nextDate }: SuggestedPaycheck) {
+  if (cadence === "weekly") return `every ${weekday(nextDate)}`;
+  if (cadence === "biweekly") return `every other ${weekday(nextDate)}`;
+  return { semimonthly: "twice a month", monthly: "every month", irregular: "now and then" }[
+    cadence
+  ];
+}
 
 /** The one deposit nohmi needs confirmed before it can work toward a payday. */
 export function paycheckCards(
@@ -80,17 +115,37 @@ export function paycheckCards(
 ): PaycheckCard[] {
   const suggested = data?.suggestedPaycheck;
   if (!suggested) return [];
+  const deposits = suggested.recentDeposits;
   return [
     {
       key: JSON.stringify([owner, "paycheck", suggested.incomeStreamId, suggested.revision]),
       workspace: "finances",
-      question: `Is ${suggested.name} your paycheck?`,
-      detail: `About ${paydayMoney(suggested.amountCents)} ${rhythm[suggested.cadence]}${
-        suggested.accountName ? ` · ${suggested.accountName}` : ""
-      }`,
-      reason: `Next one around ${formatLocalDate(suggested.nextDate)}. Once you say yes, nohmi can show what’s left until payday.`,
-      yesLabel: "Yes, it’s my pay",
-      noLabel: "Not my pay",
+      question: "Is this your paycheck?",
+      ...(deposits?.length
+        ? {
+            // The deposits that make it look like pay, side by side.
+            picture: (
+              <PairPicture
+                items={deposits.slice(0, 3).map((row) => ({
+                  key: row.date,
+                  title: wholeDollars(row.amountCents),
+                  sub: formatLocalDate(row.date),
+                }))}
+              />
+            ),
+            detail: deposits
+              .slice(0, 3)
+              .map((row) => `${wholeDollars(row.amountCents)} on ${formatLocalDate(row.date)}`)
+              .join(", "),
+            reason: `${suggested.name}, ${rhythm(suggested)}`,
+          }
+        : {
+            detail: `${suggested.name}, ${rhythm(suggested)}`,
+            reason: `About ${paydayMoney(suggested.amountCents)}, next around ${formatLocalDate(suggested.nextDate)}.`,
+          }),
+      yesLabel: "Yes, that’s it",
+      noLabel: "No",
+      onAsk: () => router.navigate("/finances/assistant?view=Conversation"),
       suggested,
     },
   ];
@@ -110,5 +165,59 @@ export async function decidePaycheckCard(
     outcome,
     title:
       side === "yes" ? `${suggested.name} is your pay` : `${suggested.name} won’t count as pay`,
+  };
+}
+
+type ChangedPaycheck = NonNullable<FinancePayday["changedPaycheck"]>;
+export type ChangedPaycheckCard = StackDecision & { changed: ChangedPaycheck };
+
+/** A confirmed employer paid another amount. Either answer moves the payday on. */
+export function changedPaycheckCards(
+  owner: string | undefined,
+  data: FinancePayday | undefined,
+): ChangedPaycheckCard[] {
+  const changed = data?.changedPaycheck;
+  if (!changed) return [];
+  const paid = wholeDollars(changed.amountCents);
+  const usual = wholeDollars(changed.expectedCents);
+  return [
+    {
+      key: JSON.stringify([owner, "changed-pay", changed.transactionId, changed.revision]),
+      workspace: "finances",
+      question: `Is ${paid} your new pay?`,
+      picture: (
+        <PairPicture
+          items={[
+            { key: "usual", title: usual, sub: "Usually" },
+            { key: "new", title: paid, sub: formatLocalDate(changed.receivedDate) },
+          ]}
+        />
+      ),
+      detail: `Usually ${usual}, now ${paid}`,
+      reason: `${changed.name} paid ${paid} on ${formatLocalDate(changed.receivedDate)}. It’s usually ${usual}.`,
+      yesLabel: "Yes, from now on",
+      noLabel: "Just this once",
+      onAsk: () => router.navigate("/finances/assistant?view=Conversation"),
+      changed,
+    },
+  ];
+}
+
+export async function decideChangedPaycheckCard(
+  { changed }: Pick<ChangedPaycheckCard, "changed">,
+  side: DecisionSide,
+  { api, current, refresh }: { api: Api; current: () => boolean; refresh: () => Promise<unknown> },
+): Promise<DecisionResult> {
+  const outcome = await answerChangedPaycheck(api, changed, side === "yes");
+  if (!current()) return { outcome: "abandoned" };
+  await refresh();
+  if (!current()) return { outcome: "abandoned" };
+  if (outcome !== "applied") return { outcome };
+  return {
+    outcome,
+    title:
+      side === "yes"
+        ? `Your pay is now ${wholeDollars(changed.amountCents)}`
+        : `Your usual pay stays ${wholeDollars(changed.expectedCents)}`,
   };
 }

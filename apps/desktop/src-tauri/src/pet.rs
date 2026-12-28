@@ -104,7 +104,7 @@ fn authorize_window(window: &tauri::WebviewWindow) -> Result<(), String> {
         Err("This action belongs to quick access.".into())
     }
 }
-fn completion_body(kind: &str) -> Value {
+pub fn completion_body(kind: &str) -> Value {
     if kind == "task" {
         json!({})
     } else {

@@ -1,4 +1,4 @@
-import { ApiClientError } from "@personal-os/api-client";
+import { isConflict } from "@personal-os/api-client";
 import type {
   FinanceAgentStepOverlay,
   FinanceAgentSteps,
@@ -7,14 +7,16 @@ import type {
 import { useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { useRef, useState } from "react";
-import { Pressable, Switch, TextInput, View } from "react-native";
+import { Switch, TextInput, View } from "react-native";
 import { actionToast } from "../../components/action-toast";
 import { Action, Actions, formRow } from "../../components/forms/form-rows";
+import { RowPressable } from "../../components/row-pressable";
 import { SettingsAccentProvider, useSettingsAccent } from "../../components/settings-accent";
 import { SettingDetail, SettingLabel } from "../../components/settings-row-content";
+import { useSwitchColors } from "../../components/switch-colors";
 import { spacing, useTheme } from "../../theme";
 import { TextRow } from "./account-editor";
-import { useCurrentSession } from "./budget-write";
+import { useCurrentSession } from "./current-session";
 import { useFinance, useFinanceRead } from "./data";
 import { rejectionReason } from "./mutations";
 import { Card, Copy, FinanceRow, FinanceScreen, ReadState } from "./ui";
@@ -79,11 +81,11 @@ function StepRow({
   onOpen: () => void;
   onToggle: (enabled: boolean) => void;
 }) {
-  const accent = useSettingsAccent();
+  const switchColors = useSwitchColors(useSettingsAccent());
   const note = detail(step);
   return (
     <View style={formRow}>
-      <Pressable
+      <RowPressable
         accessibilityRole="button"
         accessibilityLabel={step.title}
         accessibilityHint={step.locked ? "Shows this step's wording" : "Rewords this step"}
@@ -93,13 +95,13 @@ function StepRow({
       >
         <SettingLabel style={{ flex: 0 }}>{step.title}</SettingLabel>
         {note && <SettingDetail>{note}</SettingDetail>}
-      </Pressable>
+      </RowPressable>
       <Switch
         accessibilityLabel={`${step.title} on`}
         value={step.enabled}
         disabled={step.locked || pending}
         onValueChange={onToggle}
-        trackColor={{ true: accent }}
+        {...switchColors}
       />
     </View>
   );
@@ -172,7 +174,7 @@ export function FinanceAgentStepsScreen() {
       after?.();
     } catch (error) {
       if (!current()) return;
-      const conflict = error instanceof ApiClientError && error.status === 409;
+      const conflict = isConflict(error);
       actionToast("Steps not saved").error(
         conflict
           ? "They changed elsewhere. The latest steps are shown."
@@ -194,7 +196,7 @@ export function FinanceAgentStepsScreen() {
   const data = query.data;
   const overlay = data?.overlay ?? { defaults: [], added: [] };
   return (
-    <FinanceScreen title="Finance agent steps">
+    <FinanceScreen editor={open !== null} title="Finance agent steps">
       <SettingsAccentProvider workspace="finances">
         <Copy secondary>
           What the Finance agent does each hour, in order. Turn a step off, put it in your own words

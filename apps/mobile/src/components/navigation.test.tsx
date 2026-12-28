@@ -3,23 +3,27 @@
 import { ApiClientError } from "@personal-os/api-client";
 import { colorRoles } from "@personal-os/design-tokens/native";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { type PropsWithChildren, type Ref, useState } from "react";
+import { type PropsWithChildren, type Ref, useContext, useState } from "react";
 import type {
   GestureResponderEvent,
   PanResponderCallbacks,
   PanResponderGestureState,
 } from "react-native";
-import { Animated } from "react-native";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import WorkspaceLayout from "../app/(workspaces)/_layout";
+import { useLeaveGuard } from "../features/shell/leave-guard";
 import { MobileDataProvider } from "../features/tasks/data";
-import { regionMotion, useWorkspaceMotion, WorkspaceMotion } from "../navigation/workspace-motion";
+import { useWorkspaceMotion, WorkspaceMotion } from "../navigation/workspace-motion";
 import { selectedPage } from "../navigation/workspace-pages";
 import { WorkspaceAddButton } from "./workspace-add-button";
 import { useWorkspaceListPadding } from "./workspace-clearance";
 import { Dock, WorkspaceDock } from "./workspace-dock";
 import { WorkspaceHeader } from "./workspace-header";
+import { WorkspaceHeroTone } from "./workspace-header-inset";
 
+vi.mock("expo-linear-gradient", () => ({
+  LinearGradient: ({ children }: PropsWithChildren) => <div>{children}</div>,
+}));
 vi.mock("expo-status-bar", () => ({ StatusBar: () => null }));
 vi.mock("../features/briefing/sky-context", () => ({
   TodaySkyProvider: ({ children }: PropsWithChildren) => <>{children}</>,
@@ -36,6 +40,9 @@ vi.mock("@tanstack/react-query", async () => {
 });
 const h = vi.hoisted(() => ({
   path: "/",
+  focused: true,
+  statusBar: "",
+  tone: { current: (_owner: string, _tone: "dark" | "light" | null) => {} },
   params: {} as { accountSearch?: string; mailSearch?: string; q?: string },
   accessibilityTap: undefined as undefined | (() => void),
   platform: { OS: "web" },
@@ -64,10 +71,30 @@ const h = vi.hoisted(() => ({
 vi.mock("expo-router", () => ({
   router: { replace: h.replace, navigate: h.navigate, push: h.push, setParams: h.setParams },
   usePathname: () => h.path,
+  useSegments: () => [
+    /^\/(?:$|(?:tasks|mail|finances|calendar)(?:\/|$))/.test(h.path) ? "(workspaces)" : "other",
+  ],
+  useFocusEffect: () => {},
   useLocalSearchParams: () => h.params,
   useGlobalSearchParams: () => ({}),
-  Stack: () => <div data-testid="page-stack" data-list-padding={useWorkspaceListPadding()} />,
+  useIsFocused: () => h.focused,
+  Stack: Object.assign(
+    () => {
+      h.tone = useContext(WorkspaceHeroTone);
+      return <div data-testid="page-stack" data-list-padding={useWorkspaceListPadding()} />;
+    },
+    {
+      Screen: ({ options }: { options: { statusBarStyle: string } }) => {
+        h.statusBar = options.statusBarStyle;
+        return null;
+      },
+    },
+  ),
 }));
+vi.mock("./workspace-stage", async () => {
+  const { Stack } = await import("expo-router");
+  return { WorkspaceStage: () => <Stack /> };
+});
 vi.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ top: 44, bottom: h.bottom }),
   SafeAreaInsetsContext: {
@@ -98,23 +125,47 @@ vi.mock("./icons", () => ({
     <span data-icon={name} data-color={color} data-filled={String(!!filled)} />
   ),
 }));
-vi.mock("./workspace-picker", () => ({
-  WorkspacePicker: ({ selected }: { selected: string }) => (
-    <span data-testid="native-picker" data-selected={selected} />
+vi.mock("./workspace-status", () => ({
+  useWorkspaceStatuses: (open: boolean) => (open ? { tasks: "2 need you" } : {}),
+}));
+vi.mock("./dropdown", () => import("../../test/dropdown"));
+vi.mock("./workspace-picker", () => ({ WorkspacePicker: () => null }));
+vi.mock("./row-actions", () => ({ RowActions: () => <span>menu</span> }));
+vi.mock("./page-bar-backdrop", () => ({
+  PageBarBackdrop: ({
+    color,
+    overlap,
+    edge = "bottom",
+  }: {
+    color: string;
+    overlap: number;
+    edge?: "top" | "bottom";
+  }) => (
+    <div
+      data-testid={edge === "top" ? "header-backdrop" : "page-bar-backdrop"}
+      data-color={color}
+      data-overlap={overlap}
+    />
   ),
 }));
-vi.mock("./page-bar-backdrop", () => ({
-  PageBarBackdrop: ({ color, overlap }: { color: string; overlap: number }) => (
-    <div data-testid="page-bar-backdrop" data-color={color} data-overlap={overlap} />
-  ),
+vi.mock("../features/decisions/mail-asking", () => ({
+  useMailDecisionCount: () => ({ agent: { active: false }, count: 0 }),
+}));
+vi.mock("../features/notes/search-results", () => ({
+  NoteSearchResults: ({ query }: { query: string }) => <p>notes matching {query}</p>,
 }));
 vi.mock("../features/finances/conversation-unread", () => ({
   useAssistantBadge: () => h.financeBadge,
 }));
 vi.mock("expo-glass-effect", () => ({
   isLiquidGlassAvailable: () => true,
-  GlassView: ({ children }: PropsWithChildren) => <div data-testid="glass">{children}</div>,
+  GlassView: ({ children, colorScheme }: PropsWithChildren<{ colorScheme?: string }>) => (
+    <div data-testid="glass" data-scheme={colorScheme}>
+      {children}
+    </div>
+  ),
 }));
+vi.mock("react-native-svg", async () => import("../../test/svg"));
 vi.mock("react-native", async () => {
   const native = await import("../../test/native");
   const { useEffect, useImperativeHandle } = await import("react");
@@ -218,6 +269,7 @@ vi.mock("react-native", async () => {
 beforeEach(() => {
   vi.clearAllMocks();
   h.path = "/";
+  h.focused = true;
   h.params = {};
   h.platform.OS = "web";
   h.scheme = "light";
@@ -280,25 +332,59 @@ it("keeps search mounted while selecting a workspace and shows account/settings 
   const search = screen.getByLabelText("Search Today");
   fireEvent.click(screen.getByRole("button", { name: "Switch workspace, Today" }));
   expect(screen.getByLabelText("Search Today")).toBe(search);
-  fireEvent.click(screen.getByRole("button", { name: "Open Tasks" }));
-  expect(h.replace).toHaveBeenCalledWith("/tasks");
-  expect(screen.queryByRole("button", { name: "Open Mail" })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Tasks, 2 need you" }));
+  expect(h.push).toHaveBeenCalledWith("/tasks");
+  expect(screen.queryByRole("button", { name: "Mail" })).not.toBeInTheDocument();
+  for (const [label, path] of [
+    ["Memory", "/memory"],
+    ["Agents", "/settings/agents"],
+    ["Settings", "/settings"],
+  ]) {
+    fireEvent.click(screen.getByRole("button", { name: "Switch workspace, Today" }));
+    fireEvent.click(screen.getByRole("button", { name: label }));
+    expect(h.navigate).toHaveBeenLastCalledWith(path);
+  }
   for (const [label, path] of [
     ["Agent chat", "/agent-chat"],
     ["Settings", "/settings"],
-    ["Workspace settings", "/settings"],
     ["Agent settings", "/settings/agents"],
   ]) {
     fireEvent.click(screen.getByRole("button", { name: "Account menu" }));
-    expect(screen.getByText("Test Person")).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: label }));
     expect(h.navigate).toHaveBeenLastCalledWith(path);
-    expect(screen.queryByText("Test Person")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: label })).not.toBeInTheDocument();
   }
-  // Menu controls use sentence case; only the product name stays lowercase.
+  // Today has no settings of its own, so its menu doesn't list Settings twice.
   fireEvent.click(screen.getByRole("button", { name: "Account menu" }));
-  expect(screen.queryByText("agent chat")).not.toBeInTheDocument();
-  expect(screen.getByText("Agent chat")).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Today settings" })).not.toBeInTheDocument();
+});
+it("marks where the person is, and does nothing when that is picked", async () => {
+  h.path = "/calendar";
+  const { rerender } = render(<Shell />);
+  await act(async () => {});
+  fireEvent.click(screen.getByRole("button", { name: "Account menu" }));
+  fireEvent.click(screen.getByRole("button", { name: "Calendar settings" }));
+  expect(h.navigate).toHaveBeenLastCalledWith("/settings/calendar");
+  h.navigate.mockClear();
+  for (const [path, label, item] of [
+    ["/calendar", "Calendar", "Calendar"],
+    ["/memory", "Today", "Memory"],
+    ["/settings/agents", "Settings", "Agents"],
+    ["/settings", "Settings", "Settings"],
+  ]) {
+    h.path = path;
+    rerender(<Shell />);
+    fireEvent.click(screen.getByRole("button", { name: `Switch workspace, ${label}` }));
+    fireEvent.click(screen.getByRole("button", { name: item }));
+  }
+  expect(h.navigate).not.toHaveBeenCalled();
+  expect(h.replace).not.toHaveBeenCalled();
+  // A page inside Settings is none of the menu's places, so Settings opens from it.
+  h.path = "/settings/mail";
+  rerender(<Shell />);
+  fireEvent.click(screen.getByRole("button", { name: "Switch workspace, Settings" }));
+  fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+  expect(h.navigate).toHaveBeenCalledExactlyOnceWith("/settings");
 });
 /** The browser shell's title row, whose frame owns whether search is open. */
 function CompactShell() {
@@ -326,7 +412,7 @@ it("closes browser search from outside, returning focus to its button", async ()
   expect(field()).toBeNull();
   fireEvent.click(button());
   fireEvent.change(field() as HTMLElement, { target: { value: "dentist" } });
-  fireEvent.click(screen.getByLabelText("Dismiss navigation menu or search"));
+  fireEvent.click(screen.getByLabelText("Dismiss search"));
   expect(field()).toBeNull();
   expect(button()).toHaveFocus();
   // Escape works after focus has moved from the field into the results.
@@ -357,7 +443,7 @@ it("closes browser search with Escape in its field, but not with other keys", as
   fireEvent.keyDown(field, { key: "Escape" });
   expect(screen.queryByRole("textbox", { name: "Search Today" })).toBeNull();
 });
-it("keeps an active search when a menu over it is dismissed", async () => {
+it("keeps an active search when a menu over it closes", async () => {
   h.path = "/tasks";
   h.params = { q: "groceries" };
   render(
@@ -375,8 +461,7 @@ it("keeps an active search when a menu over it is dismissed", async () => {
   );
   await act(async () => {});
   fireEvent.click(screen.getByRole("button", { name: "Account menu" }));
-  fireEvent.click(screen.getByLabelText("Dismiss navigation menu or search"));
-  expect(screen.queryByText("Test Person")).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Agent chat" }));
   expect(h.setParams).not.toHaveBeenCalled();
   expect(screen.getByRole("textbox", { name: "Search Tasks" })).toHaveValue("groceries");
 });
@@ -418,7 +503,8 @@ it("searches every workspace from Today one at a time and groups real results by
   await act(async () => {});
   fireEvent.change(screen.getByLabelText("Search Today"), { target: { value: " dentist " } });
   expect(screen.getByRole("progressbar")).toBeVisible();
-  await screen.findByRole("heading", { name: "Calendar" });
+  // Mail holds the most text and is asked last, but keeps its place in the list.
+  await screen.findByRole("heading", { name: "Mail" });
   expect(screen.getAllByRole("heading").map((heading) => heading.textContent)).toEqual([
     "Tasks",
     "Mail",
@@ -429,7 +515,7 @@ it("searches every workspace from Today one at a time and groups real results by
   // The API replaces an account's queued search with a newer one, so requests never overlap.
   expect(most).toBe(1);
   expect(h.searchWorkspace.mock.calls.map(([workspace, query]) => [workspace, query])).toEqual(
-    ["tasks", "mail", "finances", "calendar"].map((workspace) => [
+    ["tasks", "finances", "calendar", "mail"].map((workspace) => [
       workspace,
       { q: "dentist", kind: "content", limit: 5, includeArchived: true },
     ]),
@@ -497,7 +583,7 @@ it("searches only the current workspace elsewhere and honors the archive prefere
     "aria-pressed",
     "true",
   );
-  fireEvent.click(screen.getByRole("button", { name: "Dismiss navigation menu or search" }));
+  fireEvent.click(screen.getByRole("button", { name: "Dismiss search" }));
   expect(screen.queryByRole("heading", { name: "Calendar" })).not.toBeInTheDocument();
 });
 it("says which workspaces have no matches", async () => {
@@ -521,7 +607,7 @@ it("reports a failed workspace through Sonner alone, keeps the other results and
   await act(async () => {});
   fireEvent.change(screen.getByLabelText("Search Today"), { target: { value: "dentist" } });
   await screen.findByRole("heading", { name: "Calendar" });
-  expect(h.error).toHaveBeenCalledTimes(1);
+  await waitFor(() => expect(h.error).toHaveBeenCalledTimes(1));
   expect(h.error).toHaveBeenCalledWith(
     "Couldn’t search mail. Check your connection and try again.",
     { id: "workspace-search" },
@@ -604,122 +690,24 @@ it("holds logout pending, reports a failure without claiming success, and allows
   );
   render(<Shell />);
   fireEvent.click(screen.getByRole("button", { name: "Account menu" }));
-  fireEvent.click(screen.getByRole("button", { name: "Log out" }));
-  expect(screen.getByRole("button", { name: "Log out" })).toBeDisabled();
+  fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+  fireEvent.click(screen.getByRole("button", { name: "Account menu" }));
+  expect(screen.getByRole("button", { name: "Sign out" })).toBeDisabled();
   await act(async () => reject(new Error("offline")));
   expect(h.error).toHaveBeenCalledWith("Couldn’t sign out. Check your connection and try again.", {
     id: "session-toast",
   });
-  fireEvent.click(screen.getByRole("button", { name: "Log out" }));
+  fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
   await waitFor(() => expect(h.dismiss).toHaveBeenCalledWith("session-toast"));
   expect(h.logout).toHaveBeenCalledTimes(2);
 });
-it("selects a workspace after hold-and-drag and tolerates unavailable haptic hardware", async () => {
-  h.platform.OS = "ios";
-  h.selection.mockRejectedValue(new Error("no hardware"));
+it("opens another workspace from the menu while the header and the bar hold still", async () => {
   render(<Shell />);
-  await act(async () => {});
-  vi.useFakeTimers();
-  const pan = h.responders[0];
-  expect(pan.onStartShouldSetPanResponderCapture?.(event(), gesture())).toBe(true);
-  act(() => pan.onPanResponderGrant?.(event(), gesture()));
-  await act(async () => vi.advanceTimersByTimeAsync(230));
-  expect(screen.getByTestId("native-picker")).toBeVisible();
-  expect(screen.getByLabelText("Search Today")).toBeVisible();
-  act(() => pan.onPanResponderMove?.(event(), gesture()));
-  expect(screen.getByTestId("native-picker")).toHaveAttribute("data-selected", "tasks");
-  await act(async () => pan.onPanResponderRelease?.(event(), gesture()));
-  expect(h.replace).toHaveBeenCalledWith("/tasks");
-  expect(h.selection).toHaveBeenCalled();
-  expect(screen.queryByTestId("native-picker")).not.toBeInTheDocument();
-  expect(pan.onPanResponderTerminationRequest?.(event(), gesture())).toBe(false);
-});
-it("does not reopen the picker from a hold timer orphaned by a second grant", async () => {
-  h.platform.OS = "ios";
-  render(<Shell />);
-  await act(async () => {});
-  vi.useFakeTimers();
-  const pan = h.responders[0];
-  act(() => pan.onPanResponderGrant?.(event(), gesture()));
-  await act(async () => vi.advanceTimersByTimeAsync(100));
-  // A second grant before the first hold elapsed must replace its timer, not add another.
-  act(() => pan.onPanResponderGrant?.(event(), gesture()));
-  act(() => pan.onPanResponderMove?.(event(), gesture(20, 144, 20)));
-  await act(async () => pan.onPanResponderRelease?.(event(), gesture()));
-  expect(h.replace).toHaveBeenCalledWith("/tasks");
-  expect(screen.queryByTestId("native-picker")).not.toBeInTheDocument();
-  await act(async () => vi.advanceTimersByTimeAsync(300));
-  expect(screen.queryByTestId("native-picker")).not.toBeInTheDocument();
-});
-it("drops a pending hold timer when the route changes", async () => {
-  h.platform.OS = "ios";
-  const view = render(<Shell />);
-  await act(async () => {});
-  vi.useFakeTimers();
-  act(() => h.responders[0].onPanResponderGrant?.(event(), gesture()));
-  h.path = "/tasks";
-  view.rerender(<Shell />);
-  await act(async () => vi.advanceTimersByTimeAsync(300));
-  expect(screen.queryByTestId("native-picker")).not.toBeInTheDocument();
-});
-it("supports quick slide, tap-open selection and cancellation without unintended navigation", async () => {
-  render(<Shell />);
-  await act(async () => {});
-  const pan = h.responders[0],
-    menu = h.responders[1];
-  act(() => {
-    pan.onPanResponderGrant?.(event(), gesture());
-    pan.onPanResponderMove?.(event(), gesture(20, 144, 20));
-  });
-  act(() => pan.onPanResponderTerminate?.(event(), gesture()));
-  expect(h.replace).not.toHaveBeenCalled();
-  act(() => {
-    pan.onPanResponderGrant?.(event(), gesture());
-    pan.onPanResponderRelease?.(event(), gesture());
-  });
-  expect(screen.getByRole("button", { name: "Open Tasks" })).toBeVisible();
-  expect(menu.onMoveShouldSetPanResponderCapture?.(event(), gesture())).toBe(true);
-  act(() => menu.onPanResponderGrant?.(event(), gesture()));
-  act(() => menu.onPanResponderMove?.(event(), gesture()));
-  act(() => menu.onPanResponderRelease?.(event(), gesture()));
-  expect(h.replace).toHaveBeenCalledWith("/tasks");
-  h.replace.mockClear();
-  fireEvent.click(screen.getByRole("button", { name: "Switch workspace, Today" }));
-  act(() => menu.onPanResponderRelease?.(event(500, 500), gesture(500, 500)));
-  expect(h.replace).not.toHaveBeenCalled();
-});
-it("uses vertical workspace motion and horizontal page motion, honoring Reduce Motion", async () => {
-  const progress = new Animated.Value(1);
-  expect(regionMotion(progress, 20)).toEqual({
-    transform: [{ translateY: { inputRange: [-1, 0, 1], outputRange: [-20, 0, 20] } }],
-  });
-  expect(regionMotion(progress, 24, "x")).toEqual({
-    transform: [{ translateX: { inputRange: [-1, 0, 1], outputRange: [-24, 0, 24] } }],
-  });
-  const { rerender, unmount } = render(<Shell />);
   await act(async () => {});
   fireEvent.click(screen.getByRole("button", { name: "Switch workspace, Today" }));
-  fireEvent.click(screen.getByRole("button", { name: "Open Tasks" }));
-  h.path = "/tasks";
-  rerender(<Shell />);
-  expect(h.animations.at(-1)).toMatchObject({ direction: 1, useNativeDriver: false });
-  expect(h.animations.at(-1)?.duration).toBeLessThanOrEqual(180);
-  h.path = "/tasks/projects";
-  rerender(<Shell />);
-  expect(h.animations.at(-1)?.direction).toBe(1);
-  h.path = "/tasks";
-  rerender(<Shell />);
-  expect(h.animations.at(-1)?.direction).toBe(-1);
-  act(() => h.changeReduced?.(true));
-  const count = h.animations.length;
-  fireEvent.click(screen.getByRole("button", { name: "Switch workspace, Tasks" }));
-  fireEvent.click(screen.getByRole("button", { name: "Open Today" }));
-  expect(h.replace).toHaveBeenLastCalledWith("/");
-  h.path = "/";
-  rerender(<Shell />);
-  expect(h.animations).toHaveLength(count);
-  unmount();
-  expect(h.remove).toHaveBeenCalledOnce();
+  fireEvent.click(screen.getByRole("button", { name: "Tasks, 2 need you" }));
+  expect(h.push).toHaveBeenLastCalledWith("/tasks");
+  expect(h.animations).toEqual([]);
 });
 it("offers workspace-specific tabs and contextual capture while leaving previews disabled", async () => {
   h.path = "/tasks";
@@ -727,12 +715,14 @@ it("offers workspace-specific tabs and contextual capture while leaving previews
   await act(async () => {});
   expect(screen.getAllByRole("tab").map((tab) => tab.getAttribute("aria-label"))).toEqual([
     "To-do",
-    "Lists & projects",
-    "Habits",
-    "Goals",
+    "Projects",
+    "Lists",
+    "Browse",
   ]);
-  fireEvent.click(screen.getByRole("tab", { name: "Habits" }));
-  expect(h.navigate).toHaveBeenLastCalledWith("/tasks/habits");
+  // Each icon carries its name.
+  expect(screen.getByText("Projects")).toBeVisible();
+  fireEvent.click(screen.getByRole("tab", { name: "Browse" }));
+  expect(h.navigate).toHaveBeenLastCalledWith("/tasks/views");
   fireEvent.click(screen.getByRole("button", { name: "Add task" }));
   expect(h.push).toHaveBeenLastCalledWith({ pathname: "/task-editor", params: { kind: "task" } });
   for (const [path, kind] of [
@@ -741,11 +731,20 @@ it("offers workspace-specific tabs and contextual capture while leaving previews
   ]) {
     h.path = path;
     rerender(<Shell />);
-    // Projects and Browse open inside Lists & Projects, so that page stays selected.
-    expect(selectedPage(path)).toBe("lists");
     fireEvent.click(screen.getByRole("button", { name: `Add ${kind}` }));
     expect(h.push).toHaveBeenLastCalledWith({ pathname: "/task-container", params: { kind } });
   }
+  // Habits and Goals open from Browse, so that page stays selected.
+  expect(selectedPage("/tasks/project")).toBe("projects");
+  expect(["/tasks/habits", "/tasks/goals", "/tasks"].map(selectedPage)).toEqual([
+    "views",
+    "views",
+    "index",
+  ]);
+  // An opened project draws its own add button.
+  h.path = "/tasks/project";
+  rerender(<Shell />);
+  expect(screen.queryByRole("button", { name: /^Add / })).toBeNull();
   h.path = "/tasks/habits";
   rerender(<Shell />);
   fireEvent.click(screen.getByRole("button", { name: "Add habit" }));
@@ -768,19 +767,31 @@ it("offers workspace-specific tabs and contextual capture while leaving previews
   // Calendar is browse-only until event creation ships; an idle add button would overlay the day.
   expect(screen.queryByRole("button", { name: /Add|Compose/ })).not.toBeInTheDocument();
 });
+it("goes back to the whole Inbox when its tab is tapped again", () => {
+  h.path = "/mail";
+  const { rerender } = render(<Dock agentPages />);
+  fireEvent.click(screen.getByRole("tab", { name: "Inbox" }));
+  expect(h.navigate).toHaveBeenLastCalledWith({ pathname: "/mail", params: { mailView: "all" } });
+  // From another page the Inbox is still as it was left.
+  h.path = "/mail/review";
+  rerender(<Dock agentPages />);
+  fireEvent.click(screen.getByRole("tab", { name: "Inbox" }));
+  expect(h.navigate).toHaveBeenLastCalledWith("/mail");
+});
+
 it("routes dock dragging to a page and ignores a release outside its bounds", async () => {
   h.path = "/tasks";
   h.platform.OS = "ios";
   render(<Shell />);
   await act(async () => {});
-  const dock = h.responders[2];
+  const dock = h.responders[0];
   expect(dock.onMoveShouldSetPanResponderCapture?.(event(), gesture(100, 80, 10))).toBe(true);
   await act(async () => {
     dock.onPanResponderGrant?.(event(), gesture(100, 80));
     dock.onPanResponderMove?.(event(), gesture(100, 80));
     dock.onPanResponderRelease?.(event(), gesture(100, 80));
   });
-  expect(h.navigate).toHaveBeenLastCalledWith("/tasks/lists");
+  expect(h.navigate).toHaveBeenLastCalledWith("/tasks/projects");
   h.navigate.mockClear();
   act(() => dock.onPanResponderRelease?.(event(), gesture(500, 500)));
   expect(h.navigate).not.toHaveBeenCalled();
@@ -795,7 +806,7 @@ it("keeps shared search chrome around the page stack and the page-backed dock on
     </MobileDataProvider>,
   );
   expect(screen.getByTestId("page-stack")).toBeVisible();
-  expect(screen.getByRole("tab", { name: "Habits" })).toBeVisible();
+  expect(screen.getByRole("tab", { name: "Browse" })).toBeVisible();
   expect(screen.queryByRole("button", { name: "Add task" })).toBeNull();
   h.platform.OS = "ios";
   rerender(
@@ -805,12 +816,13 @@ it("keeps shared search chrome around the page stack and the page-backed dock on
   );
   expect(screen.getByTestId("page-stack")).toBeVisible();
   // iPhone uses the same dock as the browser now: no Liquid Glass tab bar and no capsule.
-  expect(screen.getByRole("tab", { name: "Habits" })).toBeVisible();
-  expect(screen.getByTestId("page-bar-backdrop")).toBeInTheDocument();
-  // Pages scroll under the dock, and its icon row joins the home indicator inset.
-  expect(screen.getByTestId("page-insets")).toHaveAttribute("data-bottom", String(52 + 34));
-  for (const glass of screen.queryAllByTestId("glass"))
-    expect(glass.contains(screen.getByRole("tablist"))).toBe(false);
+  expect(screen.getByRole("tab", { name: "Browse" })).toBeVisible();
+  // The header blurs the page in the same color as the bar.
+  expect(screen.getByTestId("page-bar-backdrop").dataset.color).toBe(
+    screen.getByTestId("header-backdrop").dataset.color,
+  );
+  // Pages scroll under the dock, whose row rests just clear of the home indicator.
+  expect(screen.getByTestId("page-insets")).toHaveAttribute("data-bottom", String(56 + 34 - 12));
   expect(screen.getByRole("button", { name: "Add task" })).toBeVisible();
 });
 
@@ -822,7 +834,7 @@ it("shows no dock on Today and badges only the named Finance page", () => {
   h.path = "/finances";
   h.financeBadge = { value: "3", label: "3 unread messages" };
   render(<WorkspaceDock />);
-  expect(screen.getByRole("tab", { name: "Assistant, 3 unread messages" })).toHaveTextContent("3");
+  expect(screen.getByRole("tab", { name: "Ask, 3 unread messages" })).toHaveTextContent("3");
   expect(screen.getByRole("tab", { name: "Spending" })).not.toHaveTextContent(/\d/);
   expect(
     screen.getByRole("tab", { name: "Overview" }).querySelector("[data-icon]"),
@@ -832,7 +844,7 @@ it("shows no dock on Today and badges only the named Finance page", () => {
 
 it.each([
   ["mail", "review", "Decisions", "Mail"],
-  ["finances", "assistant", "Assistant", "Finances"],
+  ["finances", "plan", "Plan", "Finances"],
 ] as const)(
   "uses the solid %s fill for white badge text and the navigation tint for the selected glyph",
   (workspace, page, label, token) => {
@@ -892,7 +904,7 @@ it("routes Mail search to the server-backed list without a results list", async 
     expect(screen.queryByRole("heading")).toBeNull();
     await act(async () => new Promise((resolve) => setTimeout(resolve, 300)));
     expect(h.searchWorkspace).not.toHaveBeenCalled();
-    expect(screen.queryByRole("button", { name: "Dismiss navigation menu or search" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Dismiss search" })).toBeNull();
     // The header resolves the reference without placing any typed prefix in the route.
     h.params = { mailSearch: saved };
     view.rerender(
@@ -903,95 +915,6 @@ it("routes Mail search to the server-backed list without a results list", async 
     expect(screen.getByLabelText("Search Mail")).toHaveValue("Maya");
     view.unmount();
   }
-});
-
-it("supports accessibility activation, pointer preview and focus dismissal without replacing search", async () => {
-  render(<Shell />);
-  await act(async () => {});
-  const search = screen.getByLabelText("Search Today");
-  act(() => h.accessibilityTap?.());
-  const mail = screen.getByRole("button", { name: "Open Mail" });
-  fireEvent.mouseEnter(mail);
-  expect(mail.querySelector('[data-icon="mail"]')).toHaveAttribute("data-filled", "true");
-  fireEvent.mouseLeave(mail);
-  expect(mail.querySelector('[data-icon="mail"]')).toHaveAttribute("data-filled", "false");
-  fireEvent.focus(search);
-  expect(screen.queryByRole("button", { name: "Open Mail" })).toBeNull();
-  expect(screen.getByLabelText("Search Today")).toBe(search);
-  expect(h.responders[0].onPanResponderTerminationRequest?.(event(), gesture())).toBe(false);
-});
-it("keeps workspace glyph contrast aligned with dark and light Today hero chrome", () => {
-  const view = render(<WorkspaceHeader chromeDark />);
-  expect(
-    screen.getByRole("button", { name: "Switch workspace, Today" }).querySelector("[data-icon]"),
-  ).toHaveAttribute("data-color", "#f8f8fc");
-  view.rerender(<WorkspaceHeader chromeDark={false} />);
-  expect(
-    screen.getByRole("button", { name: "Switch workspace, Today" }).querySelector("[data-icon]"),
-  ).toHaveAttribute("data-color", "#202024");
-});
-it("cancels a pending workspace hold when the header unmounts", async () => {
-  h.platform.OS = "ios";
-  const view = render(<Shell />);
-  await act(async () => {});
-  vi.useFakeTimers();
-  act(() => h.responders[0].onPanResponderGrant?.(event(), gesture()));
-  view.unmount();
-  await act(async () => vi.advanceTimersByTimeAsync(250));
-  expect(h.selection).not.toHaveBeenCalled();
-  expect(h.replace).not.toHaveBeenCalled();
-});
-it("does not select a workspace in Settings until a gesture resolves to a concrete menu row", async () => {
-  h.path = "/settings";
-  h.platform.OS = "ios";
-  render(<Shell />);
-  await act(async () => {});
-  fireEvent.click(screen.getByRole("button", { name: "Switch workspace, Settings" }));
-  expect(screen.getByTestId("native-picker")).not.toHaveAttribute("data-selected");
-  const menu = h.responders[1];
-  act(() => menu.onPanResponderRelease?.(event(500, 500), gesture(0, 0)));
-  expect(h.replace).not.toHaveBeenCalled();
-  expect(screen.queryByTestId("native-picker")).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "Switch workspace, Settings" }));
-  await act(async () => menu.onPanResponderRelease?.(event(20, 144), gesture(0, 0)));
-  expect(h.replace).toHaveBeenLastCalledWith("/tasks");
-});
-
-it("leaves Settings transitions to the native stack and resets workspace motion on return", async () => {
-  h.path = "/tasks";
-  const { rerender } = render(
-    <WorkspaceMotion>
-      <div>Workspace</div>
-    </WorkspaceMotion>,
-  );
-  await act(async () => {});
-  const count = h.animations.length;
-  h.path = "/settings";
-  rerender(
-    <WorkspaceMotion>
-      <div>Workspace</div>
-    </WorkspaceMotion>,
-  );
-  h.path = "/settings/calendar/new";
-  rerender(
-    <WorkspaceMotion>
-      <div>Workspace</div>
-    </WorkspaceMotion>,
-  );
-  h.path = "/tasks";
-  rerender(
-    <WorkspaceMotion>
-      <div>Workspace</div>
-    </WorkspaceMotion>,
-  );
-  expect(h.animations).toHaveLength(count);
-  h.path = "/tasks/projects";
-  rerender(
-    <WorkspaceMotion>
-      <div>Workspace</div>
-    </WorkspaceMotion>,
-  );
-  expect(h.animations).toHaveLength(count + 1);
 });
 
 it("leaves the iPhone Mail dock and its inset to Mail alone", async () => {
@@ -1014,7 +937,7 @@ it.each([0, 4, 34])(
     h.path = "/finances/assistant";
     const view = render(<WorkspaceDock />);
     const slot = () => screen.getByTestId("page-bar-backdrop").parentElement;
-    const reserved = 52 + Math.max(8, bottom);
+    const reserved = 56 + Math.max(8, bottom);
     expect(screen.getByTestId("page-bar-backdrop")).toHaveAttribute("data-overlap", "0");
     expect(slot()).toHaveStyle({ height: `${reserved}px`, marginTop: "0px" });
     expect(slot()).not.toHaveStyle({ position: "absolute" });
@@ -1026,14 +949,14 @@ it.each([0, 4, 34])(
 );
 
 it.each([
-  ["/tasks", 0, 120],
-  ["/tasks/projects", 34, 154],
-  ["/tasks/lists", 50, 170],
-  ["/tasks/views", 34, 142],
-  ["/", 34, 100],
+  ["/tasks", 0, 64, 136],
+  ["/tasks/projects", 34, 78, 150],
+  ["/tasks/lists", 50, 94, 166],
+  ["/tasks/views", 34, 78, 134],
+  ["/", 34, 34, 100],
 ] as const)(
   "allows the final row on %s to scroll past the dock and capture with inset %i",
-  async (path, bottom, padding) => {
+  async (path, bottom, inset, padding) => {
     h.path = path;
     h.bottom = bottom;
     h.platform.OS = "ios";
@@ -1044,10 +967,7 @@ it.each([
     );
     await act(async () => {});
     expect(screen.getByTestId("page-stack")).toHaveAttribute("data-list-padding", String(padding));
-    expect(screen.getByTestId("page-insets")).toHaveAttribute(
-      "data-bottom",
-      String(bottom + (path === "/" ? 0 : 52)),
-    );
+    expect(screen.getByTestId("page-insets")).toHaveAttribute("data-bottom", String(inset));
   },
 );
 
@@ -1064,63 +984,170 @@ function SwitchProbe() {
   );
 }
 
-it("slides workspaces backward when moving left and ignores a switch to the current one", async () => {
-  h.path = "/calendar";
-  const view = render(
-    <WorkspaceMotion>
-      <SwitchProbe />
-    </WorkspaceMotion>,
-  );
-  await act(async () => {});
-  fireEvent.click(screen.getByRole("button", { name: "Switch to index" }));
-  expect(h.replace).toHaveBeenLastCalledWith("/");
+const switchProbe = () => (
+  <WorkspaceMotion>
+    <SwitchProbe />
+  </WorkspaceMotion>
+);
+const switchTo = (id: string) =>
+  fireEvent.click(screen.getByRole("button", { name: `Switch to ${id}` }));
+
+it("adds a browser history entry per switch, so Back returns to the workspace you left", () => {
+  h.path = "/mail";
   h.replace.mockClear();
-  fireEvent.click(screen.getByRole("button", { name: "Switch to tasks" }));
-  expect(h.replace).toHaveBeenLastCalledWith("/tasks");
-  // A Finance page outside the workspace folder still belongs to Finances.
-  h.path = "/finance-review";
-  view.rerender(
-    <WorkspaceMotion>
-      <SwitchProbe />
-    </WorkspaceMotion>,
-  );
-  expect(h.animations.at(-1)).toMatchObject({ duration: 120, direction: -1 });
-  h.replace.mockClear();
-  fireEvent.click(screen.getByRole("button", { name: "Switch to finances" }));
+  render(switchProbe());
+  switchTo("tasks");
+  expect(h.push).toHaveBeenLastCalledWith("/tasks");
   expect(h.replace).not.toHaveBeenCalled();
 });
 
-it("finishes a pending workspace switch at once when reduced motion turns on", async () => {
-  h.path = "/mail";
-  render(
-    <WorkspaceMotion>
-      <SwitchProbe />
-    </WorkspaceMotion>,
-  );
-  await act(async () => {});
-  fireEvent.click(screen.getByRole("button", { name: "Switch to index" }));
-  expect(h.replace).toHaveBeenCalledExactlyOnceWith("/");
-  act(() => h.changeReduced?.(true));
-  expect(h.replace).toHaveBeenCalledTimes(2);
+it("switches workspaces, and ignores a switch to the current one", () => {
+  h.platform.OS = "ios";
+  h.path = "/calendar";
+  const view = render(switchProbe());
+  switchTo("index");
   expect(h.replace).toHaveBeenLastCalledWith("/");
-  // With reduced motion the switch navigates directly.
-  fireEvent.click(screen.getByRole("button", { name: "Switch to tasks" }));
+  switchTo("tasks");
   expect(h.replace).toHaveBeenLastCalledWith("/tasks");
   h.replace.mockClear();
-  act(() => h.changeReduced?.(false));
-  fireEvent.click(screen.getByRole("button", { name: "Switch to finances" }));
-  act(() => h.changeReduced?.(true));
-  expect(h.replace.mock.calls).toEqual([["/finances"], ["/finances"]]);
+  h.path = "/finances/spending";
+  view.rerender(switchProbe());
+  switchTo("finances");
+  expect(h.replace).not.toHaveBeenCalled();
 });
 
-it("ignores a reduced-motion answer that arrives after the shell closed", async () => {
+it("returns to a workspace that is already there, and opens one that isn't", () => {
+  h.platform.OS = "ios";
   h.path = "/mail";
-  const view = render(
+  const opened: string[] = [];
+  function Kept() {
+    const opener = useWorkspaceMotion()?.opener;
+    if (opener)
+      opener.current = (id) => {
+        if (id !== "tasks") return false;
+        opened.push(id);
+        return true;
+      };
+    return null;
+  }
+  render(
     <WorkspaceMotion>
+      <Kept />
       <SwitchProbe />
     </WorkspaceMotion>,
   );
-  view.unmount();
+  switchTo("tasks");
+  expect(opened).toEqual(["tasks"]);
+  expect(h.replace).not.toHaveBeenCalled();
+  switchTo("finances");
+  expect(h.replace).toHaveBeenCalledExactlyOnceWith("/finances");
+});
+
+it("puts Ask in one round button on iPhone, and never over the conversation it opens", async () => {
+  h.platform.OS = "ios";
+  h.financeBadge = { value: "3", label: "3 unread messages" };
+  const layout = () => (
+    <MobileDataProvider>
+      <WorkspaceLayout />
+    </MobileDataProvider>
+  );
+  h.path = "/";
+  const view = render(layout());
   await act(async () => {});
-  expect(h.remove).toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Ask nohmi" }));
+  expect(h.push).toHaveBeenLastCalledWith("/agent-chat");
+  h.path = "/finances";
+  view.rerender(layout());
+  expect(screen.queryByRole("tab", { name: /Ask/ })).toBeNull();
+  const ask = screen.getByRole("button", { name: "Ask about your finances, 3 unread messages" });
+  expect(ask).toHaveTextContent("3");
+  fireEvent.click(ask);
+  expect(h.navigate).toHaveBeenLastCalledWith("/finances/assistant");
+  h.financeBadge = undefined;
+  view.rerender(layout());
+  expect(screen.getByRole("button", { name: "Ask about your finances" })).toBeVisible();
+  for (const path of ["/finances/assistant", "/tasks", "/calendar"]) {
+    h.path = path;
+    view.rerender(layout());
+    expect(screen.queryByRole("button", { name: /^Ask/ })).toBeNull();
+  }
+});
+
+it("keeps the clock light while a sheet is over a dark sky", async () => {
+  h.platform.OS = "ios";
+  h.path = "/tasks";
+  const layout = () => (
+    <MobileDataProvider>
+      <WorkspaceLayout />
+    </MobileDataProvider>
+  );
+  const view = render(layout());
+  await act(async () => {});
+  expect(h.statusBar).toBe("dark");
+  act(() => h.tone.current("todo", "dark"));
+  expect(h.statusBar).toBe("light");
+  // The page lets go of the header as the sheet takes the focus.
+  h.focused = false;
+  h.path = "/task-editor";
+  view.rerender(layout());
+  act(() => h.tone.current("todo", null));
+  expect(h.statusBar).toBe("light");
+  h.focused = true;
+  h.path = "/tasks/views";
+  view.rerender(layout());
+  expect(h.statusBar).toBe("dark");
+});
+
+it("says how each workspace is doing while the switcher is open", async () => {
+  render(<Shell />);
+  await act(async () => {});
+  expect(screen.queryByRole("button", { name: /2 need you/ })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Switch workspace, Today" }));
+  expect(screen.getByRole("button", { name: "Tasks, 2 need you" })).toBeVisible();
+});
+
+it("opens Decisions at its browser address, and marks it while it is open", () => {
+  h.path = "/mail";
+  const { rerender } = render(<Dock agentPages={false} asking />);
+  fireEvent.click(screen.getByRole("tab", { name: "Decisions" }));
+  expect(h.navigate).toHaveBeenLastCalledWith("/mail/decisions");
+  // Answering the last one keeps the bar, and with it the way back to the Inbox.
+  h.path = "/mail/decisions";
+  rerender(<Dock agentPages={false} asking={false} />);
+  const filled = (name: string) =>
+    screen.getByRole("tab", { name }).querySelector("[data-icon]")?.getAttribute("data-filled");
+  expect(filled("Decisions")).toBe("true");
+  expect(filled("Inbox")).toBe("false");
+});
+
+it("asks a form with unsaved edits before the bar, the switcher or the account menu leaves it", () => {
+  const ask = vi.fn();
+  function Form() {
+    useLeaveGuard(true, ask);
+    return null;
+  }
+  h.path = "/tasks";
+  render(
+    <>
+      <Form />
+      <Shell />
+    </>,
+  );
+  fireEvent.click(screen.getByRole("tab", { name: "Projects" }));
+  fireEvent.click(screen.getByRole("button", { name: "Switch workspace, Tasks" }));
+  fireEvent.click(screen.getByRole("button", { name: "Mail" }));
+  expect(ask).toHaveBeenCalledTimes(2);
+  expect(h.navigate).not.toHaveBeenCalled();
+  expect(h.push).not.toHaveBeenCalled();
+  ask.mock.lastCall?.[0]();
+  expect(h.push).toHaveBeenCalledExactlyOnceWith("/mail");
+});
+
+it("finds notes from a page of Notes that has no list of its own", async () => {
+  h.path = "/notes/page";
+  render(<Shell />);
+  await act(async () => {});
+  fireEvent.change(screen.getByLabelText("Search Notes"), { target: { value: "plan" } });
+  expect(screen.getByText("notes matching plan")).toBeInTheDocument();
+  expect(screen.queryByText("Include archive")).toBeNull();
 });

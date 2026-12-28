@@ -15,15 +15,18 @@ import {
   TitleField,
   ToggleRow,
 } from "../../components/forms/form-rows";
-import { FormSave } from "../../components/forms/form-save";
+import { FormSave, FormSaveSpace } from "../../components/forms/form-save";
 import { PlanningPicker } from "../../components/forms/planning-picker";
 import { SectionFootnote, SectionNote } from "../../components/forms/section-content";
 import { useDirtyDismiss } from "../../components/forms/use-dirty-dismiss";
+import { hasPictures } from "../../components/picture-chrome";
 import { SettingsAccentProvider } from "../../components/settings-accent";
+import { SheetHeader } from "../../components/sheet-header";
 import { expoBrowserHref, nativeDestination } from "../../navigation/destinations";
+import { leaveTo } from "../../navigation/leave-to";
 import { useTheme } from "../../theme";
-import { useLeaveGuard } from "../shell/leave-guard";
 import { confirm } from "../tasks/ui";
+import { calendarChoice, useCalendarOptions } from "./calendar-options";
 import { CalendarTimePicker } from "./calendar-time-picker";
 import {
   isNotFound,
@@ -41,6 +44,8 @@ import {
   draftProblem,
   draftSpan,
   type EventDraft,
+  type FoundEvent,
+  foundEventDraft,
   matchesDraft,
   newEventDraft,
   updateInput,
@@ -50,9 +55,11 @@ import {
   withOccurrence,
   withStart,
 } from "./event-draft";
-import { EventFieldsPanel } from "./event-fields-panel";
-import { calendarSourceLabel, timeZoneName } from "./logic";
-import { QuickEntryPanel, ZoneComparison } from "./quick-entry-panel";
+import { EventFieldsPanel, hasLocalOptions } from "./event-fields-panel";
+import { timeZoneName } from "./logic";
+import { NewEventFields } from "./new-event-fields";
+import { BottomRight, CalendarPill } from "./phone-parts";
+import { titleSuggestion, withSuggestion } from "./title-suggestion";
 
 /** Create an event, or change one on a calendar the person can write to. */
 export function CalendarEventEditScreen() {
@@ -79,14 +86,44 @@ export function CalendarEventEditScreen() {
   );
 }
 
+/** The editor over another page, such as an email, for an event found there. */
+type EventSheet = { found: FoundEvent; close: () => void; saved: () => void };
+
+/** Checks an event found elsewhere, then saves it, without leaving the page it was found on. */
+export function FoundEventSheet(sheet: EventSheet) {
+  const { timeZone, owner } = useCalendarScope();
+  const calendars = useCalendars();
+  return (
+    <View style={{ flex: 1 }}>
+      {!timeZone ? (
+        <Unavailable editing={false} close={sheet.close}>
+          Set your account timezone in Settings first.
+        </Unavailable>
+      ) : !calendars.data ? (
+        <Unavailable
+          editing={false}
+          close={sheet.close}
+          loading={calendars.isPending}
+          retry={() => void calendars.refetch()}
+        />
+      ) : (
+        <NewEvent key={owner} calendars={calendars.data} timeZone={timeZone} sheet={sheet} />
+      )}
+    </View>
+  );
+}
+
 /** The page before there is a form: loading, a retry, or why this event cannot be edited. */
 function Unavailable({
   editing,
   loading = false,
   retry,
+  close,
   children,
 }: {
   editing: boolean;
+  /** Set when the editor is a sheet, which has no navigation header. */
+  close?: () => void;
   loading?: boolean;
   retry?: () => void;
   children?: ReactNode;
@@ -94,12 +131,16 @@ function Unavailable({
   const t = useTheme();
   return (
     <SettingsAccentProvider workspace="calendar">
-      <Stack.Screen
-        options={{
-          title: editing ? "Edit event" : "New event",
-          ...editorDismissOptions({ label: "Close", onPress: () => router.back() }),
-        }}
-      />
+      {close ? (
+        <SheetHeader title="Add to calendar" onClose={close} />
+      ) : (
+        <Stack.Screen
+          options={{
+            title: editing ? "Edit event" : "New event",
+            ...editorDismissOptions({ label: "Close", onPress: () => leaveTo("/calendar") }),
+          }}
+        />
+      )}
       <FormBody>
         {loading ? (
           <ActivityIndicator
@@ -125,14 +166,21 @@ function Unavailable({
 
 type FormScope = { calendars: Calendar[]; timeZone: string };
 
-function NewEvent({ day, time, calendars, timeZone }: FormScope & { day?: string; time?: string }) {
+function NewEvent({
+  day,
+  time,
+  calendars,
+  timeZone,
+  sheet,
+}: FormScope & { day?: string; time?: string; sheet?: EventSheet }) {
   const defaults = useEventDefaults();
   const initialDraft = useRef<EventDraft | null>(null);
   const writable = calendars.filter((calendar) => calendar.isWritable);
-  if (!defaults.ready && !initialDraft.current) return <Unavailable editing={false} loading />;
+  if (!defaults.ready && !initialDraft.current)
+    return <Unavailable editing={false} loading close={sheet?.close} />;
   if (!writable.length && !initialDraft.current)
     return (
-      <Unavailable editing={false}>
+      <Unavailable editing={false} close={sheet?.close}>
         None of your calendars can take new events. Connect or create one in Settings.
       </Unavailable>
     );
@@ -145,7 +193,9 @@ function NewEvent({ day, time, calendars, timeZone }: FormScope & { day?: string
     writable.find((candidate) => candidate.isPrimary) ??
     writable[0];
   initialDraft.current ??= {
-    ...newEventDraft(day, new Date(), timeZone, defaults.durationMinutes, time),
+    ...(sheet
+      ? foundEventDraft(sheet.found, timeZone, defaults.durationMinutes)
+      : newEventDraft(day, new Date(), timeZone, defaults.durationMinutes, time)),
     calendarId: calendar?.id ?? "",
   };
   return (
@@ -153,12 +203,14 @@ function NewEvent({ day, time, calendars, timeZone }: FormScope & { day?: string
       calendars={writable}
       timeZone={timeZone}
       initial={() => initialDraft.current as EventDraft}
+      sheet={sheet}
     />
   );
 }
 
 function ExistingEvent({ id, calendars, timeZone }: FormScope & { id: string }) {
   const query = useCalendarEvent(id);
+  const { away } = useCalendarScope();
   // A reload after a conflict starts a new form from the record the API now returns.
   const [session, setSession] = useState(0);
   if (isNotFound(query.error))
@@ -182,7 +234,7 @@ function ExistingEvent({ id, calendars, timeZone }: FormScope & { id: string }) 
       event={event}
       calendars={calendar ? [calendar] : []}
       timeZone={timeZone}
-      initial={() => draftFromEvent(event, timeZone)}
+      initial={() => draftFromEvent(event, away?.home ?? timeZone)}
       reload={() =>
         void query.refetch().then((read) => {
           if (read.isSuccess) setSession((current) => current + 1);
@@ -200,28 +252,27 @@ function EventForm({
   timeZone: accountTimeZone,
   initial,
   reload,
+  sheet,
 }: FormScope & {
   event?: CalendarEvent;
   initial: () => EventDraft;
   reload?: () => void;
+  sheet?: EventSheet | undefined;
 }) {
   const writes = useEventWrites();
-  const { owner } = useCalendarScope();
   // The form keeps the revision it opened with, so a change made elsewhere is a conflict
   // rather than something this draft silently overwrites.
   const [event] = useState(latest);
   const [draft, setDraft] = useState(initial);
-  const timeZone = draft.allDay ? accountTimeZone : (draft.timeZone ?? accountTimeZone);
+  const { away } = useCalendarScope();
+  // The server reads all-day dates at home, wherever the phone is.
+  const homeTimeZone = away?.home ?? accountTimeZone;
+  const timeZone = draft.allDay ? homeTimeZone : (draft.timeZone ?? accountTimeZone);
   const [edited, setEdited] = useState(false);
-  const [inputEdited, setInputEdited] = useState(false);
-  // Mac window commands (File, Go) leave through the same discard prompt as Cancel.
-  useLeaveGuard(edited || inputEdited, (proceed) =>
-    confirm("Discard changes?", "Unsaved edits will be lost.", proceed),
-  );
   const [blocked, setBlocked] = useState<"conflict" | "uncertain" | "landed" | null>(null);
   // An unconfirmed create is retried with exactly what was sent, never a changed draft.
   const sent = useRef<CreateEventInput | null>(null);
-  const permitDismiss = useDirtyDismiss(edited || inputEdited, writes.pending);
+  const permitDismiss = useDirtyDismiss(edited, writes.pending);
   const locked = writes.pending || !!blocked;
   const calendar = calendars.find((candidate) => candidate.id === draft.calendarId);
   const edit = (change: Partial<EventDraft>) => {
@@ -238,14 +289,21 @@ function EventForm({
   };
   const leave = () => {
     permitDismiss();
-    router.back();
+    if (sheet) sheet.close();
+    else router.back();
+  };
+  const dismiss = () => {
+    if (writes.pending) return;
+    if (!sheet) leaveTo("/calendar");
+    else if (edited) confirm("Discard changes?", "Unsaved edits will be lost.", leave);
+    else leave();
   };
   /**
    * Leaves for where the editor was opened, or, with no history (a deep link or reload), for a
    * Calendar destination: the occurrence's date and record, or the draft's date for a create.
    */
   const exit = (destination: CalendarDestination) => {
-    if (router.canGoBack?.() !== false) return leave();
+    if (sheet || router.canGoBack?.() !== false) return leave();
     permitDismiss();
     const native = nativeDestination(destination);
     router.replace(
@@ -254,25 +312,14 @@ function EventForm({
         : native.href,
     );
   };
-  const returnTo = (saved: CalendarEvent) => exit(calendarOccurrenceReturn(saved, accountTimeZone));
+  const returnTo = (saved: CalendarEvent) =>
+    exit(calendarOccurrenceReturn(saved, saved.allDay ? homeTimeZone : accountTimeZone));
   const review = () =>
     event ? returnTo(event) : exit({ family: "calendar", date: draft.startDate });
   const save = async () => {
-    if (
-      !event &&
-      calendar?.provider !== "local" &&
-      (draft.transparency === "free" ||
-        (draft.visibility && draft.visibility !== "default") ||
-        (draft.eventType && draft.eventType !== "default"))
-    ) {
-      actionToast("Review unsupported event options.").error(
-        "Choose a nohmi calendar or reset the unsupported draft options before saving.",
-      );
-      return;
-    }
-    if (!event && draft.reminderMinutes?.length && calendar?.provider !== "local") {
-      actionToast("Reminders aren’t supported here.").error(
-        "Choose a local calendar. Your draft is still here.",
+    if (!event && calendar && calendar.provider !== "local" && hasLocalOptions(draft)) {
+      actionToast(`${calendar.name} can’t keep these options.`).error(
+        "Clear them under More options, or choose a nohmi calendar.",
       );
       return;
     }
@@ -302,7 +349,10 @@ function EventForm({
     const result = again
       ? await writes.createAfterCheck(sent.current, (found) => matchesDraft(found, draft, timeZone))
       : await writes.create(sent.current);
-    if (result.ok) return leave();
+    if (result.ok) {
+      sheet?.saved();
+      return exit({ family: "calendar", date: draft.startDate });
+    }
     if (result.reason === "landed") return setBlocked("landed");
     // The calendar could not be read, so the choice stays as it was.
     if (result.reason === "unchecked") return;
@@ -339,152 +389,192 @@ function EventForm({
       />
     );
   };
-  const names = calendars.map((candidate) => candidate.name);
-  const startZone = span ? timeZoneName(timeZone, span.startsAt) : timeZone;
+  const suggestion =
+    event || locked ? null : titleSuggestion(draft.title, draft, new Date(), timeZone);
+  const calendarOptions = useCalendarOptions(calendars);
+  // A time that does not exist or runs backwards still has a zone with a name.
+  const startZone = timeZoneName(timeZone, span?.startsAt ?? new Date().toISOString());
   const zoneLabel =
-    span && timeZoneName(timeZone, span.endsAt) === startZone ? startZone : timeZone;
+    !span || timeZoneName(timeZone, span.endsAt) === startZone ? startZone : timeZone;
   const footnote = [
     draft.allDay ? null : `Times are in ${zoneLabel}.`,
     event?.recurrence.length ? "Changes apply to every occurrence." : null,
   ]
     .filter(Boolean)
     .join(" ");
+  const takeSuggestion = () => {
+    if (!suggestion) return;
+    setEdited(true);
+    setDraft((current) => withSuggestion(current, suggestion, timeZone));
+  };
+  const when = (
+    <>
+      <ToggleRow
+        label="All day"
+        value={draft.allDay}
+        onChange={(allDay) => {
+          setEdited(true);
+          setDraft((current) => withAllDay(current, allDay, timeZone));
+        }}
+        disabled={locked}
+      />
+      <PlanningPicker
+        label="Starts"
+        mode="date"
+        value={draft.startDate}
+        timeZone={timeZone}
+        disabled={locked}
+        onChange={(startDate) => moveStart({ startDate })}
+      />
+      {!draft.allDay && (
+        <CalendarTimePicker
+          label="Start time"
+          value={draft.startTime}
+          disabled={locked}
+          onChange={(startTime) => moveStart({ startTime })}
+        />
+      )}
+      {repeatedTime("start")}
+      <PlanningPicker
+        label="Ends"
+        mode="date"
+        value={draft.endDate}
+        timeZone={timeZone}
+        disabled={locked}
+        onChange={(endDate) => editEnd({ endDate })}
+      />
+      {!draft.allDay && (
+        <CalendarTimePicker
+          label="End time"
+          value={draft.endTime}
+          disabled={locked}
+          onChange={(endTime) => editEnd({ endTime })}
+        />
+      )}
+      {repeatedTime("end")}
+      {!blocked && <TimeCheck span={span} allDay={draft.allDay} self={event} timeZone={timeZone} />}
+    </>
+  );
+  const notes = (
+    <Field
+      label="Notes"
+      value={draft.notes}
+      onChangeText={(notes) => edit({ notes })}
+      placeholder="Add notes"
+      multiline
+      maxLength={50000}
+      editable={!locked}
+    />
+  );
+  const fields = (open: boolean) => (
+    <EventFieldsPanel
+      draft={draft}
+      calendar={calendar}
+      editing={!!event}
+      locked={locked}
+      open={open}
+      onChange={edit}
+    />
+  );
+  // The iPhone opens a new event on the few things it needs; an existing one keeps its full form.
+  const compact = hasPictures && !event && !sheet;
+  const unready = (!edited && !sheet) || locked || !draft.title.trim() || !draft.calendarId;
   return (
     <SettingsAccentProvider workspace="calendar">
       <View style={{ flex: 1 }}>
-        <Stack.Screen
-          options={{
-            title: event ? "Edit event" : "New event",
-            ...editorDismissOptions({
-              label: edited || inputEdited ? "Cancel" : "Close",
-              disabled: writes.pending,
-              onPress: () => router.back(),
-            }),
-          }}
-        />
+        {sheet ? (
+          <SheetHeader
+            title="Add to calendar"
+            label={edited ? "Cancel" : "Close"}
+            disabled={writes.pending}
+            onClose={dismiss}
+          />
+        ) : (
+          <Stack.Screen
+            options={{
+              title: event ? "Edit event" : "New event",
+              ...editorDismissOptions({
+                label: edited ? "Cancel" : "Close",
+                disabled: writes.pending,
+                onPress: dismiss,
+              }),
+            }}
+          />
+        )}
         <FormBody>
           <View pointerEvents={locked ? "none" : "auto"}>
-            {!event && (
-              <QuickEntryPanel
+            {compact ? (
+              <NewEventFields
                 draft={draft}
-                accountZone={accountTimeZone}
+                span={span}
+                timeZone={timeZone}
                 calendars={calendars}
-                owner={owner}
                 locked={locked}
-                onInputEdit={() => setInputEdited(true)}
-                onChange={(next) => {
-                  setEdited(true);
-                  setDraft(next);
-                }}
+                suggestion={suggestion}
+                onSuggestion={takeSuggestion}
+                onChange={edit}
+                when={
+                  <>
+                    {when}
+                    {!!footnote && <SectionFootnote>{footnote}</SectionFootnote>}
+                  </>
+                }
+                more={
+                  <>
+                    <Section title="Notes">{notes}</Section>
+                    {fields(true)}
+                  </>
+                }
+                moreOpen={!!draft.notes || hasLocalOptions(draft)}
               />
+            ) : (
+              <>
+                <Section>
+                  <TitleField
+                    label="Event title"
+                    value={draft.title}
+                    onChangeText={(title) => edit({ title })}
+                    placeholder="Add title"
+                    maxLength={500}
+                    editable={!locked}
+                    autoFocus={!event && !sheet}
+                  />
+                  {suggestion && (
+                    <Action
+                      label={suggestion.label}
+                      accessibilityLabel={`Use ${suggestion.label}`}
+                      onPress={takeSuggestion}
+                    />
+                  )}
+                </Section>
+                <Section title="When">{when}</Section>
+                {!!footnote && <SectionFootnote>{footnote}</SectionFootnote>}
+                <Section title="Calendar">
+                  <EnumChoice
+                    label="Calendar"
+                    icon="calendar"
+                    value={draft.calendarId}
+                    // An event stays on its calendar; the API has no move.
+                    disabled={!!event || locked}
+                    valueLabel={calendarChoice(calendarOptions, draft.calendarId)}
+                    options={calendarOptions}
+                    onChange={(calendarId) => edit({ calendarId })}
+                  />
+                </Section>
+                <Section title="Details">
+                  <Field
+                    label="Location"
+                    value={draft.location}
+                    onChangeText={(location) => edit({ location })}
+                    placeholder="Add a place"
+                    maxLength={1000}
+                    editable={!locked}
+                  />
+                  {notes}
+                </Section>
+                {fields(false)}
+              </>
             )}
-            <ZoneComparison
-              draft={draft}
-              accountZone={accountTimeZone}
-              provider={calendar?.provider ?? "local"}
-            />
-            <Section>
-              <TitleField
-                label="Event title"
-                value={draft.title}
-                onChangeText={(title) => edit({ title })}
-                placeholder="Dentist appointment"
-                maxLength={500}
-                editable={!locked}
-              />
-            </Section>
-            <Section title="When">
-              <ToggleRow
-                label="All day"
-                value={draft.allDay}
-                onChange={(allDay) => {
-                  setEdited(true);
-                  setDraft((current) => withAllDay(current, allDay, timeZone));
-                }}
-                disabled={locked}
-              />
-              <PlanningPicker
-                label="Starts"
-                mode="date"
-                value={draft.startDate}
-                timeZone={timeZone}
-                disabled={locked}
-                onChange={(startDate) => moveStart({ startDate })}
-              />
-              {!draft.allDay && (
-                <CalendarTimePicker
-                  label="Start time"
-                  value={draft.startTime}
-                  disabled={locked}
-                  onChange={(startTime) => moveStart({ startTime })}
-                />
-              )}
-              {repeatedTime("start")}
-              <PlanningPicker
-                label="Ends"
-                mode="date"
-                value={draft.endDate}
-                timeZone={timeZone}
-                disabled={locked}
-                onChange={(endDate) => editEnd({ endDate })}
-              />
-              {!draft.allDay && (
-                <CalendarTimePicker
-                  label="End time"
-                  value={draft.endTime}
-                  disabled={locked}
-                  onChange={(endTime) => editEnd({ endTime })}
-                />
-              )}
-              {repeatedTime("end")}
-              {!blocked && (
-                <TimeCheck span={span} allDay={draft.allDay} self={event} timeZone={timeZone} />
-              )}
-            </Section>
-            {!!footnote && <SectionFootnote>{footnote}</SectionFootnote>}
-            <Section title="Calendar">
-              <EnumChoice
-                label="Calendar"
-                icon="calendar"
-                value={draft.calendarId}
-                // An event stays on its calendar; the API has no move.
-                disabled={!!event || locked}
-                options={calendars.map((candidate) => ({
-                  value: candidate.id,
-                  label:
-                    names.filter((name) => name === candidate.name).length > 1
-                      ? `${candidate.name} · ${calendarSourceLabel(candidate)}`
-                      : candidate.name,
-                }))}
-                onChange={(calendarId) => edit({ calendarId })}
-              />
-            </Section>
-            <EventFieldsPanel
-              draft={draft}
-              calendar={calendar}
-              editing={!!event}
-              locked={locked}
-              onChange={edit}
-            />
-            <Section title="Details">
-              <Field
-                label="Location"
-                value={draft.location}
-                onChangeText={(location) => edit({ location })}
-                placeholder="200 Main Street"
-                maxLength={1000}
-                editable={!locked}
-              />
-              <Field
-                label="Notes"
-                value={draft.notes}
-                onChangeText={(notes) => edit({ notes })}
-                placeholder="Bring the insurance card."
-                multiline
-                maxLength={50000}
-                editable={!locked}
-              />
-            </Section>
           </View>
           {blocked === "landed" && (
             <Section title="Recovery">
@@ -493,7 +583,7 @@ function EventForm({
           )}
           {blocked === "uncertain" && (
             <Section title="Recovery">
-              <Action label="Review calendar before creating again" onPress={leave} />
+              <Action label="Review calendar before creating again" onPress={review} />
               {/* Events are read from shown calendars only, so a hidden calendar cannot be
                   checked and offers no second create. */}
               {!!calendar?.isSelected && (
@@ -522,12 +612,19 @@ function EventForm({
             </Section>
           )}
         </FormBody>
-        <FormSave
-          label={event ? "Save changes" : "Create event"}
-          workspace="calendar"
-          disabled={!edited || locked || !draft.title.trim() || !draft.calendarId}
-          onPress={() => void save()}
-        />
+        <FormSaveSpace />
+        {compact ? (
+          <BottomRight>
+            <CalendarPill label="Add event" disabled={unready} onPress={() => void save()} />
+          </BottomRight>
+        ) : (
+          <FormSave
+            label={event ? "Save changes" : sheet ? "Add to calendar" : "Create event"}
+            workspace="calendar"
+            disabled={unready}
+            onPress={() => void save()}
+          />
+        )}
       </View>
     </SettingsAccentProvider>
   );

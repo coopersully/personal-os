@@ -145,11 +145,11 @@ Begin at the owner that enforces the behavior. The letters link the plan to the 
 
 | Sections | Existing owner | First integration check |
 | --- | --- | --- |
-| C1–C9 | [Task service](../../../apps/api/src/task-service.ts) and [schedule proposals](../../../apps/api/src/routes/schedule-proposals.ts) | Reuse ownership and revision checks for import, completion, grants and reservations. |
+| C1–C9 | [Task service](../../../apps/api/src/tasks/service.ts) and [schedule proposals](../../../apps/api/src/routes/schedule-proposals.ts) | Reuse ownership and revision checks for import, completion, grants and reservations. |
 | D1–D6 | [Goals](../../../apps/api/src/routes/goals.ts), [weekly review](../../../apps/api/src/routes/weekly-review.ts) | Preserve existing goal identity and permission-filtered snapshots while introducing observations. |
-| P1–P10 | [Today glance](../../../apps/api/src/routes/today-glance.ts), [Calendar](../../../apps/api/src/calendar-service.ts), [rituals](../../../apps/api/src/ritual-service.ts) | Reuse the briefing across clients and keep provider effects inside Calendar. |
-| M1–M10 | [Mail service](../../../apps/api/src/mail-service.ts), [notification policy](../../../packages/domain/src/notification-policy.ts), [texting](../../../apps/api/src/routes/texting.ts) | Keep one work identity across a domain decision, notification and reply. |
-| I1–I9 | [Knowledge search](../../../apps/api/src/knowledge/search-service.ts), [host service](../../../apps/api/src/automation-host-service.ts) | Verify both a stale grant and a stale knowledge revision at the consuming operation. |
+| P1–P10 | [Today glance](../../../apps/api/src/routes/today-glance.ts), [Calendar](../../../apps/api/src/calendar/service.ts), [rituals](../../../apps/api/src/today/ritual-service.ts) | Reuse the briefing across clients and keep provider effects inside Calendar. |
+| M1–M10 | [Mail service](../../../apps/api/src/mail/service.ts), [notification policy](../../../packages/domain/src/notification-policy.ts), [texting](../../../apps/api/src/routes/texting.ts) | Keep one work identity across a domain decision, notification and reply. |
+| I1–I9 | [Knowledge search](../../../apps/api/src/knowledge/search-service.ts), [host service](../../../apps/api/src/agents/automation-host-service.ts) | Verify both a stale grant and a stale knowledge revision at the consuming operation. |
 | F1–F12 | [Finance position](../../../apps/api/src/finance/position.ts), [client route inventory](../../engineering/expo-route-inventory.md), [deployment](../../deployment.md) | Compare the same account and signed-in journey across deployed artifacts. |
 
 ## Reconcile the original plan
@@ -298,9 +298,9 @@ All five mobile suites passed 194 cases on `e296e1039` using test doubles. The
 existing warnings concern non-null assertions in the Finance card tests.
 
 **Today queue access.** On `184ee6805`, an agent without a live coordinator grant
-received two decisions beyond the five visible needs. The [queue guard](../../../apps/api/src/today-glance-service.ts)
+received two decisions beyond the five visible needs. The [queue guard](../../../apps/api/src/today/glance-service.ts)
 and coverage field from `16543a56c` limit that agent’s count to five and mark the review
-incomplete. The [seven-item regression](../../../apps/api/src/today-glance-service.test.ts)
+incomplete. The [seven-item regression](../../../apps/api/src/today/glance-service.test.ts)
 keeps all seven in the count for the person and a live coordinator. The service and
 domain suites passed 62 tests, and 12 wiring and integration checks passed, including
 coordinator revocation. Shared scheduling remains off.
@@ -313,7 +313,7 @@ Calendar success copy before `72ebc0345`. The three grid suites then passed 69 c
 
 **Mail service setup.** Hosted job `156032687058` received HTTP 502 from Docker Hub
 before PostgreSQL started. On `5301527fe`, all 26 cases in the unchanged
-[Mail service suite](../../../apps/api/src/mail-service.integration.test.ts) passed
+[Mail service suite](../../../apps/api/src/mail/service.integration.test.ts) passed
 locally with `--maxWorkers=1` and cached `postgres:17.5-alpine`. Hosted image retrieval
 remains unverified.
 

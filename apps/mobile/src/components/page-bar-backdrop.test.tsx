@@ -58,8 +58,8 @@ vi.mock("expo-blur", () => ({
   ),
 }));
 vi.mock("expo-linear-gradient", () => ({
-  LinearGradient: ({ colors }: { colors: string[] }) => (
-    <div data-testid="gradient" data-colors={colors.join("|")} />
+  LinearGradient: ({ colors, end }: { colors: string[]; end: { y: number } }) => (
+    <div data-testid="gradient" data-colors={colors.join("|")} data-end={end.y} />
   ),
 }));
 afterEach(() => {
@@ -71,9 +71,10 @@ afterEach(() => {
 it("fades the page's own color to clear without shifting hue", () => {
   expect(fadeColors("#18181b")).toEqual([
     "rgba(24,24,27,0)",
-    "rgba(24,24,27,0.88)",
-    "rgba(24,24,27,1)",
+    "rgba(24,24,27,0.78)",
+    "rgba(24,24,27,0.9)",
   ]);
+  expect(fadeColor("rgb(20, 33,65)", 0.5)).toBe("rgba(20,33,65,0.5)");
   expect(fadeColor("white", 0)).toBe("transparent");
   expect(fadeColor("white", 0.5)).toBe("white");
 });
@@ -88,6 +89,12 @@ it("blurs what scrolls behind under a mask and lays the page fade on top", async
   expect(fade).toHaveAttribute("data-colors", fadeColors("#faf9f7").join("|"));
   rerender(<PageBarBackdrop color="#18181b" dark />);
   expect(screen.getByTestId("blur")).toHaveAttribute("data-tint", "dark");
+  const bar = screen.getByTestId("blur").dataset.intensity;
+  expect(screen.getAllByTestId("gradient").map((node) => node.dataset.end)).toEqual(["1", "1"]);
+  // A header is the same blur, solid at the top of the screen instead of the bottom.
+  rerender(<PageBarBackdrop color="#18181b" dark edge="top" solidFrom={0.2} />);
+  expect(screen.getByTestId("blur").dataset.intensity).toBe(bar);
+  expect(screen.getAllByTestId("gradient").map((node) => node.dataset.end)).toEqual(["0", "0"]);
 });
 
 it("keeps the icon row opaque in both themes and responds to live iPhone changes", async () => {
@@ -152,12 +159,17 @@ it("does not request the iPhone preference on Android", () => {
 });
 
 it("draws the same fade and masked blur with CSS in the browser", () => {
-  render(<WebBackdrop color="#faf9f7" dark={false} />);
+  const { rerender } = render(<WebBackdrop color="#faf9f7" dark={false} />);
   const style = screen.getByTestId("page-bar-backdrop").getAttribute("data-style") ?? "";
   expect(style).toContain("rgba(250,249,247,0) 0%");
-  expect(style).toContain("rgba(250,249,247,1) 100%");
-  expect(style).toContain("blur(14px)");
-  expect(style).toContain("black 35%");
+  expect(style).toContain("rgba(250,249,247,0.9) 100%");
+  expect(style).toContain("blur(20px)");
+  expect(style).toContain("black 36%");
   // No material edge: the bar is only the page.
   expect(style).not.toMatch(/border|boxShadow/);
+  rerender(<WebBackdrop color="#faf9f7" dark={false} edge="top" solidFrom={0.2} />);
+  const header = screen.getByTestId("page-bar-backdrop").getAttribute("data-style") ?? "";
+  expect(header).toContain("linear-gradient(to top, rgba(250,249,247,0) 0%");
+  expect(header).toContain("blur(20px)");
+  expect(header).toContain("black 17%");
 });

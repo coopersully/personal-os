@@ -64,6 +64,8 @@ export function taskRowDetails(
     tags: task && details.includes("tags") ? task.tags : [],
   };
 }
+/** A missed deadline still shows, stated calmly: "Was due Dec 23", never a red "Overdue". */
+export const pastDueLabel = (part: string) => part.replace(/^Due /, "Was due ");
 /** Everything a row shows besides its title, in reading order, for assistive technology. */
 export function taskRowSummary(
   metadata: string[],
@@ -71,9 +73,7 @@ export function taskRowSummary(
   overdue = false,
 ) {
   return [
-    ...metadata.map((part) =>
-      overdue && part.startsWith("Due ") ? part.replace("Due ", "Overdue ") : part,
-    ),
+    ...metadata.map((part) => (overdue ? pastDueLabel(part) : part)),
     ...context,
     container,
     notes,

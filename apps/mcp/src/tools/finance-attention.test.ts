@@ -8,6 +8,7 @@ const id = "11111111-1111-4111-8111-111111111111";
 const readTools = [
   "get_finance_attention",
   "get_finance_glance",
+  "get_finance_needs_you",
   "get_finance_payday",
   "get_finance_person_facts",
   "get_finance_budget_start",

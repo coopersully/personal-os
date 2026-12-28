@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import {
   type Database,
   financeGoals,
@@ -19,8 +18,9 @@ import {
 import { and, asc, eq, gte, inArray, isNull, lt, ne, or, sql } from "drizzle-orm";
 import type { Hono } from "hono";
 import { z } from "zod";
+import { sha256 } from "../digest.js";
 import { AppError } from "../errors.js";
-import type { createTaskService } from "../task-service.js";
+import type { createTaskService } from "../tasks/service.js";
 import type { AppEnv, Principal } from "../types.js";
 import { parseBody, requireHuman, requireScope } from "./support.js";
 
@@ -275,9 +275,9 @@ export function registerWeeklyReview(
       const group = snapshot[input.kind];
       if (!group || group.due <= group.completedByEnd)
         throw new AppError("conflict", "There are no unfinished commitments in this check-in.");
-      const hash = createHash("sha256")
-        .update([principal.userId, input.periodStart, input.kind, "weekly-follow-up"].join("/"))
-        .digest("hex");
+      const hash = sha256(
+        [principal.userId, input.periodStart, input.kind, "weekly-follow-up"].join("/"),
+      );
       const idempotencyKey = [
         hash.slice(0, 8),
         hash.slice(8, 12),

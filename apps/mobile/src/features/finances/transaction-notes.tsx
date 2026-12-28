@@ -1,8 +1,9 @@
 import type { FinanceTransaction } from "@personal-os/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import { Alert, Text, TextInput } from "react-native";
+import { Text, TextInput } from "react-native";
 import { actionToast, confirmWithUndo, dismissToast } from "../../components/action-toast";
+import { Alert } from "../../components/alert";
 import { Action, Actions } from "../../components/forms/form-rows";
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { spacing, useTheme } from "../../theme";

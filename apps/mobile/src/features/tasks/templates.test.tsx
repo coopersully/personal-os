@@ -17,6 +17,7 @@ vi.mock("@tanstack/react-query", async () => {
   return createRequire(`${process.cwd()}/apps/web/package.json`)("@tanstack/react-query");
 });
 vi.mock("react-native", () => import("../../../test/native"));
+vi.mock("react-native-svg", () => import("../../../test/svg"));
 vi.mock("react-native-safe-area-context", () => ({
   SafeAreaView: ({ children }: PropsWithChildren) => <div>{children}</div>,
   useSafeAreaInsets: () => ({ bottom: 20, top: 0 }),
@@ -78,7 +79,7 @@ vi.mock("../auth/context", () => ({
 }));
 type Header = { headerLeft?: () => ReactNode; headerRight?: () => ReactNode };
 vi.mock("expo-router", () => ({
-  router: { push: h.push, back: h.back, replace: h.replace },
+  router: { push: h.push, back: h.back, replace: h.replace, canGoBack: () => true },
   useLocalSearchParams: () => h.params,
   Stack: {
     Screen: ({ options }: { options: Header }) => (
@@ -92,7 +93,7 @@ vi.mock("expo-router", () => ({
 vi.mock("sonner-native", () => ({ toast: h }));
 type HeaderAction = { label: string; disabled?: boolean; onPress: () => void };
 vi.mock("../../components/editor-header", () => ({
-  editorActionsOptions: (_label: string, actions: HeaderAction[]) => ({
+  editorOppositeActionsOptions: (_label: string, actions: HeaderAction[]) => ({
     headerRight: () =>
       actions.map((action) => (
         <button

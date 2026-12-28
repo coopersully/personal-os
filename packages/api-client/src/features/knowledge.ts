@@ -12,11 +12,13 @@ import {
   knowledgeContextPackSchema,
   knowledgeDreamPageSchema,
   knowledgeMutationResultSchema,
+  knowledgeOverviewSchema,
   knowledgePageSchema,
   knowledgeReadResultSchema,
   knowledgeSaveResultSchema,
   knowledgeTagIndexSchema,
   knowledgeTagMergeSchema,
+  knowledgeUsageSummarySchema,
   memoryUseReceiptSchema,
   type RecordMemoryUseInput,
 } from "@personal-os/domain";
@@ -41,6 +43,14 @@ export function createKnowledgeApiClient(
       const query = purpose === undefined ? "" : `?${new URLSearchParams({ purpose })}`;
       const response = knowledgeReadResultSchema.parse(await request(`${recordPath(id)}${query}`));
       return "state" in response ? response : response.record;
+    },
+    /** Person only: counts, clusters and what waits on them. */
+    async getKnowledgeOverview() {
+      return knowledgeOverviewSchema.parse(await request(`${knowledgePath}/overview`));
+    },
+    /** Person only: how agents reported using one memory. */
+    async getKnowledgeUsage(id: string) {
+      return knowledgeUsageSummarySchema.parse(await request(`${recordPath(id)}/usage`));
     },
     async updateKnowledge({ recordId, ...action }: KnowledgeLifecycleInput) {
       return knowledgeMutationResultSchema.parse(

@@ -84,7 +84,8 @@ final class NativeCompanion {
   private let activePanel = ActiveReminderPanelController()
   private lazy var activeReminders = ActiveReminderRouter(notifications: notifications, presenter: activePanel,
     activity: { [weak self] in self?.macActivity.sample() ?? MacActivityState(isActive: false, isAvailable: false, shouldHide: true) },
-    makeStore: { identity in
+    makeStore: { owner in
+      let identity = recordIdentity(owner)
       let root = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
         .appendingPathComponent("personal-os/active-reminders", isDirectory: true)
       return try ActiveReminderStore(url: root.appendingPathComponent("\(nativeFingerprint(identity)).json"), identity: identity)

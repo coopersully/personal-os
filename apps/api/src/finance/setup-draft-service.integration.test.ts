@@ -26,9 +26,9 @@ import {
 } from "@personal-os/domain";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { and, eq } from "drizzle-orm";
-import { createFinanceService } from "../finance-service.js";
 import { loadFinanceAuthorization } from "./context.js";
 import { createProfileBudgetService } from "./profile-budget-service.js";
+import { createFinanceService } from "./service.js";
 import { createFinanceSetupDraftService, readFinancePlanningDate } from "./setup-draft-service.js";
 
 const now = new Date("2026-12-06T16:00:00Z");
@@ -283,7 +283,7 @@ describe.sequential("Finance setup draft", () => {
           merchant: "Receipt",
           accountId: f.vault.id,
           direction: "income",
-          transactionDate: "2026-11-29T05:01:00Z",
+          transactionDate: "2026-11-30T05:01:00Z",
         },
       ]);
       await db.insert(financeTransactionCoverage).values(
@@ -610,6 +610,37 @@ describe.sequential("Finance setup draft", () => {
       .where(eq(financeIncomeStreams.id, f.stream.id));
     expect(current?.scheduleCarry).toBeNull();
   });
+  it("corrects pay that was read as every two weeks", async () => {
+    const f = await fixture();
+    expect(f.stream.cadence).toBe("biweekly");
+    const result = await f.service.confirmFinanceSetupDraft(
+      {
+        idempotencyKey: crypto.randomUUID(),
+        payReview: {},
+        bills: [],
+        pay: [
+          {
+            id: f.stream.id,
+            revision: f.stream.revision,
+            keep: true,
+            nextDate: "2026-12-15",
+            semimonthlyDays: [15, 31],
+          },
+        ],
+      },
+      f.context,
+    );
+    expect(result.draft.pay[0]).toMatchObject({
+      cadence: "semimonthly",
+      payCalendarDays: [15, 31],
+      nextDate: "2026-12-15",
+    });
+    const [saved] = await database.db
+      .select()
+      .from(financeIncomeStreams)
+      .where(eq(financeIncomeStreams.id, f.stream.id));
+    expect(saved).toMatchObject({ cadence: "semimonthly", scheduleCarry: null });
+  });
   it("rejects invalid or stale salary edits without moving the monthly calendar", async () => {
     const f = await fixture();
     const db = database.db;
@@ -797,6 +828,7 @@ describe.sequential("Finance setup draft", () => {
       accountId: f.checking.id,
       merchant: "GEICO",
       amount,
+      currencyCode: "USD",
       categoryId,
       direction: "expense" as const,
       transactionDate,
@@ -807,10 +839,78 @@ describe.sequential("Finance setup draft", () => {
       // A small fee at the same merchant is not the bill.
       charge("2026-05-02", 1_500, fees.id),
     ]);
+    // A power bill is never the same twice, so few charges match what it is expected to cost.
+    await db.insert(financeRecurringObligations).values({
+      userId: f.owner.id,
+      accountId: f.checking.id,
+      merchant: "EXAMPLE POWER",
+      displayName: "Power",
+      kind: "bill",
+      cadence: "monthly",
+      expectedAmount: 8_200,
+      amountTolerance: 656,
+      nextExpectedDate: "2026-12-20",
+      confidence: 9_000,
+      source: "inferred",
+      status: "needs_review",
+    });
+    // A yearly bill must not borrow the dates of a monthly one at the same price.
+    await db.insert(financeRecurringObligations).values({
+      userId: f.owner.id,
+      accountId: f.checking.id,
+      merchant: "EXAMPLE CLUB",
+      displayName: "Club",
+      kind: "bill",
+      cadence: "yearly",
+      expectedAmount: 2_000,
+      amountTolerance: 300,
+      anchorTransactionId: (
+        await db
+          .insert(financeTransactions)
+          .values({ ...charge("2026-02-20", 2_000, fees.id), merchant: "EXAMPLE CLUB" })
+          .returning({ id: financeTransactions.id })
+      )[0]?.id,
+      sourceCurrencyCode: "USD",
+      lastObservedDate: "2026-02-20",
+      nextExpectedDate: "2027-02-20",
+      confidence: 10_000,
+      source: "user",
+      status: "active",
+    });
+    await db.insert(financeTransactions).values(
+      ["2026-07-08", "2026-08-08", "2026-09-08", "2026-10-08", "2026-11-08"].map((date) => ({
+        ...charge(date, 2_000, fees.id),
+        merchant: "EXAMPLE CLUB",
+      })),
+    );
+    await db.insert(financeTransactions).values(
+      (
+        [
+          ["2026-07-05", 6_100],
+          ["2026-08-05", 9_800],
+          ["2026-09-05", 12_500],
+          ["2026-10-05", 7_400],
+          ["2026-11-05", 5_200],
+        ] as const
+      ).map(([transactionDate, amount]) => ({
+        userId: f.owner.id,
+        accountId: f.checking.id,
+        merchant: "EXAMPLE POWER",
+        amount,
+        currencyCode: "USD",
+        category: "Utilities",
+        direction: "expense" as const,
+        transactionDate,
+      })),
+    );
     const draft = await f.service.getFinanceSetupDraft(f.owner.id);
-    expect(draft.plan.setAsides).toEqual([
-      expect.objectContaining({ name: "Car insurance", categoryId: insurance.id }),
-    ]);
+    const evidence = (name: string) => draft.bills.find((row) => row.name === name)?.recentCharges;
+    expect(evidence("Car insurance")).toEqual([{ date: "2026-03-14", amountCents: 95_500 }]);
+    expect(evidence("Club")?.map((row) => row.date)).toEqual(["2026-02-20"]);
+    expect(evidence("Power")?.map((row) => row.amountCents)).toEqual([5_200, 7_400, 12_500]);
+    expect(draft.plan.setAsides.find((row) => row.name === "Car insurance")?.categoryId).toBe(
+      insurance.id,
+    );
   });
 
   it("does not save a partial income total for one regular and one irregular job", async () => {
@@ -920,7 +1020,8 @@ describe.sequential("Finance setup draft", () => {
       .update(financeAccounts)
       .set({ balance: 700_000 })
       .where(eq(financeAccounts.id, f.vault.id));
-    expect((await confirm()).profileVersion).toBe(2);
+    // Nothing changed, so a budget waiting on this version can still be approved.
+    expect((await confirm()).profileVersion).toBe(1);
     const versions = await database.db
       .select({
         version: financeProfileVersions.version,
@@ -930,7 +1031,6 @@ describe.sequential("Finance setup draft", () => {
       .where(eq(financeProfileVersions.userId, f.owner.id));
     expect(versions.sort((a, b) => a.version - b.version)).toEqual([
       { version: 1, reserves: 600_000 },
-      { version: 2, reserves: 600_000 },
     ]);
   });
 

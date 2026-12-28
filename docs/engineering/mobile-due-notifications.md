@@ -6,8 +6,9 @@ server-delivery implementation or a verified TestFlight release.
 - **Capability/owner:** Expo iOS uses Apple's User Notifications through `expo-notifications`.
   The shared Tasks projection owns eligibility; the device schedules at `dueAt`, never reserved time.
   Open, writable, undeleted records with future due dates qualify. No overdue replay.
-- **Authority/configuration:** explicit device opt-in in Tasks → Views → Task preferences, then the
-  system alert/sound permission request. The opt-in is owner-scoped in device Keychain. No badge,
+- **Authority/configuration:** on by default once iOS grants alert/sound permission, which the
+  page after sign-in requests. Turning it off in Settings → Notifications is owner-scoped in device
+  Keychain and always wins. No badge,
   critical alert, time-sensitive bypass or background-fetch entitlement. Native builds must include
   the notifications plugin; Expo Go permission is for Expo Go, not the production nohmi app.
 - **Transport/time:** the existing authenticated HTTPS API supplies records with its 15-second request

@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import {
   addLocalDays,
+  dateIn,
   type LocalDate,
   localDateAt,
   localDateTimeToUtc,
@@ -106,7 +107,7 @@ function monthStep(start: LocalDate, months: number): LocalDate {
  */
 function occurrenceInstant(rule: TaskRecurrenceRule, date: LocalDate, minute: number): string {
   const instant = localDateTimeToUtc(date, minute, rule.timeZone);
-  if (localDateToIso(localDateAt(instant, rule.timeZone)) === localDateToIso(date)) {
+  if (dateIn(rule.timeZone, instant) === localDateToIso(date)) {
     return instant.toISOString();
   }
   return new Date(instant.getTime() + 60 * 60_000).toISOString();
@@ -206,16 +207,18 @@ export function calendarTaskOccurrences(
 
 /**
  * For a completion-basis repeat, the occurrences that would follow if the current one is
- * completed on `completedOn` and each later one is completed on its own date.
+ * completed on `completedOn` and each later one is completed on its own date. Dates in `taken`
+ * are left out.
  */
 export function completionTaskOccurrences(
   input: TaskRecurrenceRuleInput,
   completedOn: string,
   count: number,
+  taken: readonly string[] = [],
 ): TaskOccurrence[] {
   const rule = taskRecurrenceRuleSchema.parse(input);
   if (rule.basis !== "completion") throw new Error("This repeat follows the calendar.");
-  const skipped = new Set(rule.skippedDates);
+  const skipped = new Set([...rule.skippedDates, ...taken]);
   const result: TaskOccurrence[] = [];
   let from = parseLocalDate(completedOn);
   for (let index = 0; index < SCAN_LIMIT && result.length < count; index += 1) {
@@ -239,7 +242,7 @@ export function previewTaskRecurrence(
   count = 3,
 ): TaskOccurrence[] {
   const rule = taskRecurrenceRuleSchema.parse(input);
-  const today = localDateToIso(localDateAt(now, rule.timeZone));
+  const today = dateIn(rule.timeZone, now);
   if (rule.basis === "completion") return completionTaskOccurrences(rule, today, count);
   return calendarTaskOccurrences(rule, today, count);
 }
@@ -265,16 +268,21 @@ export function describeTaskRecurrence(input: TaskRecurrenceRuleInput): string {
  * The occurrence that follows one planned for `currentDate` and completed at `completedAt`.
  * A calendar repeat moves to its next date after both that date and yesterday, so finishing
  * late never leaves a pile of overdue copies. A completion repeat counts from the local day it
- * was done. Null once the repeat has ended.
+ * was done. Done early, it could land on `currentDate` or on a date in `taken` that is finished
+ * too, so it moves past those. Null once the repeat has ended.
  */
 export function nextTaskOccurrence(
   input: TaskRecurrenceRuleInput,
   currentDate: string | null,
   completedAt: Date,
+  taken: readonly string[] = [],
 ): TaskOccurrence | null {
   const rule = taskRecurrenceRuleSchema.parse(input);
-  const today = localDateToIso(localDateAt(completedAt, rule.timeZone));
-  if (rule.basis === "completion") return completionTaskOccurrences(rule, today, 1)[0] ?? null;
+  const today = dateIn(rule.timeZone, completedAt);
+  if (rule.basis === "completion") {
+    const finished = currentDate ? [...taken, currentDate] : taken;
+    return completionTaskOccurrences(rule, today, 1, finished)[0] ?? null;
+  }
   const dayAfter = localDateToIso(addLocalDays(parseLocalDate(currentDate ?? rule.startsOn), 1));
   return calendarTaskOccurrences(rule, dayAfter > today ? dayAfter : today, 1)[0] ?? null;
 }

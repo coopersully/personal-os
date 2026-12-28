@@ -364,7 +364,9 @@ function schedule(
 function executor(results: unknown[][]) {
   const where = vi.fn(() => {
     const rows = results.shift() ?? [];
-    return Object.assign(Promise.resolve(rows), { orderBy: () => ({ limit: async () => rows }) });
+    return Object.assign(Promise.resolve(rows), {
+      orderBy: () => Object.assign(Promise.resolve(rows), { limit: async () => rows }),
+    });
   });
   return { select: () => ({ from: () => ({ where }) }) } as unknown as Database;
 }
@@ -400,6 +402,20 @@ it("retains explicit legacy unknowns across unrelated profile versions without o
   expect(questions).toHaveLength(6);
 });
 
+it("counts confirmed bills as the answer to which bills there are", () => {
+  const value = input();
+  const bills = () =>
+    projectFinanceOnboardingEvidence(value).questions.find(
+      (question) => question.questionId === "planning:obligations",
+    );
+  expect(bills()?.disposition).toBe("unreviewed");
+  value.confirmedBills = ["Example Phone", "Example Rent"];
+  expect(bills()).toMatchObject({
+    answerSummary: "Example Phone, Example Rent",
+    disposition: "answered",
+  });
+});
+
 describe("Finance onboarding evidence loader", () => {
   beforeEach(() => {
     vi.resetAllMocks();
@@ -411,6 +427,7 @@ describe("Finance onboarding evidence loader", () => {
   });
   it("uses the admitted executor and server legacy-access port, counts paused/pending registrations independently from health", async () => {
     const db = executor([
+      [],
       [],
       [schedule("paused"), schedule("setup_pending"), schedule("revoked"), schedule("cancelled")],
     ]);
@@ -435,6 +452,7 @@ describe("Finance onboarding evidence loader", () => {
       executor([
         [],
         [],
+        [],
         [{ skippedQuestions: [{ questionId: "profile:debts", profileVersion: 1 }] }],
       ]),
       id,
@@ -446,7 +464,7 @@ describe("Finance onboarding evidence loader", () => {
   });
   it("requires live original token execution authority for cadence without requiring a Chat proof", async () => {
     const token = { id, scopes: ["finances:maintain", "finances:write", "finances:execute"] };
-    const db = executor([[], [schedule()], [token]]);
+    const db = executor([[], [], [schedule()], [token]]);
     const result = await createFinanceOnboardingEvidenceLoader({
       hasLegacyAccess: async () => false,
     })(db, id);
@@ -478,7 +496,7 @@ describe("Finance onboarding evidence loader", () => {
       Object.assign(row.schedule, changed);
       const result = await createFinanceOnboardingEvidenceLoader({
         hasLegacyAccess: async () => false,
-      })(executor([[], [row]]), id);
+      })(executor([[], [], [row]]), id);
       expect(result.automation.authorizedRegistrationWithCadence).toBe(false);
     }
     expect(mocks.execution).not.toHaveBeenCalled();
@@ -488,11 +506,11 @@ describe("Finance onboarding evidence loader", () => {
     mocks.execution.mockRejectedValue(new AppError("forbidden", "Revoked"));
     const load = createFinanceOnboardingEvidenceLoader({ hasLegacyAccess: async () => false });
     expect(
-      (await load(executor([[], [schedule()], [token]]), id)).automation
+      (await load(executor([[], [], [schedule()], [token]]), id)).automation
         .authorizedRegistrationWithCadence,
     ).toBe(false);
     mocks.execution.mockRejectedValue(new Error("Database failed"));
-    await expect(load(executor([[], [schedule()], [token]]), id)).rejects.toThrow(
+    await expect(load(executor([[], [], [schedule()], [token]]), id)).rejects.toThrow(
       "Database failed",
     );
   });
@@ -502,7 +520,7 @@ describe("Finance onboarding evidence loader", () => {
     const result = await createFinanceOnboardingEvidenceLoader({
       hasLegacyAccess: async () => false,
       onChatFailure,
-    })(executor([[], []]), id);
+    })(executor([[], [], []]), id);
     expect(result.automation).toMatchObject({
       registrationCount: 0,
       chatVerification: "unavailable",

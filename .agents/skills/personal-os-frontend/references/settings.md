@@ -37,8 +37,8 @@ or change workspace forms outside Settings as a side effect.
 - Cards have one continuous surface; nested record Items use a distinct secondary
   surface. Buttons are pill-shaped, primary actions contrast with the background,
   and card-header icon actions are ghost.
-- Preserve search reveal paths, accessible labels, focus, error delivery through
-  Sonner, and the existing persistence/verification authority.
+- Preserve search reveal paths, accessible labels, focus, error delivery by the five questions in
+  `docs/design/feedback.md`, and the existing persistence/verification authority.
 
 Before choosing a control, classify the content as a preference, read-only state,
 record, navigation, or command using the [decision table](../../../../docs/design/pages/settings.md#platform-agnostic-settings-model).

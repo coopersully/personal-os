@@ -1,7 +1,8 @@
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { ConnectorError, type PlaidConnector } from "@personal-os/connectors";
 import { type Database, financePlaidLinkIntents as intents, sessions } from "@personal-os/database";
 import { and, eq, isNull, lte, sql } from "drizzle-orm";
+import { sha256 } from "../digest.js";
 import { AppError } from "../errors.js";
 import { decryptJson, encryptJson } from "../security.js";
 import type { Principal } from "../types.js";
@@ -47,10 +48,6 @@ export function requireLinkSession(principal: Principal) {
   return principal.sessionId;
 }
 
-function fingerprint(token: string) {
-  return createHash("sha256").update(token).digest("hex");
-}
-
 export async function issueDirectLinkIntent(
   db: Database,
   principal: Principal,
@@ -68,7 +65,7 @@ export async function issueDirectLinkIntent(
     .values({
       ...identity,
       encryptedLinkToken: encryptJson({ ...identity, linkToken }, key),
-      linkTokenDigest: fingerprint(linkToken),
+      linkTokenDigest: sha256(linkToken),
       expiresAt: new Date(at.getTime() + linkTtl),
     })
     .onConflictDoNothing({ target: intents.linkTokenDigest })
@@ -103,7 +100,7 @@ async function verifyOrigin(
     origin.userId !== row.userId ||
     origin.sessionId !== row.sessionId ||
     typeof origin.linkToken !== "string" ||
-    fingerprint(origin.linkToken) !== row.linkTokenDigest
+    sha256(origin.linkToken) !== row.linkTokenDigest
   )
     throw verificationUnavailable();
   let tokens: string[];
@@ -127,7 +124,7 @@ export async function claimDirectLink(
   key: string,
 ) {
   const sessionId = requireLinkSession(principal);
-  const digest = fingerprint(input.publicToken);
+  const digest = sha256(input.publicToken);
   // Recheck the locked intent and live session after the provider read. A
   // concurrent exchange may already have retained a receipt, or signed out.
   const check = (verifiedOrigin?: string) =>

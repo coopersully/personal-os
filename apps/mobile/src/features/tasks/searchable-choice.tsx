@@ -2,14 +2,15 @@ import { useState } from "react";
 import {
   FlatList,
   KeyboardAvoidingView,
-  Modal,
   Platform,
   Pressable,
   StyleSheet,
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { Chevron } from "../../components/chevron";
 import { Icon, type IconName } from "../../components/icons";
+import { Modal } from "../../components/modal";
 import { useSettingsAccent } from "../../components/settings-accent";
 import { SettingLabel, SettingValue } from "../../components/settings-row-content";
 import { SheetHeader } from "../../components/sheet-header";
@@ -39,7 +40,8 @@ export function SearchableChoice({
 }) {
   const t = useTheme();
   const accent = useSettingsAccent();
-  const leadingIcon = entity ? entityDictionary[entity].icon : icon;
+  const chosen = options.find((option) => option.value === value);
+  const leadingIcon = chosen?.icon ?? (entity ? entityDictionary[entity].icon : icon);
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
   const close = () => {
@@ -51,7 +53,7 @@ export function SearchableChoice({
     <>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`${label}, ${options.find((option) => option.value === value)?.label ?? "None"}`}
+        accessibilityLabel={`${label}, ${chosen?.label ?? "None"}`}
         accessibilityState={{ disabled, expanded: open }}
         disabled={disabled}
         onPress={() => setOpen(true)}
@@ -60,12 +62,12 @@ export function SearchableChoice({
           { alignItems: "center", opacity: disabled ? 0.4 : pressed ? 0.6 : 1 },
         ]}
       >
-        {leadingIcon && <Icon name={leadingIcon} size={22} color={t.secondary} />}
+        {leadingIcon && (
+          <Icon name={leadingIcon} size={22} color={listTint(chosen?.color, t.dark, t.secondary)} />
+        )}
         <SettingLabel>{label}</SettingLabel>
-        <SettingValue style={{ color: accent }}>
-          {options.find((option) => option.value === value)?.label ?? "None"}
-        </SettingValue>
-        <Icon name="chevron" size={16} color={t.secondary} />
+        <SettingValue style={{ color: accent }}>{chosen?.label ?? "None"}</SettingValue>
+        <Chevron />
       </Pressable>
       <Modal
         visible={open}
@@ -82,7 +84,7 @@ export function SearchableChoice({
             <View style={{ paddingHorizontal: spacing.page }}>
               <SearchField
                 accessibilityLabel={`Search ${label.toLowerCase()}`}
-                placeholder="Home"
+                placeholder="Search"
                 value={search}
                 onChangeText={setSearch}
               />
@@ -124,6 +126,7 @@ export function SearchableChoice({
                     {entity && item.label !== "None" && !item.plain && (
                       <Icon
                         name={item.icon ?? entityDictionary[entity].icon}
+                        filled={item.value === value}
                         color={listTint(item.color, t.dark, t.secondary)}
                         size={22}
                       />

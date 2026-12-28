@@ -4,6 +4,8 @@ import {
   confirmFinanceSetupDraftInputSchema,
   type FinanceSetupDraftInput,
   type FinanceSetupPay,
+  financePayScheduleSchema,
+  financeSetupBillAnchor,
   financeSetupBudgetStart,
   financeSetupChargeIsBill,
   financeSetupDraftSchema,
@@ -93,6 +95,25 @@ describe("projectFinanceSetupDraft", () => {
     });
   });
 
+  it("does not reserve a bill from checking when a card pays it", () => {
+    const onCard = { ...rent, accountId: card.id, currencyCode: "USD" };
+    const draft = projectFinanceSetupDraft(base({ obligations: [onCard] }));
+    expect(draft.verdict).toMatchObject({
+      amountCents: 250_000,
+      billsBeforePaydayCents: 0,
+      billsBeforePaydayCount: 0,
+      cardBalancesExcluded: true,
+    });
+    // A card added by hand has no provider type. What was left out is still named.
+    const byHand = projectFinanceSetupDraft(
+      base({ accounts: [checking, { ...card, providerType: null }], obligations: [onCard] }),
+    );
+    expect(byHand.verdict).toMatchObject({ cardBalancesExcluded: true });
+    // It is still a bill, and still part of the monthly plan.
+    expect(draft.bills).toHaveLength(1);
+    expect(draft.plan.billsMonthlyCents).toBe(120_000);
+  });
+
   it("uses only explicitly reviewed current pay, never an older inferred or expired date", () => {
     const legacy = { ...payroll, id: id(11), reviewed: false, nextExpectedDate: "2026-12-08" };
     const pending = projectFinanceSetupDraft(base({ incomeStreams: [legacy] }));
@@ -119,7 +140,14 @@ describe("projectFinanceSetupDraft", () => {
     expect(confirmed.verdict).toMatchObject({ state: "estimate", untilDate: "2026-12-11" });
     expect(confirmed.plan.incomeMonthlyCents).toBe(433_333);
 
-    expect(projectFinanceSetupDraft(base({ asOf: "2026-12-12" })).verdict).toEqual({
+    // The paycheck is still expected for three days, and is never counted meanwhile.
+    for (const asOf of ["2026-12-11", "2026-12-14"])
+      expect(projectFinanceSetupDraft(base({ asOf })).verdict).toMatchObject({
+        state: "estimate",
+        untilDate: asOf,
+        waitingForPay: true,
+      });
+    expect(projectFinanceSetupDraft(base({ asOf: "2026-12-15" })).verdict).toEqual({
       state: "unknown",
       reason: "no_payday",
     });
@@ -188,6 +216,64 @@ describe("projectFinanceSetupDraft", () => {
         state: "unknown",
         reason: "unconfirmed_schedule",
       });
+  });
+
+  it("leaves bank interest and card deposits out of the pay to review", () => {
+    const deposit = (n: number, displayName: string, over: object = {}) => ({
+      ...payroll,
+      id: id(n),
+      displayName,
+      reviewed: false,
+      status: "needs_review" as const,
+      ...over,
+    });
+    const names = (rows: ReturnType<typeof deposit>[]) =>
+      projectFinanceSetupDraft(base({ incomeStreams: rows, accounts: [checking, card] })).pay.map(
+        (row) => row.name,
+      );
+    expect(
+      names([
+        deposit(30, "Second job", { accountId: checking.id }),
+        deposit(31, "Interest Earned", { accountId: checking.id }),
+        deposit(32, "Shop refund", { accountId: card.id }),
+      ]),
+    ).toEqual(["Second job"]);
+    // What the person already answered stays visible, so they can change it.
+    expect(names([deposit(31, "Interest Earned", { reviewed: true })])).toEqual([
+      "Interest Earned",
+    ]);
+  });
+
+  it("shows the latest charges and account behind each bill", () => {
+    const charge = (n: number, date: string, amountCents = 120_000) => ({
+      id: id(n),
+      date,
+      accountId: checking.id,
+      amountCents,
+      currencyCode: "USD",
+      merchant: "LANDLORD",
+      merchantId: id(90),
+      notSpending: false,
+    });
+    const [bill] = projectFinanceSetupDraft(
+      base({
+        accounts: [checking],
+        obligations: [{ ...rent, accountId: checking.id, currencyCode: "USD" }],
+        expenses: [
+          charge(41, "2026-09-08"),
+          charge(42, "2026-10-08"),
+          charge(43, "2026-11-08"),
+          charge(44, "2026-12-01"),
+          charge(45, "2026-12-02", 900),
+        ],
+      }),
+    ).bills;
+    expect(bill?.accountLabel).toBe("Checking");
+    expect(bill?.recentCharges?.map((row) => row.date)).toEqual([
+      "2026-12-01",
+      "2026-11-08",
+      "2026-10-08",
+    ]);
   });
 
   it("suggests the largest regular deposit as the paycheck until one is confirmed", () => {
@@ -992,4 +1078,30 @@ describe("reviewed pay contract", () => {
         .unavailableReason,
     ).toBe("missing_source");
   });
+});
+
+it("accepts only pay schedules whose next date is one of their paydays", () => {
+  const valid = (value: object) => financePayScheduleSchema.safeParse(value).success;
+  const twice = { cadence: "semimonthly", nextDate: "2026-12-31" };
+  expect(valid({ ...twice, semimonthlyDays: [15, 31] })).toBe(true);
+  // The 31st means the last day of a shorter month.
+  expect(valid({ ...twice, nextDate: "2027-02-28", semimonthlyDays: [15, 31] })).toBe(true);
+  expect(valid(twice)).toBe(false);
+  expect(valid({ ...twice, semimonthlyDays: [1, 15] })).toBe(false);
+  expect(valid({ ...twice, semimonthlyDays: [31, 15] })).toBe(false);
+  expect(valid({ cadence: "weekly", nextDate: "2026-12-31" })).toBe(true);
+  expect(valid({ cadence: "weekly", nextDate: "2026-12-31", semimonthlyDays: [15, 31] })).toBe(
+    false,
+  );
+  expect(valid({ cadence: "irregular", nextDate: "2026-12-31" })).toBe(false);
+});
+
+it("keeps the first anchor whose day a bill's due date still falls on", () => {
+  // A payment posted on February 1 is not the due day; January 31 is.
+  expect(financeSetupBillAnchor("2026-02-28", "monthly", "2026-02-01", "2026-01-31")).toBe(
+    "2026-01-31",
+  );
+  // The person moved the bill to the 15th, so the old day no longer speaks for it.
+  expect(financeSetupBillAnchor("2026-03-15", "monthly", "2026-01-31", null)).toBeNull();
+  expect(financeSetupBillAnchor(null, "monthly", "2026-01-31")).toBeNull();
 });

@@ -1,9 +1,8 @@
-import { ApiClientError } from "@personal-os/api-client";
+import { ApiClientError, isConflict } from "@personal-os/api-client";
 import {
   createTaskListInputSchema,
   createTaskProjectInputSchema,
   type TaskList,
-  type TaskListIcon,
   type TaskOrganizationConflict,
   type TaskProject,
   type TaskProjectMovePreview,
@@ -15,21 +14,30 @@ import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useEffect, useState } from "react";
 import { Text, View } from "react-native";
 import { AppToaster } from "../../components/app-toaster";
-import { editorActionsOptions, editorDismissOptions } from "../../components/editor-header";
-import { Icon } from "../../components/icons";
+import { editorDismissOptions, editorOppositeActionsOptions } from "../../components/editor-header";
+import { MoreOptions } from "../../components/forms/more-options";
+import { useDirtyDismiss } from "../../components/forms/use-dirty-dismiss";
+import { useUnsavedWarning } from "../../components/forms/use-unsaved-warning";
+import { hasPictures } from "../../components/picture-chrome";
 import { wordLabel } from "../../presentation-words";
+import { entityDictionary } from "../../product/entities";
 import { useTheme } from "../../theme";
-import { useTaskAction, useTaskApi, useTaskResources } from "./data";
+import { useRecordLook } from "../appearance/data";
+import { LookButton } from "../appearance/look-editor";
+import { containerLook } from "../appearance/record-icon";
+import { takenName, useTaskAction, useTaskApi, useTaskResources } from "./data";
 import { DateField } from "./date-field";
-import { FormSave } from "./form-save";
+import { FormSave, FormSaveSpace } from "./form-save";
 import { useDraftField } from "./form-state";
-import { ListAppearance } from "./list-appearance";
+import { NewContainer } from "./new-container";
 import { RecordIdentity } from "./record-identity";
 import { SearchableChoice } from "./searchable-choice";
 import { useTemplates } from "./template-data";
 import { Action, confirm, Field, FormBody, NavigationRow, Section, State } from "./ui";
 export function ContainerEditorScreen() {
   const params = useLocalSearchParams<{ id?: string; kind?: string }>();
+  if (!params.id && hasPictures)
+    return <NewContainer kind={params.kind === "project" ? "project" : "list"} />;
   return <ContainerEditorRecord key={`${params.kind}:${params.id}`} params={params} />;
 }
 function ContainerEditorRecord({ params }: { params: { id?: string; kind?: string } }) {
@@ -57,7 +65,7 @@ function ContainerEditorRecord({ params }: { params: { id?: string; kind?: strin
         <Stack.Screen
           options={{
             title: `${kind} details`,
-            ...editorActionsOptions("Record actions", [], t),
+            ...editorOppositeActionsOptions("Record actions", [], t),
             ...editorDismissOptions({ label: "Close", onPress: () => router.back() }),
           }}
         />
@@ -70,6 +78,8 @@ function ContainerEditorRecord({ params }: { params: { id?: string; kind?: strin
     );
   return <ContainerForm key={`${kind}:${params.id ?? "new"}`} kind={kind} initial={query.data} />;
 }
+const count = (total: number, one: string) => `${total} ${one}${total === 1 ? "" : "s"}`;
+
 function ContainerForm({
   kind,
   initial: loaded,
@@ -86,17 +96,28 @@ function ContainerForm({
   const list = kind === "list" ? (initial as TaskList | undefined) : undefined;
   const project = kind === "project" ? (initial as TaskProject | undefined) : undefined;
   const [edited, setEdited] = useState(false);
+  const permitDismiss = useDirtyDismiss(edited, action.pending);
+  useUnsavedWarning(edited || action.pending);
+  const leave = () => {
+    permitDismiss();
+    router.back();
+  };
   const markEdited = () => setEdited(true);
   const [name, setName] = useDraftField(initial?.name ?? "", markEdited);
   const [notes, setNotes] = useDraftField(project?.notes ?? list?.description ?? "", markEdited);
   const [why, setWhy] = useDraftField(project?.why ?? "", markEdited);
   const [target, setTarget] = useDraftField(project?.targetDate ?? null, markEdited);
-  const [icon, setIcon] = useDraftField<TaskListIcon>(list?.icon ?? "list", markEdited);
-  const [color, setColor] = useDraftField(list?.color ?? "", markEdited);
+  const look = useRecordLook(list || kind === "list" ? "task_list" : "task_project", initial?.id);
   const [listId, setListId, initializeListId] = useDraftField(project?.listId ?? "", markEdited);
   const [destination, setDestination] = useState("");
   const [destinationProject, setDestinationProject] = useState("");
   const [preview, setPreview] = useState<TaskProjectMovePreview | null>(null);
+  const chooseDestination = (value: string) => {
+    setDestination(value);
+    setDestinationProject("");
+    // The move that was reviewed goes to the list chosen before.
+    setPreview(null);
+  };
   const [conflict, setConflict] = useState<TaskOrganizationConflict | null>(null);
   const [stale, setStale] = useState(false);
   const [uncertain, setUncertain] = useState(false);
@@ -111,16 +132,28 @@ function ContainerForm({
       initializeListId(active.find((row) => row.kind === "inbox")?.id ?? active[0].id);
   }, [active, listId, initializeListId]);
   const fail = (error: unknown) => {
-    if (error instanceof ApiClientError && error.status === 409) {
+    // Another name is all it takes, so the draft can still be saved.
+    if (takenName(error)) return;
+    if (isConflict(error)) {
       const parsed = taskOrganizationConflictSchema.safeParse(error.details);
-      if (parsed.success) setConflict(parsed.data);
-      else setStale(true);
+      if (parsed.success) {
+        // The choices this opens are the answer.
+        setConflict(parsed.data);
+        return true;
+      }
+      setStale(true);
     } else if (
       !initial &&
       (!(error instanceof ApiClientError) || error.status >= 500) &&
       !(error instanceof Error && error.name === "ZodError")
     )
       setUncertain(true);
+  };
+  /** The icon and color chosen for a new record are kept once it has an id. */
+  const withLook = async <T extends { id: string }>(create: Promise<T>) => {
+    const record = await create;
+    await look.saveFor(record.id);
+    return record;
   };
   const save = () =>
     void action.run(
@@ -130,19 +163,15 @@ function ContainerForm({
           const values = createTaskListInputSchema.parse({
             name,
             description: notes.trim() || null,
-            color: color.trim() || null,
-            icon,
             idempotencyKey: key,
           });
           return list
             ? api.updateTaskList(list.id, {
                 name: values.name,
                 description: values.description,
-                color: values.color,
-                icon: values.icon,
                 expectedRevision: list.revision,
               })
-            : api.createTaskList(values);
+            : withLook(api.createTaskList(values));
         }
         const values = createTaskProjectInputSchema.parse({
           name,
@@ -160,9 +189,9 @@ function ContainerForm({
               targetDate: values.targetDate,
               expectedRevision: project.revision,
             })
-          : api.createTaskProject(values);
+          : withLook(api.createTaskProject(values));
       },
-      () => router.back(),
+      leave,
       fail,
     );
   const saveAsTemplate = () => {
@@ -172,7 +201,7 @@ function ContainerForm({
       () => api.saveTaskTemplate({ id: randomUUID(), projectId: project.id }),
       undefined,
       undefined,
-      (template) => ({ message: `${template.name} saved as a template` }),
+      (template) => ({ message: `${template.name} saved as a template`, unseen: true }),
       (template) =>
         api.updateTaskTemplate(template.id, {
           deleted: true,
@@ -214,9 +243,12 @@ function ContainerForm({
             : {}),
         });
       },
-      () => router.back(),
+      leave,
       fail,
     );
+  // Each of these leaves the editor, and none of them saves what was typed first.
+  const unsaved = edited ? "Unsaved edits will be lost." : "";
+  const warn = (message: string) => [message, unsaved].filter(Boolean).join(" ");
   return (
     <View style={{ flex: 1 }}>
       <Stack.Screen
@@ -228,15 +260,10 @@ function ContainerForm({
             disabled: action.pending,
             onPress: () =>
               edited
-                ? confirm(
-                    "Discard draft?",
-                    "Unsaved changes will be lost.",
-                    () => router.back(),
-                    true,
-                  )
-                : router.back(),
+                ? confirm("Discard draft?", "Unsaved changes will be lost.", leave, true)
+                : leave(),
           }),
-          ...editorActionsOptions(
+          ...editorOppositeActionsOptions(
             "Record actions",
             !(initial && available)
               ? []
@@ -256,7 +283,10 @@ function ContainerForm({
                           label: "Complete project",
                           icon: "check" as const,
                           disabled: action.pending || stale,
-                          onPress: () => lifecycle("complete"),
+                          onPress: () =>
+                            unsaved
+                              ? confirm("Discard changes?", unsaved, () => lifecycle("complete"))
+                              : lifecycle("complete"),
                         },
                         {
                           id: "cancel",
@@ -267,7 +297,9 @@ function ContainerForm({
                           onPress: () =>
                             confirm(
                               "Cancel project?",
-                              "This changes the project lifecycle. The server will check its contents.",
+                              warn(
+                                "This changes the project lifecycle. The server will check its contents.",
+                              ),
                               () => lifecycle("cancel"),
                               true,
                             ),
@@ -285,7 +317,9 @@ function ContainerForm({
                           onPress: () =>
                             confirm(
                               "Archive this container?",
-                              "Its contents may become read-only. You’ll choose how to handle active contents next.",
+                              warn(
+                                "Its contents may become read-only. You’ll choose how to handle active contents next.",
+                              ),
                               () => lifecycle("archive"),
                               true,
                             ),
@@ -310,19 +344,19 @@ function ContainerForm({
                 ? "Repairs, shopping, and small jobs around the house."
                 : "Choose herbs, buy pots, and plant before spring."
             }
+            autoFocus={!initial}
             icon={
-              kind === "list" ? (
-                <ListAppearance
-                  icon={icon}
-                  color={color}
-                  onChange={(nextIcon, nextColor) => {
-                    setIcon(nextIcon);
-                    setColor(nextColor);
-                  }}
-                />
-              ) : (
-                <Icon name="target" color={t.ink} size={28} />
-              )
+              <LookButton
+                record={look}
+                name={name}
+                fallback={entityDictionary[kind].icon}
+                shape={kind === "list" ? "round" : "square"}
+                standard={
+                  initial &&
+                  containerLook(kind, initial, { icon: null, color: null, description: null })
+                }
+                disabled={!available || action.pending || list?.kind === "inbox"}
+              />
             }
           />
           {!!templates.data?.length && (
@@ -331,7 +365,10 @@ function ContainerForm({
                 label="Start from a template"
                 icon="views"
                 disabled={edited}
-                onPress={() => router.replace("/task-templates")}
+                onPress={() => {
+                  permitDismiss();
+                  router.replace("/task-templates");
+                }}
               />
             </Section>
           )}
@@ -351,16 +388,18 @@ function ContainerForm({
           )}
 
           {kind === "project" && (
-            <Section title="Purpose">
-              <Field
-                label="Why it matters"
-                placeholder="Grow fresh herbs for cooking"
-                value={why}
-                onChangeText={setWhy}
-                multiline
-                maxLength={10000}
-              />
-            </Section>
+            <MoreOptions open={!!why}>
+              <Section>
+                <Field
+                  label="Why it matters"
+                  placeholder="Grow fresh herbs for cooking"
+                  value={why}
+                  onChangeText={setWhy}
+                  multiline
+                  maxLength={10000}
+                />
+              </Section>
+            </MoreOptions>
           )}
         </View>
         {project && available && (
@@ -374,7 +413,7 @@ function ContainerForm({
                   options={active
                     .filter((row) => row.id !== project.listId)
                     .map((row) => ({ value: row.id, label: row.name }))}
-                  onChange={setDestination}
+                  onChange={chooseDestination}
                 />
                 <Action
                   label="Preview project move"
@@ -400,7 +439,7 @@ function ContainerForm({
         {preview && project && (
           <Section title="Move preview">
             <Text style={{ color: t.ink, padding: 12 }}>
-              {preview.affectedTaskCount} tasks will move with this project.
+              {count(preview.affectedTaskCount, "task")} will move with this project.
             </Text>
             <Action
               label="Confirm move"
@@ -414,7 +453,7 @@ function ContainerForm({
                       expectedRevision: project.revision,
                       previewToken: preview.previewToken,
                     }),
-                  () => router.back(),
+                  leave,
                   fail,
                 )
               }
@@ -423,10 +462,16 @@ function ContainerForm({
           </Section>
         )}
         {conflict && (
-          <Section title="Resolve open contents">
+          <Section title="What happens to its tasks?">
             <Text style={{ color: t.ink, padding: 12 }}>
-              {conflict.openContentCounts.tasks} open tasks · {conflict.openContentCounts.projects}{" "}
-              open projects
+              {[
+                conflict.openContentCounts.tasks &&
+                  count(conflict.openContentCounts.tasks, "open task"),
+                conflict.openContentCounts.projects &&
+                  count(conflict.openContentCounts.projects, "open project"),
+              ]
+                .filter(Boolean)
+                .join(" · ")}
             </Text>
             <SearchableChoice
               entity="list"
@@ -435,10 +480,7 @@ function ContainerForm({
               options={active
                 .filter((row) => row.id !== initial?.id)
                 .map((row) => ({ value: row.id, label: row.name }))}
-              onChange={(value) => {
-                setDestination(value);
-                setDestinationProject("");
-              }}
+              onChange={chooseDestination}
             />
             {project && (
               <SearchableChoice
@@ -469,7 +511,7 @@ function ContainerForm({
                   disabled={action.pending || (value.startsWith("move_") && !destination)}
                   onPress={() =>
                     confirm(
-                      "Apply to open contents?",
+                      "Apply to its open tasks?",
                       wordLabel(value),
                       () => lifecycle(list ? "archive" : "complete", value),
                       true,
@@ -480,18 +522,18 @@ function ContainerForm({
             <Action label="Keep unchanged" onPress={() => setConflict(null)} />
           </Section>
         )}
-        {stale && (
-          <Action label="Close and reopen to load current version" onPress={() => router.back()} />
-        )}
+        {stale && <Action label="Close and reopen to load current version" onPress={leave} />}
         {uncertain && (
-          <Action label="Review containers before creating again" onPress={() => router.back()} />
+          <Action label={`Check your ${kind}s before adding it again`} onPress={leave} />
         )}
         {!available && (
-          <Text style={{ color: t.secondary }}>This container is archived and read-only.</Text>
+          <Text style={{ color: t.secondary }}>This {kind} is archived and read-only.</Text>
         )}
       </FormBody>
+      {available && <FormSaveSpace always />}
       {available && (
         <FormSave
+          label={initial ? "Save changes" : `Add ${kind}`}
           disabled={
             !edited ||
             action.pending ||

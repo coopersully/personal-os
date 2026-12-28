@@ -1,5 +1,6 @@
 import {
   type AnswerFinanceReviewInput,
+  addDays,
   type FinanceInboxCase,
   type FinanceReviewResolution,
   type FinanceToolResult,
@@ -854,13 +855,8 @@ function NearbyActivity({
   transactionId: string | null;
 }) {
   const [open, setOpen] = useState(false);
-  const bounds = (offset: number) => {
-    const day = new Date(`${context.date}T12:00:00Z`);
-    day.setUTCDate(day.getUTCDate() + offset);
-    return day.toISOString().slice(0, 10);
-  };
-  const from = bounds(-7);
-  const to = bounds(7);
+  const from = addDays(context.date, -7);
+  const to = addDays(context.date, 7);
   const nearby = useQuery({
     queryKey: ["finance-review-nearby", context.accountId, from, to],
     queryFn: () =>

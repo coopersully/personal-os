@@ -1,1 +1,1 @@
-export { SettingsHome as default } from "../../features/settings/home";
+export { PhoneSettingsHome as default } from "../../features/settings/phone-home";

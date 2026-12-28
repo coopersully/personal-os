@@ -36,7 +36,11 @@ import {
   undoFinanceReviewAnswer,
 } from "./inbox-answer-undo.js";
 import { classifyOwnedTransaction } from "./ledger-allocations.js";
-import { linkLedgerTransactions, provenance } from "./ledger-relationships.js";
+import {
+  linkLedgerTransactions,
+  provenance,
+  settleLinkedTransferReviews,
+} from "./ledger-relationships.js";
 import {
   financeMaintenanceLineage,
   lockFinanceMaintenanceLineage,
@@ -844,6 +848,13 @@ export function createInboxService({ db, now }: Options) {
               .returning({ id: financeReviewCases.id });
             if (!resolved)
               throw new AppError("conflict", "That Finance Inbox case is already resolved.");
+            if (input.resolution.type === "link_transactions")
+              await settleLinkedTransferReviews(
+                tx,
+                context.userId,
+                [review.transactionId, input.resolution.relatedTransactionId],
+                now(),
+              );
             return {
               affectedEntityId: review.id,
               description: "Applied the answer and resolved the Finance Inbox case.",

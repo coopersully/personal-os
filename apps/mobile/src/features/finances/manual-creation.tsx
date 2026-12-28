@@ -8,6 +8,11 @@ const preferenceKeys = ["onboarding"] as const;
 /** Use the same owner-scoped read as setup. A stale failed read never enables creation. */
 export function useManualCreation() {
   useFinanceRefresh(preferenceKeys);
+  return useManualCreationRead();
+}
+
+/** The same answer for a list's menus, which leave refreshing on focus to their page. */
+export function useManualCreationRead() {
   const query = useFinanceRead(preferenceKeys, (api) => api.getFinanceOnboarding());
   const readiness =
     query.isSuccess && !query.isPaused ? deriveFinanceOnboardingReadiness(query.data) : null;
@@ -38,7 +43,7 @@ export function ManualCreationGate({
       {visible || keepDraft ? (
         children
       ) : (
-        <FinanceScreen title="Manual entry">
+        <FinanceScreen editor title="Manual entry">
           <Copy secondary>
             {canAddAccount
               ? "Finish setting up Finances before adding transactions."

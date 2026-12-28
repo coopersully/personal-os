@@ -35,6 +35,15 @@ export function createFixedWindowRateLimiter(options: RateLimiterOptions) {
       current.count += 1;
       return { allowed: true };
     },
+    /** Gives back one counted request, for limits that count only failures. */
+    refund(key: string): void {
+      const current = buckets.get(key);
+      if (current && current.count > 0) current.count -= 1;
+    },
+    /** Forgets a key, once whoever holds it has proved who they are. */
+    clear(key: string): void {
+      buckets.delete(key);
+    },
   };
 }
 

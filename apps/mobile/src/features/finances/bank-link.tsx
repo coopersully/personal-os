@@ -9,6 +9,8 @@ import { randomUUID } from "expo-crypto";
 import { useEffect, useRef, useState } from "react";
 import { actionToast, dismissToast } from "../../components/action-toast";
 import { Action, Actions } from "../../components/forms/form-rows";
+import { hasPictures } from "../../components/picture-screen";
+import { relativeTime } from "../../components/when";
 import { useAuth } from "../auth/context";
 import { useFinance } from "./data";
 import {
@@ -18,6 +20,7 @@ import {
   trackingStopped,
 } from "./mutations";
 import { canLinkBank, type LinkedBank, openBankLink } from "./plaid-link";
+import { IconTile, moneyTone, SheetRow } from "./sheet";
 import { FinanceRow } from "./ui";
 
 /** The server's own reason for a refusal, when it gave one. */
@@ -92,7 +95,7 @@ export function useBankLink() {
       await api.completePlaidReconnect(account.id, key);
       reconnectKeys.delete(slot);
       if (stale()) return void dismissToast(id);
-      actionToast("Bank sign-in verified. A sync is scheduled.").success({ id });
+      actionToast("Bank sign-in verified. A sync is scheduled.").unseen({ id });
     } catch (error) {
       if (confirmedRejection(error)) reconnectKeys.delete(slot);
       if (stale()) return void dismissToast(id);
@@ -187,8 +190,11 @@ export function useBankLink() {
   return { pending, start, resume };
 }
 
-/** Accounts tab entry: connect a bank or card through Plaid without leaving the app. */
-export function ConnectBank() {
+/**
+ * Accounts tab entry: connect a bank or card through Plaid without leaving the app. With `connect`
+ * off, the page has its own Connect and this only shows connections still waiting to be saved.
+ */
+export function ConnectBank({ connect = true }: { connect?: boolean } = {}) {
   const link = useBankLink();
   const { api, owner } = useFinance();
   const receipts = useQuery({
@@ -197,7 +203,8 @@ export function ConnectBank() {
     queryFn: () => api.listRecoverableFinanceConnections(),
     refetchInterval: (query) => (query.state.data?.some((receipt) => receipt.busy) ? 5000 : false),
   });
-  if (!canLinkBank() && !receipts.data?.length) return null;
+  if (!(connect && canLinkBank()) && !receipts.data?.length && !(canLinkBank() && receipts.isError))
+    return null;
   return (
     <Actions inset={false}>
       {receipts.isError && (
@@ -206,12 +213,12 @@ export function ConnectBank() {
       {receipts.data?.map((receipt) => (
         <Action
           key={receipt.id}
-          label={`${receipt.busy ? "Saving bank accounts" : "Finish connecting bank"} · ${new Date(receipt.createdAt).toLocaleString()} · ${receipt.id.slice(-8)}`}
+          label={`${receipt.busy ? "Saving bank accounts" : "Finish connecting bank"} · ${relativeTime(receipt.createdAt)} · ${receipt.id.slice(-8)}`}
           disabled={receipt.busy || link.pending}
           onPress={() => void link.resume(receipt.id)}
         />
       ))}
-      {canLinkBank() && (
+      {connect && canLinkBank() && (
         <Action
           label="Connect a bank"
           accessibilityLabel="Connect a bank or card with Plaid"
@@ -234,6 +241,15 @@ export function needsBankSignIn(account: FinanceAccount) {
 export function ReconnectBank({ account }: { account: FinanceAccount }) {
   const link = useBankLink();
   if (!canLinkBank() || !needsBankSignIn(account)) return null;
+  if (hasPictures)
+    return (
+      <SheetRow
+        title="Reconnect account"
+        detail={`Sign in with ${account.institution} again to resume updates.`}
+        leading={<IconTile icon="refresh" tone={moneyTone.gold} />}
+        onPress={() => void link.start(account)}
+      />
+    );
   return (
     <FinanceRow
       centered

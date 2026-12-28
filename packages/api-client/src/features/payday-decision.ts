@@ -88,6 +88,28 @@ export async function answerPaycheckQuestion(
   }
 }
 
+/** Says whether a changed deposit is the person's new usual pay or a one-off. */
+export async function answerChangedPaycheck(
+  api: Pick<PersonalOsApiClient, "updateFinanceIncomeStream">,
+  changed: NonNullable<FinancePayday["changedPaycheck"]>,
+  newUsual: boolean,
+): Promise<ScheduleDecisionOutcome> {
+  try {
+    await api.updateFinanceIncomeStream(changed.incomeStreamId, {
+      expectedRevision: changed.revision,
+      status: "active",
+      paycheck: { transactionId: changed.transactionId, newUsual },
+    });
+    return "applied";
+  } catch (error) {
+    const code = status(error);
+    if (code === 401 || code === 403) return "denied";
+    if (code && code >= 400 && code < 500) return "stale";
+  }
+  // A lost response can't say which answer landed, so the page shows what is there now.
+  return "unconfirmed";
+}
+
 /**
  * Takes back the answer recorded at `revision`. `to` is what that leaves: an open question after a
  * hold or a skip, a hold after "I moved it". A lost response only counts when a read shows it.

@@ -2,6 +2,8 @@ import type { Friend, Person } from "@personal-os/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { Pressable, View } from "react-native";
+import { Chevron } from "../../components/chevron";
+import { DetailsBody } from "../../components/forms/details-body";
 import { SectionNote } from "../../components/forms/section-content";
 import { Icon } from "../../components/icons";
 import { SettingDetail, SettingLabel } from "../../components/settings-row-content";
@@ -9,7 +11,7 @@ import { spacing, useTheme } from "../../theme";
 import { useAuth } from "../auth/context";
 import { useSettingsAction, useSettingsResource } from "../settings/data";
 import { SettingsActionRow, SettingsIdentity } from "../settings/settings-row";
-import { confirm, FormBody, Group, Section, State, styles } from "../tasks/ui";
+import { confirm, Group, Section, State, styles } from "../tasks/ui";
 import { Avatar } from "./avatars";
 import { namesLine } from "./format";
 
@@ -37,7 +39,6 @@ export function FriendsSettingsScreen() {
 }
 
 function Friends() {
-  const t = useTheme();
   const friends = useFriends();
   const action = useSettingsAction();
   const refresh = useAfterChange();
@@ -52,13 +53,13 @@ function Friends() {
     );
   if (!friends.data)
     return (
-      <FormBody>
+      <DetailsBody refreshScope={["settings", "tasks"]}>
         <State loading={friends.isPending} retry={() => void friends.refetch()} />
-      </FormBody>
+      </DetailsBody>
     );
   const { friends: people, blocked } = friends.data;
   return (
-    <FormBody>
+    <DetailsBody refreshScope={["settings", "tasks"]}>
       <Section title="Friends">
         <Group>
           {people.length === 0 ? (
@@ -89,7 +90,7 @@ function Friends() {
                   </SettingLabel>
                   <SettingDetail numberOfLines={1}>{sharedLine(friend)}</SettingDetail>
                 </View>
-                <Icon name="chevron" color={t.secondary} size={16} />
+                <Chevron />
               </Pressable>
             ))
           )}
@@ -119,7 +120,7 @@ function Friends() {
           </Group>
         </Section>
       )}
-    </FormBody>
+    </DetailsBody>
   );
 }
 
@@ -147,17 +148,17 @@ function FriendPage({ userId }: { userId: string }) {
   const leave = () => (router.canGoBack() ? router.back() : router.replace("/settings/friends"));
   if (!friend)
     return (
-      <FormBody>
+      <DetailsBody refreshScope={["settings", "tasks"]}>
         <Stack.Screen options={{ title: "Friend" }} />
         <State
           loading={friends.isPending}
           retry={friends.isError ? () => void friends.refetch() : undefined}
           empty="You’re not friends with this person anymore."
         />
-      </FormBody>
+      </DetailsBody>
     );
   return (
-    <FormBody>
+    <DetailsBody refreshScope={["settings", "tasks"]}>
       <Stack.Screen options={{ title: friend.displayName }} />
       <Section>
         <SettingsIdentity
@@ -224,6 +225,6 @@ function FriendPage({ userId }: { userId: string }) {
           }
         />
       </Section>
-    </FormBody>
+    </DetailsBody>
   );
 }

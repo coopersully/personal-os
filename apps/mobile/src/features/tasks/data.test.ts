@@ -3,7 +3,7 @@
 import { ApiClientError } from "@personal-os/api-client";
 import { act, renderHook } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
-import { errorMessage, useTaskAction } from "./data";
+import { errorMessage, shouldRetryRead, useTaskAction } from "./data";
 
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
@@ -164,4 +164,13 @@ it("keeps conflict drafts actionable, exposes safe client errors and hides serve
       new ApiClientError({ status: 500, code: "ERROR", message: "private server detail" }),
     ),
   ).not.toContain("private server detail");
+});
+
+it("asks once more after a dropped read, and never after a decision", () => {
+  const status = (code: number) => new ApiClientError({ code: "x", message: "x", status: code });
+  const timedOut = Object.assign(new Error("Aborted"), { name: "AbortError" });
+  for (const error of [status(500), status(503), timedOut, new TypeError("Network request failed")])
+    expect([shouldRetryRead(0, error), shouldRetryRead(1, error)]).toEqual([true, false]);
+  for (const error of [status(401), status(404), status(429), new Error("Your session changed.")])
+    expect(shouldRetryRead(0, error)).toBe(false);
 });

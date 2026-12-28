@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
+
 import { ApiClientError } from "@personal-os/api-client";
+import { dateIn } from "@personal-os/domain";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { PropsWithChildren, ReactNode } from "react";
@@ -18,12 +20,12 @@ import {
   spendingHourlyBins,
   spendingRange,
   spendingRhythmBins,
-  spendingToday,
   spendingTrendBins,
   weekdayOffset,
 } from "./spending-math";
 import { SpendingList } from "./spending-views";
 
+vi.mock("react-native-svg", () => import("../../../test/svg"));
 vi.mock("expo-crypto", () => ({ randomUUID: () => crypto.randomUUID() }));
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
@@ -43,7 +45,8 @@ const h = vi.hoisted(() => ({
   setParams: vi.fn(),
   back: vi.fn(),
   alert: vi.fn(),
-  platform: "ios",
+  // The drawings on iPhone have their own suite, money-pages.test.tsx.
+  platform: "web",
   screen: vi.fn(),
   error: vi.fn(),
   success: vi.fn(),
@@ -68,6 +71,10 @@ const h = vi.hoisted(() => ({
     markFinanceConversationRendered: vi.fn(),
   },
 }));
+vi.mock("../../components/placeholder", () => ({
+  Placeholder: ({ label }: { label: string }) => <span role="progressbar" aria-label={label} />,
+}));
+vi.mock("../../components/dropdown", () => import("../../../test/dropdown"));
 vi.mock("react-native", () => {
   const Box = ({
     children,
@@ -324,7 +331,7 @@ const pressLast = (name: RegExp) =>
   fireEvent.click(screen.getAllByRole("button", { name }).at(-1) as HTMLElement);
 const requested = () => h.api.getFinanceSpending.mock.calls.map(([query]) => query);
 const lastScope = () => requested().at(-1).scope;
-/** Action results are Sonner's; none is written into the page. */
+/** A failed read is said once on the page, and a good one not at all. */
 function expectNoInlineResult() {
   for (const copy of [/loaded$/i, /could not load/i, /couldn.t load/i, /try again/i])
     expect(screen.queryByText(copy)).toBeNull();
@@ -366,7 +373,7 @@ afterEach(() => {
 
 it("resolves each period in the account timezone and from the chosen week start", () => {
   // Late evening in New York is already tomorrow in UTC.
-  expect(spendingToday(TZ, new Date("2026-11-19T03:30:00Z"))).toBe("2026-11-18");
+  expect(dateIn(TZ, new Date("2026-11-19T03:30:00Z"))).toBe("2026-11-18");
   const today = "2026-11-18";
   expect(spendingRange("today", today, "sunday")).toEqual({ from: today, through: today });
   expect(spendingRange("week", today, "sunday")).toEqual({
@@ -1008,7 +1015,7 @@ it("lays a week's rhythm out under its weekdays and opens the chosen day", async
   mount(<FinanceSpendingScreen />);
   await screen.findByRole("button", { name: /Groceries/ });
   press("Rhythm");
-  expect(screen.getByText("Daily rhythm · a stronger colour is more spending")).toBeVisible();
+  expect(screen.getByText("Daily rhythm · a stronger color is more spending")).toBeVisible();
   expect(screen.getAllByTestId("rhythm-row")).toHaveLength(1);
   expect(screen.getByText("Choose a day to see its spending.")).toBeVisible();
   const day = screen.getByRole("button", { name: "Nov 17: $2.00, Spending" });
@@ -1134,13 +1141,13 @@ it("lays longer ranges out by week and by year, and says when a period has no sp
   fireEvent.change(screen.getByLabelText(/^Through/), { target: { value: "2026-10-31" } });
   fireEvent.change(screen.getByLabelText(/^From/), { target: { value: "2026-08-05" } });
   press("Rhythm");
-  await screen.findByText("Weekly rhythm · a stronger colour is more spending");
+  await screen.findByText("Weekly rhythm · a stronger color is more spending");
   // Thirteen weeks in rows of four; a week is named by its first day.
   expect(screen.getAllByTestId("rhythm-row")).toHaveLength(4);
   expect(screen.getByRole("button", { name: "Aug 9 – Aug 15: $7.00, Spending" })).toBeVisible();
   expect(screen.getByText("Aug 9")).toBeVisible();
   fireEvent.change(screen.getByLabelText(/^From/), { target: { value: "2022-06-01" } });
-  await screen.findByText("Yearly rhythm · a stronger colour is more spending");
+  await screen.findByText("Yearly rhythm · a stronger color is more spending");
   expect(screen.getByText("2022")).toBeVisible();
 });
 
@@ -1323,6 +1330,34 @@ it("describes a notification delivery without inventing changes for it", async (
   expect(screen.queryByText("Records")).toBeNull();
 });
 
+it("writes yes or no, lists and gaps as words and names who approved", async () => {
+  await openActivity(
+    entry({
+      changes: [
+        {
+          ...change(
+            "change-1",
+            { pending: false, tags: ["a"], notes: null },
+            { pending: true, tags: ["a", "b"], notes: "Lunch" },
+          ),
+          action: null,
+        },
+      ],
+      effect: {
+        actionFamilies: [],
+        significance: "low",
+        authorityBasis: "person_approval",
+        humanApproval: true,
+      },
+    }),
+  );
+  expect(screen.getByText(/Pending: no → yes/)).toBeVisible();
+  expect(screen.getByText(/Tags: \["a"\] → \["a","b"\]/)).toBeVisible();
+  expect(screen.getByText(/Notes: none → Lunch/)).toBeVisible();
+  expect(screen.getByText(/Action families: none/)).toBeVisible();
+  expect(screen.getByText(/Approved by a person in review/)).toBeVisible();
+});
+
 it("loads further evidence through one toast and rejects a page that does not continue it", async () => {
   await openActivity(
     entry({
@@ -1357,7 +1392,7 @@ it("loads further evidence through one toast and rejects a page that does not co
   );
   expect(h.api.getFinanceActivityEvidence).toHaveBeenCalledWith(ENTRY, { cursor: "next-1" });
   expect(screen.getByText("1 of 3 audited changes loaded · evidence incomplete")).toBeVisible();
-  expectNoInlineResult();
+  expect(screen.getAllByText(/could not load/i)).toHaveLength(1);
   h.api.getFinanceActivityEvidence.mockResolvedValueOnce({
     entryId: ENTRY,
     changes: [change("change-2", { notes: "a" }, { notes: "a" }), change("change-3", null, null)],
@@ -1825,6 +1860,7 @@ it("invalidates a stale statement comparison on date edits and failed confirmati
 });
 
 it("pages statement history and revokes only the chosen older statement after confirmation", async () => {
+  h.platform = "ios";
   h.api.listFinanceAccounts.mockResolvedValue({
     accounts: [{ id: "checking", name: "Checking", currencyCode: "USD" }],
   });

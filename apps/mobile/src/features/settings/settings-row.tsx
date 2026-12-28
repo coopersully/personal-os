@@ -1,7 +1,11 @@
 import type { ReactNode } from "react";
-import { Pressable, Text, useWindowDimensions, View } from "react-native";
+import { Text, useWindowDimensions, View } from "react-native";
+import { Chevron } from "../../components/chevron";
+import { usePressFeedback } from "../../components/feedback-places";
 import { formRow } from "../../components/forms/form-row";
+import { RowIcon, useRowTiles } from "../../components/forms/row-look";
 import { Icon, type IconName } from "../../components/icons";
+import { RowPressable } from "../../components/row-pressable";
 import { type SettingsWorkspace, useSettingsAccent } from "../../components/settings-accent";
 import { SettingDetail, SettingLabel, SettingValue } from "../../components/settings-row-content";
 import { spacing, useTheme, workspaceColor } from "../../theme";
@@ -11,18 +15,22 @@ export function SettingsRow({
   icon,
   leading,
   workspace,
+  selected = false,
   onPress,
 }: {
   label: string;
   value?: string;
+  /** The page open beside a list of rows. */
+  selected?: boolean;
   icon?: IconName;
   workspace?: SettingsWorkspace;
   leading?: ReactNode;
   onPress: () => void;
 }) {
   const t = useTheme();
+  const tiles = useRowTiles();
   return (
-    <Pressable
+    <RowPressable
       accessibilityRole="button"
       accessibilityLabel={value ? `${label}, ${value}` : label}
       onPress={onPress}
@@ -30,7 +38,9 @@ export function SettingsRow({
     >
       {leading ??
         (icon &&
-          (workspace ? (
+          (tiles ? (
+            <RowIcon name={icon} filled={selected} {...(workspace && { color: t[workspace] })} />
+          ) : workspace ? (
             <View
               style={{
                 width: 32,
@@ -42,16 +52,18 @@ export function SettingsRow({
                 backgroundColor: `${workspaceColor(t, workspace)}18`,
               }}
             >
-              <Icon name={icon} color={workspaceColor(t, workspace)} size={22} />
+              <Icon name={icon} filled={selected} color={workspaceColor(t, workspace)} size={22} />
             </View>
           ) : (
-            <Icon name={icon} color={t.secondary} size={22} />
+            <Icon name={icon} filled={selected} color={t.secondary} size={22} />
           )))}
       <SettingsRowText label={label} value={value} />
-      <View>
-        <Icon name="chevron" color={t.secondary} size={16} />
-      </View>
-    </Pressable>
+      {!tiles && (
+        <View>
+          <Chevron />
+        </View>
+      )}
+    </RowPressable>
   );
 }
 
@@ -72,20 +84,33 @@ export function SettingsActionRow({
   destructive?: boolean;
 }) {
   const t = useTheme();
+  const feedback = usePressFeedback(label);
   const accent = useSettingsAccent();
-  const color = destructive ? t.destructive : accent;
+  const tiles = useRowTiles();
+  const color = destructive ? t.destructive : tiles ? t.ink : accent;
   return (
-    <Pressable
+    <RowPressable
       accessibilityRole="button"
       accessibilityLabel={label}
-      accessibilityState={{ disabled }}
-      disabled={disabled}
-      onPress={onPress}
-      style={({ pressed }) => ({ ...rowStyle, opacity: disabled ? 0.4 : pressed ? 0.6 : 1 })}
+      accessibilityState={{ disabled: disabled || feedback.busy, busy: feedback.busy }}
+      aria-busy={feedback.busy}
+      disabled={disabled || feedback.busy}
+      onPress={feedback.press(onPress)}
+      style={({ pressed }) => ({
+        ...rowStyle,
+        opacity: disabled || feedback.busy ? 0.4 : pressed ? 0.6 : 1,
+      })}
     >
-      {leading ?? (icon ? <Icon name={icon} color={color} size={22} /> : null)}
-      <SettingLabel style={{ color }}>{label}</SettingLabel>
-    </Pressable>
+      {leading ??
+        (icon ? (
+          tiles ? (
+            <RowIcon name={icon} />
+          ) : (
+            <Icon name={icon} color={color} size={22} />
+          )
+        ) : null)}
+      <SettingLabel style={{ color }}>{feedback.label}</SettingLabel>
+    </RowPressable>
   );
 }
 /** Configuration metadata is readable content, never a disabled button. */
@@ -100,10 +125,9 @@ export function SettingsDetailRow({
   icon?: IconName;
   attention?: boolean;
 }) {
-  const t = useTheme();
   return (
     <View accessibilityLabel={`${label}, ${value}`} style={rowStyle}>
-      {icon && <Icon name={icon} size={22} color={t.secondary} />}
+      {icon && <RowIcon name={icon} />}
       <SettingsRowText label={label} value={value} attention={attention} />
     </View>
   );

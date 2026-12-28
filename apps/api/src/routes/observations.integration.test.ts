@@ -128,7 +128,7 @@ describe("tracker and observation routes", () => {
     expect((await api.post("/v1/observations", entry(pushups, 1, -1, "p2"))).status).toBe(400);
   });
 
-  it("keeps sensitive trackers, writes and other owners away from agents and strangers", async () => {
+  it("keeps sensitive trackers away from agents, and everything away from strangers", async () => {
     const api = session(owner);
     const mood = await createTracker(api, { name: "Mood", kind: "rating", sensitive: true });
     const steps = await createTracker(api, { name: "Steps", kind: "count" });
@@ -153,8 +153,29 @@ describe("tracker and observation routes", () => {
         }
       ).total,
     ).toBe(4000);
-    expect((await agent.post("/v1/observations", entry(steps, 1, 1, "agent"))).status).toBe(403);
-    expect((await agent.post("/v1/trackers", { name: "x", kind: "count" })).status).toBe(403);
+    expect((await agent.post("/v1/observations", entry(steps, 1, 1, "agent"))).status).toBe(200);
+    expect((await agent.post("/v1/observations", entry(mood, 1, 5, "agent-mood"))).status).toBe(
+      403,
+    );
+    expect((await agent.post(`/v1/trackers/${mood}/archive`)).status).toBe(404);
+    const secret = { name: "x", kind: "count", sensitive: true };
+    expect((await agent.post("/v1/trackers", secret)).status).toBe(403);
+    // A timer on a private tracker does not exist for an agent, by tracker or by its own id.
+    const privateTimer = await createTracker(api, {
+      name: "Private",
+      kind: "duration",
+      unit: "minutes",
+      sensitive: true,
+    });
+    const timer = { id: crypto.randomUUID(), trackerId: privateTimer, timeZone: "UTC" };
+    expect((await agent.post("/v1/tracker-sessions", timer)).status).toBe(404);
+    expect((await api.post("/v1/tracker-sessions", timer)).status).toBe(200);
+    for (const [step, body] of [
+      ["stop", { expectedRevision: 1 }],
+      ["discard", undefined],
+      ["confirm", { confirmationRevision: 1 }],
+    ] as const)
+      expect((await agent.post(`/v1/tracker-sessions/${timer.id}/${step}`, body)).status).toBe(404);
 
     const reader = session(owner, "user", new Set(["tracking:read"]));
     expect((await reader.post("/v1/observations", entry(steps, 1, 1, "read"))).status).toBe(403);
@@ -222,16 +243,16 @@ describe("tracker and observation routes", () => {
         await agent.post("/v1/observations/trash", {
           id: logged.observation.id,
           requestId: "a",
-          expectedRevision: 4,
+          expectedRevision: 1,
         })
       ).status,
-    ).toBe(403);
+    ).toBe(409);
     const agentExport = JSON.stringify(await (await agent.get("/v1/observations/export")).json());
     expect(agentExport).not.toContain(mood);
     expect(agentExport).toContain(walk);
   });
 
-  it("starts, stops and confirms a timed session over HTTP for people only", async () => {
+  it("starts, stops and confirms a timed session over HTTP, shared between the person and an agent", async () => {
     const api = session(other);
     const walk = await createTracker(api, {
       name: "Timed walk",
@@ -246,9 +267,6 @@ describe("tracker and observation routes", () => {
     });
     expect(await started.json()).toMatchObject({ session: { id, status: "running", revision: 1 } });
     const agent = session(other, "agent", new Set(["tracking:read", "tracking:write"]));
-    expect(
-      (await agent.post(`/v1/tracker-sessions/${id}/stop`, { expectedRevision: 1 })).status,
-    ).toBe(403);
     const listed = (await (await agent.get("/v1/tracker-sessions")).json()) as {
       sessions: { id: string }[];
     };
@@ -256,9 +274,9 @@ describe("tracker and observation routes", () => {
     expect(
       (await api.post(`/v1/tracker-sessions/${id}/confirm`, { confirmationRevision: 1 })).status,
     ).toBe(409);
-    const stopped = await api.post(`/v1/tracker-sessions/${id}/stop`, { expectedRevision: 1 });
+    const stopped = await agent.post(`/v1/tracker-sessions/${id}/stop`, { expectedRevision: 1 });
     expect(await stopped.json()).toMatchObject({ session: { status: "stopped", revision: 2 } });
-    const confirmed = await api.post(`/v1/tracker-sessions/${id}/confirm`, {
+    const confirmed = await agent.post(`/v1/tracker-sessions/${id}/confirm`, {
       confirmationRevision: 1,
       correctedMinutes: 12,
     });

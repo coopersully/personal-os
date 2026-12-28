@@ -10,45 +10,68 @@ vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
   return createRequire(`${process.cwd()}/package.json`)("react");
 });
-const motion = vi.hoisted(() => ({ platform: { OS: "web" }, region: vi.fn() }));
+const motion = vi.hoisted(() => ({ platform: { OS: "web" } }));
+vi.mock("../components/page-bar-backdrop", () => ({ PageBarBackdrop: () => null }));
 vi.mock("react-native", () => ({
   Platform: motion.platform,
-  Animated: { View: ({ children }: { children: React.ReactNode }) => <>{children}</> },
 }));
-vi.mock("../navigation/workspace-motion", () => ({
-  useWorkspaceMotion: () => ({ pageProgress: "progress" }),
-  regionMotion: motion.region,
-}));
-const navigation = vi.hoisted(() => ({
-  canGoBack: vi.fn(() => true),
-  back: vi.fn(),
-  replace: vi.fn(),
-  dismiss: undefined as undefined | (() => void),
-}));
+const first = vi.hoisted(() => ({ options: {} as ScreenOptions }));
+type ScreenOptions = {
+  headerShown?: boolean;
+  animation?: string;
+  dismiss?: { label: string; onPress: () => void };
+};
 vi.mock("../components/editor-header", () => ({
-  editorDismissOptions: ({ onPress }: { onPress: () => void }) => {
-    navigation.dismiss = onPress;
-    return {};
-  },
   stackChromeOptions: () => ({}),
+  editorDismissOptions: (action: object) => ({ dismiss: action }),
 }));
 const openSync = vi.hoisted(() => vi.fn());
+vi.mock("../features/auth/context", () => ({ useAuth: () => ({ state: { user: null } }) }));
 vi.mock("../features/finances/open-sync", () => ({ useFinanceOpenSync: openSync }));
-vi.mock("../theme", () => ({ useTheme: () => ({ ink: "black", canvas: "white" }) }));
+const leaveTo = vi.hoisted(() => vi.fn());
+vi.mock("../navigation/leave-to", () => ({ leaveTo }));
+vi.mock("../theme", () => ({
+  useTheme: () => ({ ink: "black", canvas: "white" }),
+  motion: { fade: 180 },
+}));
 vi.mock("expo-router", () => {
   const Stack = Object.assign(
-    ({ screenOptions }: { screenOptions: { headerShown?: boolean; animation?: string } }) => (
-      <div
-        data-testid="stack"
-        data-header={String(screenOptions.headerShown)}
-        data-animation={screenOptions.animation}
-      />
-    ),
-    { Screen: () => null },
+    ({
+      screenOptions,
+      children,
+    }: {
+      screenOptions: ScreenOptions | ((at: object) => ScreenOptions);
+      children?: React.ReactNode;
+    }) => {
+      // The second page of a stack reads as an ordinary pushed one.
+      const at = (key: string) =>
+        typeof screenOptions === "function"
+          ? screenOptions({
+              navigation: { getState: () => ({ routes: [{ key: "first" }, { key: "second" }] }) },
+              route: { key },
+            })
+          : screenOptions;
+      first.options = at("first");
+      const options = at("second");
+      return (
+        <div
+          data-testid="stack"
+          data-header={String(options.headerShown)}
+          data-animation={options.animation}
+          data-back={String(!!options.dismiss)}
+        >
+          {children}
+        </div>
+      );
+    },
+    {
+      Screen: ({ name, options }: { name: string; options: ScreenOptions }) => (
+        <i data-kept={name} data-animation={options.animation} />
+      ),
+    },
   );
   return {
     Stack,
-    router: navigation,
     usePathname: () => "/settings",
     useGlobalSearchParams: () => ({}),
   };
@@ -57,20 +80,21 @@ afterEach(() => {
   cleanup();
   motion.platform.OS = "web";
 });
-it("moves iPhone page content horizontally inside the persistent shell", () => {
-  motion.platform.OS = "ios";
-  render(<Tasks />);
-  expect(motion.region).toHaveBeenCalledWith("progress", 24, "x");
-  expect(screen.getByTestId("stack")).toBeVisible();
+it.each([
+  [Tasks, ["index", "projects", "lists"]],
+  [Mail, ["index", "review", "compose"]],
+  [Finances, ["index", "spending"]],
+])("opens the pages in the bar at once and fades the others", (Layout, kept) => {
+  render(<Layout />);
+  const stack = screen.getByTestId("stack");
+  expect(stack).toHaveAttribute("data-header", "false");
+  expect(stack).toHaveAttribute("data-animation", "fade");
+  const pages = [...stack.querySelectorAll<HTMLElement>("[data-kept]")];
+  // A stack opens on its first page.
+  expect(pages[0]?.dataset.kept).toBe("index");
+  expect(pages.map((page) => page.dataset.kept)).toEqual(expect.arrayContaining(kept));
+  expect(pages.every((page) => page.dataset.animation === "none")).toBe(true);
 });
-it.each([Tasks, Mail, Finances])(
-  "uses shared chrome without nested headers or competing web stack animations",
-  (Layout) => {
-    render(<Layout />);
-    expect(screen.getByTestId("stack")).toHaveAttribute("data-header", "false");
-    expect(screen.getByTestId("stack")).toHaveAttribute("data-animation", "none");
-  },
-);
 it("asks for a Finance sync when the Finances workspace opens", () => {
   render(<Finances />);
   expect(openSync).toHaveBeenCalled();
@@ -81,12 +105,17 @@ it("keeps regular stack navigation for settings subpages", () => {
   expect(screen.getByTestId("stack")).not.toHaveAttribute("data-animation");
 });
 
-it("returns Settings to its invoking context and gives cold deep links a root", () => {
-  render(<SettingsRoot />);
-  navigation.dismiss?.();
-  expect(navigation.back).toHaveBeenCalledOnce();
-  navigation.canGoBack.mockReturnValue(false);
-  navigation.dismiss?.();
-  expect(navigation.replace).toHaveBeenCalledWith("/");
+it("gives a settings page opened from elsewhere a way back on iPhone", () => {
+  const { rerender } = render(<SettingsRoot />);
+  expect(first.options.dismiss).toBeUndefined();
+  motion.platform.OS = "ios";
+  rerender(<SettingsRoot key="iphone" />);
+  // A page pushed inside Settings keeps the system's own Back.
+  expect(screen.getByTestId("stack")).toHaveAttribute("data-back", "false");
+  first.options.dismiss?.onPress();
+  expect(leaveTo).toHaveBeenCalledExactlyOnceWith("/settings");
+});
+
+it("gives cold Settings links a root", () => {
   expect(unstable_settings.anchor).toBe("index");
 });

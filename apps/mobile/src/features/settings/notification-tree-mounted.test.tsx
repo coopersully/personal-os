@@ -10,6 +10,9 @@ import {
 } from "./notifications";
 import { TextingSettingsScreen } from "./texting";
 
+vi.mock("react-native-safe-area-context", () => ({
+  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+}));
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
   return createRequire(`${process.cwd()}/package.json`)("react");
@@ -20,6 +23,7 @@ vi.mock("@tanstack/react-query", async () => {
 });
 const h = vi.hoisted(() => ({
   owner: "owner",
+  workspaces: undefined as string[] | undefined,
   epoch: 1,
   prevent: false,
   push: vi.fn(),
@@ -46,7 +50,7 @@ const h = vi.hoisted(() => ({
 vi.mock("../auth/context", () => ({
   useOptionalAuth: () => null,
   useAuth: () => ({
-    state: { user: { id: h.owner } },
+    state: { user: { id: h.owner, workspaces: h.workspaces } },
     session: { epoch: () => h.epoch, api: () => h.api },
   }),
 }));
@@ -92,6 +96,7 @@ vi.mock("../notifications/provider", () => ({
   NotificationSettings: () => <div>iPhone device notifications</div>,
 }));
 vi.mock("../../components/forms/form-save", () => ({
+  FormSaveSpace: () => null,
   FormSave: ({
     label,
     disabled,
@@ -143,6 +148,7 @@ const disconnected = {
 beforeEach(() => {
   vi.clearAllMocks();
   h.owner = "owner";
+  h.workspaces = undefined;
   h.epoch = 1;
   h.buttons = [];
   h.api.getNotificationStatus.mockResolvedValue(notificationStatus());
@@ -241,7 +247,7 @@ it("unavailable deployment offers honest read-only status, legal links and refre
   expect(screen.queryByText("Send verification code")).toBeNull();
   expect(screen.queryByText("Disconnect texting")).toBeNull();
   fireEvent.click(screen.getByText("Privacy policy"));
-  await waitFor(() => expect(h.open).toHaveBeenCalledWith("https://nohmi.coopersully.me/privacy/"));
+  await waitFor(() => expect(h.open).toHaveBeenCalledWith("https://nohmi.xyz/privacy/"));
   fireEvent.click(screen.getByText("Refresh texting status"));
   await waitFor(() => expect(h.api.getTextingConnection).toHaveBeenCalledTimes(2));
   expect(h.api.startTextingVerification).not.toHaveBeenCalled();
@@ -414,8 +420,15 @@ it("opens Terms and SMS legal disclosures from an unavailable Texting deployment
   h.api.getTextingConnection.mockResolvedValue({ ...disconnected, providerReady: false });
   render(wrap(<TextingSettingsScreen />));
   fireEvent.click(await screen.findByText("Terms of use"));
-  await waitFor(() => expect(h.open).toHaveBeenCalledWith("https://nohmi.coopersully.me/terms/"));
+  await waitFor(() => expect(h.open).toHaveBeenCalledWith("https://nohmi.xyz/terms/"));
   fireEvent.click(screen.getByText("SMS terms"));
-  await waitFor(() => expect(h.open).toHaveBeenCalledWith("https://nohmi.coopersully.me/sms/"));
+  await waitFor(() => expect(h.open).toHaveBeenCalledWith("https://nohmi.xyz/sms/"));
   expect(h.api.startTextingVerification).not.toHaveBeenCalled();
+});
+it("gives a Finances-only account its iPhone alerts and reads no cross-workspace policy", () => {
+  h.workspaces = ["finances"];
+  render(wrap(<NotificationsSettingsScreen />));
+  expect(screen.getByText("iPhone device notifications")).toBeVisible();
+  expect(screen.queryByRole("button", { name: /Policy|Texting/ })).toBeNull();
+  expect(h.api.getNotificationStatus).not.toHaveBeenCalled();
 });

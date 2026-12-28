@@ -40,6 +40,16 @@ them. Upkeep may suggest private text. The person controls drafting and sending.
 Measure false positives and missed obligations. Test the existing three-sender domain
 threshold, 14-day sender window and in-app recap separately during beta.
 
+## Clearing mail · December 24
+
+- An email is done in one tap without a reply. **Got it** archives it, in Gmail too, and opens the next.
+- Mail the person sent and expects nothing back on never sits in the inbox.
+- A summary comes first and the full email is one tap away. Upkeep writes the summary.
+- An email with a date and time offers Add to calendar. The person checks the event before it saves.
+- Attachments say what they are, and an email with no text shows no blank block.
+
+Progress is in [the checklist](../../issues/mail-needs-you.md).
+
 ## Built
 
 - Onboarding redesign, rule sorting, screening, recap and learning (PRs 474 to 480).

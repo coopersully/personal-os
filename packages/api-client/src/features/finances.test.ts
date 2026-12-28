@@ -6,7 +6,8 @@ import { createFinanceApi, type FinanceRequest } from "./finances.js";
 describe("Finance position client", () => {
   it("maps bounded scopes without adding tenant identity", async () => {
     const position = { revision: "position-1" };
-    const request = vi.fn(async () => ({ position })) as unknown as FinanceRequest;
+    const leftToSpend = { amountCents: 42_000, untilDate: "2026-09-30", unavailableReason: null };
+    const request = vi.fn(async () => ({ position, leftToSpend })) as unknown as FinanceRequest;
     const api = createFinanceApi(request);
 
     await expect(
@@ -18,7 +19,7 @@ describe("Finance position client", () => {
         from: "2026-09-01",
         through: "2026-09-30",
       }),
-    ).resolves.toEqual(position);
+    ).resolves.toEqual({ ...position, leftToSpend });
     await api.getFinancePosition({ accountIds: [], from: "2026-09-01", through: "2026-09-30" });
 
     expect(vi.mocked(request).mock.calls).toEqual([
@@ -490,5 +491,47 @@ describe("Finance guarded requests", () => {
       createFinanceApi(request).getFinanceStatus({ type: "all_outstanding" }),
     ).rejects.toThrow("offline");
     expect(request).toHaveBeenCalledExactlyOnceWith("/v1/finances/status");
+  });
+});
+
+describe("Finance reads with optional filters", () => {
+  it("adds only the filters that were given", async () => {
+    const paths: string[] = [];
+    const request = (async (path: string) => {
+      paths.push(path);
+      return {
+        budgets: [],
+        policies: [],
+        proposals: [],
+        nextCursor: null,
+        reviews: [],
+        diagnosis: {},
+      };
+    }) as unknown as FinanceRequest;
+    const api = createFinanceApi(request);
+    await api.getFinanceBudgetStatus();
+    await api.getFinanceBudgetStatus("2026-12");
+    await api.listFinanceBudgetPolicies();
+    await api.listFinanceBudgetPolicies({ limit: 5, beforeId: "last" });
+    await api.findFinanceStaleBalances();
+    await api.listFinanceActionReviews();
+    await api.listFinanceActionReviews(5, "one two", "last");
+    await api.listFinanceActionReviewsPage();
+    await api.listFinanceActionReviewsPage({ limit: 5, after: "last" });
+    await api.approveFinanceActionReview("review");
+    await api.approveFinanceActionReview("review", "proof");
+    expect(paths).toEqual([
+      "/v1/finances/budgets/status",
+      "/v1/finances/budgets/status?month=2026-12",
+      "/v1/finances/budget-policies?limit=50",
+      "/v1/finances/budget-policies?limit=5&beforeId=last",
+      "/v1/finances/diagnostics/stale-balances?thresholdDays=3",
+      "/v1/finances/action-reviews?limit=50",
+      "/v1/finances/action-reviews?limit=5&id=one%20two&after=last",
+      "/v1/finances/action-reviews?limit=50",
+      "/v1/finances/action-reviews?limit=5&after=last",
+      "/v1/finances/action-reviews/review/approve",
+      "/v1/finances/action-reviews/review/approve",
+    ]);
   });
 });

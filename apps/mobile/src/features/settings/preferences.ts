@@ -1,3 +1,5 @@
+import { createListeners } from "../../lib/listeners";
+
 /** Serializes partial revisioned writes. A conflict blocks queued writes until reviewed recovery. */
 export function createPreferenceQueue<T extends { revision: number; preferences: object }>(
   initial: T,
@@ -7,19 +9,14 @@ export function createPreferenceQueue<T extends { revision: number; preferences:
   let blocked = false;
   let pending = 0;
   let version = 0;
-  const listeners = new Set<() => void>();
+  const listeners = createListeners();
   const notify = () => {
     version += 1;
-    for (const listener of listeners) listener();
+    listeners.notify();
   };
   let queue: Promise<unknown> = Promise.resolve();
   return {
-    subscribe(listener: () => void) {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    subscribe: listeners.subscribe,
     snapshot: () => version,
     get current() {
       return current;

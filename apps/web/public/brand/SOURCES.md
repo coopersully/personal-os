@@ -28,3 +28,11 @@ These assets belonged to the earlier animated landing hero.
 ## Social card
 
 `og.jpg` (1200 × 630) is a capture of the landing hero with its navigation and button hidden. Retake it from the running landing page when the hero changes.
+
+## App screens
+
+`screens/` holds the phone screens on the landing page and in the guide, exported from the approved
+app drawings of December 22 to 25, 2026 (Today at a glance, the workspace skies and the decision
+stack). Names, places and amounts in them are invented. Each is 640 px wide, with the phone frame
+drawn in CSS (`.device-screen` in `documents.css`). `finances-sky.webp` is the top of `finances.webp`,
+used behind the live question. Replace them when the app's screens change.

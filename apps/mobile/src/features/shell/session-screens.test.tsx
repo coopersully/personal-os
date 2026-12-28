@@ -103,8 +103,9 @@ it("reports the reset request itself through one Sonner toast", async () => {
   render(<ResetPasswordScreen token="token" session={session} />);
   enter("New password", strong);
   enter("Confirm password", strong);
+  fireEvent.click(screen.getByLabelText("Disconnect my agents"));
   fireEvent.click(screen.getByRole("button", { name: "Reset password" }));
-  expect(h.resetPassword).toHaveBeenCalledExactlyOnceWith("token", strong);
+  expect(h.resetPassword).toHaveBeenCalledExactlyOnceWith("token", strong, true);
   expect(h.toast.loading).toHaveBeenCalledWith("Resetting your password…");
   await act(async () => finish());
   await waitFor(() =>

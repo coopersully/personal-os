@@ -1,4 +1,4 @@
-import { ApiClientError } from "@personal-os/api-client";
+import { isConflict } from "@personal-os/api-client";
 import type {
   FinanceReimbursement,
   FinanceReimbursementMatch,
@@ -7,17 +7,20 @@ import type {
 import { useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { router, Stack } from "expo-router";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { Text, TextInput, View } from "react-native";
 import { actionToast, dismissToast } from "../../components/action-toast";
 import { editorDismissOptions } from "../../components/editor-header";
 import { Action, Actions, PaddedSurfaceRows } from "../../components/forms/form-rows";
-import { FormSave, useFormKeyboardOffset } from "../../components/forms/form-save";
+import { FormSave, FormSaveSpace, useFormKeyboardOffset } from "../../components/forms/form-save";
 import { SettingsAccentProvider } from "../../components/settings-accent";
+import { useMounted } from "../../lib/use-mounted";
 import { useTheme } from "../../theme";
 import { TextRow } from "./account-editor";
+import { useCurrentSession } from "./current-session";
 import { useFinance, useFinanceRead } from "./data";
 import { confirmChoice } from "./goal-confirm";
+import { isCalendarDate } from "./goal-progress";
 import { appliedRecord, confirmedRejection, parseAmount } from "./mutations";
 import { financeLabel, formatLocalDate, formatMoney } from "./presentation";
 import { Card, Copy, FinanceRow, FinanceScreen, Metric, ReadState, Section } from "./ui";
@@ -246,8 +249,6 @@ function LongText({
   );
 }
 
-const validDate = (value: string) =>
-  /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(`${value}T12:00:00Z`));
 const cents = (value: number) => Math.round(value * 100);
 
 /**
@@ -277,16 +278,8 @@ function CorrectionForm({
   const [uncertain, setUncertain] = useState(false);
   const attempt = useRef<Correction | null>(null);
   const lock = useRef(false);
-  const active = useRef(true);
-  const currentOwner = useRef(owner);
-  currentOwner.current = owner;
-  useEffect(() => {
-    active.current = true;
-    return () => {
-      active.current = false;
-    };
-  }, []);
-  const current = () => active.current && currentOwner.current === owner;
+  const active = useMounted();
+  const current = useCurrentSession();
   const locked = pending || submitted || uncertain;
   const set = (write: (value: string) => void) => (value: string) => {
     if (locked) return;
@@ -297,7 +290,7 @@ function CorrectionForm({
   const parsed = parseAmount(amount);
   const amountValid = parsed !== undefined && cents(parsed) >= cents(snapshot.receivedAmount);
   const due = dueDate.trim();
-  const dueValid = !due || validDate(due);
+  const dueValid = !due || isCalendarDate(due);
   const valid = !!reason.trim() && !!summary.trim() && (match ? true : amountValid && dueValid);
 
   function build(): Correction | null {
@@ -356,7 +349,7 @@ function CorrectionForm({
       router.back();
     } catch (error) {
       if (!current()) return void dismissToast(id);
-      const conflict = error instanceof ApiClientError && error.status === 409;
+      const conflict = isConflict(error);
       if (conflict && retrying && /already in progress/i.test(error.message)) {
         // The first send is still running on the server; its outcome stays unknown.
         actionToast(
@@ -436,7 +429,7 @@ function CorrectionForm({
         }}
       />
       <SettingsAccentProvider workspace="finances">
-        <FinanceScreen title={payerOf(snapshot)}>
+        <FinanceScreen editor title={payerOf(snapshot)}>
           <Copy secondary>
             {match
               ? `Remove the link to a ${formatMoney(match.amount, currency)} credit. The credit stays in your ledger and the correction is kept in this reimbursement's history.`
@@ -498,6 +491,7 @@ function CorrectionForm({
           <View style={{ height: 80 }} />
         </FinanceScreen>
       </SettingsAccentProvider>
+      <FormSaveSpace />
       <FormSave
         workspace="finances"
         keyboardOffset={keyboardOffset}

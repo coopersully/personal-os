@@ -1,10 +1,11 @@
+import { ApiClientError, isConflict } from "@personal-os/api-client";
 import { type FinanceAccount, financeAccountRepairAvailable } from "@personal-os/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { router, Stack } from "expo-router";
 import { useEffect, useRef, useState } from "react";
-import { Alert } from "react-native";
 import { actionToast, dismissToast } from "../../components/action-toast";
+import { Alert } from "../../components/alert";
 import { editorActionsOptions } from "../../components/editor-header";
 import type { RowAction } from "../../components/row-action-button";
 import { useTheme } from "../../theme";
@@ -14,18 +15,30 @@ import { useFinance } from "./data";
 import { useManualCreation } from "./manual-creation";
 import { confirmedRejection, trackingStopped } from "./mutations";
 
-/** Top-right account actions: edit, provider sync, duplicate review and stop tracking. */
-export function AccountActions({
-  account,
-  duplicate,
-}: {
-  account: FinanceAccount;
-  duplicate: boolean;
-}) {
-  const t = useTheme();
+/** An account's actions: edit, provider sync, duplicate review, stop tracking and removal. */
+export function useAccountActions(
+  account: FinanceAccount | undefined,
+  duplicate: boolean,
+): RowAction[] {
+  const { canAddTransaction } = useManualCreation();
+  return useAccountMenu(account, duplicate, canAddTransaction);
+}
+
+const rowActions = ["sync", "add-transaction", "edit"];
+/** What holding an account in the list does. The rest stays on its own page. */
+export function useAccountHold(account: FinanceAccount, canAddTransaction: boolean): RowAction[] {
+  const actions = useAccountMenu(account, false, canAddTransaction);
+  return rowActions.flatMap((id) => actions.find((action) => action.id === id) ?? []);
+}
+
+/** `canAddTransaction` is read once for a whole list, not by each of its rows. */
+function useAccountMenu(
+  account: FinanceAccount | undefined,
+  duplicate: boolean,
+  canAddTransaction: boolean,
+): RowAction[] {
   const { api, owner } = useFinance();
   const client = useQueryClient();
-  const { canAddTransaction } = useManualCreation();
   const [pending, setPending] = useState(false);
   const busy = useRef(false);
   const disconnectKey = useRef<string | null>(null);
@@ -36,8 +49,9 @@ export function AccountActions({
       active.current = undefined;
     };
   }, [owner]);
-  const tracked = account.provider === "plaid" && !trackingStopped(account);
   const repair = useAccountRepair();
+  if (!account) return [];
+  const tracked = account.provider === "plaid" && !trackingStopped(account);
 
   async function run(loading: string, action: (id: string | number) => Promise<void>) {
     if (!owner || busy.current) return;
@@ -93,6 +107,27 @@ export function AccountActions({
           confirmedRejection(error)
             ? "Couldn’t stop tracking this account. It is still tracked."
             : "Couldn’t confirm tracking stopped. Check the account’s status before retrying.",
+        ).error({ id });
+      }
+    });
+  const remove = () =>
+    run("Removing account…", async (id) => {
+      try {
+        await api.deleteFinanceAccount(account.id).catch((error: unknown) => {
+          // An earlier attempt that couldn't be confirmed had removed it.
+          if (!(error instanceof ApiClientError && error.status === 404)) throw error;
+        });
+        if (active.current !== owner) return void dismissToast(id);
+        actionToast("Account removed").success({ id });
+        router.back();
+      } catch (error) {
+        if (active.current !== owner) return void dismissToast(id);
+        actionToast(
+          isConflict(error)
+            ? "This account can’t be removed because a schedule, reimbursement or other record depends on it. You can exclude it under Planning instead."
+            : confirmedRejection(error)
+              ? "Couldn’t remove this account. Nothing was changed."
+              : "Couldn’t confirm the account was removed. Check Accounts before retrying.",
         ).error({ id });
       }
     });
@@ -165,5 +200,34 @@ export function AccountActions({
           ],
         ),
     });
+  if (account.provider === "manual")
+    actions.push({
+      id: "remove",
+      label: "Remove account",
+      icon: "trash",
+      destructive: true,
+      disabled: pending,
+      onPress: () =>
+        Alert.alert(
+          `Remove ${account.name}?`,
+          "This deletes the account, its balance and every transaction in it. It can’t be undone.",
+          [
+            { text: "Keep account", style: "cancel" },
+            { text: "Remove", style: "destructive", onPress: () => void remove() },
+          ],
+        ),
+    });
+  return actions;
+}
+
+export function AccountActions({
+  account,
+  duplicate,
+}: {
+  account: FinanceAccount;
+  duplicate: boolean;
+}) {
+  const t = useTheme();
+  const actions = useAccountActions(account, duplicate);
   return <Stack.Screen options={editorActionsOptions("Account actions", actions, t)} />;
 }

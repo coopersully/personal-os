@@ -6,6 +6,7 @@ import {
   type FinancePresentationKind,
   isCalendarHostScopeSet,
   isCoordinatorHostScopeSet,
+  isScheduledAgentScopeSet,
   isTasksHostScopeSet,
   tasksHostScopes,
 } from "@personal-os/domain";
@@ -49,6 +50,8 @@ export type PersonalOsToolDefinition = {
   presentation?: FinancePresentationKind;
   readOnly: boolean;
   requiredScopes: readonly AccessScope[];
+  /** For an agent the person is directing. Hidden on a scheduled agent's exact grant. */
+  directed?: boolean;
   scopeMatch?: "any" | "all";
   stage: PersonalOsToolStage;
 };
@@ -127,6 +130,11 @@ function agentOwn(definition: PersonalOsToolDefinition): PersonalOsToolDefinitio
   return { ...definition, workspaceAgentOwn: true };
 }
 
+/** The person's own setting or answer, made by an agent they direct. */
+function directed(definition: PersonalOsToolDefinition): PersonalOsToolDefinition {
+  return { ...definition, directed: true };
+}
+
 const calendarHostTool = agentOwn(write("calendar", calendarHostScopes));
 const tasksHostTool = agentOwn(write("tasks", tasksHostScopes));
 const workspaceHostTool = {
@@ -145,7 +153,14 @@ export function toolForScopes(
   if (definition.calendarVariant && isCalendarHostScopeSet([...scopes]))
     return definition.calendarVariant;
   if (definition.tasksVariant && isTasksHostScopeSet([...scopes])) return definition.tasksVariant;
-  return definition;
+  if (definition.requiredScopes.every((scope) => scopes.has(scope))) return definition;
+  // Without Mail's permissions a broader connection can still host the others.
+  const hosted = [
+    definition.calendarVariant,
+    definition.tasksVariant,
+    definition.coordinatorVariant,
+  ].find((variant) => variant?.requiredScopes.every((scope) => scopes.has(scope)));
+  return hosted ?? definition;
 }
 
 /** A general write in the Tasks or Calendar agent's own workspace, hidden on its exact grant. */
@@ -296,6 +311,7 @@ export const personalOsToolCatalog = {
   get_finance_review_batch_continuation: read("finances", ["finances:read"], "verify"),
   get_finance_attention: read("finances", ["finances:read"]),
   get_finance_glance: read("finances", ["finances:read"]),
+  get_finance_needs_you: read("finances", ["finances:read"]),
   get_finance_payday: read("finances", ["finances:read"]),
   answer_finance_payday: write("finances", ["finances:read", "finances:write"], {
     policy: "approved_rule",
@@ -453,6 +469,10 @@ export const personalOsToolCatalog = {
     policy: "approved_rule",
   }),
   get_nohmi_context: read("assistant", [], "context"),
+  find_nohmi_tools: read("assistant", [], "context"),
+  run_nohmi_read: read("assistant", []),
+  run_nohmi_change: write("assistant", [], { destructive: true, openWorld: true }),
+  read_nohmi_guide: read("assistant", [], "context"),
   get_nohmi_setup: read("assistant", [], "context"),
   get_agent_setup_status: { ...read("assistant", [], "context"), compatibility: true },
   get_domain_profile: read("assistant", domainReadScopes),
@@ -520,6 +540,12 @@ export const personalOsToolCatalog = {
   update_goal: write("goals", ["goals:write"]),
   link_goal: write("goals", ["goals:write"]),
   unlink_goal: write("goals", ["goals:write"]),
+  search_notes: read("notes", ["notes:read"]),
+  get_note: read("notes", ["notes:read"]),
+  list_notes_about: read("notes", ["notes:read"]),
+  create_note: write("notes", ["notes:write"]),
+  edit_note: write("notes", ["notes:write"]),
+  update_note: write("notes", ["notes:write"], { destructive: true }),
   list_motives: read("goals", ["goals:read"]),
   create_motive: write("goals", ["goals:write"]),
   list_activity: read("activity", ["audit:read"], "verify"),
@@ -559,6 +585,18 @@ export const personalOsToolCatalog = {
   ),
   get_today_dashboard: read("today", ["today:read"]),
   get_today_glance: read("today", ["today:read"]),
+  get_today_settings: read("today", ["today:read"]),
+  update_today_settings: directed(write("today", ["today:read", "today:publish"])),
+  list_schedule_suggestions: directed({
+    ...read("today", ["tasks:read", "calendar:read"]),
+    scopeMatch: "any",
+  }),
+  answer_schedule_suggestion: directed({
+    ...write("today", ["tasks:write", "calendar:write"]),
+    scopeMatch: "any",
+  }),
+  list_icons_and_colors: directed(read("assistant", domainReadScopes)),
+  set_icon_and_color: directed(write("assistant", domainWriteScopes)),
   propose_schedule_decision: write("today", ["today:publish"], { policy: "approved_rule" }),
   publish_today_dashboard: write("today", ["today:read", "today:publish"], {
     policy: "approved_rule",
@@ -577,6 +615,7 @@ export const personalOsToolCatalog = {
   get_calendar_today: read("calendar", ["calendar:read"]),
   list_calendars: read("calendar", ["calendar:read"]),
   list_events: read("calendar", ["calendar:read"]),
+  list_event_copies: read("calendar", ["calendar:read"]),
   get_event: read("calendar", ["calendar:read"]),
   preview_calendar_commitment: preview("calendar", ["calendar:read"]),
   create_event: write("calendar", ["calendar:write"], { openWorld: true }),
@@ -668,6 +707,8 @@ export const personalOsToolCatalog = {
   screen_mail_sender: write("mail", ["mail:write"]),
   list_waiting_mail_senders: read("mail", ["mail:read"]),
   screen_mail_senders: write("mail", ["mail:write"]),
+  clear_mail_need: write("mail", ["mail:write"]),
+  summarize_mail: write("mail", ["mail:write"]),
   keep_mail_in_inbox: write("mail", ["mail:write"]),
   snooze_mail: write("mail", ["mail:write"]),
   unsnooze_mail: write("mail", ["mail:write"]),
@@ -686,6 +727,37 @@ export const personalOsToolCatalog = {
   }),
   get_managed_mail_state: read("mail", ["mail:read"]),
   get_managed_mail_host_setup: read("mail", ["mail:read"]),
+  get_agent_setup: read("assistant", []),
+  finish_agent_setup: write("assistant", [], { idempotent: true, openWorld: false }),
+  start_agent_run: write("assistant", [], { openWorld: false, policy: "approved_rule" }),
+  finish_agent_run: write("assistant", [], {
+    idempotent: true,
+    openWorld: false,
+    policy: "approved_rule",
+  }),
+  post_agent_message: write("assistant", ["mail:write", "tasks:write", "calendar:write"], {
+    idempotent: true,
+    openWorld: false,
+    policy: "approved_rule",
+  }),
+  list_computers: directed(read("assistant", [])),
+  add_computer: directed(write("assistant", [], { openWorld: false })),
+  run_computer_action: directed(write("assistant", [], { openWorld: false })),
+  list_automations: read("assistant", []),
+  create_automation: write("assistant", [], { openWorld: false }),
+  update_automation: write("assistant", [], { openWorld: false }),
+  remove_automation: write("assistant", [], {
+    destructive: true,
+    idempotent: true,
+    openWorld: false,
+  }),
+  finish_automation_setup: write("assistant", [], { idempotent: true, openWorld: false }),
+  start_automation_run: write("assistant", [], { openWorld: false, policy: "approved_rule" }),
+  finish_automation_run: write("assistant", [], {
+    idempotent: true,
+    openWorld: false,
+    policy: "approved_rule",
+  }),
   register_workspace_agent: workspaceHostTool,
   load_workspace_instructions: workspaceHostTool,
   register_managed_mail_host: write("mail", ["mail:read", "mail:write"]),
@@ -710,6 +782,14 @@ export const personalOsToolCatalog = {
     idempotent: true,
     openWorld: false,
   },
+  update_mail_preferences: directed(write("mail", ["mail:read", "mail:write"])),
+  answer_mail_decision: directed(write("mail", ["mail:read", "mail:write"])),
+  answer_mail_suggestion: directed(write("mail", ["mail:read", "mail:write"])),
+  mark_mail_list_read: directed(write("mail", ["mail:read", "mail:write"])),
+  delete_managed_mail_list: directed(
+    write("mail", ["mail:read", "mail:write"], { destructive: true }),
+  ),
+  decline_mail_rule: directed(write("mail", ["mail:read", "mail:write"])),
   maintain_mail: write("mail", ["mail:write"], {
     idempotent: false,
     openWorld: true,
@@ -721,6 +801,15 @@ export const personalOsToolCatalog = {
   list_trackers: read("tracking", ["tracking:read"]),
   list_habits: read("tracking", ["tracking:read"]),
   list_observation_history: read("tracking", ["tracking:read"]),
+  save_habit: directed(write("tracking", ["tracking:read", "tracking:write"])),
+  log_habit: directed(write("tracking", ["tracking:read", "tracking:write"])),
+  remove_habit_entry: directed(write("tracking", ["tracking:read", "tracking:write"])),
+  answer_habit_suggestion: directed(write("tracking", ["tracking:read", "tracking:write"])),
+  run_habit_timer: directed(write("tracking", ["tracking:read", "tracking:write"])),
+  list_rituals: read("tracking", ["tracking:read"]),
+  save_ritual: directed(write("tracking", ["tracking:read", "tracking:write"])),
+  get_reminder_settings: directed(read("reminders", ["reminders:read"])),
+  update_reminder_settings: directed(write("reminders", ["reminders:read", "reminders:write"])),
   get_reminder: read("reminders", ["reminders:read"]),
   preview_overdue_reminder_deferral: preview("reminders", ["reminders:read"]),
   create_reminder: write("reminders", ["reminders:write"]),
@@ -938,7 +1027,10 @@ export const personalOsToolCatalog = {
   }),
   resolve_finance_alert: write("finances", ["finances:write"], { policy: "approved_rule" }),
   update_finance_merchant: write("finances", ["finances:write"], { policy: "approved_rule" }),
-  merge_finance_merchants: write("finances", ["finances:write"], { policy: "approved_rule" }),
+  merge_finance_merchants: write("finances", ["finances:write"], {
+    policy: "approved_rule",
+    destructive: true,
+  }),
   create_finance_budget: write("finances", ["finances:write"], { policy: "approved_rule" }),
   manage_finance_budget_bucket: write("finances", ["finances:write"], { policy: "approved_rule" }),
   update_finance_transaction: write("finances", ["finances:write", "finances:execute"], {
@@ -1080,6 +1172,15 @@ export const personalOsToolCatalog = {
     policy: "approved_rule",
   }),
 
+  get_cloud_storage: directed(read("storage", ["storage:read"])),
+  search_cloud_files: directed(read("storage", ["storage:read"])),
+  open_cloud_file: directed(read("storage", ["storage:read"], "inspect", { openWorld: true })),
+  organize_cloud_files: directed(
+    write("storage", ["storage:read", "storage:write"], { destructive: true, openWorld: true }),
+  ),
+  undo_cloud_change: directed(
+    write("storage", ["storage:read", "storage:write"], { openWorld: true, stage: "recover" }),
+  ),
   list_x_bookmarks: read("bookmarks", ["bookmarks:read"]),
   sync_x_bookmarks: write("bookmarks", ["bookmarks:read"], { openWorld: true }),
 
@@ -1126,6 +1227,7 @@ export function canDiscoverTool(
   definition = toolForScopes(definition, scopes);
   if (definition.compatibility && !includeCompatibility) return false;
   if (isWorkspaceAgentGeneralWrite(definition, scopes)) return false;
+  if (definition.directed && isScheduledAgentScopeSet([...scopes])) return false;
   if (readOnly && !definition.readOnly) return false;
   if (definition.requiredScopes.length === 0) return true;
   if (definition.scopeMatch === "all")
@@ -1133,12 +1235,16 @@ export function canDiscoverTool(
   return definition.requiredScopes.some((scope) => scopes.has(scope));
 }
 
+/** Ways to reach a tool that is not listed. They add no ability, so they are not counted as one. */
+export const moreToolNames = ["find_nohmi_tools", "run_nohmi_read", "run_nohmi_change"] as const;
+
 export function availableToolNames(
   scopes: ReadonlySet<AccessScope>,
   readOnly: boolean,
   includeCompatibility = false,
 ): PersonalOsToolName[] {
   return (Object.entries(personalOsToolCatalog) as [PersonalOsToolName, PersonalOsToolDefinition][])
+    .filter(([name]) => !(moreToolNames as readonly string[]).includes(name))
     .filter(([, definition]) => canDiscoverTool(definition, scopes, readOnly, includeCompatibility))
     .map(([name]) => name);
 }

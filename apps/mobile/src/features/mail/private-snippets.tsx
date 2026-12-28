@@ -135,7 +135,7 @@ export function PrivateSnippets({ store, form, from, selection, insert }: Props)
     if (resolveFields(text, form) === null)
       return void actionToast("The preview is too long.").error();
     if (previous.some((entry) => entry.name.toLowerCase() === label.toLowerCase()))
-      return void actionToast("Choose a different snippet name.").error();
+      return void actionToast("Choose a different snippet name.").field("Snippet name");
     const saved = write([...previous, { name: label, text }])?.at(-1);
     if (!saved) return;
     setName("");

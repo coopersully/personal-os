@@ -48,6 +48,8 @@ the purchase outflow without the reimbursement deduction. This projection does n
 position/cash-exposure recognition, which continues to use received reimbursement and gross pending
 exposure. Contribution records retain reimbursement IDs and outstanding amounts, so expected recovery
 can be distinguished from received cash. Refunds require canonical relationship evidence.
+A refund linked to one purchase reduces that purchase's category, unless the person categorized the
+deposit or the purchase is split across categories; then the deposit's own category applies.
 
 All outputs use exact integer cents. Ownership is rounded once per transaction total, distributed
 across stable allocation-ID order using largest remainders. Personal amounts and outstanding recovery

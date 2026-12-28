@@ -21,4 +21,6 @@ export const InboxControls = createContext<{
   swipe?: { left: string; right: string };
   photos?: ReadonlyMap<string, string>;
   scope?: MailScope;
+  /** Shows all conversations across every inbox. */
+  whole?: () => void;
 } | null>(null);

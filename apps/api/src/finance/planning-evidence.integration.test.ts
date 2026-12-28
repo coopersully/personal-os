@@ -15,9 +15,9 @@ import {
 import { financePlanningEvidenceApplicability } from "@personal-os/domain";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { and, eq } from "drizzle-orm";
-import { createFinanceService } from "../finance-service.js";
 import type { FinanceMutationContext } from "./context.js";
 import { createFinancePlanningEvidenceService } from "./planning-evidence-service.js";
+import { createFinanceService } from "./service.js";
 
 describe.sequential("canonical explicit user planning evidence", () => {
   let container: StartedPostgreSqlContainer;

@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import {
   answerFinanceReviewInputSchema,
   financeMonthSchema,
@@ -9,6 +8,7 @@ import {
   financeReviewResolutionSchema,
 } from "@personal-os/domain";
 import { z } from "zod";
+import { sha256Json } from "../digest.js";
 import { AppError } from "../errors.js";
 import type { Principal } from "../types.js";
 
@@ -209,8 +209,7 @@ export function validateFinanceCompletionBatch(
   if (
     row.userId !== id.parse(ownerId) ||
     row.fingerprint !== expectedFingerprint ||
-    row.fingerprint !==
-      `sha256:${createHash("sha256").update(JSON.stringify(row.manifest)).digest("hex")}` ||
+    row.fingerprint !== `sha256:${sha256Json(row.manifest)}` ||
     (row.actorType === "user" && row.actorId !== row.userId)
   )
     throw new AppError("conflict", "The saved Finance batch source is inconsistent.");
@@ -533,9 +532,7 @@ export async function captureFinanceCompletionBacklog(input: {
       break;
     }
   }
-  const snapshot = createHash("sha256")
-    .update(JSON.stringify([financeCompletionCaptureQueryVersion, owner, rows]))
-    .digest("hex");
+  const snapshot = sha256Json([financeCompletionCaptureQueryVersion, owner, rows]);
   const targets = rows.map((row) => ({
     kind: row.kind,
     id: row.id,

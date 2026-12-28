@@ -17,14 +17,14 @@ const localeEnv = {
   LC_ALL: utf8(process.env.LC_ALL),
 };
 const buildEnv = mode === "archive" ? releaseEnvironment(localeEnv) : localeEnv;
-// Simulator-only knobs: archives stay Release. More jobs shorten the ~2 h `-jobs 2` default
-// on a workstation; the configuration may be Debug for a Metro-served build.
+// More jobs shorten the ~2 h `-jobs 2` default on a workstation. Archives stay Release; a
+// simulator build may be Debug for a Metro-served build.
 const configuration =
   mode === "simulator" ? (process.env.PERSONAL_OS_IOS_CONFIGURATION ?? "Release") : "Release";
 if (!["Debug", "Release"].includes(configuration)) {
   throw new Error("PERSONAL_OS_IOS_CONFIGURATION must be Debug or Release.");
 }
-const jobs = mode === "simulator" ? (process.env.PERSONAL_OS_IOS_JOBS ?? "2") : "2";
+const jobs = process.env.PERSONAL_OS_IOS_JOBS ?? "2";
 if (!/^[1-9][0-9]?$/.test(jobs)) throw new Error("PERSONAL_OS_IOS_JOBS must be 1-99.");
 // Regenerate before every build so app.json, assets and dependencies cannot leave a stale archive.
 function run(command, args, cwd = root) {

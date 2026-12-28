@@ -9,7 +9,6 @@ vi.mock("react", async () => {
 });
 vi.mock("react-native", async () => import("../../../test/native"));
 vi.mock("../../components/icons", () => ({ Icon: ({ name }: { name: string }) => <i>{name}</i> }));
-vi.mock("../../theme", () => ({ useTheme: () => ({ secondary: "gray", ink: "black" }) }));
 vi.mock("expo-image", () => ({
   Image: ({ source }: { source: string }) => <span data-photo={source} />,
 }));
@@ -19,13 +18,6 @@ vi.mock("react-native-safe-area-context", () => ({
 vi.mock("../../components/glass-surface", () => ({
   GlassSurface: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
 }));
-
-// The native menu anchors under its trigger; the test double reports a fixed frame.
-Object.assign(HTMLButtonElement.prototype, {
-  measureInWindow(callback: (x: number, y: number, width: number, height: number) => void) {
-    callback(20, 100, 120, 44);
-  },
-});
 
 afterEach(cleanup);
 
@@ -68,6 +60,6 @@ it("keeps the inbox menu open while inboxes are toggled, then closes on request"
   fireEvent.click(screen.getByRole("checkbox", { name: "Work" }));
   expect(toggle).toHaveBeenCalledTimes(1);
   expect(screen.getByRole("checkbox", { name: "Work" })).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: "Close inbox menu" }));
+  fireEvent.click(screen.getByRole("button", { name: "Close menu" }));
   await waitFor(() => expect(screen.queryByRole("checkbox", { name: "Work" })).toBeNull());
 });

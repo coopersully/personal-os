@@ -256,6 +256,18 @@ describe("task recurrence rules", () => {
     ).toBeNull();
   });
 
+  it("moves a completion repeat past the date just done, even when it was done early", () => {
+    const daily = rule({ basis: "completion", frequency: "daily" });
+    const monday = new Date("2026-12-21T23:00:00Z");
+    // Tuesday's, done on Monday evening: Monday plus a day is Tuesday again, so Wednesday follows.
+    expect(nextTaskOccurrence(daily, "2026-12-22", monday)?.date).toBe("2026-12-23");
+    // A first one planned for Friday and done on Monday.
+    expect(
+      nextTaskOccurrence({ ...daily, startsOn: "2026-12-25" }, "2026-12-25", monday)?.date,
+    ).toBe("2026-12-26");
+    expect(nextTaskOccurrence({ ...daily, endsOn: "2026-12-22" }, "2026-12-22", monday)).toBeNull();
+  });
+
   it("moves a deadline by the same number of local days, keeping its time across DST", () => {
     const due = new Date("2027-03-08T22:00:00Z"); // 5 PM EST on Monday March 8th
     expect(nextTaskDeadline(due, "2027-03-08", "2027-03-15", rule())?.toISOString()).toBe(

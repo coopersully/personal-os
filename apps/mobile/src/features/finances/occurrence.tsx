@@ -1,7 +1,8 @@
 import type { FinanceOccurrenceMatchEvent, FinanceRecurringOccurrence } from "@personal-os/domain";
+import { addDays, dateIn } from "@personal-os/domain";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useRef, useState } from "react";
-import { Action, Actions, PaddedSurfaceRows } from "../../components/forms/form-rows";
+import { Action, Actions, PaddedSurfaceRows, SectionItem } from "../../components/forms/form-rows";
 import { InlineOptions } from "../../components/forms/inline-options";
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { TextRow } from "./account-editor";
@@ -23,11 +24,9 @@ import {
   occurrenceEvents,
   occurrenceStateLabel,
   parseCents,
-  shiftDate,
 } from "./cashflow-rules";
 import { useFinance } from "./data";
 import { isCalendarDate } from "./goal-progress";
-import { localToday } from "./mutations";
 import { formatMoney } from "./presentation";
 import { Card, Copy, FinanceRow, FinanceScreen, Metric, ReadState, Section } from "./ui";
 
@@ -64,7 +63,7 @@ const canMatch = (occurrence: FinanceRecurringOccurrence) =>
 function useRecordedDay() {
   const { timezone } = useFinance();
   return (recordedAt: string) =>
-    cashflowDate(timezone ? localToday(timezone, new Date(recordedAt)) : recordedAt.slice(0, 10));
+    cashflowDate(timezone ? dateIn(timezone, new Date(recordedAt)) : recordedAt.slice(0, 10));
 }
 const eventActor = (event: FinanceOccurrenceMatchEvent) =>
   event.approvalActor ? "your agent" : "you";
@@ -405,18 +404,20 @@ function ReverseForm(props: {
       </Copy>
       <Card rows>
         <PaddedSurfaceRows>
-          <FinanceRow
-            centered
-            title="Matched amount"
-            value={formatMoney(match.amountCents / 100, match.currencyCode)}
-            icon="check"
-          />
-          <FinanceRow
-            centered
-            title="Recorded"
-            value={recordedDay(match.recordedAt)}
-            icon="history"
-          />
+          <SectionItem>
+            <FinanceRow
+              centered
+              title="Matched amount"
+              value={formatMoney(match.amountCents / 100, match.currencyCode)}
+              icon="check"
+            />
+            <FinanceRow
+              centered
+              title="Recorded"
+              value={recordedDay(match.recordedAt)}
+              icon="history"
+            />
+          </SectionItem>
           <TextRow
             label="Reason"
             value={rationale}
@@ -461,9 +462,7 @@ export function FinanceOccurrenceMatch() {
       : null;
   // Transactions are read around the expected date, where its actual movement posts.
   const sources = useCashflowSources(
-    subject
-      ? { from: shiftDate(subject.localDate, -14), to: shiftDate(subject.localDate, 14) }
-      : null,
+    subject ? { from: addDays(subject.localDate, -14), to: addDays(subject.localDate, 14) } : null,
   );
   const settled = useSettled(query);
   const sourcesSettled = useSettled(sources);

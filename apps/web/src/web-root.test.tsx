@@ -2,8 +2,10 @@
 
 import { fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createWebQueryClient } from "./lib/web-query-client.js";
+import { isDesktopShell, prepareWebDocument } from "./web-document.js";
 
-vi.mock("./app.js", () => ({ App: () => <main>web app</main> }));
+vi.mock("./web-pages.js", () => ({ WebPages: () => <main>web pages</main> }));
 const petChunk = vi.hoisted(() => ({ fail: false }));
 vi.mock("./features/desktop/pet-overlay.js", () => {
   if (petChunk.fail) throw new TypeError("Failed to fetch dynamically imported module");
@@ -13,13 +15,9 @@ vi.mock("sonner", () => ({ toast: { error: vi.fn(), dismiss: vi.fn() } }));
 vi.mock("./features/tracking/ritual-overlay.js", () => ({
   RitualOverlay: () => <div>ritual overlay</div>,
 }));
-vi.mock("./features/desktop/updates.js", () => ({
-  DesktopStartupGate: ({ children }: { children: React.ReactNode }) => <>{children}</>,
-}));
 
-const { createWebQueryClient, isDesktopShell, prepareWebDocument, WebRoot } = await import(
-  "./web-root.js"
-);
+const { WebRoot } = await import("./web-root.js");
+const { RendererContext } = await import("./renderer.js");
 
 function setTauri(present: boolean) {
   if (present)
@@ -92,10 +90,20 @@ describe("createWebQueryClient", () => {
 });
 
 describe("WebRoot", () => {
-  it("renders the web app in a browser", () => {
+  it("renders the web pages in a browser", () => {
     expect(isDesktopShell()).toBe(false);
     render(<WebRoot />);
-    expect(screen.getByText("web app")).toBeInTheDocument();
+    expect(screen.getByText("web pages")).toBeInTheDocument();
+  });
+
+  it("follows the shell's router when an Expo route already sits in one", () => {
+    const router = { location: "/settings?page=pet", navigate: vi.fn() };
+    render(
+      <RendererContext {...router}>
+        <WebRoot router={router} />
+      </RendererContext>,
+    );
+    expect(screen.getByText("web pages")).toBeInTheDocument();
   });
 
   it("keeps the pet window recoverable when its chunk cannot load", async () => {
@@ -122,6 +130,6 @@ describe("WebRoot", () => {
     window.history.replaceState(null, "", "/#ritual");
     render(<WebRoot />);
     expect(screen.getByText("ritual overlay")).toBeInTheDocument();
-    expect(screen.queryByText("web app")).not.toBeInTheDocument();
+    expect(screen.queryByText("web pages")).not.toBeInTheDocument();
   });
 });

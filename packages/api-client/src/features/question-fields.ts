@@ -72,11 +72,18 @@ export function financeAnswerOptions(
     : undefined;
 }
 
+/** A comma is only ever thousands grouping: "12,50" stays as typed, so it is refused. */
+function ungrouped(value: string) {
+  const text = value.trim();
+  return /^[+-]?\d{1,3}(?:,\d{3})+(?:\.\d*)?$/u.test(text) ? text.replaceAll(",", "") : text;
+}
 function parseValue(field: Field, raw: string | null): unknown {
   if (raw === null) return null;
   if (field.type === "string") return raw.trim();
-  if (field.type === "number")
-    return /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/u.test(raw.trim()) ? Number(raw) : undefined;
+  if (field.type === "number") {
+    const text = ungrouped(raw);
+    return /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/u.test(text) ? Number(text) : undefined;
+  }
   if (field.type === "string_array") return raw.split(",").map((part) => part.trim());
   try {
     return JSON.parse(raw);
@@ -160,8 +167,8 @@ export function financeAnswerFields(question: FinanceQuestion, draft: FinanceAns
   return fields;
 }
 function amountCents(value: string | null | undefined) {
-  const text = value?.trim();
-  if (!text || !/^\d+(?:\.\d{1,2})?$/u.test(text)) return undefined;
+  const text = ungrouped(value ?? "");
+  if (!/^\d+(?:\.\d{1,2})?$/u.test(text)) return undefined;
   const amount = Math.round(Number(text) * 100);
   return Number.isSafeInteger(amount) && amount > 0 ? amount : undefined;
 }

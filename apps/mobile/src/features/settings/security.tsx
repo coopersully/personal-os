@@ -1,17 +1,20 @@
 import type { Session } from "@personal-os/api-client";
-import { createInvitationInputSchema } from "@personal-os/domain";
+import { createInvitationInputSchema, hasFullAccess } from "@personal-os/domain";
 import { router, Stack, useLocalSearchParams } from "expo-router";
-import { useState } from "react";
-import { Platform, Pressable, Text, useWindowDimensions, View } from "react-native";
-import { actionToast } from "../../components/action-toast";
+import { type PropsWithChildren, useState } from "react";
+import { Platform, Text, useWindowDimensions, View } from "react-native";
+import { Chevron } from "../../components/chevron";
+import { DetailsBody } from "../../components/forms/details-body";
 import { formRow } from "../../components/forms/form-row";
 import { SectionNote } from "../../components/forms/section-content";
+import { showInvalid } from "../../components/forms/show-invalid";
 import { useDirtyDismiss } from "../../components/forms/use-dirty-dismiss";
-import { Icon } from "../../components/icons";
+import { RowPressable } from "../../components/row-pressable";
 import { SettingDetail, SettingLabel } from "../../components/settings-row-content";
+import { dayAndTime } from "../../components/when";
 import { spacing, useTheme } from "../../theme";
 import { useAuth } from "../auth/context";
-import { Action, confirm, Field, FormBody, Section, State, styles } from "../tasks/ui";
+import { Action, Choice, confirm, Field, FormBody, Section, State, styles } from "../tasks/ui";
 import { useSettingsAction, useSettingsResource } from "./data";
 import {
   SettingsActionRow,
@@ -120,18 +123,16 @@ function orderDevices(sessions: Session[]) {
         Number(b.isCurrent === true) - Number(a.isCurrent === true) || seenAt(b) - seenAt(a),
     );
 }
-const exactTime = (value: string) =>
-  new Date(value).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+const exactTime = (value: string) => dayAndTime(value);
 /**
  * The name keeps the row's full width and the summary sits under it, so neither wraps early.
  * At accessibility text sizes each line may take a second line rather than lose its end.
  */
 function DeviceRow({ device }: { device: Device }) {
-  const t = useTheme();
   const { fontScale } = useWindowDimensions();
   const lines = fontScale >= 1.3 ? 2 : 1;
   return (
-    <Pressable
+    <RowPressable
       accessibilityRole="button"
       accessibilityLabel={`${device.name}, ${device.summary.replace(" · ", ", ")}`}
       onPress={() =>
@@ -145,8 +146,16 @@ function DeviceRow({ device }: { device: Device }) {
         </SettingLabel>
         <SettingDetail numberOfLines={lines}>{device.summary}</SettingDetail>
       </View>
-      <Icon name="chevron" color={t.secondary} size={16} />
-    </Pressable>
+      <Chevron />
+    </RowPressable>
+  );
+}
+/** Creating an invitation holds a draft, so only that page has no pull to refresh. */
+function SecurityBody({ editing, children }: PropsWithChildren<{ editing: boolean }>) {
+  return editing ? (
+    <FormBody>{children}</FormBody>
+  ) : (
+    <DetailsBody refreshScope={["settings"]}>{children}</DetailsBody>
   );
 }
 function Security({
@@ -170,15 +179,19 @@ function Security({
     state.user?.canManageInvitations === true && (page === "invitations" || page === "create"),
   );
   const [email, setEmail] = useState("");
+  const [opens, setOpens] = useState("all");
   const [expiry, setExpiry] = useState("14");
   const [code, setCode] = useState<string | null>(null);
-  useDirtyDismiss(page === "create" && (!!email || expiry !== "14" || !!code), action.pending);
+  useDirtyDismiss(
+    page === "create" && (!!email || opens !== "all" || expiry !== "14" || !!code),
+    action.pending,
+  );
   const devices = sessions.data ? orderDevices(sessions.data) : undefined;
   const current = devices?.find((device) => device.isCurrent === true);
   const others = devices?.filter((device) => device !== current);
   const device = devices?.find((item) => item.id === deviceId);
   return (
-    <FormBody>
+    <SecurityBody editing={page === "create"}>
       <Stack.Screen
         options={{
           title:
@@ -279,7 +292,7 @@ function Security({
                   () =>
                     void action.run(
                       (api) => api.requestPasswordReset({ email: state.user?.email ?? "" }),
-                      "Password reset email requested",
+                      { unseen: "Password reset email requested" },
                     ),
                 )
               }
@@ -306,6 +319,11 @@ function Security({
                 )
               }
             />
+            <SettingsRow
+              label="Delete account"
+              icon="trash"
+              onPress={() => router.push("/settings/security/delete-account")}
+            />
           </Section>
         </>
       )}
@@ -322,6 +340,16 @@ function Security({
                   keyboardType="email-address"
                   autoCapitalize="none"
                 />
+                <Choice
+                  label="Can open"
+                  value={opens}
+                  disabled={action.pending}
+                  options={[
+                    { value: "all", label: "Every workspace" },
+                    { value: "finances", label: "Finances only" },
+                  ]}
+                  onChange={setOpens}
+                />
                 <Field
                   label="Expires after days"
                   value={expiry}
@@ -335,12 +363,15 @@ function Security({
                   onPress={() => {
                     const parsed = createInvitationInputSchema.safeParse({
                       ...(email.trim() ? { email: email.trim() } : {}),
+                      ...(opens === "finances" ? { workspaces: ["finances"] } : {}),
                       expiresInDays: /^\d+$/.test(expiry) ? Number(expiry) : Number.NaN,
                     });
                     if (!parsed.success) {
-                      actionToast(
-                        parsed.error.issues[0]?.message ?? "Check invitation details.",
-                      ).error();
+                      showInvalid(
+                        parsed.error,
+                        { email: "Recipient", expiresInDays: "Expires after days" },
+                        "Check invitation details.",
+                      );
                       return;
                     }
                     void action.run(async (api) => {
@@ -371,6 +402,7 @@ function Security({
                   <View key={invite.id} style={styles.settingRow}>
                     <Text style={{ color: t.ink, flex: 1 }}>{invite.email || "Any recipient"}</Text>
                     <Text style={{ color: t.secondary }}>
+                      {hasFullAccess(invite.workspaces) ? "" : "Finances only · "}
                       {invite.redeemedAt
                         ? "Redeemed"
                         : new Date(invite.expiresAt) < new Date()
@@ -387,6 +419,6 @@ function Security({
             )}
           </>
         )}
-    </FormBody>
+    </SecurityBody>
   );
 }

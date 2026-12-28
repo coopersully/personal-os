@@ -75,6 +75,25 @@ export const financePaydaySchema = z.object({
       cadence: financeSetupPayCadenceSchema,
       lastDate: isoDateSchema.nullable(),
       nextDate: isoDateSchema,
+      /** The latest posted deposits this suggestion came from, oldest first. */
+      recentDeposits: z
+        .array(z.object({ date: isoDateSchema, amountCents: centsSchema.positive() }))
+        .max(3)
+        .optional(),
+      /** It arrives in an account Safe to spend leaves out, which still sets the payday. */
+      landsInSavings: z.literal(true).optional(),
+    })
+    .nullish(),
+  /** Money from a confirmed employer on payday, at an amount the schedule doesn't expect. */
+  changedPaycheck: z
+    .object({
+      incomeStreamId: idSchema,
+      revision: z.number().int().positive(),
+      name: z.string(),
+      transactionId: idSchema,
+      expectedCents: centsSchema.positive(),
+      amountCents: centsSchema.positive(),
+      receivedDate: isoDateSchema,
     })
     .nullish(),
   billsBeforePaydayCents: centsSchema.nullable(),

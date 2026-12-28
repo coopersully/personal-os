@@ -15,6 +15,7 @@ import {
   type FinanceLeftoverAccounts,
   type FinanceMissingSourceFacts,
   type FinancePersonFactId,
+  type FinancePositionConfirmation,
   type FinanceStaleBalances,
   type FinanceStatus,
   type FinanceUpkeepExplanation,
@@ -22,6 +23,7 @@ import {
   financeAccountDroppedCode,
   financeChallengeExpiredCode,
   financePersonFactIdSchema,
+  financePositionConfirmationSchema,
   isExpiredFinanceChallenge,
   type MaintenanceScope,
 } from "@personal-os/domain";
@@ -54,6 +56,12 @@ const personFactMessages: Record<FinancePersonFactId, string> = {
     "Upkeep finished everything else but needs the person's regular commitments before it can work out what's safe to spend.",
   protection_policy:
     "Upkeep finished everything else but needs how much cash the person wants kept protected before it can work out what's safe to spend.",
+};
+const confirmationMessages: Record<FinancePositionConfirmation, string> = {
+  balance_payments:
+    "Upkeep finished everything else but can't work out what's left to spend until the person checks which payments their balance includes.",
+  spending_balance:
+    "Upkeep finished everything else but can't work out what's left to spend without a current balance in an account the person spends from.",
 };
 const step = (
   label: string,
@@ -523,6 +531,24 @@ export function createFinanceDiagnosticsService({
         nextStep: step(
           "Read current facts and revisions first. If evidence supports an estimate, use set_finance_person_facts with basis and expectedRevision; it stays qualified. Only authenticated owner confirmation resolves a question. Do not prompt from historical gaps or replay a suppressed question. Upkeep keeps running meanwhile.",
           "get_finance_person_facts",
+        ),
+      });
+    const confirmations = financePositionConfirmationSchema
+      .array()
+      .safeParse(
+        run?.status === "completed_with_questions" &&
+          (run.settledResult as { confirmations?: unknown } | null)?.confirmations,
+      );
+    // As of the last run: a payment can settle since, so the next step reads the current answer.
+    for (const confirmation of confirmations.success ? confirmations.data : [])
+      blockers.push({
+        code: `needs_confirmation:${confirmation}`,
+        source: "maintenance",
+        message: confirmationMessages[confirmation],
+        count: 1,
+        nextStep: step(
+          "Read whether this is still needed: a balance_review reason means it is, and without a payday the glance can't tell. The person confirms it in Cash Flow. Upkeep keeps running meanwhile.",
+          "get_finance_glance",
         ),
       });
     const open = reviewRows.reduce((sum, row) => sum + row.count, 0);

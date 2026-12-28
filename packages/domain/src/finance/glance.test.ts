@@ -8,10 +8,13 @@ import {
   isFinanceGlanceFlexibleCategory,
   projectFinanceGlanceLeftToSpend,
   projectFinanceGlanceVerdict,
+  selectFinanceGlanceBillsToPayday,
   selectFinanceGlanceCategories,
   selectFinanceGlanceGoal,
   selectFinanceGlanceNextBill,
+  selectFinanceGlanceQuestion,
 } from "./glance.js";
+import type { FinanceInboxCase } from "./inbox.js";
 import {
   type FinanceLeftToSpendInput,
   type FinanceSetupVerdict,
@@ -49,6 +52,17 @@ const verdictFor = (
   });
 
 describe("Finances glance verdict", () => {
+  it("says it is waiting once payday comes", () => {
+    const waiting = (amountCents: number, extra = {}) =>
+      verdictFor({ ...estimate(amountCents), waitingForPay: true, ...extra } as FinanceSetupVerdict)
+        .reason;
+    expect(waiting(31_060)).toBe("$310 left until your paycheck arrives");
+    expect(waiting(-8_000)).toBe("Bills due now leave you $80 short until your paycheck arrives");
+    expect(waiting(-8_000, { protectedFloorCents: 10_000 })).toBe(
+      "You’re $80 below your protected minimum until your paycheck arrives",
+    );
+  });
+
   it("is okay with the amount left until payday in words", () => {
     expect(verdictFor(estimate(31_060))).toEqual({
       state: "okay",
@@ -438,6 +452,43 @@ describe("Finances glance next bill and goal", () => {
     });
     expect(selectFinanceGlanceGoal([goal(5, "low", "someday")])?.targetDate).toBeNull();
     expect(selectFinanceGlanceGoal([])).toBeNull();
+    // Nobody has said what is saved, so it is not reported as zero.
+    const unknown = { ...goal(6, "high", null), currentAmountCents: null };
+    expect(selectFinanceGlanceGoal([unknown])).toBeNull();
+    expect(selectFinanceGlanceGoal([unknown, goal(7, "low", null)])?.goalId).toBe(id(7));
+  });
+
+  it("sends the bills before payday as one total a day, and only when they explain the amount", () => {
+    const bills = [
+      { key: "late", name: "Phone", date: "2026-12-05", amountCents: 9_000 },
+      { key: "rent", name: "Rent", date: "2026-12-10", amountCents: 120_000 },
+      { key: "gym", name: "Gym", date: "2026-12-08", amountCents: 4_000 },
+      { key: "app", name: "App", date: "2026-12-08", amountCents: 1_000 },
+      { key: "after", name: "Power", date: "2026-12-12", amountCents: 5_000 },
+    ];
+    const estimate = {
+      verdict: { state: "estimate", remainingBills: bills } as unknown as FinanceSetupVerdict,
+    };
+    const paid = { leftToSpend: { amountCents: 27_000, untilDate: "2026-12-11" } };
+    expect(selectFinanceGlanceBillsToPayday(estimate, paid, "2026-12-07", false)).toEqual([
+      { dueDate: "2026-12-08", amountCents: 5_000 },
+      { dueDate: "2026-12-10", amountCents: 120_000 },
+    ]);
+    // Money on the way before payday, a late paycheck or no amount leaves nothing true to draw.
+    expect(selectFinanceGlanceBillsToPayday(estimate, paid, "2026-12-07", true)).toBeNull();
+    expect(
+      selectFinanceGlanceBillsToPayday(
+        estimate,
+        { leftToSpend: { ...paid.leftToSpend, waitingForPay: true } },
+        "2026-12-07",
+        false,
+      ),
+    ).toBeNull();
+    expect(
+      selectFinanceGlanceBillsToPayday(estimate, { leftToSpend: null }, "2026-12-07", false),
+    ).toBeNull();
+    const unread = { verdict: { state: "estimate" } as unknown as FinanceSetupVerdict };
+    expect(selectFinanceGlanceBillsToPayday(unread, paid, "2026-12-07", false)).toBeNull();
   });
 
   it("validates the complete contract", () => {
@@ -550,5 +601,74 @@ it("never calls a positive balance below the protection floor okay or overdrawn"
   ).toMatchObject({
     state: "heads_up",
     reason: "You could go $50 below zero, $150 below your protected minimum",
+  });
+});
+
+describe("the widget's yes-or-no question", () => {
+  const at = "2026-12-07T16:00:00.000Z";
+  const open = (n: number, change: Partial<FinanceInboxCase> = {}): FinanceInboxCase => ({
+    id: id(n),
+    revision: "3",
+    context: {
+      revision: "7",
+      accountId: id(90),
+      accountName: "Checking",
+      institution: "Bank",
+      merchant: `Shop ${n}`,
+      date: asOf,
+      amount: -42.1,
+      currencyCode: "USD",
+      direction: "expense",
+      pending: false,
+    },
+    economicEventId: id(91),
+    evidence: {},
+    firstSeenAt: at,
+    impactAmount: 42.1,
+    lastSeenAt: at,
+    proposedResolution: { type: "confirm_classification", categoryId: id(50) },
+    reason: "category_ambiguity",
+    reopenedFromId: null,
+    resolvedAt: null,
+    stableKey: `case-${n}`,
+    status: "open",
+    ...change,
+  });
+  const names = new Map([[id(50), "Groceries"]]);
+  const pick = (rows: FinanceInboxCase[], deferred = new Map<string, string>()) =>
+    selectFinanceGlanceQuestion(rows, names, deferred);
+
+  it("carries the exact revisions and proposal the answer needs", () => {
+    expect(pick([open(1)])).toEqual({
+      id: id(1),
+      revision: "3",
+      transactionRevision: "7",
+      merchant: "Shop 1",
+      amountCents: 4_210,
+      currencyCode: "USD",
+      direction: "expense",
+      date: asOf,
+      category: "Groceries",
+      proposal: { type: "confirm_classification", categoryId: id(50) },
+    });
+  });
+  it.each<[string, Partial<FinanceInboxCase>]>([
+    ["has no proposal", { proposedResolution: null }],
+    ["is not about a category", { proposedResolution: { type: "dismiss", rationale: "x" } }],
+    [
+      "names a category that is gone",
+      { proposedResolution: { type: "confirm_classification", categoryId: id(51) } },
+    ],
+    ["is deferred", { status: "deferred" }],
+    ["waits on a note", { resolution: { type: "clarify", clarification: "Ask Sam" } }],
+    ["waits on a clarification", { evidence: { clarification: "Ask Sam" } }],
+    ["has no revision to bind", { revision: undefined }],
+  ])("skips a case that %s", (_, change) => {
+    expect(pick([open(1, change), open(2)])?.id).toBe(id(2));
+    expect(pick([open(1, change)])).toBeNull();
+  });
+  it("skips a question put off today until it changes", () => {
+    expect(pick([open(1)], new Map([[id(1), "3"]]))).toBeNull();
+    expect(pick([open(1)], new Map([[id(1), "2"]]))?.id).toBe(id(1));
   });
 });

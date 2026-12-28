@@ -2,14 +2,20 @@ import { taskRowColors } from "@personal-os/design-tokens/native";
 import type { Person, TaskWorkspaceItem } from "@personal-os/domain";
 import type { ComponentRef, Ref } from "react";
 import { Pressable, Text, View } from "react-native";
+import { useHoldMenu } from "../../components/hold-menu";
 import { Icon } from "../../components/icons";
+import { Arrive, Pop } from "../../components/motion";
+import type { RowAction } from "../../components/row-action-button";
+import { RowPressable } from "../../components/row-pressable";
 import { separatorWidth } from "../../components/separator";
+import { SwipeRow } from "../../components/swipe-row";
 import { spacing, useTheme, workspaceColor } from "../../theme";
 import { useAuth } from "../auth/context";
 import { Avatar } from "../sharing/avatars";
 import { isPastDue } from "./due-date";
 import { isOpen } from "./logic";
 import {
+  pastDueLabel,
   type TaskRowDetail,
   taskMetadata,
   taskRowDetails,
@@ -33,6 +39,8 @@ export function TaskRow({
   onComplete,
   onOpen,
   openRef,
+  hold,
+  swipe,
 }: {
   item: TaskWorkspaceItem;
   /** The saved row-detail preference; nothing optional shows until it has loaded. */
@@ -53,7 +61,15 @@ export function TaskRow({
   onOpen: () => void;
   /** The open control, for screens that return keyboard focus to the row they opened. */
   openRef?: Ref<ComponentRef<typeof Pressable>>;
+  /** Pressing and holding the row, or right-clicking it, opens these. */
+  hold?: readonly RowAction[] | undefined;
+  swipe?: { left?: RowAction | undefined; right?: RowAction | undefined } | undefined;
 }) {
+  const {
+    props: holding,
+    menu,
+    held,
+  } = useHoldMenu(item.record.title, selecting ? undefined : hold);
   const t = useTheme();
   const roles = taskRowColors[t.dark ? "dark" : "light"];
   const done = !isOpen(item);
@@ -64,8 +80,8 @@ export function TaskRow({
   const shown = taskRowDetails(item, { details, timezone, list, project });
   const summary = taskRowSummary(metadata, shown, overdue);
   const hiddenTags = shown.tags.length - visibleRowTags;
-  return (
-    <View
+  const row = (
+    <Arrive
       style={[
         compact ? { flexDirection: "row", minHeight: 36, paddingHorizontal: 0 } : styles.row,
         {
@@ -79,9 +95,7 @@ export function TaskRow({
             ? "transparent"
             : marked
               ? `${workspaceColor(t, "tasks")}22`
-              : overdue
-                ? `${roles.statusOverdue}0D`
-                : t.surface,
+              : t.surface,
           borderBottomColor: t.line,
           borderBottomWidth: last ? 0 : separatorWidth(0.5),
         },
@@ -105,7 +119,8 @@ export function TaskRow({
           alignItems: "flex-start",
         }}
       >
-        <View
+        <Pop
+          on={done || marked}
           style={{
             width: compact ? 16 : 25,
             height: compact ? 16 : 25,
@@ -118,16 +133,17 @@ export function TaskRow({
           }}
         >
           {(done || marked) && <Icon name="save" size={19} color={t.canvas} />}
-        </View>
+        </Pop>
       </Pressable>
-      <Pressable
+      <RowPressable
+        {...holding}
         ref={openRef}
         accessibilityRole="button"
         accessibilityLabel={`Open ${item.kind}: ${item.record.title}${assignee ? `, assigned to ${assignee.displayName}` : ""}`}
         accessibilityValue={summary ? { text: summary } : undefined}
         onPress={() => (selecting ? onSelect() : onOpen())}
-        onLongPress={onSelect}
         style={{
+          opacity: held ? 0.6 : 1,
           flex: 1,
           minWidth: 0,
           minHeight: compact ? 32 : 44,
@@ -146,18 +162,15 @@ export function TaskRow({
           {item.record.title}
         </Text>
         {!compact && metadata.length > 0 && (
-          <Text numberOfLines={1} style={{ color: roles.labelSecondary, fontSize: 12 }}>
+          <Text
+            // A missed date is told only in words, so large text wraps instead of cutting it off.
+            numberOfLines={overdue ? undefined : 1}
+            style={{ color: roles.labelSecondary, fontSize: 12 }}
+          >
             {metadata.map((part, index) => (
-              <Text
-                key={part}
-                style={
-                  part.startsWith("Due ") && overdue
-                    ? { color: roles.statusOverdue, fontWeight: "600" }
-                    : undefined
-                }
-              >
+              <Text key={part}>
                 {index > 0 ? " · " : ""}
-                {part.startsWith("Due ") && overdue ? part.replace("Due ", "Overdue · ") : part}
+                {overdue ? pastDueLabel(part) : part}
               </Text>
             ))}
           </Text>
@@ -200,12 +213,14 @@ export function TaskRow({
             ))}
           </View>
         )}
-      </Pressable>
+      </RowPressable>
       {assignee && !compact && (
         <View style={{ paddingTop: spacing.xs }}>
           <Avatar person={assignee} size={24} />
         </View>
       )}
-    </View>
+      {menu}
+    </Arrive>
   );
+  return swipe && !selecting ? <SwipeRow {...swipe}>{row}</SwipeRow> : row;
 }

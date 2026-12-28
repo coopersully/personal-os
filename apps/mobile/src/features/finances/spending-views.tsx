@@ -4,7 +4,8 @@ import { Pressable, Text, View } from "react-native";
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { radius, spacing, useTheme, workspaceColor } from "../../theme";
 import { DateField } from "../tasks/date-field";
-import { categoryIcon } from "./category-presentation";
+
+import { useCategoryIcon } from "./category-look";
 import { formatLocalDate, formatMoney } from "./presentation";
 import {
   binLabel,
@@ -84,6 +85,7 @@ export function SpendingList({
   through: string;
   onOpen?: OpenSpendingEvidence;
 }) {
+  const categoryIcon = useCategoryIcon();
   // The largest few answer "where did it go"; the rest wait one tap away.
   const [expanded, setExpanded] = useState(false);
   const ranked = [...dashboard.groups].sort((a, b) => b.netCents - a.netCents);
@@ -339,7 +341,7 @@ export function SpendingRhythm({
   return (
     <>
       <Card>
-        <Copy secondary>{grain} rhythm · a stronger colour is more spending</Copy>
+        <Copy secondary>{grain} rhythm · a stronger color is more spending</Copy>
         {daily && (
           <View style={{ flexDirection: "row", gap: spacing.xs }}>
             {weekdays.map((_, index) => (

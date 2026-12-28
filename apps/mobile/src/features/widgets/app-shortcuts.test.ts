@@ -1,6 +1,7 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { lstatSync, readdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
+import { createTaskInputSchema } from "@personal-os/domain";
 import { describe, expect, it } from "vitest";
 import appConfig from "../../../app.json";
 
@@ -22,7 +23,7 @@ const spoken = (phrase: string) =>
   phrase.replaceAll("\\(.applicationName)", appConfig.expo.name).replace(/\\\(\\\.\$\w+\)/g, "…");
 
 describe("App Shortcuts", () => {
-  it("registers exactly two Mail and two Calendar phrases and Today's three, each naming nohmi", () => {
+  it("registers two App Shortcuts each for Mail, Calendar and Finances and Today's three, each naming nohmi", () => {
     expect(appConfig.expo.name).toBe("nohmi");
     const all = phrases(provider);
     expect(all.map(spoken)).toEqual([
@@ -33,10 +34,15 @@ describe("App Shortcuts", () => {
       "What needs me today in nohmi?",
       "Play my nohmi briefing",
       "Add to nohmi",
+      "Am I okay in nohmi?",
+      "How much do I have left in nohmi?",
+      "Can I afford this in nohmi?",
     ]);
     // Siri matches the app's name only through the applicationName token, never a literal.
     for (const phrase of all) expect(phrase).toContain("\\(.applicationName)");
-    expect(all.length).toBeLessThanOrEqual(10);
+    // Apple's limit is ten App Shortcuts, however many phrases each one has.
+    const shortcuts = provider.match(/\bAppShortcut\(/g) ?? [];
+    expect(shortcuts).toHaveLength(9);
   });
 
   it("declares the only AppShortcutsProvider and builds every shortcut source into the app", () => {
@@ -50,7 +56,7 @@ describe("App Shortcuts", () => {
     );
     for (const file of files)
       expect(phrases(readFileSync(join(shortcutsDir, file), "utf8")).length).toBe(
-        file === "NohmiShortcuts.swift" ? 7 : 0,
+        file === "NohmiShortcuts.swift" ? 10 : 0,
       );
   });
 
@@ -66,6 +72,47 @@ describe("App Shortcuts", () => {
     ])
       expect(today).toContain(`LocalizedStringResource = "${title}"`);
     expect(today).not.toMatch(/decisions\/schedule/);
+  });
+
+  it("keeps every word of a long capture in the task's notes", () => {
+    const today = readFileSync(join(shortcutsDir, "TodayShortcuts.swift"), "utf8");
+    const capture = today.slice(
+      today.indexOf("struct AddToNohmiIntent"),
+      today.indexOf("// MARK: - Shortcuts actions"),
+    );
+    const limit = Number(capture.match(/\.prefix\((\d+)\)/)?.[1]);
+    expect(capture).toContain(`if words.count > ${limit} { body["notes"] = words }`);
+    const words = "remember this ".repeat(60).trim();
+    const idempotencyKey = "11111111-1111-4111-8111-111111111111";
+    const task = { idempotencyKey, notes: words, title: words.slice(0, limit) };
+    expect(createTaskInputSchema.parse(task)).toMatchObject({ notes: words });
+    expect(createTaskInputSchema.safeParse({ idempotencyKey, title: words }).success).toBe(false);
+  });
+
+  it("keeps every Finances action read-only and builds the shared glance into the app", () => {
+    const finance = readFileSync(join(shortcutsDir, "FinanceShortcuts.swift"), "utf8");
+    const session = readFileSync(
+      join(root, "targets/widgets/_shared/FinanceWidgetSession.swift"),
+      "utf8",
+    );
+    for (const title of [
+      "Am I okay?",
+      "Can I afford this?",
+      "Get what's left in a category",
+      "Get next bill",
+      "Get next payday",
+      "Get savings goal progress",
+      "Get Finances questions",
+    ])
+      expect(finance).toContain(`LocalizedStringResource = "${title}"`);
+    expect(finance).not.toMatch(/NohmiWidgetAPI\.write|"(POST|PUT|PATCH|DELETE)"/);
+    expect(session).toContain('"GET", "/v1/finances/glance"');
+    expect(session).not.toMatch(/"(POST|PUT|PATCH|DELETE)"/);
+    // The app writes this key; a mismatch would leave the opt-in without effect.
+    expect(session).toContain('"financeShowAmountsWhenLocked"');
+    // Links, not copies: the Mac package's tests cover what the iPhone runs.
+    for (const file of ["FinanceGlance.swift", "FinanceGlanceSession.swift"])
+      expect(lstatSync(join(root, "targets/widgets/_shared", file)).isSymbolicLink()).toBe(true);
   });
 
   it("refreshes schedule buttons without overwriting a newer glance published during the answer", () => {
@@ -98,8 +145,8 @@ describe("App Shortcuts", () => {
     const bundle = readFileSync(join(widgets, "MailNeedsYouWidget.swift"), "utf8");
     expect(bundle).toMatch(/MailNeedsYouWidget\(\)\s*TodayWidget\(\)/);
     const today = readFileSync(join(widgets, "TodayWidget.swift"), "utf8");
-    expect(today).toContain(
-      ".supportedFamilies([.systemSmall, .systemMedium, .accessoryInline, .accessoryRectangular])",
+    expect(today.replace(/\s+/g, " ")).toContain(
+      ".supportedFamilies([ .systemSmall, .systemMedium, .accessoryInline, .accessoryRectangular, .accessoryCircular, ])",
     );
   });
 });

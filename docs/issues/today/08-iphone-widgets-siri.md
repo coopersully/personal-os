@@ -48,7 +48,7 @@ under its original credentials. The server enforces record ownership. No checkli
   and widget Swift sources. App Intents metadata contained all seven named phrases and both widget
   controls. The fixture warned about manual target order. It excludes Expo generation, signing and
   actual device behavior.
-- `node_modules/.bin/vitest run --maxWorkers=1 apps/mobile/src/features/{links,widgets} apps/mobile/src/features/settings/{widgets-mounted,home-mounted,navigation}.test.tsx native-intent.test.ts apps/api/src/today-glance-service.test.ts packages/domain/src/today-glance.test.ts`
+- `node_modules/.bin/vitest run --maxWorkers=1 apps/mobile/src/features/{links,widgets} apps/mobile/src/features/settings/{widgets-mounted,home-mounted,navigation}.test.tsx native-intent.test.ts apps/api/src/today/glance-service.test.ts packages/domain/src/today-glance.test.ts`
   passed 131/131 in 14 files. This includes mounted Settings and Sonner failure behavior.
 - `swift format lint --strict` passed for the six authored Swift files. The Mac decoder remains
   byte-identical to the shared source. `node_modules/.bin/biome check` passed on all 18 changed

@@ -1,4 +1,4 @@
-import { createHash, createHmac, timingSafeEqual } from "node:crypto";
+import { createHmac, timingSafeEqual } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import type {
   auditEvents,
@@ -16,6 +16,7 @@ import {
   idSchema,
 } from "@personal-os/domain";
 import { z } from "zod";
+import { sha256, sha256Json } from "../digest.js";
 import { AppError } from "../errors.js";
 
 type Mutation = typeof financeMutationRecords.$inferSelect;
@@ -88,9 +89,6 @@ const evidenceCursor = z
     offset: z.number().int().min(0).max(9999),
   })
   .strict();
-function receiptDigest(receipt: FinanceConversationEffectReceipt) {
-  return createHash("sha256").update(JSON.stringify(receipt)).digest("hex");
-}
 export function encodeFinanceActivityEvidenceCursor(
   owner: string,
   receipt: FinanceConversationEffectReceipt,
@@ -102,7 +100,7 @@ export function encodeFinanceActivityEvidenceCursor(
       owner,
       receiptId: receipt.id,
       revision: receipt.candidateRevision,
-      digest: receiptDigest(receipt),
+      digest: sha256Json(receipt),
       offset,
     }),
   ).toString("base64url");
@@ -133,7 +131,7 @@ export function decodeFinanceActivityEvidenceCursor(
       parsed.owner !== owner ||
       parsed.receiptId !== receipt.id ||
       parsed.revision !== receipt.candidateRevision ||
-      parsed.digest !== receiptDigest(receipt) ||
+      parsed.digest !== sha256Json(receipt) ||
       parsed.offset >= receipt.auditEventIds.length ||
       parsed.offset % 100 !== 0
     )
@@ -258,7 +256,7 @@ export function projectFinanceActivityEffect(
         sequence: message.sequence.toString(),
         text: message.text,
         createdAt: message.createdAt.toISOString(),
-        contentHash: createHash("sha256").update(message.text).digest("hex"),
+        contentHash: sha256(message.text),
         excerpt: null,
       };
     }),

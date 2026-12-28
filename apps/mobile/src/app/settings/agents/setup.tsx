@@ -1,1 +1,1 @@
-export { AgentSetupScreen as default } from "../../../features/settings/agents";
+export { ConnectAgentScreen as default } from "../../../features/settings/agent-connect";

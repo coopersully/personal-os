@@ -1,20 +1,23 @@
-import { ApiClientError } from "@personal-os/api-client";
+import { isConflict } from "@personal-os/api-client";
 import type { FinanceTransaction } from "@personal-os/domain";
-import { useQueryClient } from "@tanstack/react-query";
 import { router, Stack } from "expo-router";
-import { useEffect, useRef, useState } from "react";
-import { Alert, View } from "react-native";
+import { useRef, useState } from "react";
+import { View } from "react-native";
 import { actionToast, dismissToast } from "../../components/action-toast";
+import { Alert } from "../../components/alert";
 import { editorDismissOptions } from "../../components/editor-header";
 import { EntityPicker } from "../../components/forms/entity-picker";
 import { EnumChoice } from "../../components/forms/enum-choice";
 import { Action, Actions, PaddedSurfaceRows } from "../../components/forms/form-rows";
-import { FormSave, useFormKeyboardOffset } from "../../components/forms/form-save";
+import { FormSave, FormSaveSpace, useFormKeyboardOffset } from "../../components/forms/form-save";
 import { SettingsAccentProvider } from "../../components/settings-accent";
+import { useMounted } from "../../lib/use-mounted";
 import { TextRow } from "./account-editor";
-import { categoryIcon, categoryLabel } from "./category-presentation";
+import { useCategoryIcon } from "./category-look";
+import { categoryLabel } from "./category-presentation";
+import { useCurrentSession } from "./current-session";
 import { CurrentTransaction } from "./current-transaction";
-import { useFinance, useFinanceRead } from "./data";
+import { useFinance, useFinanceRead, useRefreshTransactions } from "./data";
 import { appliedTransaction, confirmedRejection, parseAmount } from "./mutations";
 import { formatMoney } from "./presentation";
 import {
@@ -44,8 +47,9 @@ export function TransactionSplitForm({
   record: FinanceTransaction;
   readFailed: boolean;
 }) {
-  const { api, owner } = useFinance();
-  const client = useQueryClient();
+  const categoryIcon = useCategoryIcon();
+  const { api } = useFinance();
+  const refresh = useRefreshTransactions();
   const keyboardOffset = useFormKeyboardOffset();
   // Keep the revision the draft was made from; a background refresh never rewrites the parts.
   const [snapshot, setSnapshot] = useState(record);
@@ -61,17 +65,9 @@ export function TransactionSplitForm({
   const [unconfirmed, setUnconfirmed] = useState(false);
   const lock = useRef(false);
   const nextKey = useRef(2);
-  const active = useRef(true);
-  const currentOwner = useRef(owner);
-  currentOwner.current = owner;
-  useEffect(() => {
-    active.current = true;
-    return () => {
-      active.current = false;
-    };
-  }, []);
+  const active = useMounted();
+  const current = useCurrentSession();
   const categories = useFinanceRead(["categories"], (api) => api.getFinanceCategories());
-  const current = () => active.current && currentOwner.current === owner;
   const locked = pending || submitted;
   const balance = splitBalance(parts, snapshot.amount);
   const money = (cents: number) => formatMoney(Math.abs(cents) / 100, snapshot.currencyCode);
@@ -105,7 +101,6 @@ export function TransactionSplitForm({
     if (choosing === key) setChoosing(null);
     setEdited(true);
   };
-  const refresh = () => client.invalidateQueries({ queryKey: ["finances", owner] });
   const close = () => {
     if (!edited || submitted) return router.back();
     if (unconfirmed)
@@ -172,7 +167,7 @@ export function TransactionSplitForm({
       router.back();
     } catch (error) {
       if (!current()) return void dismissToast(id);
-      if (error instanceof ApiClientError && error.status === 409) {
+      if (isConflict(error)) {
         await refresh();
         if (!current()) return void dismissToast(id);
         actionToast(
@@ -212,7 +207,7 @@ export function TransactionSplitForm({
             ...editorDismissOptions({ label: "Close", onPress: () => router.back() }),
           }}
         />
-        <FinanceScreen title={record.merchant}>
+        <FinanceScreen editor title={record.merchant}>
           <Card>
             <Copy>This transaction is still pending. It can be split once it has posted.</Copy>
           </Card>
@@ -233,7 +228,7 @@ export function TransactionSplitForm({
         }}
       />
       <SettingsAccentProvider workspace="finances">
-        <FinanceScreen title={record.merchant}>
+        <FinanceScreen editor title={record.merchant}>
           {newer && !submitted && (
             <CurrentTransaction
               record={record}
@@ -307,6 +302,7 @@ export function TransactionSplitForm({
                       />
                       <EnumChoice
                         label="Treatment"
+                        pair
                         value={part.treatment}
                         disabled={locked}
                         options={treatments}
@@ -351,6 +347,7 @@ export function TransactionSplitForm({
           <View style={{ height: 80 }} />
         </FinanceScreen>
       </SettingsAccentProvider>
+      <FormSaveSpace />
       <FormSave
         workspace="finances"
         keyboardOffset={keyboardOffset}

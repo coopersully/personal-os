@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
+
 import { ApiClientError } from "@personal-os/api-client";
+import { dateIn } from "@personal-os/domain";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { PropsWithChildren, ReactNode } from "react";
@@ -15,9 +17,10 @@ import {
 } from "./goal-progress";
 import { FinanceGoalProgress } from "./goal-progress-editor";
 import { FinanceGoalScreen, FinanceGoals } from "./goals";
-import { localToday } from "./mutations";
 import { formatMoney } from "./presentation";
 
+vi.mock("../../components/workspace-chrome", () => import("../../../test/workspace-chrome"));
+vi.mock("react-native-svg", () => import("../../../test/svg"));
 vi.mock("expo-crypto", () => ({ randomUUID: () => crypto.randomUUID() }));
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
@@ -36,7 +39,9 @@ const h = vi.hoisted(() => ({
   setParams: vi.fn(),
   back: vi.fn(),
   alert: vi.fn(),
-  platform: "ios",
+  // The pages are chosen once, as they load: these are the browser's. The iPhone's are in
+  // money-details.test.tsx.
+  platform: "web",
   screen: vi.fn(),
   error: vi.fn(),
   success: vi.fn(),
@@ -48,6 +53,7 @@ const h = vi.hoisted(() => ({
     manageFinanceGoal: vi.fn(),
   },
 }));
+vi.mock("../../components/dropdown", () => import("../../../test/dropdown"));
 vi.mock("react-native", () => {
   const Box = ({ children, testID }: PropsWithChildren<{ testID?: string }>) => (
     <div data-testid={testID}>{children}</div>
@@ -75,11 +81,13 @@ vi.mock("react-native", () => {
     Pressable: ({
       children,
       onPress,
+      onLongPress,
       disabled,
       accessibilityLabel,
       accessibilityHint,
     }: PropsWithChildren<{
       onPress?: () => void;
+      onLongPress?: () => void;
       disabled?: boolean;
       accessibilityLabel?: string;
       accessibilityHint?: string;
@@ -90,6 +98,7 @@ vi.mock("react-native", () => {
         aria-description={accessibilityHint}
         disabled={disabled}
         onClick={onPress}
+        onContextMenu={onLongPress}
       >
         {children}
       </button>
@@ -133,6 +142,7 @@ vi.mock("../auth/context", () => ({
 }));
 vi.mock("sonner-native", () => ({ toast: h }));
 vi.mock("expo-router", () => ({
+  usePreventRemove: () => () => {},
   router: h,
   useLocalSearchParams: () => h.params,
   useFocusEffect: () => undefined,
@@ -225,13 +235,15 @@ function confirm(label: string) {
 const type = (label: string, value: string) =>
   fireEvent.change(screen.getByLabelText(label), { target: { value } });
 const press = (name: string | RegExp) => fireEvent.click(screen.getByRole("button", { name }));
-const save = () => screen.getByRole("button", { name: "Save changes" });
+const save = () => screen.getByRole("button", { name: /^(Save changes|Add goal)$/ });
 const sent = (call = 0) => h.api.manageFinanceGoal.mock.calls[call]?.[0];
-/** Action results are Sonner-only: no rendered copy may repeat a toast message. */
-function expectNoInlineResult() {
-  for (const toast of [h.error, h.success, h.info, h.loading])
-    for (const [message] of toast.mock.calls)
-      expect(screen.queryByText(String(message))).toBeNull();
+/** A success is never written on the page, and a problem at most once: in the form or its alert. */
+function expectResultSaidOnce() {
+  for (const [message] of h.success.mock.calls)
+    expect(screen.queryByText(String(message))).toBeNull();
+  for (const said of [h.error, h.info])
+    for (const [message] of said.mock.calls)
+      expect(screen.queryAllByText(String(message)).length).toBeLessThan(2);
 }
 
 beforeEach(() => {
@@ -249,7 +261,7 @@ afterEach(cleanup);
 
 // ── Pure rules ───────────────────────────────────────────────────────────────
 
-it("shows progress only for a statement that matches this version of the goal", () => {
+it("shows progress only for a statement that still applies to the goal", () => {
   const goal = reserve as never;
   expect(confirmedProgress(goal, "owner-a", "2026-11-15")).toEqual({
     amount: 2500,
@@ -263,7 +275,10 @@ it("shows progress only for a statement that matches this version of the goal", 
   not({ planningEvidence: null });
   not({ planningEvidence: undefined });
   not({ status: "removed" });
-  not({ version: 4 });
+  not({ version: 2 });
+  expect(confirmedProgress({ ...reserve, version: 4 } as never, "owner-a", "2026-11-15")).toEqual(
+    confirmedProgress(goal, "owner-a", "2026-11-15"),
+  );
   not({ currentAmount: 2600 });
   not({ planningEvidence: { ...evidence, goalId: "goal-9" } });
   not({ planningEvidence: { ...evidence, ownerUserId: "owner-b" } });
@@ -333,8 +348,8 @@ it("lists goals with confirmed progress only and leaves removed goals out", asyn
   expect(h.push).toHaveBeenLastCalledWith("/finance-goal-edit");
 });
 
-it("does not show a recorded amount as progress when the statement is for another version", async () => {
-  h.api.listFinanceGoals.mockResolvedValue(goals([{ ...reserve, version: 4 }]));
+it("does not show a recorded amount as progress when the goal shown is older than the statement", async () => {
+  h.api.listFinanceGoals.mockResolvedValue(goals([{ ...reserve, version: 2 }]));
   mount(<FinanceGoals />);
   const row = await screen.findByRole("button", { name: /Emergency reserve/ });
   expect(row.textContent).toContain("progress not confirmed");
@@ -374,7 +389,6 @@ it("shows a goal's confirmed progress, target, deadline, priority and status", a
     .getAllByRole("button")
     .map((button) => button.textContent);
   expect(labels).toEqual([
-    "",
     "Edit goal",
     "Confirm progress",
     "Pause goal",
@@ -457,7 +471,7 @@ it("pauses a goal against the version shown, through one toast", async () => {
   expect(h.alert).not.toHaveBeenCalled();
   expect(h.back).not.toHaveBeenCalled();
   await waitFor(() => expect(h.api.listFinanceGoals.mock.calls.length).toBeGreaterThan(reads));
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("resumes a paused goal", async () => {
@@ -467,7 +481,7 @@ it("resumes a paused goal", async () => {
   press(await screen.findByText("Resume goal").then(() => "Resume goal"));
   await waitFor(() => expect(h.success).toHaveBeenCalledWith("Goal resumed", { id: "feedback" }));
   expect(sent()).toMatchObject({ operation: "resume", goalId: "goal-2", expectedVersion: 1 });
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("completes a goal only after confirmation", async () => {
@@ -489,7 +503,7 @@ it("completes a goal only after confirmation", async () => {
     expect(h.success).toHaveBeenCalledWith("Goal marked complete", { id: "feedback" }),
   );
   expect(sent()).toMatchObject({ operation: "complete", goalId: "goal-1", expectedVersion: 3 });
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("removes a goal only after a destructive confirmation, then leaves its page", async () => {
@@ -513,7 +527,7 @@ it("removes a goal only after a destructive confirmation, then leaves its page",
   await waitFor(() => expect(h.success).toHaveBeenCalledWith("Goal removed", { id: "feedback" }));
   expect(sent()).toMatchObject({ operation: "remove", goalId: "goal-1", expectedVersion: 3 });
   expect(h.back).toHaveBeenCalledOnce();
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("reports a rejected change as unchanged and retries it under a new key", async () => {
@@ -533,7 +547,7 @@ it("reports a rejected change as unchanged and retries it under a new key", asyn
   press("Pause goal");
   await waitFor(() => expect(h.success).toHaveBeenCalled());
   expect(sent(1).idempotencyKey).not.toBe(sent(0).idempotencyKey);
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 /** Whether the goal's actions are disabled while a change is pending. */
 const save0 = () => screen.getByRole("button", { name: "Pause goal" }).hasAttribute("disabled");
@@ -558,7 +572,7 @@ it("never claims an unconfirmed change, and repeats it under the same key", asyn
   press("Pause goal");
   await waitFor(() => expect(h.success).toHaveBeenCalledOnce());
   expect(new Set([0, 1, 2].map((call) => sent(call).idempotencyKey)).size).toBe(1);
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("explains a conflict and a declined change without claiming success", async () => {
@@ -597,7 +611,7 @@ it("explains a conflict and a declined change without claiming success", async (
   );
   expect(h.success).not.toHaveBeenCalled();
   expect(h.back).not.toHaveBeenCalled();
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("disables the goal's actions while a change is pending and ignores a second press", async () => {
@@ -636,8 +650,7 @@ it("keeps the actions disabled until the changed goal is on screen", async () =>
   );
   await waitFor(() => expect(h.success).toHaveBeenCalledWith("Goal paused", { id: "feedback" }));
   expect(screen.getByRole("button", { name: "Resume goal" })).toHaveProperty("disabled", false);
-  // The statement was for version 3; the target keeps its currency all the same.
-  expect(screen.getByText("Progress not confirmed")).toBeTruthy();
+  expect(screen.getByText("Confirmed progress")).toBeTruthy();
   expect(screen.getByText("$10,000.00")).toBeTruthy();
 });
 
@@ -664,7 +677,7 @@ it("says nothing about a change once the goal page has been left", async () => {
 });
 
 it("keeps the target in the currency of the goal's last statement", () => {
-  const euro = { ...reserve, version: 4, planningEvidence: { ...evidence, currencyCode: "EUR" } };
+  const euro = { ...reserve, version: 2, planningEvidence: { ...evidence, currencyCode: "EUR" } };
   expect(confirmedProgress(euro as never, "owner-a", "2026-11-15")).toBeNull();
   expect(goalSummary(euro as never, null)).toContain(`Target ${formatMoney(10_000, "EUR")}`);
 });
@@ -701,9 +714,19 @@ it("adds a goal only once its fields are valid", async () => {
   await screen.findByLabelText("Name");
   expect(save()).toHaveProperty("disabled", true);
   expect(screen.getByRole("button", { name: "Close" })).toBeTruthy();
+  // Laid out like the other create sheets: a bar title, a question and the icon beside the name.
   expect(screen.getAllByText("Add goal").length).toBe(1);
-  expect(h.screen.mock.lastCall?.[0]).toMatchObject({ title: "", headerBackVisible: false });
-  expect(screen.getByText(/Name and Target are required\./)).toBeTruthy();
+  expect(h.screen.mock.lastCall?.[0]).toMatchObject({
+    title: "New goal",
+    headerBackVisible: false,
+  });
+  expect(screen.getByText("What are you saving for?")).toBeTruthy();
+  expect(
+    within(screen.getByTestId("title-field-leading")).getByRole("button", {
+      name: "Choose icon and color",
+    }),
+  ).toBeTruthy();
+  expect(screen.queryByText("Required")).toBeNull();
   type("Name", "  House deposit ");
   expect(screen.getByRole("button", { name: "Cancel" })).toBeTruthy();
   expect(save()).toHaveProperty("disabled", true);
@@ -713,9 +736,8 @@ it("adds a goal only once its fields are valid", async () => {
   type("Target", "40,000.50");
   expect(screen.queryByText("Enter an amount such as 5000.00, up to 21,474,836.47.")).toBeNull();
   type("Deadline (ISO date/time)", "2028-03-01");
-  const rows = screen.getByTestId("padded-surface-rows");
-  expect(rows.contains(screen.getByLabelText("Name"))).toBe(true);
-  expect(rows.contains(screen.getByRole("button", { name: "Priority, Medium" }))).toBe(true);
+  expect(screen.queryByRole("button", { name: "Priority, Medium" })).toBeNull();
+  press("More options");
   press("Priority, Medium");
   press("High");
   fireEvent.click(save());
@@ -730,7 +752,7 @@ it("adds a goal only once its fields are valid", async () => {
   });
   expect(h.loading).toHaveBeenCalledExactlyOnceWith("Adding goal…");
   expect(h.back).toHaveBeenCalledOnce();
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("keeps the draft when adding is rejected and sends no deadline when none is chosen", async () => {
@@ -757,7 +779,7 @@ it("keeps the draft when adding is rejected and sends no deadline when none is c
   await waitFor(() => expect(h.success).toHaveBeenCalled());
   expect(sent(1).idempotencyKey).not.toBe(sent(0).idempotencyKey);
   expect(h.api.listFinanceGoals).toHaveBeenCalledTimes(reads + 1); // refresh after success only
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("repeats an unconfirmed add of the same draft under the same key", async () => {
@@ -780,7 +802,7 @@ it("repeats an unconfirmed add of the same draft under the same key", async () =
   fireEvent.click(save());
   await waitFor(() => expect(h.success).toHaveBeenCalledWith("Goal added", { id: "feedback" }));
   expect(sent(1).idempotencyKey).toBe(sent(0).idempotencyKey);
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("does not add a second goal when a corrected draft follows an add that was recorded", async () => {
@@ -806,7 +828,7 @@ it("does not add a second goal when a corrected draft follows an add that was re
   expect(h.api.manageFinanceGoal).toHaveBeenCalledOnce();
   expect(h.success).not.toHaveBeenCalled();
   expect(h.back).toHaveBeenCalledOnce();
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("adds a corrected draft once the earlier attempt is known not to be recorded", async () => {
@@ -848,7 +870,7 @@ it("writes nothing when it cannot check for the earlier attempt", async () => {
   );
   expect(h.api.manageFinanceGoal).toHaveBeenCalledOnce();
   expect(h.back).not.toHaveBeenCalled();
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("says nothing when the form is left while it checks for the earlier attempt", async () => {
@@ -884,9 +906,10 @@ it("saves only the changed fields of a goal against the version that was opened"
   h.api.manageFinanceGoal.mockResolvedValue(completed({ ...reserve, version: 4 }));
   mount(<FinanceGoalEditor />);
   await screen.findByLabelText("Name");
-  expect(screen.getAllByText("Edit goal").length).toBe(1);
+  expect(h.screen.mock.lastCall?.[0]).toMatchObject({ title: "Goal" });
+  expect(screen.queryByText("What are you saving for?")).toBeNull();
   expect(screen.getByLabelText("Target")).toHaveProperty("value", "10000");
-  expect(screen.getByText(/progress will need confirming again/)).toBeTruthy();
+  expect(screen.getByText(/confirmed progress stays as it is/)).toBeTruthy();
   type("Target", "12000");
   type("Deadline (ISO date/time)", "");
   fireEvent.click(save());
@@ -900,7 +923,7 @@ it("saves only the changed fields of a goal against the version that was opened"
   });
   expect(h.loading).toHaveBeenCalledExactlyOnceWith("Saving goal…");
   expect(h.back).toHaveBeenCalledOnce();
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("writes nothing when an edit returns every field to its saved value", async () => {
@@ -960,7 +983,7 @@ it("keeps the draft and never reports a save that was rejected, conflicted or un
   expect(new Set(keys).size).toBe(3);
   expect(keys[2]).toBe(keys[3]);
   expect(keys[3]).toBe(keys[4]);
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("reports a save the server answered without applying", async () => {
@@ -989,7 +1012,7 @@ it("reports a save the server answered without applying", async () => {
   );
   expect(h.success).not.toHaveBeenCalled();
   expect(h.back).not.toHaveBeenCalled();
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("closes an untouched form at once and asks before discarding edits", async () => {
@@ -1056,7 +1079,7 @@ it("records a progress statement for the version that was opened", async () => {
   expect(screen.getAllByText("Confirm progress").length).toBe(1);
   expect(screen.getByText("Summer trip")).toBeTruthy();
   expect(h.screen.mock.lastCall?.[0]).toMatchObject({ title: "", headerBackVisible: false });
-  const today = localToday("America/New_York");
+  const today = dateIn("America/New_York");
   expect(screen.getByLabelText("As of (ISO date/time)")).toHaveProperty("value", today);
   expect(screen.getByLabelText("Currency")).toHaveProperty("value", "");
   expect(save()).toHaveProperty("disabled", true);
@@ -1092,7 +1115,7 @@ it("records a progress statement for the version that was opened", async () => {
   });
   expect(h.loading).toHaveBeenCalledExactlyOnceWith("Recording goal progress…");
   expect(h.back).toHaveBeenCalledOnce();
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("accepts zero and offers the currency of the last statement", async () => {
@@ -1107,7 +1130,7 @@ it("accepts zero and offers the currency of the last statement", async () => {
   expect(sent()).toMatchObject({
     progressAmountCents: 0,
     currencyCode: "USD",
-    asOf: localToday("America/New_York"),
+    asOf: dateIn("America/New_York"),
     expectedVersion: 3,
   });
 });
@@ -1148,7 +1171,7 @@ it("keeps the entries and never reports progress that was rejected, conflicted o
   const keys = [0, 1, 2, 3].map((call) => sent(call).idempotencyKey);
   expect(new Set(keys).size).toBe(3);
   expect(keys[2]).toBe(keys[3]);
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("reports a statement the server answered without recording", async () => {
@@ -1179,7 +1202,7 @@ it("reports a statement the server answered without recording", async () => {
   );
   expect(h.success).not.toHaveBeenCalled();
   expect(h.back).not.toHaveBeenCalled();
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("asks before discarding a statement, and says nothing once the form has been left", async () => {
@@ -1242,7 +1265,7 @@ it("accepts only real calendar dates written as YYYY-MM-DD", () => {
 
 it("holds Save and asks for a correction while the deadline is not a calendar date", async () => {
   mount(<FinanceGoalEditor />);
-  await screen.findByText("Add goal");
+  await screen.findAllByText("Add goal");
   type("Name", "House deposit");
   type("Target", "5000");
   type("Deadline (ISO date/time)", "2028-02-30");
@@ -1274,4 +1297,87 @@ it("asks through the browser's confirmation where the native alert does nothing"
   } finally {
     vi.unstubAllGlobals();
   }
+});
+
+it("drops the result of an add or an edit when the owner changed meanwhile", async () => {
+  for (const id of [undefined, "goal-1"])
+    for (const settle of ["resolve", "reject"] as const) {
+      h.params = id ? { id } : {};
+      h.api.listFinanceGoals.mockResolvedValue(goals([reserve]));
+      const request = deferred<unknown>();
+      h.api.manageFinanceGoal.mockReturnValue(request.promise);
+      const view = mount(<FinanceGoalEditor />);
+      await screen.findByLabelText("Name");
+      type("Name", "House deposit");
+      type("Target", "5000");
+      fireEvent.click(save());
+      await waitFor(() => expect(h.api.manageFinanceGoal).toHaveBeenCalled());
+      view.unmount();
+      await act(async () =>
+        settle === "resolve" ? request.resolve(completed(reserve)) : request.reject(rejection(422)),
+      );
+      await waitFor(() => expect(h.dismiss).toHaveBeenCalledWith("feedback"));
+      expect(h.success).not.toHaveBeenCalled();
+      expect(h.error).not.toHaveBeenCalled();
+      expect(h.back).not.toHaveBeenCalled();
+      h.dismiss.mockClear();
+      h.api.manageFinanceGoal.mockReset();
+    }
+});
+
+it("shows a chosen priority without opening More options, and saves a new one", async () => {
+  h.params = { id: "goal-1" };
+  h.api.manageFinanceGoal.mockResolvedValue({
+    ...completed(reserve),
+    outcome: "failed",
+    communication: { headline: "That goal can’t change now." },
+  });
+  mount(<FinanceGoalEditor />);
+  await screen.findByLabelText("Name");
+  press("Priority, High");
+  press("Low");
+  fireEvent.click(save());
+  await waitFor(() =>
+    expect(h.error).toHaveBeenCalledWith("That goal can’t change now.", { id: "feedback" }),
+  );
+  expect(sent().changes).toEqual({ priority: "low" });
+  expect(h.back).not.toHaveBeenCalled();
+  expectResultSaidOnce();
+});
+
+it("keeps the add form open when the server declines the goal", async () => {
+  h.api.manageFinanceGoal.mockResolvedValue({
+    ...completed(null),
+    outcome: "failed",
+    communication: { headline: "Too many goals." },
+  });
+  mount(<FinanceGoalEditor />);
+  await screen.findByLabelText("Name");
+  type("Name", "House deposit");
+  type("Target", "5000");
+  fireEvent.click(save());
+  await waitFor(() => expect(h.error).toHaveBeenCalledWith("Too many goals.", { id: "feedback" }));
+  expect(h.back).not.toHaveBeenCalled();
+});
+
+/** The words of the menu that holding a row opens, in order. */
+function held(row: HTMLElement) {
+  fireEvent.contextMenu(row);
+  // This suite draws every menu open, so the one just opened is the last.
+  const menu = screen.getAllByRole("dialog").at(-1) as HTMLElement;
+  return within(menu)
+    .getAllByRole("button")
+    .map((item) => item.textContent)
+    .filter(Boolean);
+}
+
+it("pauses, resumes and edits a goal from its row, and keeps finishing it on its page", async () => {
+  h.api.manageFinanceGoal.mockResolvedValue(completed({ ...reserve, status: "paused" }));
+  mount(<FinanceGoals />);
+  const row = await screen.findByRole("button", { name: /Emergency reserve/ });
+  expect(held(row)).toEqual(["Confirm progress", "Pause goal", "Edit goal"]);
+  press("Pause goal");
+  await waitFor(() => expect(h.success).toHaveBeenCalledWith("Goal paused", { id: "feedback" }));
+  expect(sent()).toMatchObject({ operation: "pause", goalId: "goal-1", expectedVersion: 3 });
+  expect(held(screen.getByRole("button", { name: /Summer trip/ }))).toContain("Resume goal");
 });

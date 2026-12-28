@@ -19,15 +19,15 @@ import { and, eq, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { errorResponse } from "../errors.js";
-import {
-  createFinanceOnboardingService,
-  type FinanceOnboardingEvidence,
-} from "../finance-onboarding-service.js";
 import { registerFinanceOnboardingRoutes } from "../routes/finance-onboarding.js";
 import type { AppEnv, Principal } from "../types.js";
 import { type FinanceMutationContext, loadFinanceAuthorization } from "./context.js";
 import { createFinanceOnboardingEvidenceLoader } from "./onboarding-evidence.js";
 import { createFinanceOnboardingRepository } from "./onboarding-repository.js";
+import {
+  createFinanceOnboardingService,
+  type FinanceOnboardingEvidence,
+} from "./onboarding-service.js";
 
 function evidence(): FinanceOnboardingEvidence {
   return {

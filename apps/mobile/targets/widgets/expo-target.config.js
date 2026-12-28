@@ -14,6 +14,8 @@ module.exports = (config) => {
   const calendar = { color: "#005be6", darkColor: "#78aaff" };
   // The Tasks workspace color (workspaceTasks), for the today checklist.
   const tasks = { color: "#7928ff", darkColor: "#b69aff" };
+  // The Finances workspace color (workspaceFinances).
+  const finances = { color: "#007f3d", darkColor: "#71d5a0" };
   return {
     type: "widget",
     name: "NohmiWidgets",
@@ -27,6 +29,7 @@ module.exports = (config) => {
       CalendarAccent: calendar,
       TodayAccent: today,
       TasksAccent: tasks,
+      FinancesAccent: finances,
     },
     entitlements: {
       "com.apple.security.application-groups": [`group.${app}`],

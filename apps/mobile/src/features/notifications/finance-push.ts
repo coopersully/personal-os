@@ -75,14 +75,22 @@ export function createFinancePush(ports: FinancePushPorts) {
     await Promise.all([ports.clearPresented(), ports.api.disableNativePushDevice(installationId)]);
     check();
   }
+  /** Show a channel as on only while iOS lets it through. */
+  function publish(allowed: boolean) {
+    ports.update(enabled && allowed);
+    ports.mail?.update(mailEnabled && allowed);
+  }
   async function sync(request = false, rotatedToken?: string) {
     check();
     if (!enabled && !mailEnabled) {
+      publish(false);
       await disable();
       return;
     }
     const allowed = await ports.permission(request);
     check();
+    // A requested change is shown once it is registered and saved, not before.
+    if (!request) publish(allowed);
     if (!allowed) {
       await disable();
       if (request) throw new Error("Allow notifications in iOS Settings to receive alerts.");
@@ -107,9 +115,6 @@ export function createFinancePush(ports: FinancePushPorts) {
       serial(async () => {
         enabled = await ports.readEnabled();
         mailEnabled = (await ports.mail?.read()) ?? false;
-        check();
-        ports.update(enabled);
-        ports.mail?.update(mailEnabled);
         await sync();
       }),
     refresh: (rotatedToken?: string) => serial(() => sync(false, rotatedToken)),
@@ -119,6 +124,7 @@ export function createFinancePush(ports: FinancePushPorts) {
         const mail = channel === "mail";
         const persist = mail ? ports.mail?.save : ports.saveEnabled;
         const update = mail ? ports.mail?.update : ports.update;
+        const previous = mail ? mailEnabled : enabled;
         if (!persist || !update) throw new Error("Notification settings are unavailable.");
         if (mail) mailEnabled = value;
         else enabled = value;
@@ -138,10 +144,11 @@ export function createFinancePush(ports: FinancePushPorts) {
           check();
           await persist(true);
           check();
-          update(true);
+          publish(true);
         } catch (error) {
-          if (mail) mailEnabled = false;
-          else enabled = false;
+          // The saved choice did not change, so it takes effect again once iOS allows it.
+          if (mail) mailEnabled = previous;
+          else enabled = previous;
           audience = null;
           if (current()) {
             update(false);

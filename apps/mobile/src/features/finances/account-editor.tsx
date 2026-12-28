@@ -1,4 +1,4 @@
-import { ApiClientError } from "@personal-os/api-client";
+import { isConflict } from "@personal-os/api-client";
 import {
   type FinanceAccount,
   type FinanceAccountKind,
@@ -9,17 +9,23 @@ import {
 import { useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { router, Stack, useLocalSearchParams } from "expo-router";
-import { useEffect, useRef, useState } from "react";
-import { Alert, Text, TextInput, type TextInputProps, View } from "react-native";
+import { useRef, useState } from "react";
+import { Text, TextInput, type TextInputProps, View } from "react-native";
 import { actionToast, dismissToast } from "../../components/action-toast";
+import { Alert } from "../../components/alert";
 import { editorDismissOptions } from "../../components/editor-header";
 import { EnumChoice } from "../../components/forms/enum-choice";
 import { formRow, PaddedSurfaceRows } from "../../components/forms/form-rows";
-import { FormSave, useFormKeyboardOffset } from "../../components/forms/form-save";
+import { FormSave, FormSaveSpace, useFormKeyboardOffset } from "../../components/forms/form-save";
+import { useKeepEdits } from "../../components/forms/use-keep-edits";
 import { SettingLabel } from "../../components/settings-row-content";
+import { useMounted } from "../../lib/use-mounted";
 import { spacing, useTheme } from "../../theme";
+import { useRecordLook } from "../appearance/data";
+import { LookRow } from "../appearance/look-editor";
 import { type CreationChoice, useFinanceCreation } from "./creation-intent";
 import { type CsvProvider, csvFed, csvProviders } from "./csv-import";
+import { useCurrentSession } from "./current-session";
 import { useFinance, useFinanceRead } from "./data";
 import { ManualCreationGate } from "./manual-creation";
 import { confirmedRejection, parseBalance } from "./mutations";
@@ -50,7 +56,8 @@ export function TextRow({
   return (
     <View>
       <View style={formRow}>
-        <SettingLabel style={{ flex: 0, flexShrink: 0 }}>{label}</SettingLabel>
+        {/* A browser reads `flex: 0` alone as no width, which stacks the label a letter a line. */}
+        <SettingLabel style={{ flex: 0, flexShrink: 0, flexBasis: "auto" }}>{label}</SettingLabel>
         <TextInput
           accessibilityLabel={label}
           accessibilityHint={correction}
@@ -58,6 +65,8 @@ export function TextRow({
           {...input}
           style={{
             flex: 1,
+            // A browser's field is never narrower than about 20 letters unless told it may be.
+            minWidth: 0,
             minHeight: 32,
             padding: 0,
             textAlign: "right",
@@ -82,6 +91,14 @@ export function TextRow({
       ) : null}
     </View>
   );
+}
+
+/** The currency most of the person's accounts are held in. */
+function usualCurrency(accounts: readonly FinanceAccount[]) {
+  const counts = new Map<string, number>();
+  for (const { currencyCode } of accounts)
+    if (currencyCode) counts.set(currencyCode, (counts.get(currencyCode) ?? 0) + 1);
+  return [...counts].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "USD";
 }
 
 function AccountForm({
@@ -110,22 +127,19 @@ function AccountForm({
     : null;
   // Where a new account's records come from: entered by hand, or CSV exports of one service.
   const [provider, setProvider] = useState<AccountSource>("manual");
-  const [currency, setCurrency] = useState("");
+  const byHand = snapshot ? snapshot.provider === "manual" : provider === "manual";
+  const [typedCurrency, setCurrency] = useState<string | null>(null);
+  // Money without a currency can't be added to anything, so a new account starts with one.
+  const currency = typedCurrency ?? (!snapshot && byHand ? usualCurrency(accounts) : "");
   const [balance, setBalance] = useState(snapshot?.balance == null ? "" : String(snapshot.balance));
+  const look = useRecordLook("finance_account", snapshot?.id);
   const [edited, setEdited] = useState(false);
   const [pending, setPending] = useState(false);
+  useKeepEdits(edited && !pending);
   const lock = useRef(false);
   const attempt = useRef<{ payload: string; key: string } | null>(null);
-  const active = useRef(true);
-  const currentOwner = useRef(owner);
-  currentOwner.current = owner;
-  useEffect(() => {
-    active.current = true;
-    return () => {
-      active.current = false;
-    };
-  }, []);
-  const current = () => active.current && currentOwner.current === owner;
+  const active = useMounted();
+  const current = useCurrentSession();
   const edit = <T,>(set: (value: T) => void) => {
     return (value: T) => {
       set(value);
@@ -133,14 +147,17 @@ function AccountForm({
     };
   };
   const amount = parseBalance(balance);
-  const canSetCurrency = !snapshot || (csvFed(snapshot) && snapshot.currencyCode === null);
+  const canSetCurrency =
+    !snapshot || ((byHand || csvFed(snapshot)) && snapshot.currencyCode === null);
   const invalidCurrency = !!currency && !/^[A-Z]{3}$/.test(currency);
+  const missingCurrency = !snapshot && byHand && !currency;
   const invalidBalance = manual && amount === undefined;
   const invalid =
     !!structure?.problem ||
     !name.trim() ||
     !institution.trim() ||
     invalidBalance ||
+    missingCurrency ||
     (canSetCurrency && invalidCurrency);
   const close = () =>
     edited
@@ -200,7 +217,7 @@ function AccountForm({
       if (!current()) return void dismissToast(id);
       if (confirmedRejection(error)) attempt.current = null;
       actionToast(
-        error instanceof ApiClientError && error.status === 409
+        isConflict(error)
           ? "This account changed elsewhere. Close and reopen it to review the latest version; your draft is still here."
           : confirmedRejection(error)
             ? "Couldn’t save this account. Your draft is still here."
@@ -243,7 +260,7 @@ function AccountForm({
           }),
         }}
       />
-      <FinanceScreen title={snapshot ? "Edit account" : "Add account"}>
+      <FinanceScreen editor title={snapshot ? "Edit account" : "Add account"}>
         {previous && (
           <FinanceRow
             title="Review earlier account"
@@ -261,6 +278,9 @@ function AccountForm({
               maxLength={160}
               placeholder="Required"
             />
+            {snapshot && (
+              <LookRow record={look} name={name} fallback="finances" disabled={pending} colorless />
+            )}
             <TextRow
               label="Institution"
               value={institution}
@@ -320,7 +340,7 @@ function AccountForm({
                 maxLength={3}
                 autoCapitalize="characters"
                 autoCorrect={false}
-                placeholder="Optional"
+                placeholder={byHand ? "Required" : "Optional"}
               />
             )}
             {manual && (
@@ -338,9 +358,11 @@ function AccountForm({
         </Card>
         {structure?.problem && <Copy secondary>{structure.problem}</Copy>}
         <Copy secondary>
-          Name and Institution are required.{" "}
+          {!snapshot && byHand
+            ? "Name, Institution and Currency are required. "
+            : "Name and Institution are required. "}
           {!snapshot
-            ? `An account you add holds a balance you maintain yourself. Leave Balance or Currency blank when unknown.${provider === "manual" ? " Choose PayPal, Venmo or Zelle under Records from to import that service’s CSV exports into it; a CSV can only be imported into an account of the same service." : ` Use Import CSV in this account’s actions to import ${csvProviders[provider]} exports.`}`
+            ? `An account you add holds a balance you maintain yourself. Leave Balance${byHand ? "" : " or Currency"} blank when unknown.${provider === "manual" ? " Choose PayPal, Venmo or Zelle under Records from to import that service’s CSV exports into it; a CSV can only be imported into an account of the same service." : ` Use Import CSV in this account’s actions to import ${csvProviders[provider]} exports.`}`
             : manual
               ? "Leave Balance blank when it is unavailable."
               : snapshot.provider === "plaid"
@@ -349,14 +371,17 @@ function AccountForm({
         </Copy>
         {snapshot && canSetCurrency && (
           <Copy secondary>
-            Check your export first. Setting a currency applies it to every record without one and
-            can’t be undone here.
+            {byHand
+              ? "Without a currency, this account can’t be added to your totals. "
+              : "Check your export first. "}
+            Setting a currency applies it to every record without one and can’t be undone here.
           </Copy>
         )}
-        {/* Clears the floating Save, also when it rides above the keyboard. */}
-        <View style={{ height: 120 + keyboardOffset }} />
+        <View style={{ height: 80 }} />
       </FinanceScreen>
+      <FormSaveSpace />
       <FormSave
+        label={snapshot ? "Save changes" : "Add account"}
         workspace="finances"
         keyboardOffset={keyboardOffset}
         disabled={!edited || pending || invalid}
@@ -386,7 +411,7 @@ export function FinanceAccountEditor() {
         />
       ) : (
         <ManualCreationGate account>
-          <AccountForm key={owner} record={null} />
+          <AccountForm key={owner} record={null} accounts={query.data?.accounts ?? []} />
         </ManualCreationGate>
       )}
     </ReadState>

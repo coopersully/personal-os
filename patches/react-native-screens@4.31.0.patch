@@ -1,0 +1,54 @@
+diff --git a/ios/RNSScreen.h b/ios/RNSScreen.h
+index 620aa5829437750bcb1e2aef89fc991c34f63f6d..b0a0201de7f5973a1e966b5581f70504b117d439 100644
+--- a/ios/RNSScreen.h
++++ b/ios/RNSScreen.h
+@@ -51,6 +51,7 @@ NS_ASSUME_NONNULL_BEGIN
+ - (void)notifyFinishTransitioning;
+ - (RNSScreenView *)screenView;
+ - (void)addSnapshotToView;
++- (void)removeSnapshotFromView;
+ - (CGFloat)calculateHeaderHeightIsModal:(BOOL)isModal;
+ - (BOOL)isRemovedFromParent;
+ - (void)notifyPresentedControllerDismissed;
+diff --git a/ios/RNSScreen.mm b/ios/RNSScreen.mm
+index 088fb6882a217ea903f75dfa8347c0e929cbe53d..3bc673c19ce394eccc3fede1e62b963fe9508c2d 100644
+--- a/ios/RNSScreen.mm
++++ b/ios/RNSScreen.mm
+@@ -1594,6 +1594,7 @@ Class<RCTComponentViewProtocol> RNSScreenCls(void)
+   BOOL _shouldNotify;
+   BOOL _isRemovedFromParent;
+   BOOL _hasNotifiedDismissed;
++  UIView *_unmountSnapshot;
+ }
+ 
+ #pragma mark - Common
+@@ -2252,7 +2253,17 @@ Class<RCTComponentViewProtocol> RNSScreenCls(void)
+   snapshot.frame = self.view.bounds;
+   // fill the whole screen view with the snapshot
+   snapshot.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
++  [self removeSnapshotFromView];
+   [self.view addSubview:snapshot];
++  _unmountSnapshot = snapshot;
++}
++
++- (void)removeSnapshotFromView
++{
++  // Reordering keyed screens unmounts and mounts the same view, so the snapshot taken for its
++  // removal would stay on top of the live content and take its touches.
++  [_unmountSnapshot removeFromSuperview];
++  _unmountSnapshot = nil;
+ }
+ 
+ @end
+diff --git a/ios/RNSScreenStack.mm b/ios/RNSScreenStack.mm
+index 1f5bdf53d6fec384cac47f6dca7c683e4b083ee9..f60db79a9c0f6d65db2d7d10abfb980a8ca97cb1 100644
+--- a/ios/RNSScreenStack.mm
++++ b/ios/RNSScreenStack.mm
+@@ -1412,6 +1412,7 @@ RNS_IGNORE_SUPER_CALL_END
+ 
+   [_reactSubviews insertObject:(RNSScreenView *)childComponentView atIndex:index];
+   ((RNSScreenView *)childComponentView).reactSuperview = self;
++  [((RNSScreenView *)childComponentView).controller removeSnapshotFromView];
+   // Container update is done after all mount operations are executed in
+   // `- [RNSScreenStackView mountingTransactionDidMount: withSurfaceTelemetry:]`
+ }

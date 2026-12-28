@@ -5,7 +5,7 @@ import {
   financeIncomeStreamSchema,
   financeRecurringObligationSchema,
 } from "../finance.js";
-import { addLocalDays, localDateAt, localDateToIso, parseLocalDate } from "../time.js";
+import { addLocalDays, dateIn, localDateAt, localDateToIso, parseLocalDate } from "../time.js";
 
 const dateSchema = z.iso.date();
 const timezoneSchema = z.string().refine((value) => {
@@ -91,7 +91,7 @@ export function projectFinanceCashflowSchedule(
   const income = z.array(financeIncomeStreamSchema).parse(input.income);
   const obligations = z.array(financeRecurringObligationSchema).parse(input.obligations);
   const accounts = new Map(input.accounts.map((account) => [account.id, account]));
-  const today = localDateToIso(localDateAt(new Date(query.asOf), query.timezone));
+  const today = dateIn(query.timezone, new Date(query.asOf));
   const seen = new Set<string>();
   const items: FinanceCashflowScheduleItem[] = [];
   for (const [sourceKind, records] of [

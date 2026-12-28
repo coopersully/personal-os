@@ -1,6 +1,6 @@
-import { createHash } from "node:crypto";
 import { mailRecipientInputSchema } from "@personal-os/domain";
 import { z } from "zod";
+import { sha256Json } from "../digest.js";
 import {
   confirmMailSendLater,
   confirmMailSendNow,
@@ -150,20 +150,16 @@ export function prepareReplyEnvelope(input: ReplyEnvelopeInput) {
     );
     const candidate = reviewedDelivery(input, { ...draft, to, cc, bcc }, timing);
     if (candidate.state !== "confirmed") return candidate;
-    const reviewHash = createHash("sha256")
-      .update(
-        JSON.stringify([
-          candidate.confirmation.snapshot,
-          input.id,
-          timing,
-          input.expiresAt,
-          parent.revision,
-          own.revision,
-          input.mode,
-          outsideRecipients,
-        ]),
-      )
-      .digest("hex");
+    const reviewHash = sha256Json([
+      candidate.confirmation.snapshot,
+      input.id,
+      timing,
+      input.expiresAt,
+      parent.revision,
+      own.revision,
+      input.mode,
+      outsideRecipients,
+    ]);
     return Object.freeze({
       state: "review" as const,
       reviewHash,

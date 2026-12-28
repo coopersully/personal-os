@@ -1,4 +1,4 @@
-import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import {
   auditEvents,
   type Database,
@@ -7,10 +7,11 @@ import {
   financeConversationBatchMessages,
   financeConversations,
   financeConversationTurnMessages,
-  type workspaceMaintenanceRuns,
+  workspaceMaintenanceRuns,
 } from "@personal-os/database";
 import type { FinanceConversationBatch, FinanceConversationMessage } from "@personal-os/domain";
 import { and, eq, sql } from "drizzle-orm";
+import { sha256 } from "../digest.js";
 import { AppError } from "../errors.js";
 import type { Principal } from "../types.js";
 import { requireWorkspaceExecution } from "../workspace-execution.js";
@@ -35,7 +36,7 @@ export type ConversationProof = ConversationBinding & {
   response: string | null;
 };
 export function conversationNonceDigest(nonce: string): string {
-  return createHash("sha256").update(nonce).digest("hex");
+  return sha256(nonce);
 }
 
 /** Every protocol operation rechecks the original binding and live grant. */
@@ -188,6 +189,23 @@ export function requireConversationCausality(
 }
 
 type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
+
+/**
+ * A message belongs to one run's batch. When that run failed for good, the messages it never
+ * replied to go back to waiting, so the next run or conversation turn still answers the person.
+ * An acknowledgement only says the agent received a message, so it does not count as an answer.
+ */
+export async function releaseFailedRunMessages(tx: Transaction, userId: string) {
+  await tx.execute(sql`DELETE FROM ${financeConversationBatchMessages} waiting
+    USING ${workspaceMaintenanceRuns} run
+    WHERE waiting.user_id = ${userId}::uuid
+    AND run.id = waiting.run_id AND run.user_id = waiting.user_id AND run.status = 'failed_terminal'
+    AND NOT EXISTS (SELECT 1 FROM ${financeChatMessages} reply
+      WHERE reply.user_id = waiting.user_id AND reply.run_id = waiting.run_id
+      AND reply.author_kind = 'agent'
+      AND reply.source_message_ids @> to_jsonb(waiting.message_id::text))`);
+}
+
 export const postgresConversationBatchStore: ConversationBatchStore<Transaction> = {
   async findBatch(tx, userId, runId) {
     const [row] = await tx
@@ -218,6 +236,7 @@ export const postgresConversationBatchStore: ConversationBatchStore<Transaction>
     return row?.nextSequence.toString() ?? "0";
   },
   async insertBatch(tx, userId, batch) {
+    await releaseFailedRunMessages(tx, userId);
     await tx.insert(financeConversationBatches).values({
       ...batch,
       userId,

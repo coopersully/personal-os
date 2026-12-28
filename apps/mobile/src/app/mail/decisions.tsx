@@ -1,9 +1,11 @@
 import { decisionRevisionSchema, idSchema } from "@personal-os/domain";
-import { Redirect, useLocalSearchParams } from "expo-router";
-import { Text, View } from "react-native";
+import { useLocalSearchParams } from "expo-router";
+import { Text } from "react-native";
+import { DecisionsPage } from "../../features/decisions/decisions-page";
 import { WorkspaceDecisions } from "../../features/decisions/finance-decisions";
 import { ItemReview, MailQuestionsReview } from "../../features/decisions/item-review";
-import { useMailUpkeep } from "../../features/mail/data";
+import { MailDecisions } from "../../features/decisions/mail-decisions";
+import { DecidedSenders } from "../../features/mail/decided-senders";
 import { routeParam } from "../../navigation/route-param";
 
 type Params = Record<
@@ -16,7 +18,6 @@ export default function MailDecisionsRoute() {
   const thread = routeParam(params.thread);
   const review = routeParam(params.review);
   const returnTo = routeParam(params.return);
-  const hosts = useMailUpkeep();
   if (params.thread !== undefined || params.revision !== undefined) {
     const revision = routeParam(params.revision);
     if (
@@ -28,26 +29,24 @@ export default function MailDecisionsRoute() {
     )
       return <Text>This reply is no longer available.</Text>;
     return (
-      <WorkspaceDecisions
-        key={`${thread}:${revision}`}
-        workspace="mail"
-        requestedMailReply={{ thread, revision }}
-      />
+      <DecisionsPage workspace="mail">
+        <WorkspaceDecisions
+          key={`${thread}:${revision}`}
+          workspace="mail"
+          requestedMailReply={{ thread, revision }}
+        />
+      </DecisionsPage>
     );
   }
   const questions = routeParam(params.view) === "questions";
-  // A focused review or the open questions do not need the Mail agent; the decision deck does.
-  const focused = !!review || questions;
-  if (!focused && hosts.isPending) return null;
-  if (!focused && !hosts.data?.schedules.some((s) => s.state === "active"))
-    return <Redirect href="/mail" />;
-  // A Mail rule review is the rule card the deck shows first, even if it was deferred.
+  // A Mail rule review is the rule card the stack shows first, even if it was deferred.
   const rule = review?.startsWith("mail-rule:") ? review.slice("mail-rule:".length) : undefined;
   return (
-    <View style={{ gap: 12 }}>
+    <DecisionsPage workspace="mail">
       {review && <ItemReview key={review} workspace="mail" item={review} returnTo={returnTo} />}
       {questions && !review && <MailQuestionsReview />}
-      <WorkspaceDecisions workspace="mail" requestedMailRule={rule || undefined} />
-    </View>
+      {(!review || !!rule) && !questions && <MailDecisions rule={rule || undefined} />}
+      {!review && !questions && <DecidedSenders />}
+    </DecisionsPage>
   );
 }

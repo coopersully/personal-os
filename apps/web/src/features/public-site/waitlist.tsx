@@ -25,7 +25,7 @@ export function Waitlist() {
   function clearConfirmation() {
     setToken("");
     // The request may finish after the visitor follows another link.
-    if (window.location.pathname === "/" && confirmationToken() === token)
+    if (/^\/(?:welcome\/)?$/.test(window.location.pathname) && confirmationToken() === token)
       window.history.replaceState(window.history.state, "", "#waitlist");
   }
   async function confirm() {

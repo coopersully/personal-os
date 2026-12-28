@@ -190,7 +190,7 @@ test("public deployment probe requires matching ready revision without credentia
     }),
     true,
   );
-  assert.equal(seen.url, `https://nohmi-api.coopersully.me/health/ready?release=${source}`);
+  assert.equal(seen.url, `https://api.nohmi.xyz/health/ready?release=${source}`);
   assert.equal(seen.options.redirect, "error");
   assert.equal(seen.options.cache, "no-store");
   assert.equal(seen.options.headers, undefined);

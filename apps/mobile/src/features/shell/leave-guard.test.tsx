@@ -44,3 +44,21 @@ it("asks the editor to confirm unsaved edits, and forgets it once closed", () =>
   expect(proceed).toHaveBeenCalledTimes(2);
   expect(confirm).toHaveBeenCalledTimes(1);
 });
+
+it("asks only the forms with unsaved edits, however many are open", () => {
+  const proceed = vi.fn();
+  const clean = vi.fn();
+  const older = vi.fn((next: () => void) => next());
+  const newer = vi.fn((next: () => void) => next());
+  render(
+    <>
+      <Editor unsaved confirm={older} />
+      <Editor unsaved confirm={newer} />
+      <Editor unsaved={false} confirm={clean} />
+    </>,
+  );
+  leaveEditor(proceed);
+  expect(newer.mock.invocationCallOrder[0]).toBeLessThan(older.mock.invocationCallOrder[0] ?? 0);
+  expect(clean).not.toHaveBeenCalled();
+  expect(proceed).toHaveBeenCalledOnce();
+});

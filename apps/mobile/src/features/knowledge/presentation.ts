@@ -3,6 +3,7 @@ import {
   knowledgeClaimKey,
   knowledgeContentSchema,
   knowledgePurposeSchema,
+  knowledgeStatement,
   knowledgeSummary,
   knowledgeWriteContentSchema,
 } from "@personal-os/domain";
@@ -32,6 +33,10 @@ export function memoryContent(record: KnowledgeRecord): MemoryContent {
   return record.content;
 }
 
+/** A memory as one line, for a list, its own page and Search. */
+export const memoryStatement = (record: KnowledgeRecord) =>
+  knowledgeStatement(memoryContent(record));
+
 /** The shared readable title and text of a memory. */
 export const memorySummary = knowledgeSummary;
 
@@ -57,10 +62,59 @@ export function memoryStatus(record: KnowledgeRecord) {
   return record.trashedAt ? "In Trash" : statusLabels[record.status];
 }
 
-const day = 24 * 60 * 60 * 1000;
-/** "today", "3 days ago", "a year ago": how long ago a time was, in whole days. */
+/**
+ * Where a memory came from, in the person's words. `detail` is what was said or seen, unless it
+ * only repeats the memory's own `statement`.
+ */
+export function memorySource(record: KnowledgeRecord, statement: string) {
+  const [source] = record.sources;
+  if (!source || source.availability === "unavailable")
+    return record.author.actorType === "user"
+      ? { title: "From you", icon: "profile" as const }
+      : { title: "From an agent", icon: "agent" as const };
+  const { evidence } = source;
+  switch (evidence.type) {
+    case "statement":
+      return {
+        title: source.actorType === "user" ? "From you" : "From a chat",
+        icon: source.actorType === "user" ? ("profile" as const) : ("comment" as const),
+        detail: newWording(evidence.wording, statement),
+      };
+    case "observation":
+      return {
+        title: "nohmi noticed",
+        icon: "memory" as const,
+        // One word is a reference for agents, not something a person can read.
+        detail: /\s/.test(evidence.reference)
+          ? newWording(evidence.reference, statement)
+          : undefined,
+      };
+    case "domain_record":
+      return evidence.domain === "goals"
+        ? { title: "From a goal", icon: "target" as const }
+        : { title: "From another memory", icon: "memory" as const, memoryId: evidence.id };
+    case "signed_inbound_message":
+      return { title: "From a text message", icon: "comment" as const };
+  }
+}
+const plainWords = (text: string) =>
+  text
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
+function newWording(wording: string, statement: string) {
+  // The app saves a sentence as "Title. Sentence", which would read as the memory twice.
+  return plainWords(wording).includes(plainWords(statement)) ? undefined : `“${wording}”`;
+}
+
+/** Which day a time falls on, on the phone's own clock. */
+const dayNumber = (time: number) => {
+  const date = new Date(time);
+  return Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / 86_400_000;
+};
+/** "today", "3 days ago", "a year ago": how many days ago a time was. Last night is yesterday. */
 export function memoryAge(at: string, now = Date.now()) {
-  const days = Math.max(0, Math.floor((now - Date.parse(at)) / day));
+  const days = Math.max(0, dayNumber(now) - dayNumber(Date.parse(at)));
   if (days === 0) return "today";
   if (days === 1) return "yesterday";
   if (days < 30) return `${days} days ago`;
@@ -162,6 +216,29 @@ export function fieldDraft(content?: MemoryContent): Record<string, string> {
     draft.value = String(content.value.value.value);
   }
   return draft;
+}
+
+/** A short title for a memory written as one sentence. The sentence itself stays its value. */
+export function sentenceTitle(text: string) {
+  const words = text.trim().replace(/\s+/g, " ").split(" ");
+  const title = words.slice(0, 6).join(" ").slice(0, 60);
+  return words.length > 6 ? `${title}…` : title;
+}
+/** Everything a sentence says about the person, as the ordinary fact it is stored as. */
+export const sentenceDraft = (text: string) => ({
+  subject: "owner",
+  predicate: sentenceTitle(text),
+  valueType: "string",
+  value: text,
+});
+/** Whether a memory was written as a sentence, so it opens as one again. */
+export function isSentence(content?: MemoryContent) {
+  return (
+    content?.kind === "fact" &&
+    content.value.subject === "owner" &&
+    content.value.value.type === "string" &&
+    content.value.predicate === sentenceTitle(content.value.value.value)
+  );
 }
 
 export function memoryClaimFields(content: MemoryContent): Array<[string, string]> {
@@ -306,4 +383,23 @@ export function rebaseClaim(
       });
   }
   return { kind: base.kind, fields, conflicts };
+}
+
+/** Openings that say nothing about who or what a sentence is about. */
+const vagueOpenings = new Set(
+  "i i’m i'm im we my our the a an it this that he she they".split(" "),
+);
+/**
+ * The memory a new sentence probably corrects: one that opens on the same name and verb, such as
+ * "Sam is a friend" for "Sam is my roommate". The person still chooses whether to replace it.
+ */
+export function correctedBy<T extends { statement: string }>(text: string, known: readonly T[]) {
+  const words = (line: string) => line.toLowerCase().split(/\s+/).filter(Boolean);
+  const [first = "", second, third] = words(text);
+  if (!third || vagueOpenings.has(first)) return undefined;
+  const same = plainWords(text);
+  return known.find(({ statement }) => {
+    const [name, verb, rest] = words(statement);
+    return name === first && verb === second && !!rest && plainWords(statement) !== same;
+  });
 }

@@ -33,11 +33,12 @@ import {
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { and, eq, sql } from "drizzle-orm";
 import { Hono } from "hono";
-import { createAgentAccessWorkItemService } from "../agent-access-work-items.js";
+import { createAgentAccessWorkItemService } from "../agents/access-work-items.js";
 import { errorResponse } from "../errors.js";
 import { registerWorkspaceSearchRoutes } from "../routes/workspace-search.js";
 import type { AppEnv, Principal } from "../types.js";
 import { createWorkspaceSettingsService } from "../workspace-settings/service.js";
+import { ensureMailSearchIndex } from "./mail-index.js";
 import { createWorkspaceSearchService } from "./service.js";
 
 const instant = new Date("2026-10-03T12:00:00Z");
@@ -245,7 +246,8 @@ describe.sequential("workspace discovery and account preferences", () => {
     await database.db.insert(mailMessages).values({
       threadId: thread.id,
       remoteMessageId: "message",
-      bodyText: "Search needle in an older reply",
+      // Longer than PostgreSQL can turn into one search vector.
+      bodyText: `Search needle in an older reply ${Array.from({ length: 160_000 }, (_, word) => `w${word.toString(36)}x`).join(" ")}`,
       from: { address: "sender@example.com", name: "Sender" },
       receivedAt: instant,
     });
@@ -316,6 +318,92 @@ describe.sequential("workspace discovery and account preferences", () => {
     await container?.stop();
   });
 
+  it("finds mail by words split between its sender and a very long message", async () => {
+    const find = async (q: string) =>
+      (await search.search(userId, "mail", workspaceSearchQuerySchema.parse({ q }))).items.map(
+        ({ title }) => title,
+      );
+    expect(await find("sender@example.com needle")).toEqual(["A conversation"]);
+    expect(await find("needle absent-word")).toEqual([]);
+    expect(await find("needle in an")).toEqual(["A conversation"]);
+    expect(await find("needle ##")).toEqual([]);
+  });
+
+  it("answers from subjects and people, and says so, when message text can't be read", async () => {
+    const find = (q: string) =>
+      search.search(userId, "mail", workspaceSearchQuerySchema.parse({ q }));
+    // One or two letters are in nearly every message, so they are looked for in subjects alone.
+    expect(await find("co")).toMatchObject({ coverage: "without_message_text" });
+    expect(await find("conversation")).toMatchObject({ coverage: "synced" });
+    let release!: () => void;
+    let acquired!: () => void;
+    const ready = new Promise<void>((resolve) => {
+      acquired = resolve;
+    });
+    const lock = database.db.transaction(async (tx) => {
+      await tx.execute(sql`LOCK TABLE mail_messages IN ACCESS EXCLUSIVE MODE`);
+      acquired();
+      await new Promise<void>((resolve) => {
+        release = resolve;
+      });
+    });
+    await ready;
+    try {
+      const page = await find("conversation");
+      expect(page.items.map(({ title }) => title)).toEqual(["A conversation"]);
+      expect(page.coverage).toBe("without_message_text");
+    } finally {
+      release();
+      await lock;
+    }
+  }, 20_000);
+
+  it("builds the Mail search index once, and again after a build that was cut short", async () => {
+    const { signal } = new AbortController();
+    const valid = async () =>
+      (
+        await database.pool.query<{ indisvalid: boolean }>(
+          "SELECT indisvalid FROM pg_index WHERE indexrelid = to_regclass('mail_messages_search_idx')",
+        )
+      ).rows.map((row) => row.indisvalid);
+    expect(await ensureMailSearchIndex(database.pool, signal)).toBe("built");
+    expect(await ensureMailSearchIndex(database.pool, signal)).toBe("ready");
+    await database.pool.query(
+      "UPDATE pg_index SET indisvalid = false WHERE indexrelid = 'mail_messages_search_idx'::regclass",
+    );
+    expect(await ensureMailSearchIndex(database.pool, signal)).toBe("built");
+    expect(await valid()).toEqual([true]);
+    await database.pool.query("DROP INDEX mail_messages_search_idx");
+
+    // Stopping the app stops a build that is waiting or running, and the next start finishes it.
+    const holder = await database.pool.connect();
+    await holder.query("BEGIN");
+    await holder.query("LOCK TABLE mail_messages IN ROW EXCLUSIVE MODE");
+    const stop = new AbortController();
+    const reason = new Error("stopping");
+    const building = ensureMailSearchIndex(database.pool, stop.signal);
+    const stopped = expect(building).rejects.toBe(reason);
+    await vi.waitFor(async () => expect(await valid()).toEqual([false]));
+    stop.abort(reason);
+    await stopped;
+    await holder.query("ROLLBACK");
+    holder.release();
+    expect(await ensureMailSearchIndex(database.pool, signal)).toBe("built");
+    const page = await search.search(
+      userId,
+      "mail",
+      workspaceSearchQuerySchema.parse({ q: "older reply" }),
+    );
+    expect(page.items.map(({ title }) => title)).toEqual(["A conversation"]);
+    // Left to its own estimate, PostgreSQL reads every message here instead of asking the index.
+    await vi.waitFor(async () => {
+      const { rows } = await database.pool.query<{ scans: number }>(
+        "SELECT idx_scan::int AS scans FROM pg_stat_user_indexes WHERE indexrelname = 'mail_messages_search_idx'",
+      );
+      expect(rows[0]?.scans).toBeGreaterThan(0);
+    });
+  });
+
   it.each(["calendar", "tasks", "mail", "finances"] as SearchableWorkspace[])(
     "finds %s records outside the visible view with bounded previews",
     async (workspace) => {
@@ -330,6 +418,60 @@ describe.sequential("workspace discovery and account preferences", () => {
       expect(page.items.map((item) => item.title).join()).not.toMatch(/deleted|private|trash/);
     },
   );
+  it("gives an event's start as an instant, or only its date when it lasts all day", async () => {
+    const [calendar] = await database.db
+      .select()
+      .from(calendars)
+      .where(eq(calendars.userId, userId));
+    if (!calendar) throw new Error("Missing calendar");
+    const [owner] = await database.db.select().from(users).where(eq(users.id, userId));
+    await database.db
+      .update(users)
+      .set({ planningTimezone: "America/New_York" })
+      .where(eq(users.id, userId));
+    const event = (
+      title: string,
+      startsAt: string,
+      allDay: boolean,
+      provider: "local" | "google",
+    ) => ({
+      userId,
+      calendarId: calendar.id,
+      provider,
+      title,
+      startsAt: new Date(startsAt),
+      endsAt: new Date(Date.parse(startsAt) + 86_400_000),
+      timezone: "America/New_York",
+      allDay,
+    });
+    await database.db
+      .insert(calendarEvents)
+      .values([
+        event("Clockwork timed", "2026-12-28T23:00:00Z", false, "local"),
+        event("Clockwork local day", "2026-12-28T05:00:00Z", true, "local"),
+        event("Clockwork provider day", "2026-12-28T00:00:00Z", true, "google"),
+      ]);
+    const { items } = await search.search(
+      userId,
+      "calendar",
+      workspaceSearchQuerySchema.parse({ q: "Clockwork" }),
+    );
+    expect(Object.fromEntries(items.map(({ title, startsAt }) => [title, startsAt]))).toEqual({
+      "Clockwork timed": "2026-12-28T23:00:00Z",
+      "Clockwork local day": "2026-12-28",
+      "Clockwork provider day": "2026-12-28",
+    });
+    // Every one of them is on December 28 in New York, and opens and reads as that day.
+    for (const { href, preview } of items) {
+      expect(href).toContain("date=2026-12-28&");
+      expect(preview).toMatch(/^Dec 28, 2026 /);
+    }
+    await database.db.delete(calendarEvents).where(sql`${calendarEvents.title} LIKE 'Clockwork%'`);
+    await database.db
+      .update(users)
+      .set({ planningTimezone: owner?.planningTimezone ?? "UTC" })
+      .where(eq(users.id, userId));
+  });
   it("formats deadlines in the owner's planning timezone", async () => {
     await database.db
       .update(users)

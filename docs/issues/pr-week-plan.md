@@ -37,9 +37,9 @@ coordinator job, capped at about seven cards and half the free time (December 6 
 
 ## Evidence
 
-- `apps/api/src/week-plan.integration.test.ts` (PostgreSQL): order and reasons, the seven-card and
+- `apps/api/src/today/week-plan.integration.test.ts` (PostgreSQL): order and reasons, the seven-card and
   half-time caps, yes, refusal of a filled time, Undo, skip and resume, stale calendars, agent picks,
   coordinator limits, and two clients at once. It also checks that no push event is written.
-- `apps/api/src/calendar-week.test.ts`, `packages/domain/src/week-plan.test.ts`,
+- `apps/api/src/calendar/week.test.ts`, `packages/domain/src/week-plan.test.ts`,
   `packages/api-client/src/features/week-plan.test.ts`,
   `apps/mobile/src/features/tasks/week-plan-screen.test.tsx`.

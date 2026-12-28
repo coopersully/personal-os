@@ -12,9 +12,11 @@ import {
 import { AppState, Linking } from "react-native";
 import { actionToast } from "../../components/action-toast";
 import { SectionNote } from "../../components/forms/section-content";
+import { ownReason } from "../../lib/plain-reason";
+import { useWorkspaceAccess } from "../../navigation/access";
 import { useAuth } from "../auth/context";
 import { Action, Section, ToggleRow } from "../tasks/ui";
-import { onDueAlertsRefresh } from "./events";
+import { alertsWanted, onAlertPermissionChange, onDueAlertsRefresh } from "./events";
 import { FinancePushProvider, FinancePushSettings } from "./finance-push-provider";
 import { loadAlertItems } from "./load-items";
 import { alertTarget, notificationChanges, notificationPrefix, planAlerts } from "./plan";
@@ -59,6 +61,8 @@ async function clearOwned(exceptOwner?: string) {
       await Notifications.dismissNotificationAsync(notification.request.identifier);
 }
 const key = (id: string) => `personal-os.due-alerts.v1.${id}`;
+/** Quiet retries after a failure wait 1, 2, 4… minutes, never more than half an hour. */
+const longestRetryGap = 30;
 const report = () =>
   actionToast("Couldn’t refresh device alerts. Open Task preferences to retry.").error({
     id: "due-alert-sync",
@@ -66,7 +70,9 @@ const report = () =>
 
 export function NotificationProvider({ children }: PropsWithChildren) {
   const { state, session } = useAuth();
-  const owner = state.status === "signedIn" ? state.user.id : null;
+  // Due alerts read Tasks, so an account without it never schedules one.
+  const tasks = useWorkspaceAccess().includes("tasks");
+  const owner = state.status === "signedIn" && tasks ? state.user.id : null;
   const ownerRef = useRef(owner);
   ownerRef.current = owner;
   const enabledRef = useRef(false);
@@ -80,6 +86,7 @@ export function NotificationProvider({ children }: PropsWithChildren) {
     const permission = await Notifications.getPermissionsAsync();
     if (ownerRef.current !== id) return;
     setStatus(permitted(permission) ? "Allowed by iOS" : "Not allowed by iOS");
+    setEnabledState(permitted(permission));
     if (!permitted(permission)) {
       await clearOwned();
       return;
@@ -127,37 +134,58 @@ export function NotificationProvider({ children }: PropsWithChildren) {
   }
   const syncRef = useRef(sync);
   syncRef.current = sync;
+  // A lasting failure is one piece of news: it is reported once, then again only after a success.
+  const failures = useRef(0);
+  const skippedMinutes = useRef(0);
+  const failed = () => {
+    failures.current += 1;
+    skippedMinutes.current = Math.min(2 ** (failures.current - 1), longestRetryGap) - 1;
+    if (failures.current === 1) report();
+  };
+  const succeeded = () => {
+    failures.current = 0;
+    skippedMinutes.current = 0;
+  };
+  const outcome = useRef({ failed, succeeded });
   useEffect(() => {
     if (state.status === "checking" || state.status === "unavailable") return;
     enabledRef.current = false;
     setEnabledState(false);
     setStatus("Not enabled");
     handled.current.clear();
+    outcome.current.succeeded();
     void serial(async () => {
       await clearOwned(owner ?? undefined);
       if (!owner || ownerRef.current !== owner) return;
       const saved = await SecureStore.getItemAsync(key(owner));
       if (ownerRef.current !== owner) return;
-      enabledRef.current = saved === "enabled";
-      setEnabledState(enabledRef.current);
+      enabledRef.current = alertsWanted(saved);
       if (enabledRef.current) await syncRef.current(owner);
-    }).catch(report);
+    }).catch(outcome.current.failed);
   }, [owner, state.status]);
   useEffect(() => {
     const refresh = () => {
       const id = ownerRef.current;
-      if (id && enabledRef.current) void serial(() => syncRef.current(id)).catch(report);
+      if (id && enabledRef.current)
+        void serial(() => syncRef.current(id)).then(
+          outcome.current.succeeded,
+          outcome.current.failed,
+        );
     };
     const app = AppState.addEventListener("change", (next) => {
       if (next === "active") refresh();
     });
     const stop = onDueAlertsRefresh(refresh);
+    const stopPermission = onAlertPermissionChange(refresh);
     const timer = setInterval(() => {
-      if (AppState.currentState === "active") refresh();
+      if (AppState.currentState !== "active") return;
+      if (skippedMinutes.current > 0) skippedMinutes.current -= 1;
+      else refresh();
     }, 60_000);
     return () => {
       app.remove();
       stop();
+      stopPermission();
       clearInterval(timer);
     };
   }, []);
@@ -170,7 +198,7 @@ export function NotificationProvider({ children }: PropsWithChildren) {
       );
       const requestId = response.notification.request.identifier;
       if (!requestId.startsWith(notificationPrefix)) return;
-      void Notifications.clearLastNotificationResponseAsync().catch(report);
+      void Notifications.clearLastNotificationResponseAsync().catch(outcome.current.failed);
       const identifier = `${requestId}:${response.notification.date}`;
       if (!target || handled.current.has(identifier)) return;
       handled.current.add(identifier);
@@ -181,7 +209,7 @@ export function NotificationProvider({ children }: PropsWithChildren) {
       .then((response) => {
         if (response && ownerRef.current === owner) open(response);
       })
-      .catch(report);
+      .catch(outcome.current.failed);
     return () => listener.remove();
   }, [owner]);
   async function change(value: boolean) {
@@ -210,8 +238,10 @@ export function NotificationProvider({ children }: PropsWithChildren) {
         if (ownerRef.current !== id) throw new Error("Your account changed. Please try again.");
         enabledRef.current = value;
         setEnabledState(value);
-        if (value) await syncRef.current(id);
-        else {
+        if (value) {
+          await syncRef.current(id);
+          succeeded();
+        } else {
           await clearOwned();
           setStatus("Not enabled");
         }
@@ -222,8 +252,9 @@ export function NotificationProvider({ children }: PropsWithChildren) {
           : "Device alerts disabled.",
       ).success({ id: toastId });
     } catch (error) {
-      actionToast(error instanceof Error ? error.message : "Couldn’t update device alerts.").error({
+      actionToast("Couldn’t update device alerts").error({
         id: toastId,
+        description: ownReason(error),
       });
     } finally {
       setPending(false);
@@ -261,7 +292,7 @@ export function NotificationProvider({ children }: PropsWithChildren) {
             .then(() =>
               actionToast(
                 "Test scheduled for 5 seconds. Background nohmi to check the banner.",
-              ).success({
+              ).unseen({
                 id,
               }),
             )
@@ -271,9 +302,10 @@ export function NotificationProvider({ children }: PropsWithChildren) {
           if (!owner) return;
           const id = actionToast("Refreshing device alerts…").loading();
           void serial(() => syncRef.current(owner))
-            .then(() =>
-              actionToast("Device schedule refreshed. iOS controls delivery.").success({ id }),
-            )
+            .then(() => {
+              succeeded();
+              actionToast("Device schedule refreshed. iOS controls delivery.").success({ id });
+            })
             .catch(() => actionToast("Couldn’t refresh device alerts.").error({ id }));
         },
       }}
@@ -284,21 +316,26 @@ export function NotificationProvider({ children }: PropsWithChildren) {
 }
 export function NotificationSettings() {
   const state = useContext(Context);
+  const tasks = useWorkspaceAccess().includes("tasks");
   if (!state) return null;
   return (
     <>
       <FinancePushSettings />
       <Section title="Notifications on this iPhone">
-        <ToggleRow
-          label="Task & reminder due alerts"
-          value={state.enabled}
-          disabled={state.pending}
-          onChange={state.setEnabled}
-        />
-        <SectionNote>
-          {state.status}. Schedules the next 50 due alerts. Changes made elsewhere update when you
-          reopen nohmi. Focus and Scheduled Summary may delay delivery.
-        </SectionNote>
+        {tasks && (
+          <ToggleRow
+            label="Task & reminder due alerts"
+            value={state.enabled}
+            disabled={state.pending}
+            onChange={state.setEnabled}
+          />
+        )}
+        {tasks && (
+          <SectionNote>
+            {state.status}. Schedules the next 50 due alerts. Changes made elsewhere update when you
+            reopen nohmi. Focus and Scheduled Summary may delay delivery.
+          </SectionNote>
+        )}
         {state.enabled && (
           <Action label="Send test notification" disabled={state.pending} onPress={state.test} />
         )}

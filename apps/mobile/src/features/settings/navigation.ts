@@ -1,3 +1,4 @@
+import type { WorkspaceAccess } from "@personal-os/client-features/navigation";
 import type { IconName } from "../../components/icons";
 
 export const settingsGroups = ["Account", "Personal", "Workspaces", "Intelligence", "App"] as const;
@@ -95,6 +96,20 @@ export const settingsDestinations = [
     keywords: "connections policy guidance execution",
   },
   {
+    id: "devices",
+    label: "Devices",
+    group: "Intelligence",
+    icon: "monitor",
+    keywords: "computers mac pc storage battery wake restart",
+  },
+  {
+    id: "cloud-storage",
+    label: "Cloud storage",
+    group: "Intelligence",
+    icon: "cloud",
+    keywords: "icloud google drive dropbox photos files full space plan",
+  },
+  {
     id: "notifications",
     label: "Notifications",
     group: "App",
@@ -114,6 +129,13 @@ export const settingsDestinations = [
     group: "App",
     icon: "inbox",
     keywords: "sms phone consent verification",
+  },
+  {
+    id: "guide",
+    label: "How nohmi works",
+    group: "App",
+    icon: "info",
+    keywords: "help guide explain words upkeep permissions",
   },
   {
     id: "tour",
@@ -138,6 +160,10 @@ export function settingsPath(
 }
 export function findSettingsDestination(id: string | undefined) {
   return settingsDestinations.find((destination) => destination.id === id);
+}
+/** Whether an account has this settings page. Connections holds only Mail, Calendar and X accounts. */
+export function opensSettings(access: WorkspaceAccess, id: SettingsDestinationId) {
+  return access.full || (id !== "connections" && access.opens(settingsPath(id)));
 }
 /** Pure filtering: searching never reads or writes a domain service. */
 export function searchSettings(query: string, available: readonly SettingsDestinationId[]) {

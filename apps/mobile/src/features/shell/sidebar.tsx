@@ -1,16 +1,24 @@
-import { type TaskList, type TaskProject, taskDirectoryRecordPath } from "@personal-os/domain";
+import {
+  type NoteSummary,
+  type TaskList,
+  type TaskProject,
+  taskDirectoryRecordPath,
+} from "@personal-os/domain";
 import { useUnstableGlobalHref } from "expo-router";
-import { type PropsWithChildren, useState } from "react";
+import type { PropsWithChildren } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Chevron } from "../../components/chevron";
 import { Icon, type IconName } from "../../components/icons";
-import { regionMotion, useWorkspaceMotion } from "../../navigation/workspace-motion";
 import type { WorkspaceWithPages } from "../../navigation/workspace-pages";
 import { radius, tabular, useTheme, withAlpha, workspaceColor, workspaces } from "../../theme";
+import { useMailDecisionCount } from "../decisions/mail-asking";
 import { useAssistantBadge } from "../finances/conversation-unread";
-import { useMailAccounts, useMailUpkeep } from "../mail/data";
+import { useMailAccounts } from "../mail/data";
+import { noteTitle, useNotes } from "../notes/queries";
 import { containerDirectory } from "../tasks/container-directory";
 import { useTaskResources } from "../tasks/data";
 import { browseScopes, useItemCounts } from "../tasks/navigation-counts";
+import { leavePage } from "./leave-page";
 import { shellNavigate } from "./navigate";
 import { usePersistedFlag } from "./persisted-flag";
 
@@ -29,7 +37,9 @@ function scopeOf(href: string) {
     const value = url.searchParams.get(key) ?? "";
     return key === "view" && value === defaultViews[url.pathname] ? "" : value;
   });
-  return JSON.stringify([url.pathname, ...scope]);
+  // An open note is a destination of its own.
+  const note = url.pathname === "/notes/page" ? url.searchParams.get("id") : null;
+  return JSON.stringify([url.pathname, ...scope, note]);
 }
 
 /** Whether `href` is the destination on screen, whatever filters or record are open in it. */
@@ -60,7 +70,7 @@ function useDestination(owner: WorkspaceWithPages, { label, href, count, badge }
       accessibilityRole: "link" as const,
       accessibilityLabel: spoken ? `${label}, ${spoken}` : label,
       "aria-current": selected ? ("page" as const) : undefined,
-      onPress: () => shellNavigate(href),
+      onPress: () => leavePage(() => shellNavigate(href)),
     },
   };
 }
@@ -151,9 +161,7 @@ function SidebarGroup({ title, id, children }: PropsWithChildren<{ title: string
           style={styles.groupHeader}
         >
           {heading}
-          <View style={{ transform: [{ rotate: hidden ? "0deg" : "90deg" }] }}>
-            <Icon name="chevron" size={13} color={t.secondary} />
-          </View>
+          <Chevron direction={hidden ? "right" : "down"} size="text" />
         </Pressable>
       ) : (
         <View style={styles.groupHeader}>{heading}</View>
@@ -270,10 +278,10 @@ function TasksSidebar() {
 }
 
 function MailSidebar() {
-  const hosts = useMailUpkeep();
+  const { agent, count } = useMailDecisionCount();
   const accounts = useMailAccounts();
-  // As on iPhone, Decisions appears once a mail steward is active.
-  const decisions = hosts.data?.schedules.some((schedule) => schedule.state === "active");
+  // As on iPhone, Decisions appears with a mail steward or a new sender who waits.
+  const decisions = agent.active || count > 0;
   const unread = accounts.data
     ?.flatMap((account) => account.mailboxes)
     .filter((mailbox) => mailbox.role === "inbox")
@@ -290,7 +298,13 @@ function MailSidebar() {
       </SidebarGroup>
       <SidebarGroup title="Agent">
         {decisions ? (
-          <SidebarRow owner="mail" label="Decisions" icon="hand" href="/mail/review" />
+          <SidebarRow
+            owner="mail"
+            label="Decisions"
+            icon="hand"
+            href="/mail/review"
+            count={count || undefined}
+          />
         ) : null}
         <SidebarRow owner="mail" label="Chat" icon="comment" href="/mail/chat" />
       </SidebarGroup>
@@ -354,12 +368,45 @@ function FinanceSidebar() {
   );
 }
 
+function NotesSidebar() {
+  const pages = useNotes({ view: "all", parentId: "none", limit: 100 });
+  const recent = useNotes({ view: "recent", limit: 100 });
+  const pinned = recent.data?.pages.filter(({ pinnedAt }) => pinnedAt) ?? [];
+  const top = pages.data?.pages.filter(({ pinnedAt }) => !pinnedAt) ?? [];
+  const row = (page: NoteSummary) => (
+    <SidebarRow
+      key={page.id}
+      owner="notes"
+      label={noteTitle(page)}
+      icon={page.kind === "collection" ? "grid" : "note"}
+      href={`/notes/page?id=${page.id}`}
+    />
+  );
+  return (
+    <>
+      <SidebarCard wide owner="notes" label="Recent" icon="clock" href="/notes" />
+      {pinned.length > 0 && (
+        <SidebarGroup title="Pinned" id="notes-pinned">
+          {pinned.slice(0, collectionLimit).map(row)}
+        </SidebarGroup>
+      )}
+      <SidebarGroup title="Pages" id="notes-pages">
+        <SidebarRow owner="notes" label="All pages" icon="views" href="/notes/pages" />
+        {top.slice(0, collectionLimit).map(row)}
+      </SidebarGroup>
+      <SidebarGroup title="More">
+        <SidebarRow owner="notes" label="Collections" icon="grid" href="/notes/collections" />
+        <SidebarRow owner="notes" label="Trash" icon="trash" href="/notes/trash" />
+      </SidebarGroup>
+    </>
+  );
+}
+
 /**
  * The per-workspace sidebar: its main destinations as cards, then its collections with their
  * counts. The page title in the app bar names the page, so the sidebar carries no title.
  */
 export function ShellSidebar({ owner }: { owner: WorkspaceWithPages }) {
-  const motion = useWorkspaceMotion();
   const label = workspaces.find((workspace) => workspace.id === owner)?.label ?? owner;
   return (
     <View role="navigation" aria-label={`${label} pages`} style={styles.sidebar}>
@@ -367,11 +414,13 @@ export function ShellSidebar({ owner }: { owner: WorkspaceWithPages }) {
         contentContainerStyle={styles.content}
         {...({ dataSet: { fadingScroll: "" } } as object)}
       >
-        <View style={[styles.pages, motion && regionMotion(motion.workspaceProgress, 12)]}>
+        <View style={styles.pages}>
           {owner === "tasks" ? (
             <TasksSidebar />
           ) : owner === "mail" ? (
             <MailSidebar />
+          ) : owner === "notes" ? (
+            <NotesSidebar />
           ) : (
             <FinanceSidebar />
           )}

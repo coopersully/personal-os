@@ -2,9 +2,9 @@ import type { CreateFinanceAccountInput } from "@personal-os/domain";
 import { Hono } from "hono";
 import { describe, expect, it, vi } from "vitest";
 import { errorResponse } from "../errors.js";
-import type { FinanceMaintenanceService } from "../finance-maintenance-service.js";
-import type { createFinanceService } from "../finance-service.js";
-import type { FinanceStatusService } from "../finance-status-service.js";
+import type { FinanceMaintenanceService } from "../finance/maintenance-service.js";
+import type { createFinanceService } from "../finance/service.js";
+import type { FinanceStatusService } from "../finance/status-service.js";
 import type { AppEnv } from "../types.js";
 import { registerFinanceRoutes } from "./finances.js";
 

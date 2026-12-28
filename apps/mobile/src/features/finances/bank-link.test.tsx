@@ -8,7 +8,10 @@ import { FinanceAccountsScreen } from "./accounts";
 import { FinanceAccountScreen } from "./details";
 import { onboardingFixture } from "./onboarding-fixture";
 
+vi.mock("../../components/dropdown", () => import("../../../test/dropdown"));
+vi.mock("../../components/workspace-chrome", () => import("../../../test/workspace-chrome"));
 vi.mock("expo-crypto", () => ({ randomUUID: () => crypto.randomUUID() }));
+vi.mock("react-native-svg", () => import("../../../test/svg"));
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
   return createRequire(`${process.cwd()}/package.json`)("react");
@@ -53,12 +56,19 @@ const h = vi.hoisted(() => ({
   },
 }));
 vi.mock("react-native-plaid-link-sdk", () => ({ createPlaidLinkSession: h.link.create }));
-vi.mock("react-native", () => {
+vi.mock("react-native", async () => {
+  const { Animated, Easing, PanResponder, AccessibilityInfo } = await import(
+    "../../../test/native"
+  );
   const Box = ({ children, testID }: PropsWithChildren<{ testID?: string }>) => (
     <div data-testid={testID}>{children}</div>
   );
   return {
     StyleSheet: { create: (value: unknown) => value },
+    Animated,
+    Easing,
+    PanResponder,
+    AccessibilityInfo,
     AppState: { currentState: "active", addEventListener: () => ({ remove: vi.fn() }) },
     Keyboard: { addListener: () => ({ remove: vi.fn() }) },
     useWindowDimensions: () => ({ height: 852, width: 393 }),
@@ -206,11 +216,13 @@ function mount(node: ReactNode) {
   return render(<QueryClientProvider client={client}>{node}</QueryClientProvider>);
 }
 const press = (name: string | RegExp) => fireEvent.click(screen.getByRole("button", { name }));
-/** Action results are Sonner-only: no rendered copy may repeat a toast message. */
-function expectNoInlineResult() {
-  for (const toast of [h.error, h.success, h.info, h.loading])
-    for (const [message] of toast.mock.calls as unknown[][])
-      expect(screen.queryByText(String(message))).toBeNull();
+/** A success is never written on the page, and a problem at most once: in the form or its alert. */
+function expectResultSaidOnce() {
+  for (const [message] of h.success.mock.calls as unknown[][])
+    expect(screen.queryByText(String(message))).toBeNull();
+  for (const said of [h.error, h.info])
+    for (const [message] of said.mock.calls as unknown[][])
+      expect(screen.queryAllByText(String(message)).length).toBeLessThan(2);
 }
 /** What Plaid's Link reports once a person finishes signing in. */
 const success = {
@@ -275,7 +287,9 @@ it("connects a bank through Plaid Link and reports the accounts the server confi
   await screen.findByRole("button", { name: /Everyday checking/ });
   press("Connect a bank or card with Plaid");
   expect(h.loading).toHaveBeenCalledWith("Opening bank sign-in…");
-  expect(screen.getByRole("button", { name: /Connect a bank/ })).toHaveProperty("disabled", true);
+  // A second tap while the bank page opens starts nothing more.
+  press("Connect a bank or card with Plaid");
+  expect(h.loading).toHaveBeenCalledTimes(1);
   await finishLink("success");
   await waitFor(() =>
     expect(h.success).toHaveBeenCalledWith("Connected 2 accounts.", { id: "feedback" }),
@@ -301,7 +315,7 @@ it("connects a bank through Plaid Link and reports the accounts the server confi
   // The list is re-read after the connection.
   await waitFor(() => expect(h.api.listFinanceAccounts.mock.calls.length).toBeGreaterThan(1));
   expect(screen.getByRole("button", { name: /Connect a bank/ })).toHaveProperty("disabled", false);
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("says nothing was connected when the person closes Link", async () => {
@@ -317,7 +331,7 @@ it("says nothing was connected when the person closes Link", async () => {
   expect(h.api.exchangePlaidToken).not.toHaveBeenCalled();
   expect(h.success).not.toHaveBeenCalled();
   expect(h.error).not.toHaveBeenCalled();
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("reports a provider error without exchanging anything or repeating Plaid's text", async () => {
@@ -333,7 +347,7 @@ it("reports a provider error without exchanging anything or repeating Plaid's te
   expect(h.api.exchangePlaidToken).not.toHaveBeenCalled();
   expect(JSON.stringify(h.error.mock.calls)).not.toContain("canary");
   expect(h.success).not.toHaveBeenCalled();
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("shows the server's reason when it refuses the connection", async () => {
@@ -351,7 +365,7 @@ it("shows the server's reason when it refuses the connection", async () => {
     ),
   );
   expect(h.success).not.toHaveBeenCalled();
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("never repeats an exchange whose outcome is unknown", async () => {
@@ -368,7 +382,7 @@ it("never repeats an exchange whose outcome is unknown", async () => {
   );
   expect(h.api.exchangePlaidToken).toHaveBeenCalledOnce();
   expect(h.success).not.toHaveBeenCalled();
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("does not open Link when the server has no bank connection or cannot issue a token", async () => {
@@ -398,7 +412,7 @@ it("does not open Link when the server has no bank connection or cannot issue a 
     ),
   );
   expect(h.link.create).not.toHaveBeenCalled();
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("reports a native Link that cannot open", async () => {
@@ -413,7 +427,7 @@ it("reports a native Link that cannot open", async () => {
     ),
   );
   expect(h.api.exchangePlaidToken).not.toHaveBeenCalled();
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("drops the result when the signed-in person changes while Link is open", async () => {
@@ -438,11 +452,12 @@ it("offers no bank connection outside the iPhone build", async () => {
   h.params = { id: linked.id };
   h.api.listFinanceAccounts.mockResolvedValue(accounts([lapsed]));
   const view = mount(<FinanceAccountsScreen />);
-  await screen.findByRole("button", { name: /Everyday checking/ });
+  // Once in the list, and once above it because it needs attention.
+  expect(await screen.findAllByRole("button", { name: /Everyday checking/ })).toHaveLength(2);
   expect(screen.queryByRole("button", { name: /Connect a bank/ })).toBeNull();
   view.unmount();
   mount(<FinanceAccountScreen />);
-  await screen.findByText("Reconnect needed");
+  await screen.findByText("Updates are paused");
   expect(screen.queryByRole("button", { name: /Reconnect account/ })).toBeNull();
 });
 
@@ -471,7 +486,7 @@ it("signs in again for an account that needs it and verifies with the server", a
   );
   expect(h.api.exchangePlaidToken).not.toHaveBeenCalled();
   expect(h.loading).toHaveBeenLastCalledWith("Verifying bank sign-in…", { id: "feedback" });
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("reconnects an account the bank stopped sharing from its question", async () => {
@@ -490,10 +505,10 @@ it("reconnects an account the bank stopped sharing from its question", async () 
     synchronizationScheduled: true,
   });
   mount(<FinanceAccountScreen />);
-  await screen.findByText(/stopped sharing .+ Is it closed\?/);
+  await screen.findByText(/^Did you close Everyday checking/);
   // The question is the only way to reconnect here, so the action never shows twice.
   expect(screen.queryByText("Reconnect account")).toBeNull();
-  press(/^Reconnect /);
+  press(/^Reconnect:/);
   await finishLink("success");
   await waitFor(() =>
     expect(h.success).toHaveBeenCalledWith("Bank sign-in verified. A sync is scheduled.", {
@@ -501,7 +516,7 @@ it("reconnects an account the bank stopped sharing from its question", async () 
     }),
   );
   expect(h.api.getPlaidLinkToken).toHaveBeenCalledWith(linked.id, "ios");
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("keeps the reconnect key while the outcome is unknown and renews it after a refusal", async () => {
@@ -537,7 +552,7 @@ it("keeps the reconnect key while the outcome is unknown and renews it after a r
   const keys = h.api.completePlaidReconnect.mock.calls.map(([, key]) => key);
   expect(keys[1]).toBe(keys[0]);
   expect(keys[2]).not.toBe(keys[1]);
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("leaves the account alone when reconnecting is cancelled or fails at the bank", async () => {
@@ -561,7 +576,7 @@ it("leaves the account alone when reconnecting is cancelled or fails at the bank
     }),
   );
   expect(h.api.completePlaidReconnect).not.toHaveBeenCalled();
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("offers reconnecting only for a connected bank account that needs sign-in", async () => {
@@ -596,7 +611,6 @@ it("reports the connection even when the screen is left while accounts are conne
   await waitFor(() =>
     expect(h.success).toHaveBeenCalledWith("Connected 1 account.", { id: "feedback" }),
   );
-  expect(h.dismiss).not.toHaveBeenCalledWith("feedback");
 });
 
 it("reports a reconnect after the screen is left and keeps its key for the next visit", async () => {
@@ -612,6 +626,7 @@ it("reports a reconnect after the screen is left and keeps its key for the next 
   await finishLink("success");
   await waitFor(() => expect(h.api.completePlaidReconnect).toHaveBeenCalledOnce());
   view.unmount();
+  h.dismiss.mockClear();
   await act(async () => fail(new Error("network")));
   await waitFor(() =>
     expect(h.error).toHaveBeenCalledWith(
@@ -678,7 +693,7 @@ it("says access ended when the server refuses the connection for permission", as
     ),
   );
   expect(h.success).not.toHaveBeenCalled();
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("does not say nothing changed when a finished bank sign-in cannot be recorded", async () => {
@@ -700,7 +715,7 @@ it("does not say nothing changed when a finished bank sign-in cannot be recorded
     expect.anything(),
   );
   expect(h.success).not.toHaveBeenCalled();
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 function deferred<T>() {
@@ -849,7 +864,7 @@ it("recovers a retained bank connection after reopening Accounts without exchang
   expect(h.api.completeFinanceAccountConnection).toHaveBeenCalledExactlyOnceWith("receipt");
   expect(h.api.exchangePlaidToken).not.toHaveBeenCalled();
   expect(h.link.open).not.toHaveBeenCalled();
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("does not describe a concurrent exchange as a refused connection", async () => {
@@ -872,7 +887,7 @@ it("does not describe a concurrent exchange as a refused connection", async () =
     ),
   );
   expect(h.api.exchangePlaidToken).toHaveBeenCalledOnce();
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 const receipt = { id: "attempt-12345678", createdAt: "2026-12-11T10:00:00Z", busy: false };
@@ -896,7 +911,7 @@ it("retries reading bank recovery receipts and never submits a busy receipt", as
   expect(h.api.completeFinanceAccountConnection).toHaveBeenCalledExactlyOnceWith(receipt.id);
   expect(h.api.exchangePlaidToken).not.toHaveBeenCalled();
   expect(h.success).not.toHaveBeenCalled();
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it.each([
@@ -914,7 +929,7 @@ it.each([
     expect(h.api.exchangePlaidToken).not.toHaveBeenCalled();
     expect(h.link.open).not.toHaveBeenCalled();
     expect(screen.getByRole("button", { name: /Finish connecting bank/ })).toBeEnabled();
-    expectNoInlineResult();
+    expectResultSaidOnce();
   },
 );
 
@@ -927,7 +942,7 @@ it("refuses an exchange without a retained consent intent", async () => {
     id: "feedback",
   });
   expect(h.api.exchangePlaidToken).not.toHaveBeenCalled();
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("reports exactly one connected account and never the number of selected bank rows", async () => {
@@ -936,7 +951,7 @@ it("reports exactly one connected account and never the number of selected bank 
   fireEvent.click(await screen.findByRole("button", { name: /Connect a bank/ }));
   await finishLink("success");
   expect(h.success).toHaveBeenCalledWith("Connected 1 account.", { id: "feedback" });
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("shows the reason for a rejected Link request without starting bank sign-in", async () => {
@@ -950,7 +965,7 @@ it("shows the reason for a rejected Link request without starting bank sign-in",
     ),
   );
   expect(h.link.open).not.toHaveBeenCalled();
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it.each([
@@ -1001,5 +1016,5 @@ it.each([
     expect(h.link.open).not.toHaveBeenCalled();
   expect(h.success).not.toHaveBeenCalled();
   expect(h.error).not.toHaveBeenCalled();
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });

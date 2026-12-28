@@ -10,7 +10,7 @@ import CalendarEventRoute from "../../app/calendar-event";
 import CalendarEventEditRoute from "../../app/calendar-event-edit";
 import { leaveEditor } from "../shell/leave-guard";
 import { eventWriteFailure } from "./data";
-import * as templateStore from "./safe-template-store";
+import { FoundEventSheet } from "./event-editor";
 
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
@@ -51,6 +51,12 @@ vi.mock("react-native", async () => ({
   Linking: { openURL: vi.fn() },
   AppState: { addEventListener: () => ({ remove: () => {} }) },
 }));
+vi.mock("expo-linear-gradient", () => ({ LinearGradient: () => null }));
+vi.mock("react-native-svg", () => ({ default: "svg" }));
+vi.mock("../../components/workspace-chrome", () => ({
+  WorkspaceChrome: ({ children }: PropsWithChildren) => children,
+}));
+vi.mock("../../components/page-bar-backdrop", () => ({ PageBarBackdrop: () => null }));
 vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ bottom: 0 }) }));
 vi.mock("expo-router", () => ({
   router: {
@@ -155,10 +161,10 @@ const calendarChecks = () =>
   h.api.listEvents.mock.calls.filter(
     ([query]) => (query as { calendarIds?: string[] }).calendarIds,
   );
-/** No toast text may also be rendered on the page. */
-function expectNoInlineResult() {
+/** What is reported is written at most once: in the form or in the page’s alert. */
+function expectResultSaidOnce() {
   for (const call of [...h.error.mock.calls, ...h.success.mock.calls, ...h.loading.mock.calls])
-    expect(screen.queryByText(call[0] as string)).toBeNull();
+    expect(screen.queryAllByText(call[0] as string).length).toBeLessThan(2);
 }
 async function openNewEvent(day = "2026-11-13") {
   h.params = { day };
@@ -236,6 +242,41 @@ it("offers Add event on the agenda for the chosen day, only when a calendar can 
   await waitFor(() => expect(screen.queryByRole("button", { name: "Add event" })).toBeNull());
 });
 
+it("saves an event found in an email as it is, without leaving the email", async () => {
+  const [close, saved] = [vi.fn(), vi.fn()];
+  const found = {
+    title: "Glow pickleball",
+    startsAt: "2026-11-20T00:00:00.000Z",
+    endsAt: null,
+    allDay: false,
+    location: "12 Oak St",
+  };
+  mount(<FoundEventSheet found={found} close={close} saved={saved} />);
+  await waitFor(() => expect(field("Event title").value).toBe("Glow pickleball"));
+  expect(screen.getByRole("heading", { name: "Add to calendar" })).toBeVisible();
+  expect(field("Starts").value).toBe("2026-11-19");
+  expect(field("Start time").value).toBe("19:00");
+  expect(field("End time").value).toBe("19:30");
+
+  // The person looked and closed: nothing is saved and nothing is asked.
+  press("Close");
+  expect(close).toHaveBeenCalledOnce();
+  expect(h.api.createEvent).not.toHaveBeenCalled();
+
+  press("Add to calendar");
+  await waitFor(() => expect(saved).toHaveBeenCalledOnce());
+  expect(close).toHaveBeenCalledTimes(2);
+  expect(h.back).not.toHaveBeenCalled();
+  expect(h.api.createEvent).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      location: "12 Oak St",
+      startsAt: "2026-11-20T00:00:00.000Z",
+      title: "Glow pickleball",
+    }),
+  );
+  expect(h.success).toHaveBeenCalledExactlyOnceWith("Event created", { id: "toast-1" });
+});
+
 it("creates a timed event on the default calendar once the API confirms it", async () => {
   await openNewEvent();
   expect(screen.getByRole("navigation", { name: "New event" })).toBeVisible();
@@ -275,7 +316,7 @@ it("creates a timed event on the default calendar once the API confirms it", asy
   expect(refresh).toHaveBeenCalledWith(
     expect.objectContaining({ queryKey: ["calendar", "owner-a", 1] }),
   );
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("creates an all-day event on a chosen calendar as whole calendar days", async () => {
@@ -347,7 +388,7 @@ it("reports an end before the start through Sonner without sending anything", as
   expect(h.loading).not.toHaveBeenCalled();
   expect(h.back).not.toHaveBeenCalled();
   expect(field("Event title").value).toBe("Dentist appointment");
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("keeps the draft open for correction when the API refuses a create", async () => {
@@ -366,7 +407,7 @@ it("keeps the draft open for correction when the API refuses a create", async ()
   expect(field("Event title")).toBeEnabled();
   expect(button("Create event")).toBeEnabled();
   expect(screen.queryByText("Recovery")).toBeNull();
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("never shows an unconfirmed create as saved, and re-reads the calendar before any retry", async () => {
@@ -390,7 +431,7 @@ it("never shows an unconfirmed create as saved, and re-reads the calendar before
   // The draft is frozen: what may already be on the calendar cannot be changed and sent again.
   expect(field("Event title")).toBeDisabled();
   expect(button("Create event")).toBeDisabled();
-  expectNoInlineResult();
+  expectResultSaidOnce();
 
   press("Check calendar and create again");
   expect(globalThis.confirm).toHaveBeenCalledWith(
@@ -451,7 +492,7 @@ it("sends no second create when the calendar already has the event or cannot be 
   await waitFor(() => expect(h.back).toHaveBeenCalledOnce());
   expect(h.api.createEvent).toHaveBeenCalledOnce();
   expect(h.success).toHaveBeenCalledExactlyOnceWith("Event created", { id: "toast-1" });
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("offers no second create on a hidden calendar, whose events cannot be read back", async () => {
@@ -519,7 +560,7 @@ it("offers no second create when the provider already has the event", async () =
   expect(screen.queryByRole("button", { name: "Check calendar and create again" })).toBeNull();
   expect(button("Create event")).toBeDisabled();
   expect(field("Event title")).toBeDisabled();
-  expectNoInlineResult();
+  expectResultSaidOnce();
   press("Close and review calendar");
   expect(h.back).toHaveBeenCalledOnce();
   expect(h.api.createEvent).toHaveBeenCalledOnce();
@@ -594,7 +635,7 @@ it("edits an event, sending only the change and the revision it was read at", as
   expect(client.getQueryData(["calendar", "owner-a", 1, "event", "Standup"])).toMatchObject({
     location: "Room 9",
   });
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
 
 it("asks before a Mac window command leaves an edited event", async () => {
@@ -651,7 +692,7 @@ it("stops on a conflict and reloads the current event only when the person asks"
   // The draft stays as typed until the person chooses to discard it.
   expect(field("Location").value).toBe("Room 9");
   expect(field("Event title").value).toBe("Standup");
-  expectNoInlineResult();
+  expectResultSaidOnce();
 
   press("Reload event (discard changes)");
   await waitFor(() => expect(field("Event title").value).toBe("Standup (moved)"));
@@ -682,7 +723,7 @@ it("locks an unconfirmed edit until the event is reloaded, never resending the d
   // A provider write whose local commit failed would pass the same revision check again.
   expect(field("Event title").value).toBe("Standup (late)");
   expect(button("Save changes")).toBeDisabled();
-  expectNoInlineResult();
+  expectResultSaidOnce();
 
   // The reread fails first: the draft stays locked and Reload stays offered.
   h.api.getEvent.mockRejectedValueOnce(offline());
@@ -804,7 +845,7 @@ it("explains why a new event cannot be started", async () => {
   fireEvent.click(await screen.findByRole("button", { name: "Retry loading" }));
   // Without approved guidance the first writable calendar is used; twins are told apart.
   fireEvent.click(await screen.findByRole("button", { name: "Calendar, Work · Google" }));
-  expect(screen.getAllByRole("radio", { name: "Work · Google" })).toHaveLength(2);
+  expect(screen.getAllByRole("radio", { name: "Work, Google" })).toHaveLength(2);
   cleanup();
 
   h.timezone = undefined;
@@ -858,12 +899,11 @@ it("deletes after confirmation and restores the event from the toast's Undo", as
   expect(h.loading).toHaveBeenCalledExactlyOnceWith("Deleting event…");
   expect(h.success).toHaveBeenCalledExactlyOnceWith("Event deleted", {
     id: "toast-1",
-    duration: 10_000,
     action: { label: "Undo", onClick: expect.any(Function) },
   });
   // The closing page does not re-read a record that is gone.
   expect(h.api.getEvent).toHaveBeenCalledOnce();
-  expectNoInlineResult();
+  expectResultSaidOnce();
 
   const undo = undoAction();
   h.loading.mockReturnValueOnce("toast-2");
@@ -976,7 +1016,7 @@ it("says the provider has an edit that nohmi has not recorded, and keeps the dra
   // The typed draft stays, but a second save would only conflict with the landed change.
   expect(field("Location").value).toBe("Room 9");
   expect(button("Save changes")).toBeDisabled();
-  expectNoInlineResult();
+  expectResultSaidOnce();
   press("Close and review calendar");
   expect(h.back).toHaveBeenCalledOnce();
 });
@@ -1008,7 +1048,7 @@ it("stays on the event and offers no Undo when a delete or restore is not confir
   expect(h.back).not.toHaveBeenCalled();
   // The record is re-read so the page shows what the calendar actually holds.
   await waitFor(() => expect(h.api.getEvent).toHaveBeenCalledTimes(2));
-  expectNoInlineResult();
+  expectResultSaidOnce();
 
   h.api.restoreEvent.mockRejectedValue(refused(403, "This calendar is read-only."));
   press("Event actions");
@@ -1112,9 +1152,9 @@ it("keeps a skipped-hour draft recoverable and reports validation through Sonner
   press("Create event");
   expect(h.api.createEvent).not.toHaveBeenCalled();
   expect(h.error).toHaveBeenCalledWith(
-    "The start time does not exist in America/New_York. Choose another time.",
+    "The clocks skip the start time that day. Choose another time.",
   );
-  expectNoInlineResult();
+  expectResultSaidOnce();
   expect(field("Start time").value).toBe("02:30");
   type("Start time", "09:00");
   press("Create event");
@@ -1129,10 +1169,10 @@ it("asks which repeated hour to use and saves the chosen second occurrence", asy
   press("Create event");
   expect(h.api.createEvent).not.toHaveBeenCalled();
   expect(h.error).toHaveBeenCalledWith(
-    "Choose which start time to use: this hour repeats in America/New_York.",
+    "Choose which start time to use: this hour happens twice that day.",
   );
-  expectNoInlineResult();
-  expect(screen.getByText("Times are in America/New_York.")).toBeVisible();
+  expectResultSaidOnce();
+  expect(screen.getByText("Times are in Eastern Standard Time.")).toBeVisible();
   press("Repeated start time, Choose an occurrence");
   expect(screen.getByRole("radio", { name: "First · 01:30 GMT-4" })).toBeVisible();
   fireEvent.click(screen.getByRole("radio", { name: "Second · 01:30 GMT-5" }));
@@ -1246,129 +1286,34 @@ it("keeps the source-zone occurrence choices when the account has already change
   expect(button("Repeated start time, Second · 01:15 GMT-5")).toBeEnabled();
 });
 
-it("previews ambiguous quick entry as an editable draft with both clocks and no write", async () => {
+it("offers the day and time typed in a title, and changes nothing until it is tapped", async () => {
   await openNewEvent("2026-11-13");
-  type("Event in words", "dentist Tuesday 2–3 pm in London");
-  expect(button("Preview entry")).toBeDisabled();
-  press(/London means/);
-  fireEvent.click(screen.getByRole("radio", { name: "Place and clock" }));
-  press("Preview entry");
-  expect(field("Event title").value).toBe("dentist");
+  type("Event title", "Dentist Tue 2–3 pm");
+  expect(field("Starts").value).toBe("2026-11-13");
+  press("Use Tue, Nov 17 · 2:00 PM – 3:00 PM");
+  expect(field("Event title").value).toBe("Dentist");
   expect(field("Starts").value).toBe("2026-11-17");
   expect(field("Start time").value).toBe("14:00");
-  expect(field("Location").value).toBe("London");
-  expect(screen.getByText("60 minutes")).toBeVisible();
-  expect(screen.getAllByText(/Europe\/London:/).length).toBeGreaterThan(0);
+  expect(field("End time").value).toBe("15:00");
+  expect(screen.queryByRole("button", { name: /^Use / })).toBeNull();
   expect(h.api.createEvent).not.toHaveBeenCalled();
-  expectNoInlineResult();
 });
 
-it("reuses only safe local template fields after closing and rejects invalid offsets", async () => {
-  localStorage.clear();
-  h.api.listCalendars.mockResolvedValue([{ ...personal, provider: "local" }]);
+it("opens on the title, with options most events never need closed", async () => {
   await openNewEvent();
-  type("Event title", "Private appointment");
-  type("Location", "Private address");
-  press("Notes, Not set");
-  type("Notes", "Secret meeting credential");
-  type("Reminder offsets in minutes", "invalid");
-  press("Apply reminder offsets");
-  expect(h.error).toHaveBeenCalledWith("Use valid reminder minutes.", expect.anything());
-  type("Reminder offsets in minutes", "10, 30");
-  press("Apply reminder offsets");
-  press("Save safe template");
-  await waitFor(() => expect(h.success).toHaveBeenCalledWith("Template saved", expect.anything()));
-  expect(localStorage.getItem("calendar-template-v1.owner-a")).not.toMatch(
-    /Private|Secret|credential/,
-  );
-  cleanup();
-  await openNewEvent();
-  await screen.findByRole("button", { name: /Apply template/ });
-  press(/Apply template/);
-  expect(field("Event title").value).toBe("");
-  expect(field("Location").value).toBe("");
-  expect(button("Notes, Not set")).toBeVisible();
-  expect(h.api.createEvent).not.toHaveBeenCalled();
-  localStorage.clear();
-});
-
-it("keeps an editable draft when a saved template destination loses permission", async () => {
-  localStorage.setItem(
-    "calendar-template-v1.owner-a",
-    JSON.stringify({ calendarId: "personal", durationMinutes: 30, reminderMinutes: [] }),
-  );
-  h.api.listCalendars.mockResolvedValue([{ ...personal, provider: "local" }]);
-  await openNewEvent();
-  await screen.findByRole("button", { name: /Apply template/ });
-  type("Event title", "Keep this draft");
-  h.api.listCalendars.mockResolvedValue([{ ...personal, isWritable: false }]);
-  await act(async () => {
-    await client.invalidateQueries({ queryKey: ["settings"] });
-  });
-  await screen.findByRole("button", { name: "Calendar, None" });
-  press(/Apply template/);
-  await waitFor(() =>
-    expect(h.error).toHaveBeenCalledWith("Template calendar is unavailable.", expect.anything()),
-  );
-  expect(field("Event title").value).toBe("Keep this draft");
-  expect(h.api.createEvent).not.toHaveBeenCalled();
-  localStorage.clear();
-});
-
-it("does not let an older asynchronous template read overwrite a newly saved template", async () => {
-  localStorage.clear();
-  const pending = Promise.withResolvers<Awaited<ReturnType<typeof templateStore.readTemplate>>>();
-  const read = vi.spyOn(templateStore, "readTemplate").mockReturnValueOnce(pending.promise);
-  await openNewEvent();
-  press("Save safe template");
-  await waitFor(() => expect(h.success).toHaveBeenCalledWith("Template saved", expect.anything()));
-  await act(async () =>
-    pending.resolve({ calendarId: "personal", durationMinutes: 90, reminderMinutes: [] }),
-  );
-  expect(button("Apply template · 30 minutes")).toBeVisible();
-  expect(screen.queryByRole("button", { name: "Apply template · 90 minutes" })).toBeNull();
-  read.mockRestore();
-  localStorage.clear();
-});
-
-it("guards unpreviewed quick text without enabling Save", async () => {
-  await openNewEvent();
-  type("Event in words", "draft words");
-  expect(h.guard.active).toBe(true);
-  expect(button("Create event")).toBeDisabled();
-  expect(button("Cancel")).toBeEnabled();
-});
-
-it("synchronizes template offsets and allows clearing before saving to a connected calendar", async () => {
-  localStorage.setItem(
-    "calendar-template-v1.owner-a",
-    JSON.stringify({ calendarId: "personal", durationMinutes: 30, reminderMinutes: [10] }),
-  );
-  h.api.listCalendars.mockResolvedValue([personal, work]);
-  await openNewEvent();
-  fireEvent.click(await screen.findByRole("button", { name: /Apply template/ }));
-  await waitFor(() => expect(field("Reminder offsets in minutes").value).toBe("10"));
-  type("Event title", "Appointment");
-  h.api.listCalendars.mockResolvedValue([work]);
-  await act(async () => {
-    await client.invalidateQueries({ queryKey: ["settings"] });
-  });
-  await screen.findByRole("button", { name: "Calendar, None" });
-  press("Save safe template");
-  expect(h.error).toHaveBeenCalledWith("Template calendar is unavailable.", expect.anything());
-  expect(JSON.parse(localStorage.getItem("calendar-template-v1.owner-a") ?? "{}").calendarId).toBe(
-    "personal",
-  );
-  press("Calendar, None");
-  fireEvent.click(screen.getByRole("radio", { name: "Work" }));
-  type("Reminder offsets in minutes", "");
-  press("Apply reminder offsets");
+  const [first] = screen.getAllByRole("textbox");
+  expect(first).toHaveAccessibleName("Event title");
+  expect(screen.queryByText(/template|Compare clocks|Quick entry/i)).toBeNull();
+  expect(screen.queryByRole("button", { name: /^Visibility/ })).toBeNull();
+  type("Event title", "Focus time");
+  press("More options");
+  press("Reminder, None");
+  fireEvent.click(screen.getByRole("radio", { name: "10 minutes before" }));
   press("Create event");
   await waitFor(() => expect(h.api.createEvent).toHaveBeenCalledOnce());
   expect(h.api.createEvent).toHaveBeenCalledWith(
-    expect.objectContaining({ calendarId: "work", reminders: [] }),
+    expect.objectContaining({ reminders: [{ minutes: 10 }] }),
   );
-  localStorage.clear();
 });
 
 it("edits local event options and clears reminders without timing or guest changes", async () => {
@@ -1379,17 +1324,12 @@ it("edits local event options and clears reminders without timing or guest chang
     transparency: "busy",
     visibility: "private",
     eventType: "focus",
-    reminders: [{ minutes: 10 }],
+    reminders: [{ minutes: 10 }, { minutes: 90 }],
   });
   await openStandup();
-  press("Show time as, Busy");
   fireEvent.click(screen.getByRole("radio", { name: "Free" }));
-  type("Reminder minutes before", "10,,20");
-  press("Save changes");
-  expect(h.api.updateEvent).not.toHaveBeenCalled();
-  expect(h.error).toHaveBeenCalledWith(expect.stringContaining("reminder offsets"));
-  expect(field("Reminder minutes before").value).toBe("10,,20");
-  type("Reminder minutes before", "");
+  press("Reminder, 10 minutes before · 1 hour 30 minutes before");
+  fireEvent.click(screen.getByRole("radio", { name: "None" }));
   press("Save changes");
   await waitFor(() => expect(h.api.updateEvent).toHaveBeenCalled());
   expect(h.api.updateEvent).toHaveBeenCalledWith("Standup", {
@@ -1399,16 +1339,14 @@ it("edits local event options and clears reminders without timing or guest chang
     expectedUpdatedAt: standup.updatedAt,
     expectedBlockUpdatedAtById: {},
   });
-  expectNoInlineResult();
+  expectResultSaidOnce();
 });
-it("explains unavailable connected metadata options and leaves them untouched", async () => {
+it("offers no options a connected calendar can't keep, and leaves its own untouched", async () => {
   await openStandup();
-  expect(button("Show time as, Busy")).toBeDisabled();
-  expect(button("Visibility, Calendar default")).toBeDisabled();
-  expect(button("Event type, Standard")).toBeDisabled();
+  expect(screen.queryByRole("button", { name: "More options" })).toBeNull();
   expect(
-    screen.getByText(/Connected calendar reminders and advanced options stay as they are/),
-  ).toBeVisible();
+    screen.queryByRole("button", { name: /^(Show time as|Visibility|Event type)/ }),
+  ).toBeNull();
   type("Location", "Updated safely");
   press("Save changes");
   await waitFor(() => expect(h.api.updateEvent).toHaveBeenCalled());
@@ -1421,17 +1359,17 @@ it("explains unavailable connected metadata options and leaves them untouched", 
 it("requires explicit reset after private local options lose their destination", async () => {
   await openNewEvent();
   type("Event title", "Private appointment");
+  press("More options");
   press("Visibility, Calendar default");
   fireEvent.click(screen.getByRole("radio", { name: "Private" }));
   press("Calendar, Personal");
   fireEvent.click(screen.getByRole("radio", { name: "Work" }));
   press("Create event");
   expect(h.api.createEvent).not.toHaveBeenCalled();
-  expect(h.error).toHaveBeenCalledWith("Review unsupported event options.", expect.anything());
-  expect(button("Visibility, Private")).toBeDisabled();
+  expect(h.error).toHaveBeenCalledWith("Work can’t keep these options.", expect.anything());
   expect(field("Event title").value).toBe("Private appointment");
-  press("Reset unsupported draft options");
-  expect(button("Visibility, Calendar default")).toBeDisabled();
+  press("Clear these options");
+  expect(screen.queryByRole("button", { name: "Clear these options" })).toBeNull();
   press("Create event");
   await waitFor(() => expect(h.api.createEvent).toHaveBeenCalled());
   expect(h.api.createEvent.mock.calls[0]?.[0]).not.toHaveProperty("visibility");

@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { ApiClientError } from "@personal-os/api-client";
+import { useQuery } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { PropsWithChildren } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -65,6 +66,9 @@ const h = vi.hoisted(() => ({
     disconnectTexting: vi.fn(),
   },
   listeners: [] as ((state: string) => void)[],
+}));
+vi.mock("../../components/forms/details-body", () => ({
+  DetailsBody: ({ children }: PropsWithChildren) => <div>{children}</div>,
 }));
 vi.mock("../auth/context", () => {
   const session = { epoch: () => 1, api: () => h.api };
@@ -133,6 +137,7 @@ vi.mock("react-native-safe-area-context", () => ({
   SafeAreaView: ({ children }: PropsWithChildren) => <div>{children}</div>,
 }));
 vi.mock("../../components/forms/form-save", () => ({
+  FormSaveSpace: () => null,
   FormSave: ({
     label,
     disabled,
@@ -511,6 +516,89 @@ it("confirms pending/settled sync outcomes and named disconnect without treating
   await waitFor(() => expect(h.api.deleteConnector).toHaveBeenCalledWith("google"));
   expect(h.loading).toHaveBeenCalledTimes(3);
 });
+it("rereads the calendars and mail an account feeds when it is synced, connected or disconnected", async () => {
+  const load = vi.fn(async (_root: string) => []);
+  // The Calendar and Mail pages stay mounted behind Settings, each with its own fresh reads.
+  function Behind() {
+    const read = (queryKey: unknown[]) => ({
+      queryKey,
+      queryFn: () => load(String(queryKey.at(-1))),
+      staleTime: Number.POSITIVE_INFINITY,
+    });
+    useQuery(read(["settings", "external-fixture", 1, "calendar-sources"]));
+    useQuery(read(["calendar", "external-fixture", 1, "events"]));
+    useQuery(read(["mail", "external-fixture", "summaries"]));
+    return null;
+  }
+  const reads = () =>
+    ["calendar-sources", "events", "summaries"].map(
+      (name) => load.mock.calls.filter(([root]) => root === name).length,
+    );
+  const second = { ...account(), id: "second", label: "Second Google" };
+  h.resources.connectors = [account()];
+  h.api.syncConnector.mockResolvedValue({ pending: false, changed: 3 });
+  const view = render(
+    <MobileDataProvider>
+      <Behind />
+      <ConnectionsSettingsScreen />
+    </MobileDataProvider>,
+  );
+  await screen.findByRole("button", { name: "Account Sample Google, fixture@nohmi.test" });
+  expect(reads()).toEqual([1, 1, 1]);
+  // Google finishes in the browser: returning to nohmi is what shows the new account.
+  h.resources.connectors = [account(), second];
+  act(() => {
+    for (const listener of h.listeners) listener("active");
+  });
+  await waitFor(() => expect(reads()).toEqual([2, 2, 2]));
+  h.params = { id: "google" };
+  view.rerender(
+    <MobileDataProvider>
+      <Behind />
+      <ConnectionAccountScreen />
+    </MobileDataProvider>,
+  );
+  fireEvent.click(await screen.findByText("Sync now"));
+  await waitFor(() => expect(reads()).toEqual([3, 3, 3]));
+  h.api.deleteConnector.mockImplementation(async () => {
+    h.resources.connectors = [second];
+  });
+  await waitFor(() => expect(screen.getByText("Disconnect account")).toBeVisible());
+  fireEvent.click(screen.getByText("Disconnect account"));
+  await confirm();
+  await waitFor(() => expect(reads()).toEqual([4, 4, 4]));
+});
+it("rereads what an account feeds once when it is disconnected on its page over the list", async () => {
+  const load = vi.fn(async () => []);
+  function Behind() {
+    useQuery({
+      queryKey: ["calendar", "external-fixture", 1, "events"],
+      queryFn: load,
+      staleTime: Number.POSITIVE_INFINITY,
+    });
+    return null;
+  }
+  h.resources.connectors = [account()];
+  h.params = { id: "google" };
+  // The account's page opens over the list, which stays mounted under it.
+  show(
+    <>
+      <Behind />
+      <ConnectionsSettingsScreen />
+      <ConnectionAccountScreen />
+    </>,
+  );
+  const disconnect = await screen.findByText("Disconnect account");
+  expect(load).toHaveBeenCalledTimes(1);
+  h.api.deleteConnector.mockImplementation(async () => {
+    h.resources.connectors = [];
+  });
+  fireEvent.click(disconnect);
+  await confirm();
+  await waitFor(() => expect(h.success).toHaveBeenCalled());
+  await waitFor(() => expect(load.mock.calls.length).toBeGreaterThan(1));
+  expect(load).toHaveBeenCalledTimes(2);
+});
 it("refreshes Google/X status on foreground and returns failed explicit reads through Sonner while preserving cached accounts", async () => {
   h.resources.connectors = [account()];
   const view = show(<ConnectionsSettingsScreen />);
@@ -614,8 +702,12 @@ it("recovers a denied reset and declines review without adopting a remote revisi
     (screen.getByText("Use global text policy").closest("button") as HTMLButtonElement).disabled,
   ).toBe(true);
   fireEvent.click(screen.getByText("Load latest finances policy for review"));
+  // Quiet hours read as times of day, the way the page's own pickers show them.
   await waitFor(() =>
-    expect(h.confirm).toHaveBeenLastCalledWith("Review latest policy", expect.any(String)),
+    expect(h.confirm).toHaveBeenLastCalledWith(
+      "Review latest policy",
+      expect.stringMatching(/quiet hours: 10:00\sPM–8:00\sAM/),
+    ),
   );
   expect(
     (screen.getByText("Use global text policy").closest("button") as HTMLButtonElement).disabled,
@@ -688,11 +780,11 @@ it("does not claim a failed/expired start challenge succeeded, supports country 
   await screen.findByLabelText("Mobile number");
   fireEvent.change(screen.getByLabelText("Country"), { target: { value: "CA" } });
   fireEvent.click(screen.getByText("Privacy policy"));
-  await waitFor(() => expect(h.open).toHaveBeenCalledWith("https://nohmi.coopersully.me/privacy/"));
+  await waitFor(() => expect(h.open).toHaveBeenCalledWith("https://nohmi.xyz/privacy/"));
   fireEvent.click(screen.getByText("Terms of use"));
-  await waitFor(() => expect(h.open).toHaveBeenCalledWith("https://nohmi.coopersully.me/terms/"));
+  await waitFor(() => expect(h.open).toHaveBeenCalledWith("https://nohmi.xyz/terms/"));
   fireEvent.click(screen.getByText("SMS terms"));
-  await waitFor(() => expect(h.open).toHaveBeenCalledWith("https://nohmi.coopersully.me/sms/"));
+  await waitFor(() => expect(h.open).toHaveBeenCalledWith("https://nohmi.xyz/sms/"));
   fireEvent.change(screen.getByLabelText("Mobile number"), { target: { value: "5555550123" } });
   fireEvent.click(screen.getByLabelText("Allow agent text messages"));
   fireEvent.click(screen.getByText("Send verification code"));

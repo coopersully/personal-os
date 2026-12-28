@@ -25,17 +25,22 @@ export function EventConflicts({
   event,
   timeZone,
   calendars,
+  copies = [],
 }: {
   event: CalendarEvent;
   timeZone: string;
   calendars: readonly Calendar[] | undefined;
+  /** Other records of this same event, which can't run into it. */
+  copies?: readonly CalendarEvent[];
 }) {
   const openEvent = useContext(CalendarEventNavigation);
   const t = useTheme();
   const read = useEventsDuring(
     timeCanConflict(event) ? { startsAt: event.startsAt, endsAt: event.endsAt } : null,
   );
-  const found = overlapping(event, read.data ?? [], event);
+  const found = overlapping(event, read.data ?? [], event).filter(
+    (other) => !copies.some(({ id }) => id === other.id),
+  );
   if (!read.isError && !found.length) return null;
   const warning = <Icon name="attention" color={t.warning} />;
   return (

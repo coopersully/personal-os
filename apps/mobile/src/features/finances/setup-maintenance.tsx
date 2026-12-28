@@ -9,7 +9,7 @@ import { router } from "expo-router";
 import { useRef, useState } from "react";
 import { actionToast, dismissToast } from "../../components/action-toast";
 import { Action, Actions } from "../../components/forms/form-rows";
-import { useCurrentSession } from "./budget-write";
+import { useCurrentSession } from "./current-session";
 import { useFinance, useFinanceRead } from "./data";
 import { confirmedRejection, rejectionReason } from "./mutations";
 import { Card, Copy, FinanceRow, ReadState, Section } from "./ui";
@@ -171,7 +171,7 @@ export function SetupMaintenance() {
             <FinanceRow
               title="Answer in Review"
               icon="check"
-              onPress={() => router.navigate("/finances/assistant")}
+              onPress={() => router.navigate("/finances/assistant?view=For+you")}
             />
           )}
           {unchecked && !pending && (

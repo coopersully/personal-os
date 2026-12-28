@@ -34,6 +34,12 @@ a proposal. If a newer incomplete draft supersedes an older proposal, recovery p
 that latest draft, not approving the superseded proposal. It never asks to reapprove the previous month. Profile revisions can
 require a new proposal without erasing a previous approval.
 
+Approving a plan sets its month's category limits: each category gets the total of its spending lines, so
+the Budget page, buckets and pace measure against what was approved. A limit for a category the plan never
+mentions stays. A limit changed by hand afterwards wins until another plan is approved for that month. A
+category a replaced plan had set loses its limit when the new plan leaves it out, unless it was changed by
+hand. Plans approved before December 28, 2026 set no limits; their next approval does.
+
 Status keeps complete allocated resources and spending allocations distinct. Health and forecast
 comparisons use only the approved plan's spending allocations, never savings, debt, goals or buffer
 as spending limits. Legacy category-limit totals remain separately labeled and are not combined
@@ -84,6 +90,15 @@ purchase merchant on the checking leg) is an internal-transfer hint: it is accep
 other leg comes from the same provider connection, never as provider transfer evidence on its
 own. App (Venmo), deposit, wire, withdrawal and investment details are never hints. The agent
 `confirm_transfer` review action names no counterpart, so it still needs a unique one.
+Upkeep links two kinds of pair without asking. One is a payment the bank labels as a card payment
+and the only receipt of that exact amount on a connected card, up to six days apart. The other is a
+credit the bank calls a return and the only payment of that amount sent from the same account in the
+ten days before; it is linked as a reversal. When more than one entry could fit, all stay in review. Upkeep counts an older payment through an app such as Venmo or Zelle as money
+out or in when no other account shows the opposite entry within six days and the app is not a
+connected account. What it was for stays a question, asked for one payment per app at a time.
+Upkeep also applies a confirmed merchant rule to
+transactions that were already waiting. When the bank called one of them a transfer, the rule
+applies only if no opposite entry of the same amount exists on another account within six days.
 The confirmed pair shares a persistent transfer group; an exact undo restores the previous links,
 classifications, allocations and review states. The correction preview shows both affected legs
 and the saved values being restored, rather than asking the owner to approve opaque identifiers.

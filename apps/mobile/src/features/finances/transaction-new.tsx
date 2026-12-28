@@ -1,24 +1,30 @@
 import type { FinanceCategory } from "@personal-os/domain";
+import { dateIn } from "@personal-os/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { router, Stack } from "expo-router";
-import { useEffect, useRef, useState } from "react";
-import { Alert, TextInput, View } from "react-native";
+import { useRef, useState } from "react";
+import { TextInput, View } from "react-native";
 import { actionToast } from "../../components/action-toast";
+import { Alert } from "../../components/alert";
 import { editorDismissOptions } from "../../components/editor-header";
 import { EntityPicker } from "../../components/forms/entity-picker";
 import { EnumChoice } from "../../components/forms/enum-choice";
 import { PaddedSurfaceRows } from "../../components/forms/form-rows";
-import { FormSave, useFormKeyboardOffset } from "../../components/forms/form-save";
+import { FormSave, FormSaveSpace } from "../../components/forms/form-save";
+import { useKeepEdits } from "../../components/forms/use-keep-edits";
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { byDisplayName } from "../../lib/display-order";
+import { useMounted } from "../../lib/use-mounted";
 import { useTheme } from "../../theme";
 import { DateField } from "../tasks/date-field";
 import { TextRow } from "./account-editor";
 import { CategoryCreate } from "./category-create";
-import { categoryIcon, categoryLabel } from "./category-presentation";
+import { useCategoryIcon } from "./category-look";
+import { categoryLabel } from "./category-presentation";
 import { type CreationChoice, useFinanceCreation } from "./creation-intent";
 import { useFinance, useFinanceRead } from "./data";
-import { localToday, parseAmount } from "./mutations";
+import { useManualCreation } from "./manual-creation";
+import { parseAmount } from "./mutations";
 import { Card, Copy, FinanceRow, FinanceScreen, ReadState, Section } from "./ui";
 
 const directions = [
@@ -28,10 +34,11 @@ const directions = [
 
 /** Adds a transaction a person records themselves, to an account they maintain themselves. */
 export function TransactionCreateForm({ accountId: preset }: { accountId?: string }) {
+  const categoryIcon = useCategoryIcon();
+  const { canAddAccount } = useManualCreation();
   const { owner, timezone } = useFinance();
   const client = useQueryClient();
   const t = useTheme();
-  const keyboardOffset = useFormKeyboardOffset();
   const accounts = useFinanceRead(["accounts"], (api) => api.listFinanceAccounts());
   const categories = useFinanceRead(["categories"], (api) => api.getFinanceCategories());
   // The server removes a transaction only from a manual account, so only those can receive one.
@@ -39,7 +46,7 @@ export function TransactionCreateForm({ accountId: preset }: { accountId?: strin
   const [merchant, setMerchant] = useState("");
   const [amountText, setAmountText] = useState("");
   const [direction, setDirection] = useState<"expense" | "income">("expense");
-  const [date, setDate] = useState<string | null>(() => (timezone ? localToday(timezone) : null));
+  const [date, setDate] = useState<string | null>(() => (timezone ? dateIn(timezone) : null));
   const [chosenAccount, setChosenAccount] = useState<string | null>(preset ?? null);
   const [category, setCategory] = useState<string | null>(null);
   const [notes, setNotes] = useState("");
@@ -51,13 +58,7 @@ export function TransactionCreateForm({ accountId: preset }: { accountId?: strin
   const { submitted, uncertain: unconfirmed } = creation;
   const lock = useRef(false);
   const latestSave = useRef<(choice: CreationChoice) => void>(() => {});
-  const active = useRef(true);
-  useEffect(() => {
-    active.current = true;
-    return () => {
-      active.current = false;
-    };
-  }, []);
+  const active = useMounted();
   const edit = <T,>(set: (value: T) => void) => {
     return (value: T) => {
       set(value);
@@ -72,6 +73,7 @@ export function TransactionCreateForm({ accountId: preset }: { accountId?: strin
   const invalidAmount = !!amountText.trim() && amount === undefined;
   const invalid = !merchant.trim() || amount === undefined || !date || !accountId;
   const locked = pending || submitted;
+  useKeepEdits(edited && !locked);
   const refresh = () => client.invalidateQueries({ queryKey: ["finances", owner] });
   const close = () => {
     if (!edited || submitted) return router.back();
@@ -154,7 +156,7 @@ export function TransactionCreateForm({ accountId: preset }: { accountId?: strin
           }),
         }}
       />
-      <FinanceScreen title="Add transaction">
+      <FinanceScreen editor title="Add transaction">
         {previous && (
           <FinanceRow
             title="Review earlier transaction"
@@ -165,12 +167,23 @@ export function TransactionCreateForm({ accountId: preset }: { accountId?: strin
         )}
         <ReadState query={accounts}>
           {manual.length === 0 ? (
-            <Card>
-              <Copy>
-                A transaction you add yourself belongs to a manual account. Add a manual account in
-                Accounts first.
-              </Copy>
-            </Card>
+            <>
+              <Card>
+                <Copy>
+                  A transaction you add yourself belongs to a manual account. Add one first.
+                </Copy>
+              </Card>
+              {canAddAccount && (
+                <Card rows>
+                  <FinanceRow
+                    centered
+                    title="Add a manual account"
+                    icon="add"
+                    onPress={() => router.push("/finance-account-edit")}
+                  />
+                </Card>
+              )}
+            </>
           ) : (
             <>
               <Card rows>
@@ -196,6 +209,7 @@ export function TransactionCreateForm({ accountId: preset }: { accountId?: strin
                   />
                   <EnumChoice
                     label="Type"
+                    pair
                     value={direction}
                     disabled={locked}
                     options={directions}
@@ -286,9 +300,9 @@ export function TransactionCreateForm({ accountId: preset }: { accountId?: strin
         </ReadState>
         <View style={{ height: 80 }} />
       </FinanceScreen>
+      <FormSaveSpace />
       <FormSave
         workspace="finances"
-        keyboardOffset={keyboardOffset}
         label="Add transaction"
         disabled={!edited || locked || invalid}
         onPress={() => void save()}

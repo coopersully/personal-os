@@ -21,7 +21,13 @@ export type DraftForm = {
 };
 
 /** Where a composer starts: a saved draft, or a form nothing has saved yet. */
-export type ComposeStart = { title: string; form: DraftForm; draft?: MailDraft };
+export type ComposeStart = {
+  title: string;
+  form: DraftForm;
+  draft?: MailDraft;
+  /** Opens the saved draft on its review, one tap from sending. */
+  review?: boolean;
+};
 
 export const MAIL_BODY_LIMIT = 100_000;
 export const MAIL_SUBJECT_LIMIT = 998;
@@ -254,7 +260,7 @@ export function forwardStart(
         runs
           .map((run, index) => {
             const endsLink = run.href && run.href !== runs[index + 1]?.href;
-            return endsLink && run.text.trim() !== run.href
+            return endsLink && run.text.trim() !== run.href?.replace(/^mailto:/, "")
               ? `${run.text} (${run.href})`
               : run.text;
           })
@@ -284,12 +290,15 @@ export function newStart(accountId: string): ComposeStart {
 
 export function mailtoStart(accountId: string, url: string): ComposeStart {
   const result = newStart(accountId);
-  const link = new URL(url);
+  // An email link writes a space as %20, so a plus is a plus, and its field names ignore case.
+  const link = new URL(url.replaceAll("+", "%2B"));
+  const field = (name: string) =>
+    [...link.searchParams].flatMap(([key, value]) => (key.toLowerCase() === name ? [value] : []));
   const to = decodeURIComponent(link.pathname);
-  result.form.to = [to, ...link.searchParams.getAll("to")].filter(Boolean).join(", ");
-  result.form.cc = link.searchParams.getAll("cc").join(", ");
-  result.form.subject = link.searchParams.get("subject") ?? "";
-  result.form.body = link.searchParams.get("body") ?? "";
+  result.form.to = [to, ...field("to")].filter(Boolean).join(", ");
+  result.form.cc = field("cc").join(", ");
+  result.form.subject = field("subject")[0] ?? "";
+  result.form.body = field("body")[0] ?? "";
   return result;
 }
 

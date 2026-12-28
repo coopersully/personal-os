@@ -3,8 +3,8 @@ import {
   NATIVE_PUSH_DAILY_LIMIT,
   NATIVE_PUSH_HOURLY_LIMIT,
   pushBudgetExceeded,
-} from "./native-push-service.js";
-import { SMS_LIMITS, smsBudgetExceeded } from "./texting-service.js";
+} from "./notifications/native-push-service.js";
+import { SMS_LIMITS, smsBudgetExceeded } from "./texting/service.js";
 
 const at = new Date("2026-12-19T01:00:00Z");
 const sent = (count: number, msAgo: number, segments = 1) =>

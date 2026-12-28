@@ -111,7 +111,7 @@ describe.sequential("Finance channel outbox", () => {
         )
       ).rows;
       expect(queued).toMatchObject({
-        text: "Batch finished: 1 changes applied.",
+        text: "Batch finished: 1 change applied.",
         attempts: 1,
         last_error_code: "55P03",
       });
@@ -137,7 +137,7 @@ describe.sequential("Finance channel outbox", () => {
       );
       expect(await channel(queued.id)).toEqual([
         {
-          body: "Batch finished: 1 changes applied.",
+          body: "Batch finished: 1 change applied.",
           author_kind: "agent",
           delivery_host_id: null,
           record_refs: [{ kind: "review_batch", id: batchId }],

@@ -11,7 +11,9 @@ import { useEffect, useState } from "react";
 import { AppState, Linking } from "react-native";
 import { actionToast } from "../../components/action-toast";
 import { editorDismissOptions } from "../../components/editor-header";
+import { DetailsBody } from "../../components/forms/details-body";
 import { SectionNote } from "../../components/forms/section-content";
+import { showInvalid } from "../../components/forms/show-invalid";
 import { holdReadFeedback } from "../../components/read-feedback-scope";
 import { publicDocumentUrl } from "../../lib/public-documents";
 import { wordLabel } from "../../presentation-words";
@@ -112,7 +114,7 @@ function Texting() {
     void action.run(() => Linking.openURL(publicDocumentUrl(path)), "Opened in browser");
   if (connection.data && !connection.data.providerReady)
     return (
-      <FormBody>
+      <DetailsBody refreshScope={["settings"]}>
         <Stack.Screen options={{ title: "Texting", ...dismissOptions }} />
         <Section title="Texting">
           <SettingsDetailRow label="Availability" value="Unavailable" />
@@ -189,7 +191,7 @@ function Texting() {
           <Action label="Terms of use" onPress={() => open("terms")} />
           <Action label="SMS terms" onPress={() => open("sms")} />
         </Section>
-      </FormBody>
+      </DetailsBody>
     );
   return (
     <FormBody>
@@ -257,7 +259,7 @@ function Texting() {
                 onPress={() => {
                   const parsed = checkTextingVerificationInputSchema.safeParse({ code });
                   if (!parsed.success) {
-                    actionToast("Enter the verification code.").error();
+                    actionToast("Enter the verification code.").field("Verification code");
                     return;
                   }
                   void action
@@ -294,6 +296,7 @@ function Texting() {
             <>
               <Choice
                 label="Country"
+                pair
                 value={country}
                 options={[
                   { value: "US", label: "United States" },
@@ -340,9 +343,11 @@ function Texting() {
                     consentVersion: textingConsentVersion,
                   });
                   if (!parsed.success) {
-                    actionToast(
-                      parsed.error.issues[0]?.message ?? "Check your phone and consent.",
-                    ).error();
+                    showInvalid(
+                      parsed.error,
+                      { phoneNumber: "Mobile number" },
+                      "Check your phone and consent.",
+                    );
                     return;
                   }
                   void action

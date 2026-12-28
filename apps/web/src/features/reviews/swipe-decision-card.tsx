@@ -18,14 +18,6 @@ import { DecisionHeader } from "./decision-header";
 import type { ChatDecision } from "./decision-reply";
 
 export type DecisionChoice = { label: string; disabled?: boolean; run: () => void };
-export type DecisionPreview = {
-  domain: AgentAccessDomain;
-  title: string;
-  summary: string;
-  sample?: boolean;
-  primary: string;
-  secondary: string;
-};
 export function SwipeDecisionCard({
   domain,
   title,

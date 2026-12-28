@@ -1,5 +1,5 @@
 // Development-only middleware: forward the web UI's same-origin API paths from the Metro dev
-// server to the local API and MCP servers, matching apps/web/vite.config.ts. Production web
+// server to the local API and MCP servers. Production web
 // hosting is unchanged and does not use this.
 const http = require("node:http");
 const https = require("node:https");

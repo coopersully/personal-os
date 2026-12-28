@@ -1,41 +1,47 @@
 import { type HabitDay, habitKindSchema, type TrackedHabit } from "@personal-os/domain";
 import { randomUUID } from "expo-crypto";
-import { router, Stack, useLocalSearchParams } from "expo-router";
+import { Stack, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
-import { Pressable, Text, View } from "react-native";
+import { Text, View } from "react-native";
 import { AppToaster } from "../../components/app-toaster";
-import { editorActionsOptions, editorDismissOptions } from "../../components/editor-header";
+import { editorDismissOptions, editorOppositeActionsOptions } from "../../components/editor-header";
 import { Actions } from "../../components/forms/form-rows";
+import { MoreOptions } from "../../components/forms/more-options";
+import { SectionNote } from "../../components/forms/section-content";
 import { useDirtyDismiss } from "../../components/forms/use-dirty-dismiss";
 import { Icon } from "../../components/icons";
+import { hasPictures } from "../../components/picture-chrome";
+import { RowPressable } from "../../components/row-pressable";
+import { leaveTo } from "../../navigation/leave-to";
 import { spacing, touchTarget, useTheme } from "../../theme";
+import { useRecordLook } from "../appearance/data";
+import { standardColor } from "../appearance/look-colors";
+import { LookButton } from "../appearance/look-editor";
 import { useTaskAction, useTaskApi } from "./data";
-import { FormSave } from "./form-save";
+import { FormSave, FormSaveSpace } from "./form-save";
 import { useHabitLog, useHabits } from "./habit-data";
 import {
+  canTime,
   dayAmount,
   dayLabel,
+  dayMinutes,
   habitChanges,
   habitDraft,
+  habitKinds,
   habitProgress,
   habitToday,
   newHabit,
   parseAmount,
+  sessionLengths,
 } from "./habit-logic";
 import { HabitTimer } from "./habit-timer";
+import { NewHabit } from "./new-habit-page";
 import { Action, Choice, Field, FormBody, Section, State, TitleField, ToggleRow } from "./ui";
 
-const kinds = [
-  { value: "yes_no", label: "Check it off" },
-  { value: "duration", label: "Minutes" },
-  { value: "count", label: "A count" },
-  { value: "quantity", label: "An amount" },
-];
 const days = [1, 2, 3, 4, 5, 6, 7].map((value) => ({
   value: String(value),
   label: value === 7 ? "Every day" : value === 1 ? "1 day a week" : `${value} days a week`,
 }));
-const lengths = [10, 15, 20, 30, 45, 60, 90];
 
 export function HabitEditorScreen() {
   const { id } = useLocalSearchParams<{ id?: string }>();
@@ -47,7 +53,7 @@ export function HabitEditorScreen() {
         <Stack.Screen
           options={{
             title: "Habit",
-            ...editorDismissOptions({ label: "Close", onPress: () => router.back() }),
+            ...editorDismissOptions({ label: "Close", onPress: () => leaveTo("/tasks/habits") }),
           }}
         />
         <State
@@ -58,7 +64,7 @@ export function HabitEditorScreen() {
         <AppToaster editor />
       </>
     );
-  return <HabitForm key={id ?? "new"} habit={habit} />;
+  return !id && hasPictures ? <NewHabit /> : <HabitForm key={id ?? "new"} habit={habit} />;
 }
 
 function HabitForm({ habit }: { habit?: TrackedHabit | undefined }) {
@@ -68,13 +74,14 @@ function HabitForm({ habit }: { habit?: TrackedHabit | undefined }) {
   const [newId] = useState(randomUUID);
   // Keep the revision paired with the draft; logging a day does not change either.
   const [opened, setOpened] = useState(habit);
+  const look = useRecordLook("habit", opened?.id);
   const [draft, setDraft] = useState(() => habitDraft(habit));
   const change = (patch: Partial<typeof draft>) => setDraft((now) => ({ ...now, ...patch }));
   const dirty = JSON.stringify(draft) !== JSON.stringify(habitDraft(opened));
   const leave = useDirtyDismiss(dirty, action.pending);
   const close = () => {
     leave();
-    router.back();
+    leaveTo("/tasks/habits");
   };
   const ready =
     !!draft.name.trim() && (draft.kind !== "quantity" || !!opened || !!draft.unit.trim());
@@ -84,7 +91,10 @@ function HabitForm({ habit }: { habit?: TrackedHabit | undefined }) {
       () =>
         opened
           ? api.updateHabit(opened.id, habitChanges(opened, draft))
-          : api.createHabit(newHabit(newId, draft)),
+          : api.createHabit(newHabit(newId, draft)).then(async (created) => {
+              await look.saveFor(created.id);
+              return created;
+            }),
       close,
       undefined,
       (saved) => ({
@@ -114,9 +124,9 @@ function HabitForm({ habit }: { habit?: TrackedHabit | undefined }) {
           ...editorDismissOptions({
             label: dirty ? "Cancel" : "Close",
             disabled: action.pending,
-            onPress: () => router.back(),
+            onPress: () => leaveTo("/tasks/habits"),
           }),
-          ...editorActionsOptions(
+          ...editorOppositeActionsOptions(
             "Habit actions",
             opened
               ? [
@@ -137,23 +147,26 @@ function HabitForm({ habit }: { habit?: TrackedHabit | undefined }) {
         <Section>
           <TitleField
             label="Habit"
+            autoFocus={!opened}
+            leading={
+              <LookButton
+                record={look}
+                name={draft.name}
+                fallback="refresh"
+                standard={opened && { color: standardColor(opened.id) }}
+                describe="Twenty minutes outside, any pace."
+                disabled={action.pending}
+              />
+            }
             placeholder="Walk"
             value={draft.name}
             onChangeText={(name) => change({ name })}
             maxLength={200}
           />
-          <Field
-            label="When"
-            icon="clock"
-            placeholder="After lunch"
-            value={draft.cue}
-            onChangeText={(cue) => change({ cue })}
-            maxLength={240}
-          />
         </Section>
         {habit && <HabitTimer habit={habit} />}
         {habit && !habit.archived && <WeekSection habit={habit} />}
-        <Section title="Target">
+        <Section>
           <Choice
             label="How often"
             icon="refresh"
@@ -161,21 +174,12 @@ function HabitForm({ habit }: { habit?: TrackedHabit | undefined }) {
             options={days}
             onChange={(value) => change({ daysPerWeek: Number(value) })}
           />
-          <Choice
-            label="Time to plan"
-            icon="calendar"
-            value={String(draft.sessionMinutes)}
-            options={[...new Set([...lengths, draft.sessionMinutes])]
-              .sort((a, b) => a - b)
-              .map((value) => ({ value: String(value), label: `${value} minutes` }))}
-            onChange={(value) => change({ sessionMinutes: Number(value) })}
-          />
           {!opened && (
             <Choice
               label="How you log it"
               icon="check"
               value={draft.kind}
-              options={kinds}
+              options={habitKinds}
               onChange={(value) => change({ kind: habitKindSchema.parse(value) })}
             />
           )}
@@ -189,8 +193,8 @@ function HabitForm({ habit }: { habit?: TrackedHabit | undefined }) {
             />
           )}
         </Section>
-        <Section>
-          {opened ? (
+        {opened && (
+          <Section>
             <ToggleRow
               label="Paused"
               detail="No suggestions while paused. Your entries stay."
@@ -198,17 +202,44 @@ function HabitForm({ habit }: { habit?: TrackedHabit | undefined }) {
               disabled={action.pending}
               onChange={(paused) => set({ paused }, paused ? "Habit paused" : "Habit resumed")}
             />
-          ) : (
-            <ToggleRow
-              label="Private"
-              detail="Agents never see a private habit. This can’t be changed later."
-              value={draft.sensitive}
-              onChange={(sensitive) => change({ sensitive })}
+          </Section>
+        )}
+        <MoreOptions open={!!draft.cue || draft.sessionMinutes !== habitDraft().sessionMinutes}>
+          <Section>
+            <Field
+              label="When"
+              icon="clock"
+              placeholder="After lunch"
+              value={draft.cue}
+              onChangeText={(cue) => change({ cue })}
+              maxLength={240}
             />
-          )}
-        </Section>
+            <Choice
+              label="Time to plan"
+              icon="calendar"
+              value={String(draft.sessionMinutes)}
+              options={[...new Set([...sessionLengths, draft.sessionMinutes])]
+                .sort((a, b) => a - b)
+                .map((value) => ({ value: String(value), label: `${value} minutes` }))}
+              onChange={(value) => change({ sessionMinutes: Number(value) })}
+            />
+            {!opened && (
+              <ToggleRow
+                label="Private"
+                detail="Agents never see a private habit. This can’t be changed later."
+                value={draft.sensitive}
+                onChange={(sensitive) => change({ sensitive })}
+              />
+            )}
+          </Section>
+        </MoreOptions>
       </FormBody>
-      <FormSave disabled={!dirty || !ready || action.pending} onPress={save} />
+      <FormSaveSpace always />
+      <FormSave
+        label={opened ? "Save changes" : "Add habit"}
+        disabled={!dirty || !ready || action.pending}
+        onPress={save}
+      />
       <AppToaster editor />
     </View>
   );
@@ -221,7 +252,9 @@ function WeekSection({ habit }: { habit: TrackedHabit }) {
   const [chosen, setChosen] = useState<string>();
   const [amount, setAmount] = useState("");
   const past = habit.week.days.filter((day) => day.state !== "upcoming").reverse();
-  const value = parseAmount(amount);
+  const parsed = parseAmount(amount);
+  const tooLong = canTime(habit) && parsed !== null && parsed > dayMinutes;
+  const value = tooLong ? null : parsed;
   const amounts = habit.kind !== "yes_no";
   const openDate = chosen ?? (amounts ? today : undefined);
   return (
@@ -256,6 +289,7 @@ function WeekSection({ habit }: { habit: TrackedHabit }) {
                 value={amount}
                 onChangeText={setAmount}
               />
+              {tooLong && <SectionNote>A day has 1,440 minutes.</SectionNote>}
               <Actions>
                 <Action
                   label="Log"
@@ -290,7 +324,7 @@ function DayRow({
   const t = useTheme();
   const logged = day.entries.length > 0;
   return (
-    <Pressable
+    <RowPressable
       accessibilityRole={habit.kind === "yes_no" ? "checkbox" : "button"}
       accessibilityLabel={label}
       accessibilityValue={{ text: dayAmount(habit, day) }}
@@ -311,7 +345,7 @@ function DayRow({
         {logged || habit.kind !== "yes_no" ? dayAmount(habit, day) : ""}
       </Text>
       {logged && <Icon name="check" size={20} color={t.secondary} />}
-    </Pressable>
+    </RowPressable>
   );
 }
 

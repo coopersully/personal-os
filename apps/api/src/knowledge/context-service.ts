@@ -3,9 +3,11 @@ import {
   type KnowledgeContextPack,
   type KnowledgeContextReason,
   type KnowledgeDreamInput,
+  type KnowledgeOverview,
   type KnowledgePurpose,
   type KnowledgeQuery,
   type KnowledgeRecord,
+  type KnowledgeUsageSummary,
   knowledgeContextMaxBytes,
   knowledgeDreamInputSchema,
   knowledgeDreamReasons,
@@ -15,7 +17,8 @@ import {
   knowledgeWorkflowMemoryMaxBytes,
 } from "@personal-os/domain";
 import type { Principal } from "../types.js";
-import { revisionIsCurrent } from "./access.js";
+import { ownedKnowledgeRevision, revisionIsCurrent } from "./access.js";
+import { summarizeKnowledge } from "./overview.js";
 import {
   createKnowledgeRetrievalSession,
   type KnowledgeRetrievalDependencies,
@@ -235,6 +238,48 @@ export function createKnowledgeContextService(dependencies: KnowledgeRetrievalDe
             state: pageAvailability(items, unavailable),
             nextCursor: end < ranked.length ? page.encode(end) : null,
           };
+        },
+      );
+    },
+    /** The person's whole memory at a glance. It records no exposure: no agent read anything. */
+    async overview(principal: Principal): Promise<KnowledgeOverview> {
+      return run(
+        principal,
+        { operation: "context", filter: ["overview"], ownerOnly: true },
+        async (session) => {
+          const { records } = await selectKnowledgeCandidates(session, principal, {});
+          const usage = await dreamUsage(
+            session.tx,
+            principal,
+            session.at,
+            records,
+            session.authorizedScopes,
+          );
+          return summarizeKnowledge(
+            records,
+            (id) => usage.get(id)?.appliedLifetime ?? 0,
+            session.at,
+          );
+        },
+      );
+    },
+    /** How agents reported using one memory. The person may ask about a trashed one too. */
+    async usage(principal: Principal, id: string): Promise<KnowledgeUsageSummary> {
+      return run(
+        principal,
+        { operation: "context", filter: ["usage", id], ownerOnly: true },
+        async (session) => {
+          const { snapshot } = await ownedKnowledgeRevision(session.tx, principal, id, false, {
+            includeTrashed: true,
+          });
+          const usage = await dreamUsage(
+            session.tx,
+            principal,
+            session.at,
+            [snapshot],
+            session.authorizedScopes,
+          );
+          return usage.get(snapshot.id) ?? emptyUsage();
         },
       );
     },

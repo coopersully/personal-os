@@ -1,9 +1,10 @@
 import { useState } from "react";
-import { Modal, Pressable, View } from "react-native";
+import { Pressable, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { spacing, useTheme } from "../../theme";
 import { Icon, type IconName } from "../icons";
 import { KeyboardScrollView } from "../keyboard-scroll-view";
+import { Modal } from "../modal";
 import { SettingLabel } from "../settings-row-content";
 import { SheetHeader } from "../sheet-header";
 import { formRow } from "./form-row";
@@ -47,6 +48,8 @@ export function EntityPicker({
           accessibilityLabel={`Search ${title.toLowerCase()}`}
           value={search}
           onChangeText={setSearch}
+          // A long list is searched, not scrolled; a short one stays clear of the keyboard.
+          autoFocus={options.length > 8}
           placeholder={`Search ${title.toLowerCase()}`}
           style={{ marginTop: spacing.md }}
         />
@@ -64,7 +67,12 @@ export function EntityPicker({
                 }}
                 style={({ pressed }) => [formRow, { opacity: pressed ? 0.6 : 1 }]}
               >
-                <Icon name={option.icon ?? icon} color={t.secondary} size={22} />
+                <Icon
+                  name={option.icon ?? icon}
+                  filled={value === option.value}
+                  color={t.secondary}
+                  size={22}
+                />
                 <SettingLabel>{option.label}</SettingLabel>
                 {value === option.value && <Icon name="save" color={t.ink} size={22} />}
               </Pressable>

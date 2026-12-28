@@ -146,7 +146,17 @@ inferred fact, and records `inferredPersonFacts` (fact ids and question ids) on 
 and settled result. When a fact is still missing (including unsupported inference), maintenance raises or reuses one Finance question per fact, records the skip on the
 projection, verify and period-review steps, never calls budget evaluation or publishes a period
 review, and settles `completed_with_questions` with `recovery: "needs_person_facts"` and
-`missingFacts`. A fact unavailable for any other reason still settles the run blocked with
+`missingFacts`.
+
+`spendable` is worked out from cash, pending exposure, commitments and protection. When all four have
+values and only `spendable` is withheld, no evidence is broken: usually a pending or just posted
+payment on a spending account is not yet known to be in its balance. `classifyFinancePositionGaps`
+returns that as a `confirmations` entry (`balance_payments`, or `spending_balance` when no spending
+account has a usable balance). The run evaluates budgets, verifies and publishes its period review,
+then settles `completed_with_questions` with `recovery: "needs_confirmation"` and `confirmations`. It
+raises no new question or alert, because payments usually settle within days.
+
+A fact unavailable for any other reason still settles the run blocked with
 `finance_position_evidence_unavailable`.
 
 

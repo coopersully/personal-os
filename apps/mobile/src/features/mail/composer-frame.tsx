@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Modal } from "react-native";
+import { Modal } from "../../components/modal";
 
 export type ComposerFrameProps = {
   /** What the composer is writing, read as the dialog's name. */

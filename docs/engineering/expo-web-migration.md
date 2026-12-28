@@ -1,5 +1,9 @@
 # Expo web migration
 
+> **Vite is gone (December 25, 2026).** The Expo export is the only web build and `pnpm dev` starts
+> Metro. Mentions of a Vite release, host or suite below describe the migration, not a current
+> path. The comparison tools are in Git history at `9fbeecda`.
+
 nohmi's web UI and its iPhone app are moving into one Expo project (`apps/mobile`), so both
 platforms build from one routing tree and one set of shared modules. This document is the plan and
 the record of what has landed. Code, tests and the implementation log remain the authority for
@@ -12,6 +16,11 @@ The approved migration scope covers web/PWA, iPhone and macOS. The Windows build
 The [route and artifact inventory](expo-route-inventory.md) (NOH-141, taken at `663f3da6`) lists every
 path, query and fragment shape with its owning package and verification case. The matrix below
 stays the short guide to which screen to edit.
+
+> The old interface's pages and its React Router tree (`apps/web/src/app.tsx`) were deleted on
+> December 26, 2026. Sections below that cite them record how the move was made; the code is in Git
+> history at `f765532a`. What the shell still loads from `apps/web` is in
+> [the inventory](expo-route-inventory.md#i-3-remaining-web-fallbacks).
 
 ## Today to task detail and sign-in return trace
 
@@ -47,7 +56,7 @@ results. **Valid** gives a typed destination and its canonical href. **Invalid**
 recovery (the family root and a Sonner notice). **Unmodeled** means the path or a key is outside
 the contract, so the URL stays as written and the compatibility renderer keeps it.
 `resolveNavigation` applies the same rules in both router adapters:
-[React Router](../../apps/web/src/navigation/destinations.ts) and
+React Router (deleted with the old pages) and
 [Expo Router](../../apps/mobile/src/navigation/destinations.ts). It rewrites legacy shapes to
 canonical form, keeping the fragment. Expo screen addresses such as `/task-editor` stay on the
 Expo host. On the Vite host they redirect to the canonical `/tasks?…` path, which fixes the
@@ -115,9 +124,8 @@ Today → open task → complete → return (NOH-146) runs on both clients again
 `@personal-os/client-features/tasks`. Genuinely shared: the destination parser and return/stale
 recovery (`parseTaskDestination`, `taskDestinationReturnHref`, `staleTaskDestinationRecovery`),
 the scoped read and completion command with reread reconciliation (`completeTaskCommand`,
-`reconcileTaskCompletion`), the cache plan, and the row tokens. Each app still owns a thin
-`useTaskCompletion` hook (`apps/mobile/src/features/tasks/task-completion.ts`,
-`apps/web/src/features/tasks/task-completion.ts`) that maps the same outcomes to one Sonner toast,
+`reconcileTaskCompletion`), the cache plan, and the row tokens. The app owns a thin
+`useTaskCompletion` hook (`apps/mobile/src/features/tasks/task-completion.ts`) that maps the same outcomes to one Sonner toast,
 guards against a replaced account and remembers an unknown result so the next attempt rereads
 first. The outcome-to-copy mapping is shared too (`taskCompletionNotice`), and the Tasks
 workspace on both clients completes one listed task through the same hook with its List or
@@ -202,9 +210,10 @@ PERSONAL_OS_E2E_RENDERER=expo-export pnpm exec playwright test e2e/installed-tas
 Desktop signs in as `qa-recovery` (its connection-check dialog is snoozed when it appears) and the
 mobile project as `qa-loaded`; each completes its own copy of the seeded task, so the two projects
 never share a record. `demo-full` is not used because its Today lists that task as **Draft weekly
-program update** behind a "Show more" disclosure. On Expo web the task editor has no header
-**Record actions** menu, so the spec opens the task from Today, checks the editor, goes back and
-completes it with the Today row checkbox; it records this as the `expo-web-editor-gap` annotation.
+program update** behind a "Show more" disclosure. The browser shell draws the header controls a page
+declares, so on Expo web the spec completes the task from the editor's **Record actions** menu.
+Where that menu is absent it goes back, completes the task with the Today row checkbox and records
+the `expo-web-editor-gap` annotation.
 After the return to Today a second browser context signs in, rereads the same record through
 `assertSingleCompletion` and checks that Today has no open row.
 The final record is attached to the Playwright report as `final-api-record.json`. When the export
@@ -249,7 +258,7 @@ web UI. The iPhone router has its own entry and is outside this matrix.
 | Legacy review, messages and settings URLs | Web redirects, e.g. `/mail/review`, `/tasks/messages`, `/finances/profile`, `/activity` and `/automations` | Same redirects | Verify item IDs, workspace context, search parameters and fragments at the final destination. Keep aliases for existing bookmarks. |
 | Public landing, `/downloads`, public docs and unmatched URLs | Web entry handles landing and downloads. The public generator writes the documents, landing and skill files into both the Vite build and the Expo export (NOH-159). Unclaimed workspace URLs use the compatibility wildcard. | Vite serves the landing page, downloads UI and generated documents. Unmatched authenticated workspace routes redirect to Today. | Verify direct requests for each public artifact and the authenticated wildcard on the Expo release host. |
 
-The [workspace switch](../../apps/web/src/app.tsx), [Expo layout](../../apps/mobile/src/app/_layout.web.tsx)
+The [Expo layout](../../apps/mobile/src/app/_layout.web.tsx)
 and four feature guards define dispatch. Each guard has positive and fallback cases alongside it:
 [Calendar](../../apps/mobile/src/features/calendar/web-route.test.ts),
 [Tasks](../../apps/mobile/src/features/tasks/web-route.test.ts),
@@ -334,11 +343,11 @@ Direct URLs, reloads, and links from compatibility pages can enter the shared ro
   retain the active URL while the compatibility UI is visible. Inactive Expo screens stay unmounted.
   `+not-found.web.tsx` leaves unknown paths to the compatibility router.
 - `apps/web/src/web-root.tsx` owns the host-independent provider tree (motion, query client,
-  router, desktop overlays). The Vite entry (`main.tsx`) and the Expo host both render it, so the
-  two bundles cannot drift. The Vite entry registers its shipping PWA worker. The Expo export generates a separate browser-only worker.
+  router, desktop overlays). The Expo host renders it for the pages the
+  shell has no screen for. The Expo export generates the browser-only worker.
 - `apps/web/types/expo-host.d.ts` is the typed boundary: the Expo project type-checks against the
   declaration instead of compiling web sources with mobile compiler options.
-- `apps/mobile/web-host/` teaches Metro what Vite already does: the `@/` alias and NodeNext `.js`
+- `apps/mobile/web-host/` teaches Metro what the web sources need: the `@/` alias and NodeNext `.js`
   specifiers (`resolve.cjs`), one React copy per bundle, `import.meta.env` mapped to Expo values
   (`import-meta-env.cjs`), Tailwind through PostCSS (`postcss.config.mjs`), Geist font URLs
   (`font-urls.mjs`) and the same-origin `/v1`, `/health` and `/mcp` proxy in development
@@ -355,8 +364,8 @@ Direct URLs, reloads, and links from compatibility pages can enter the shared ro
 Environment mapping: `import.meta.env.DEV`/`PROD`/`MODE` follow `NODE_ENV`; `VITE_<KEY>` becomes
 `EXPO_PUBLIC_<KEY>` (for example `EXPO_PUBLIC_API_BASE_URL`). An unmapped key fails the build.
 
-Vite remains the production builder for the PWA, the Tauri desktop shell, Docker images and
-Playwright acceptance. Nothing in deployment reads the Expo web export yet.
+The export is the production build for the website, the Tauri desktop shell, Docker images and
+Playwright acceptance.
 
 ### Running it
 
@@ -369,7 +378,7 @@ pnpm --filter @personal-os/mobile export:web   # static export in apps/mobile/di
 
 `PERSONAL_OS_WEB_API_PROXY_TARGET` (or the existing `VITE_PROXY_API_TARGET`) points the dev proxy
 at another API; `PERSONAL_OS_WEB_MCP_PROXY_TARGET` does the same for MCP. A static host for the
-export must serve `index.html` for unknown paths, as nginx already does for the Vite build.
+export must serve `index.html` for unknown paths, as nginx does.
 
 The desktop demo uses a separate bundle identifier and the current worktree’s
 loopback origin for a fresh native profile. It runs a clean Expo export before
@@ -381,34 +390,20 @@ desktop and phone Chromium. The harness creates its own PostgreSQL container and
 seeds demo and QA accounts. Each viewport signs into its assigned account through two
 independent browser sessions, pins a
 dashboard card, opens a task from Today and returns, and records a decision deferral
-through the real API. The test has no Claude dependency. `pnpm test:e2e` continues
-to use the shipping web renderer.
+through the real API. The test has no Claude dependency. `pnpm test:e2e` runs every
+journey on the export that ships.
 
 ### Export host for browser acceptance
 
-`PERSONAL_OS_E2E_RENDERER=expo-export` runs Playwright against the static Expo web export
-instead of Vite or Metro. `e2e/serve.ts` starts the same PostgreSQL container, migrated
-archive, API and seeded QA accounts as the Vite suite, runs `export:web --clear` into
-`apps/mobile/dist`, and serves it from `e2e/export-host.ts` on `http://127.0.0.1:5184`
-(API on 8807). Docker is required. The renderer-neutral journey is
-`e2e/release-host-journey.spec.ts`: sign in, open Today, load and reload
-`/settings?page=security` directly (Expo's Security screen on the export, web Security on Vite),
-then sign out and confirm the session is gone.
-
-```sh
-pnpm exec playwright test e2e/release-host-journey.spec.ts             # Vite
-PERSONAL_OS_E2E_RENDERER=expo-export \
-  pnpm exec playwright test e2e/release-host-journey.spec.ts           # Expo export
-```
+`pnpm test:e2e` runs Playwright against the static Expo web export. `e2e/serve.ts` starts a
+PostgreSQL container, the migrated archive, the API and the seeded QA accounts, builds the `e2e` web
+release, and serves it from `e2e/export-host.ts` on `http://127.0.0.1:5184` (API on 8807). Docker is
+required. `PERSONAL_OS_E2E_RENDERER=expo` uses the Metro dev server instead. CI runs both projects on
+the run's own release candidate.
 
 Set `PERSONAL_OS_E2E_EXPORT_DIR=<dir>` to serve an existing export without rebuilding.
 That export must have been built with `EXPO_PUBLIC_API_URL` and `EXPO_PUBLIC_APP_URL` set
-to the harness origin. For an unstamped local `export:web`, set the shell flag as it was
-at build time. Only a local 404 for `/release.json` allows that fallback. A present stamp
-must be valid and identifies the shell even when the local flag differs. CI sets
-`PERSONAL_OS_E2E_CI_CANDIDATE=1` to require the stamp.
-Any other spec can run with the same variable. Specs that branch on
-`renderer !== "vite"` treat the export like Metro.
+to the harness origin; CI checks that with `scripts/check-web-release.mjs --ci-candidate`.
 
 The host answers static requests by the delivery contract in
 `apps/web/src/features/public-site/static-output.ts`, which models `deploy/nginx.conf` behind
@@ -419,13 +414,13 @@ extension, a missing `/.well-known/` file, and a missing file under `/assets/`, 
 `public, max-age=31536000, immutable`. A directory page without its trailing slash gets nginx's
 relative 301 (`/privacy` → `/privacy/`). MIME types come from the nginx 1.29 image plus
 `.webmanifest`, `.md`, `.yaml` and `.ttf`. The apple-app-site-association file is JSON,
-`/health/live` is answered locally, and every response carries `nosniff`, `no-referrer` and
+`/health/live` is answered locally, and every response carries `nosniff`, `no-referrer`, `X-Frame-Options` and
 `Permissions-Policy`. A spec test asserts these rules.
 
 Deliberate differences from production, for the performance and public delivery work:
 
-- `/v1` and `/health` are proxied on the same origin, as in the Vite suite. Production
-  calls the API on its own origin (`VITE_API_BASE_URL=https://nohmi-api.coopersully.me`).
+- `/v1` and `/health` are proxied on the same origin, unlike production. Production
+  calls the API on its own origin (`VITE_API_BASE_URL=https://api.nohmi.xyz`).
 - The host applies the same contract as production nginx. The release wiring (NOH-164) closed
   the four former `productionGaps` (no `/_expo/` immutable location, a shell fallback for
   missing extensioned files, security headers lost to per-location `add_header`, the stock
@@ -438,23 +433,17 @@ Deliberate differences from production, for the performance and public delivery 
 ### Public site in the export
 
 `apps/web/scripts/generate-public-documents.tsx` renders the landing, the public documents and
-the legacy guide redirects without a bundler. Vite runs it with no arguments (documents into
-`apps/web/public`, the landing into `.public-site`). `export:web` runs it twice around the
-service worker step:
+the legacy guide redirects without a bundler. `export:web` runs it twice around the service worker step:
 
-1. `--export <dir>` writes the documents linked to the export's own compiled stylesheets, puts
-   the landing and its search metadata from `apps/web/index.html` into the export shell, and
-   copies `skills/nohmi-setup` to `/skills/nohmi-setup/<version>/`.
+1. `--export <dir>` writes the documents linked to the export's own compiled stylesheets, writes
+   the landing, its search metadata from `apps/web/content/public/landing-head.html` and its own browser
+   bundle to `/welcome/` and `/assets/site/`, and copies `skills/nohmi-setup` to `/skills/nohmi-setup/<version>/`.
 2. `--describe <dir>` fails when the association file, robots, sitemap, web manifest or a
    manifest icon is missing or a file has no owner, then writes `/static-output.json`: each
    file with its owner, size, digest, type and cache rule; the expected response for every
    public route; the security headers; and the production gaps.
 
-`pnpm exec tsx e2e/compare-static-output.ts <vite-dist> <expo-dist>` serves both outputs through
-the export host and compares status, type, cache, location and meaningful content route by route,
-then checks the new output against `e2e/fixtures/static-output-responses.json`
-(`--write-fixture` records it). `e2e/public-documentation.spec.ts`, including the guide's phone
-task preview, passes on the export host. On the NOH-159 candidate the only differences are the service
+`e2e/public-documentation.spec.ts` passes on the export host. On the NOH-159 candidate the only differences are the service
 worker name (`/sw.js` → `/expo-sw.js`) and none in public content; full-page screenshots of
 the landing and all eight documents match pixel for pixel in light and dark at 1280 and 390
 wide. The export now serves Baskervville from `/fonts/baskervville/`, which Metro had left
@@ -492,7 +481,7 @@ Cleanup failure still allows unregistration. If unregistration fails, the activa
 handler reports a redacted error.
 
 **What the rehearsal covers.** `e2e/check-pwa-upgrade.mjs` uses fixture shells with
-the installed Vite registration client and the export's worker scripts. The fixture
+the registration client the old release shipped (`e2e/fixtures/old-web-worker`) and the export's worker scripts. The fixture
 serves a synthetic Expo document at `/about` to bypass the Vite navigation fallback.
 The real `/about` is generated static HTML. The rehearsal holds a save
 open, types a newer change, advances the browser clock past the former deadline
@@ -546,12 +535,11 @@ measured; WebKit and Firefox HTTP cache reuse by the worker is unverified.
 (`scripts/build-web-release.mjs`) builds an Expo web export with `.env` loading off. Only
 `e2e` defaults the three public settings `EXPO_PUBLIC_API_BASE_URL`, `EXPO_PUBLIC_API_URL`
 and `EXPO_PUBLIC_APP_URL` to the export test host. The API base can be empty for same-origin
-requests. For a non-production parity build, set `EXPO_PUBLIC_PERSONAL_OS_EXPO_SHELL=1` to
-select the native shell. Production rejects this opt-in and requires a full commit SHA from
+requests. Every build opens in the Expo shell. Production requires a full commit SHA from
 `--revision`, `PERSONAL_OS_RELEASE_SHA` or the checkout's `HEAD`. Other builds can use `local`.
 
 The version 2 `/release.json` records the revision, target, channel (`web`), renderer
-(`expo-export`), shell (`web-compat` by default or `expo-native`), public configuration and
+(`expo-export`), shell (always `expo-native`), public configuration and
 two SHA-256 digests. The configuration digest covers sorted entries. The artifact digest
 covers sorted relative paths and their file hashes, including binary assets. It excludes
 `release.json` and `static-output.json` to avoid circular hashes. The public generator then
@@ -579,52 +567,48 @@ production nginx image and checks every file, every contract route and the worke
 status, type, cache rule, redirect, bytes, the security headers and the absence of
 `Clear-Site-Data`. `pnpm test:web-release` covers both checks.
 
-The Dockerfile `web` image serves the stamped export by default (`WEB_OUTPUT=export`); the
+The Dockerfile `web` image serves the stamped export; the
 `web-export` stage can be replaced with an existing output through
-`--build-context web-export=<dir>`. `deploy/mac-mini/build.mjs` pins `WEB_OUTPUT=vite` and
-passes the revision, so production keeps the Vite output until the cutover is approved.
+`--build-context web-export=<dir>`. `deploy/mac-mini/build.mjs` builds the production export on
+the Mac Mini itself and passes it that way: Metro peaked at 5.0 GB in a measured production
+export, more than the Mini's Docker VM has. Production has served this output since December 25.
 
 CI builds one export per run in **Web release candidate**, checks nginx delivery and compares
-the image's stamp with the uploaded candidate. Shard 1 of each browser project downloads that
+the image's stamp with the uploaded candidate. Every browser shard downloads that
 output and runs `node scripts/check-web-release.mjs <output-dir> --ci-candidate`. It requires
 target `e2e`, revision `GITHUB_SHA`, an empty `EXPO_PUBLIC_API_BASE_URL` for same-origin
-requests and exactly `http://127.0.0.1:5184` for both public URLs. Then `release-host-journey`
-and `public-documentation` run against `PERSONAL_OS_E2E_EXPORT_DIR`. The browser compares
+requests and exactly `http://127.0.0.1:5184` for both public URLs. Then the whole suite runs
+against `PERSONAL_OS_E2E_EXPORT_DIR`. The browser compares
 the served shell identity with the sign-in control and exercises signup and an authenticated
 deep link. The Mail journey creates a temporary draft on the isolated API, restores two
 pending markers and clicks **Check again**. It blocks and counts send attempts, requires a
 new revision with the same content and checks that the other draft and marker survived.
 This tests recovery within the export. The old-tab rollback uses a simulated write on fixture
-builds. Rollback across identified candidates remains open. The standard matrix runs on Vite.
+builds. Rollback across identified candidates remains open.
 
 **macOS package (Intel, unsigned)** packages the separate Expo desktop export with
 `tauri build --bundles app --no-sign`. It remains a reporting job. Promotion requires
 a green history and adding the job to `jobIds` in `.github/scripts/ci-scope.mjs` and
 the ship-it `FULL_SOURCE_JOBS`. Signed packaging stays in `release.yml`.
 
-**Windows disposition: deferred.** `release-windows.yml` (manual dispatch, signed NSIS) keeps
-building from the Vite output. It moves to the candidate with the cutover, when it can consume
-the same export as the macOS job; until then no Windows artifact is built from the Expo export
-and the CI desktop matrix still compiles the Windows shell against Vite.
+**Windows.** `release-windows.yml` (manual dispatch, signed NSIS) and the CI desktop matrix build
+the same Expo desktop export as macOS. The platform is still deferred: CI compiles it, and nobody
+has opened an installed Windows build with this renderer.
 
 `pnpm test:pwa-upgrade` runs the Chromium rehearsal on fixture builds in the first desktop
 shard. It holds an Expo tab open during rollback to Vite, simulates a queued write whose
 acknowledgment is lost, checks its receipt and verifies one submission. The Vite composer
 tests separately cover a reopened draft's revision conflict and successful save before send
-confirmation. Repeat the rollback on identified builds before cutover.
+confirmation. A rollback on identified builds has not been rehearsed.
 
 ### Expo-native browser shell (NOH-140)
 
 Expo-owned routes used to render inside the web shell from `apps/web/src/app.tsx`, which cost
-every Expo route about 830 KiB gzip of web code (see `web-performance-baseline.md`). With
-`EXPO_PUBLIC_PERSONAL_OS_EXPO_SHELL=1` at export time, the browser opens every document in the
-Expo-native shell in `apps/mobile/src/features/shell`. It is off by default: turning it on failed
-browser acceptance ([NOH-237](https://linear.app/nohmi/issue/NOH-237)). The sign-in screens now
-carry the web policy links, registration and setup are drawn by the shell with the web's history,
-and connector returns to `/setup` land there (see below). What still blocks the default is listed
-under "Before the shell becomes the default". Without it every document uses the compatibility
-web host (`navigation/compat-web-host.tsx`, itself loaded on demand). The Mac app's own build turns
-the shell on (see "Mac app renderer" below). The measurements for this wave
+every Expo route about 830 KiB gzip of web code (see `web-performance-baseline.md`). The
+browser now opens every document in the Expo-native shell in `apps/mobile/src/features/shell`,
+which draws sign-in, registration and setup itself and receives connector returns to `/setup`.
+The compatibility web host that could replace it at build time is gone; the shell still loads
+`apps/web` pages it has no screen for. The measurements for this wave
 (`e2e/perf/results/noh-140-shell-{before,after}.json`) were taken with the shell on.
 
 - **Entry.** `_layout.web.tsx` dispatches the document's entry once (legacy links become
@@ -686,34 +670,28 @@ the shell on (see "Mac app renderer" below). The measurements for this wave
   components with tooltips, get `RendererContext` from the light `@personal-os/web/renderer`
   entry (controlled router, `TooltipProvider` and the web CSS). It never imports `web-root`.
 
-#### Before the shell becomes the default
+#### The shell is the default (December 24, 2026)
 
-The flag stays off until these are closed or explicitly accepted:
+Cooper approved the switch with three known gaps, tracked in the
+[checklist](../issues/expo-cutover-and-auto-ship.md):
 
-- **Mail reader layout in the header** (NOH-237): not changed here. The web Mail page switches
-  its workspace between the list and the reader (`mail-workspace--reader`,
-  `apps/web/src/features/mail/mail.tsx` and `styles.css`), and the web chrome follows that state;
-  `shell-frame.tsx` draws the same app bar and sidebar whatever the Mail page shows. It needs the
-  Mail owner to define which header the reader gets at each width before the frame can follow it.
+- **Mail reader layout in the header** (NOH-237): the web Mail page switches between the list and
+  the reader (`mail-workspace--reader`), but `shell-frame.tsx` draws the same app bar for both.
 - **Bank connection during setup**: Plaid Link exists in Expo only on iPhone
-  (`finances/plaid-link.ts`, `canLinkBank`), so the browser setup's Finances step lists connected
-  institutions and says to connect a bank from Finances later, where the web step opens Plaid
-  inline. A web Plaid Link for Expo (or the web button through a host export) closes this.
-- **Sign-in return label**: the web login shows "After login: <destination>" with a clear button
-  (`LoginDestination`); the Expo sign-in keeps the target but does not show it.
-- **Browser acceptance**: rerun `e2e/expo-native-shell.spec.ts` and
-  `e2e/release-host-journey.spec.ts` with the flag on, adding registration and setup journeys
-  (sign-in to `/signup` and back, register to setup, Google return to `/setup`), then remove the
-  web host's `/signup` and `/setup` paths with package 18's deletions (inventory, "Deletion and
-  retention").
+  (`finances/plaid-link.ts`, `canLinkBank`), so browser setup says to connect a bank from Finances.
+- **Sign-in return label**: Expo sign-in keeps the return target but does not show the
+  "After login" label.
+
+`e2e/expo-account-journeys.spec.ts` covers registration, setup, the Google return and every
+workspace in the shell. The web host's `/signup` and `/setup` paths go with the Vite interface.
 
 #### Mac app renderer (NOH-300)
 
 Phase 3 for the Tauri shell. `apps/desktop/src-tauri/tauri.conf.json` now runs
 `node scripts/expo-renderer.mjs build` (the Expo web export into `apps/mobile/dist-desktop`) and
 packages it; `tauri dev` runs `node scripts/expo-renderer.mjs dev`, Expo's development server on
-port 5173. The export is built with `EXPO_PUBLIC_PERSONAL_OS_EXPO_SHELL=1` (the Expo-native shell
-in the window), `PERSONAL_OS_EXPO_DESKTOP=1` (no service worker, registration script, install
+port 5173. The export is built with the Expo-native shell (the default),
+`PERSONAL_OS_EXPO_DESKTOP=1` (no service worker, registration script, install
 manifest or public site), `EXPO_PUBLIC_API_BASE_URL` empty and `.env` loading off. The renderer
 reaches the API only through the native bridge, so no API origin is compiled in;
 `EXPO_PUBLIC_API_URL` and `EXPO_PUBLIC_APP_URL` default to the hosted origins.
@@ -721,7 +699,7 @@ reaches the API only through the native bridge, so no API origin is compiled in;
 release CSP is `script-src 'self'`) or no bundle, and `expo-renderer.mjs smoke` also starts the
 export in headless Chromium with a stand-in native host and fails on any page or console error or
 a window that never reaches the signed-out sign-in screen. CI's macOS desktop job runs `smoke`.
-Production web is unchanged and stays on Vite.
+
 
 **Startup TDZ in every Expo web export (fixed here).** From #627 (sonner-native 0.27 to 0.28)
 every Expo web export, browser or desktop, shell on or off, threw
@@ -734,6 +712,14 @@ worklet read the binding before initialization. `patches/sonner-native@0.28.0.pa
 `elasticResistance` before its first worklet user. Drop the patch when sonner-native or the
 worklets plugin fixes the order; the smoke start catches a regression.
 
+**Frozen pages on iPhone (react-native-screens 4.31.0).** Coming back to a kept page
+(`dangerouslySingular` in `workspace-tabs.tsx`) reorders the stack, which unmounts and mounts the
+same screen. The library covers a screen with a snapshot when it is unmounted and never removed it on
+the way back, so the page looked right but did not scroll or open rows.
+`patches/react-native-screens@4.31.0.patch` removes the snapshot when the screen is mounted again.
+Drop it when the library does the same. Only an iPhone build shows this: open Inbox, Sorted, Inbox
+and Sorted, then scroll.
+
 What the Vite renderer gave the Mac app, and where it lives now:
 
 | Vite renderer dependency | Expo shell |
@@ -744,7 +730,7 @@ What the Vite renderer gave the Mac app, and where it lives now:
 | Startup update gate (`DesktopStartupGate` in `WebRoot`) | `DesktopStartupHold` wraps the shell in the Mac app |
 | `index.html#pet` and `index.html#ritual` windows (`WebRoot`) | `_layout.web.tsx` renders the web host's overlay directly, outside the shell |
 | `nohmi://open`, tray, widget and notification actions (`useDesktopActions`) | `receiveDesktopActions` in the shell frame; the web host keeps its own for its pages |
-| External pages (`@tauri-apps/plugin-opener`) | `openDesktopUrl` (`plugin:opener|open_url`) for policy links, Google authorization and the Apple password page; the capability adds the public site and the Apple page |
+| External pages (`@tauri-apps/plugin-opener`) | `openDesktopUrl` (`plugin:opener|open_url`); `openLinksInSystemBrowser` makes `Linking.openURL` use it, so every outside link opens in the system browser; the capability allows web and email addresses |
 | Mac window controls (`nohmiGlass`, `nohmi-command`) | `mac-window.ts` and the shell frame (see `mac-liquid-glass.md`) |
 | Service worker (`sw.js`, skipped inside Tauri) | Not in the desktop export |
 | Desktop Settings pages (desktop, pet, wallpaper, notifications) | Web host fallback (I-3) |
@@ -752,26 +738,20 @@ What the Vite renderer gave the Mac app, and where it lives now:
 | `/dev/*` pages | `/dev/errors` is a public web page in the web host; the Vite-only design library is not in the export |
 | Injected `VITE_*` globals | The web host's Metro `import.meta.env` bridge; `VITE_API_BASE_URL` still seeds the debug host's first server at Rust compile time |
 
-Signed Mac builds pin `src-tauri/tauri.vite.conf.json` in both the `release.yml` workflow
-and the `macos/scripts/release.sh` fallback. `scripts/signed-renderer.mjs` under
-`apps/desktop` checks the overlay before keychain setup and checks the built Vite entry
-before recording evidence. For each final DMG and updater archive it records the release
-checkout revision, channel `mac-signed`, renderer `vite`, shell `web`, a digest of the base
-and overlay configuration plus API origin, and the file name and SHA-256 digest. CI stores
-the JSON files separately in `macos-provenance-<arch>` outside the updater signing inputs.
-A receipt alone cannot verify what a person sees when launching the signed app.
+Signed Mac builds use the same base configuration as local builds. `scripts/signed-renderer.mjs`
+under `apps/desktop` checks the built Expo export before recording evidence. For each final DMG and
+updater archive it records the release checkout revision, channel `mac-signed`, renderer
+`expo-export`, shell `expo-native`, a digest of the configuration, and the file name and SHA-256
+digest. CI stores the JSON files separately in `macos-provenance-<arch>` outside the updater signing
+inputs. A receipt alone cannot verify what a person sees when launching the signed app.
+`affectsDesktop` in `apps/desktop/scripts/automatic-release.mjs` includes `apps/mobile/`.
 
-Windows stays on Vite. The macOS CI desktop job checks the Expo desktop export and the
-unsigned Intel job packages it. `pnpm --filter @personal-os/desktop build:expo-demo`
-uses that renderer under the demo identity with the worktree's local API.
-
-Before changing the signed channel, complete the packaged app checks in
-`mac-liquid-glass.md` under “Expo renderer”. At an approved cutover, change both signed
-selectors and their validation together, update the receipt to describe the new build and add
-`apps/mobile/` to `affectsDesktop` in `apps/desktop/scripts/automatic-release.mjs`.
+Windows builds the same renderer. The macOS CI desktop job checks the Expo
+desktop export and the unsigned Intel job packages it. `pnpm --filter @personal-os/desktop
+build:expo-demo` uses that renderer under the demo identity with the worktree's local API.
 
 Capture the shell with `e2e/expo-native-shell.spec.ts`: set `PERSONAL_OS_E2E_SHELL_SHOTS=<dir>`,
-`PERSONAL_OS_E2E_RENDERER=expo-export` and `EXPO_PUBLIC_PERSONAL_OS_EXPO_SHELL=1`. `e2e/release-host-journey.spec.ts` covers sign-in
+and `PERSONAL_OS_E2E_RENDERER=expo-export`. `e2e/release-host-journey.spec.ts` covers sign-in
 return, a Settings direct link (entry, reload, back to another Expo route), a web-only Settings page
 (Desktop App) and sign-out.
 
@@ -779,7 +759,8 @@ return, a Settings direct link (entry, reload, back to another Expo route), a we
 
 Each phase is its own PR and keeps Vite working until the cutover phase.
 
-1. **Routes onto Expo Router.** Replace the React Router tree in `app.tsx` one workspace at a time
+1. **Routes onto Expo Router.** Done for every page but the detailed Finance tools, the Mac app's Settings
+   and downloads. The plan was to replace the React Router tree in `app.tsx` one workspace at a time
    (Today, Calendar, Tasks/Reminders, Mail, Finances, Messages, Settings, public pages) with Expo
    Router web routes that render the existing feature pages, and move `Link`/`useNavigate`/
    `useLocation`/`useSearchParams` callers onto an adapter over Expo Router. Exit: no
@@ -796,8 +777,8 @@ Each phase is its own PR and keeps Vite working until the cutover phase.
 4. **Acceptance on the Expo export.** Run the Playwright suite (`e2e/serve.ts`) against the Expo
    web build, including production style checks, and compare bundle size and load time with Vite.
 5. **Cutover.** Point the Docker web image, deploy workflow, desktop release workflows and CI at the
-   Expo export, then remove Vite and its plugins. This phase changes production and needs explicit
-   approval.
+   Expo export, then remove Vite and its plugins. Cooper approved both on December 24, 2026; see the
+   [checklist](../issues/expo-cutover-and-auto-ship.md).
 
 ## Known differences in phase 1
 

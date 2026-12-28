@@ -9,7 +9,7 @@ import { choices, labels } from "../settings/workspace-preference-options";
 import { Action, Choice, confirm, Group, ToggleRow } from "../tasks/ui";
 import { useFinance, useFinanceRead } from "./data";
 import { leaveFinanceSetup } from "./setup-navigation";
-import { Hint, Page } from "./setup-pieces";
+import { Hint, Lead, Page } from "./setup-pieces";
 
 export type DisplayStep = "transactions" | "spending";
 type Props = { kind: DisplayStep; step: number; back: () => void; next: () => void };
@@ -109,6 +109,16 @@ function DisplayForm({ kind, step, back, next, initial }: Props & { initial: Set
       nextLabel={dirty ? "Save and continue" : "Continue"}
       disabled={disabled}
     >
+      <Lead>
+        {kind === "transactions"
+          ? "How should your charges be listed?"
+          : "How should your spending be shown?"}
+      </Lead>
+      <Hint>
+        {kind === "transactions"
+          ? "This only changes how the list of charges looks. Keep what’s here if you’re not sure; you can change it any time."
+          : "Pick which view opens first and what counts in the total. Pending means the bank hasn’t finished a charge yet. Keep what’s here if you’re not sure."}
+      </Hint>
       <Group>
         {fields[kind].map((key) => {
           const value = draft[key];

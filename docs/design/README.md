@@ -5,7 +5,8 @@ system exists to make the product feel intentional at every scale, while making
 its UI predictable to build and review.
 
 Read the [brand kit](brand-kit.md) for the brand direction, the psychology behind it and its rules. Open the [visual brand kit](brand-kit.html) for the artwork, editable campaign covers, photo references and voice. Open the
-[design kit](design-kit.html) in a browser for the identity placement, layout specimen and searchable component library.
+[design kit](design-kit.html) in a browser for the identity placement, layout specimen and usage rules. Its component
+examples are a [snapshot](library/README.md) of the old web interface.
 
 ## Source of truth
 
@@ -15,7 +16,6 @@ Read the [brand kit](brand-kit.md) for the brand direction, the psychology behin
 - [`research/`](research/README.md) holds design research essays (Jony Ive, Ryo Lu, Dieter Rams,
   calm technology and others) that explain where the principles come from. They are reading, not
   contract; where they differ, the principles and foundations win.
-- [Component catalog](library/catalog.json) defines component selection, usage, implementation links and preview variations. The [authoring guide](library/README.md) explains how to add or update a story.
 - [`system.md`](system.md) defines the cross-product visual language, interaction
   rules, component contracts, and the agent implementation protocol.
 - [`pages/today.md`](pages/today.md) is the reference page specification. New

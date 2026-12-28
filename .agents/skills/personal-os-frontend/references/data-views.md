@@ -10,8 +10,8 @@ page-local trigger styles. Follow the Flexible data views contract in
 sort glyphs, bounded responsive overflow, preserved domain query semantics. Compose
 `components/data-table` for configurable tabular records with labelled mobile records,
 account-scoped device layout preferences, bounded server pagination, and honest
-current-page selection/export scope. Keep audit records read-only and action feedback
-in Sonner. View switches and setting preferences are not dataset filters.
+current-page selection/export scope. Keep audit records read-only. Feedback follows
+`docs/design/feedback.md`. View switches and setting preferences are not dataset filters.
 
 Keep table toolbars outside their card surface. Put Export and Table Options in
 one overflow menu, expose selection actions contextually, and consolidate counts
@@ -60,9 +60,7 @@ For table/data-page states, apply the state matrix in
 `components/data-view-state` instead of custom absence/loading markup. Distinguish
 successful empty scope from failure and stale data. With no rows, omit irrelevant
 table chrome while keeping editable criteria and a safe way to broaden/return.
-Verify recovery transitions, not just a populated screenshot. Keep settings errors
-in Sonner; initial unavailability retains bounded recovery in its own content area. Cached
-refresh errors never insert rows/banners into workspace chrome, sidebars, navigation, or bento
+Verify recovery transitions, not just a populated screenshot. Initial unavailability retains bounded recovery in its own content area. A failed refresh keeps its rows and shows one alert at the top of the page, never in workspace chrome, sidebars, navigation, or bento
 layout. Initial navigation/sidebar failures also use `toastOnly`; an initial Empty recovery
 region belongs to data content. Retry the missing blocking read when other sources have stale
 retained data. Use the shared recovery queue for signed-in read failures. Account verification has priority;

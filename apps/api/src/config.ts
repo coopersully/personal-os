@@ -48,6 +48,7 @@ const configSchema = z
     EMAIL_FROM: z.string().default(""),
     GOOGLE_CLIENT_ID: z.string().default(""),
     GOOGLE_CLIENT_SECRET: z.string().default(""),
+    GOOGLE_AGENT_ACCESS_WITHHELD: z.enum(["true", "false"]).default("false"),
     GOOGLE_CALENDAR_PUSH_ENABLED: z.enum(["true", "false"]).default("false"),
     GOOGLE_CALENDAR_WEBHOOK_URL: z.string().default(""),
     GOOGLE_GMAIL_PUBSUB_SUBSCRIPTION: z.string().default(""),
@@ -59,6 +60,9 @@ const configSchema = z
     ICLOUD_MAIL_IDLE_CONCURRENCY: z.coerce.number().int().min(1).max(25).default(5),
     ICLOUD_MAIL_IDLE_ENABLED: z.enum(["true", "false"]).default("false"),
     LOG_LEVEL: z.enum(["debug", "info", "warn", "error"]).default("info"),
+    LEGACY_API_BASE_URL: z.url().optional(),
+    LEGACY_APP_BASE_URL: z.url().optional(),
+    LEGACY_MCP_RESOURCE_URL: z.url().optional(),
     MCP_RESOURCE_URL: z.url().optional(),
     MCP_INTERNAL_SECRET: z.string().min(32).optional(),
     NATIVE_PUSH_ENABLED: z.enum(["true", "false"]).default("false"),
@@ -90,6 +94,8 @@ const configSchema = z
     X_CLIENT_ID: z.string().default(""),
     X_CLIENT_SECRET: z.string().default(""),
     X_REDIRECT_URI: z.url(),
+    DROPBOX_CLIENT_ID: z.string().default(""),
+    DROPBOX_CLIENT_SECRET: z.string().default(""),
   })
   .superRefine((value, context) => {
     const sourceUrl =
@@ -274,7 +280,7 @@ function sourceIdentifiesRevision(sourceUrl: string, revision: string): boolean 
 }
 
 export type AppConfig = {
-  nativePush?: import("./native-push-transport.js").ApnsConfig;
+  nativePush?: import("./notifications/native-push-transport.js").ApnsConfig;
   agentSkillRevision?: string;
   agentSkillSourceUrl?: string;
   agentSkillVersion?: string;
@@ -289,6 +295,8 @@ export type AppConfig = {
   encryptionKey: string;
   googleClientId: string;
   googleClientSecret: string;
+  /** Close Mail and Calendar to agents on accounts where they hold Google data. */
+  googleAgentAccessWithheld?: boolean;
   googleCalendarPushEnabled?: boolean;
   googleCalendarWebhookUrl?: string;
   googleGmailPubsubSubscription?: string;
@@ -300,6 +308,10 @@ export type AppConfig = {
   icloudMailIdleConcurrency?: number;
   icloudMailIdleEnabled?: boolean;
   logLevel: "debug" | "info" | "warn" | "error";
+  /** The API origin and MCP resource that connections made before a domain move still use. */
+  legacyApiBaseUrl?: string;
+  legacyAppBaseUrl?: string;
+  legacyMcpResourceUrl?: string;
   mcpResourceUrl?: string;
   mcpInternalSecret?: string;
   port: number;
@@ -331,6 +343,9 @@ export type AppConfig = {
   xClientId: string;
   xClientSecret: string;
   xRedirectUri: string;
+  /** Cloud storage offers Dropbox only when both are set. */
+  dropboxClientId?: string;
+  dropboxClientSecret?: string;
 };
 
 export function loadConfig(environment: NodeJS.ProcessEnv): AppConfig {
@@ -386,6 +401,7 @@ export function loadConfig(environment: NodeJS.ProcessEnv): AppConfig {
     encryptionKey: value.APP_ENCRYPTION_KEY,
     googleClientId: value.GOOGLE_CLIENT_ID,
     googleClientSecret: value.GOOGLE_CLIENT_SECRET,
+    googleAgentAccessWithheld: value.GOOGLE_AGENT_ACCESS_WITHHELD === "true",
     googleCalendarPushEnabled: value.GOOGLE_CALENDAR_PUSH_ENABLED === "true",
     googleCalendarWebhookUrl: value.GOOGLE_CALENDAR_WEBHOOK_URL,
     googleGmailPubsubSubscription: value.GOOGLE_GMAIL_PUBSUB_SUBSCRIPTION,
@@ -396,6 +412,11 @@ export function loadConfig(environment: NodeJS.ProcessEnv): AppConfig {
     googleRedirectUri: value.GOOGLE_REDIRECT_URI,
     icloudMailIdleConcurrency: value.ICLOUD_MAIL_IDLE_CONCURRENCY,
     icloudMailIdleEnabled: value.ICLOUD_MAIL_IDLE_ENABLED === "true",
+    ...(value.LEGACY_API_BASE_URL ? { legacyApiBaseUrl: value.LEGACY_API_BASE_URL } : {}),
+    ...(value.LEGACY_APP_BASE_URL ? { legacyAppBaseUrl: value.LEGACY_APP_BASE_URL } : {}),
+    ...(value.LEGACY_MCP_RESOURCE_URL
+      ? { legacyMcpResourceUrl: value.LEGACY_MCP_RESOURCE_URL }
+      : {}),
     logLevel: value.LOG_LEVEL,
     mcpResourceUrl: value.MCP_RESOURCE_URL ?? `${value.API_BASE_URL}/mcp`,
     ...(value.MCP_INTERNAL_SECRET ? { mcpInternalSecret: value.MCP_INTERNAL_SECRET } : {}),
@@ -430,5 +451,7 @@ export function loadConfig(environment: NodeJS.ProcessEnv): AppConfig {
     xClientId: value.X_CLIENT_ID,
     xClientSecret: value.X_CLIENT_SECRET,
     xRedirectUri: value.X_REDIRECT_URI,
+    dropboxClientId: value.DROPBOX_CLIENT_ID,
+    dropboxClientSecret: value.DROPBOX_CLIENT_SECRET,
   };
 }

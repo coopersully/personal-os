@@ -17,6 +17,7 @@ import {
   snoozeTime,
   withMailRow,
 } from "./logic";
+import { mailRuleSummaryKey } from "./rules";
 
 type Action = BulkAction | "restore" | "star" | "unstar";
 
@@ -90,6 +91,9 @@ const local = (action: Action) => action === "snooze" || action === "unsnooze";
 /** How long after an unconfirmed write Mail is read a second time. */
 export const UNCONFIRMED_RECHECK_MS = 5_000;
 
+const conflicted = (error: unknown) =>
+  mailWriteRejected(error) && (error as ApiClientError).status === 409;
+
 function failure(action: Action, error: unknown) {
   const { verb, state } = copy[action];
   if (!mailWriteRejected(error))
@@ -146,9 +150,10 @@ type Written =
  * Read, unread and archive change the person's real mailbox, so a change is recorded only once
  * the API confirms it: until then it is an overlay on the cached list, and dropping the overlay
  * is all a failed or unconfirmed write needs to put the conversation back. Every failure
- * re-reads Mail rather than assuming either outcome.
+ * re-reads Mail rather than assuming either outcome. `onChanged` receives a conversation as each
+ * confirmed change left it, for an open one that no loaded list may hold.
  */
-export function useMailTriage() {
+export function useMailTriage(onChanged?: (after: MailThreadSummary) => void) {
   const { api, owner, timeZone } = useMail();
   const { session } = useAuth();
   const client = useQueryClient();
@@ -161,6 +166,8 @@ export function useMailTriage() {
   const refresh = () => {
     void client.invalidateQueries({ queryKey: summaries });
     void client.invalidateQueries({ queryKey: ["mail", owner, "accounts"] });
+    void client.invalidateQueries({ queryKey: ["mail", owner, "glance"] });
+    void client.invalidateQueries({ queryKey: mailRuleSummaryKey(owner) });
   };
   /** nohmi's record can trail the provider after an unknown outcome; look once more. */
   const recheck = (current: () => boolean) =>
@@ -257,6 +264,13 @@ export function useMailTriage() {
         return { ...data, pages: back ? withMailRow(pages, after) : pages };
       });
     }
+    // The open conversation is a copy of its own, and may have just left the list it came from.
+    // Its next change needs the revision this one made.
+    client.setQueriesData<MailThreadSummary>(
+      { queryKey: ["mail", owner, "selected-summary", thread.id] },
+      (open) => open && { ...open, ...fields },
+    );
+    onChanged?.(after);
     settle();
     return { state: "done", after };
   }
@@ -337,7 +351,6 @@ export function useMailTriage() {
       undo && back
         ? {
             id,
-            duration: 10_000,
             ...(reminder && step.change.snoozedUntil
               ? {
                   description: snoozeTime(new Date(step.change.snoozedUntil), new Date(), timeZone),
@@ -401,14 +414,15 @@ export function useMailTriage() {
     const options = undo?.steps.length
       ? {
           id,
-          duration: 10_000,
           action: {
             label: "Undo",
             onClick: () => {
               // While another selection's action is in flight this Undo waits, unspent.
-              if (undone || bulking.current || !current()) return;
+              if (bulking.current) return false;
+              if (undone || !current()) return true;
               undone = true;
               void sendMany(undo.action, undo.steps, () => {}, false);
+              return true;
             },
           },
         }
@@ -428,20 +442,12 @@ export function useMailTriage() {
     if (!rejected) recheck(current);
   }
 
-  /**
-   * The mailboxes a conversation keeps once archived, or `null` when archive cannot take it out
-   * of the list: it is in no inbox, or the plain rules brought it back and would keep it here.
-   */
-  function archivable(thread: MailThreadSummary) {
-    return thread.ruleReturned ? null : archivedMailboxIds(thread, mailboxes);
-  }
-
   /** The change an action asks of a conversation, or `null` when it would change nothing. */
   function step(action: BulkAction, thread: MailThreadSummary, until?: Date): Step | null {
     if (action === "read") return thread.unread ? { thread, change: { unread: false } } : null;
     if (action === "unread") return thread.unread ? null : { thread, change: { unread: true } };
     if (action === "archive") {
-      const kept = archivable(thread);
+      const kept = archivedMailboxIds(thread, mailboxes);
       return kept ? { thread, change: { mailboxIds: kept } } : null;
     }
     if (action === "unsnooze") return { thread, change: { snoozedUntil: null } };
@@ -453,7 +459,20 @@ export function useMailTriage() {
     async markViewed(thread: MailThreadSummary) {
       if (!thread.unread || !owner) return;
       const current = asked();
-      const result = await write("read", { thread, change: { unread: false } }, current);
+      const change = { unread: false };
+      let result = await write("read", { thread, change }, current);
+      // A list can be older than the conversation opened from it. The reader shows what the API
+      // holds now, so that is the revision marked read.
+      if (result.state === "failed" && conflicted(result.error)) {
+        const fresh = await api.getMailThread(thread.id).catch(() => undefined);
+        if (!current()) return;
+        if (fresh)
+          result = await write(
+            "read",
+            { thread: { ...thread, updatedAt: fresh.updatedAt }, change },
+            current,
+          );
+      }
       if (!current() || result.state === "skipped") return;
       if (result.state === "failed") {
         actionToast(failure("read", result.error)).error();
@@ -494,8 +513,7 @@ export function useMailTriage() {
       );
     },
     /**
-     * The actions a conversation offers. Archive appears only for a conversation in an inbox
-     * that the plain rules did not bring back.
+     * The actions a conversation offers. Archive appears only for a conversation in an inbox.
      * `onLeave` runs as the conversation leaves the list, before the API answers. Snooze asks
      * `onSnooze` for a time; a conversation listed under Snoozed offers to end its snooze.
      */
@@ -515,7 +533,7 @@ export function useMailTriage() {
     ): RowAction[] {
       // A conversation with a change in flight takes no second one.
       const disabled = changes.has(thread.id) || pending;
-      const kept = archivable(thread);
+      const kept = archivedMailboxIds(thread, mailboxes);
       return [
         {
           id: "star",

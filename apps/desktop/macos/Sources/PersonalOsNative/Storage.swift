@@ -242,6 +242,7 @@ struct WidgetSnapshotFileStore {
       }
       if next.financeIdentity == nil || previous?.financeIdentity != next.financeIdentity {
         FinanceGlanceCache(container: container).clear()
+        FinanceAnswerStore(container: container).clear()
       }
       // A failed poll or settings change can republish the host's pre-completion brief.
       // Never carry the old rows themselves across a workspace or account change.
@@ -383,6 +384,7 @@ struct WidgetSnapshotFileStore {
   func clear() throws { try locked { try clearUnlocked() } }
   private func clearUnlocked() throws {
     FinanceGlanceCache(container: container).clear()
+    FinanceAnswerStore(container: container).clear()
     try removeIfPresent(url)
     try retirePreviousSnapshots()
   }
@@ -395,4 +397,9 @@ struct WidgetSnapshotFileStore {
       return
     }
   }
+}
+
+extension FinanceWidgetResult {
+  /// Whether the snapshot still belongs to the person, and the Finances choice, this was read for.
+  func isVisible(in snapshot: NativeSnapshot?) -> Bool { snapshot?.financeIdentity == identity }
 }

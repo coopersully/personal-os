@@ -4,12 +4,20 @@ import { ApiClientError } from "@personal-os/api-client";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useNavigate } from "react-router-dom";
 import { createAppQueryClient } from "../../lib/query-client.js";
 import { FinanceActivityEntry } from "./activity-entry.js";
 import { FinanceAutomationsPage } from "./automations-page.js";
 import { FinanceConversationPage } from "./conversation-page.js";
-import { FinanceRecoveryReturn } from "./finance-recovery-return.js";
+
+function SettingsStub() {
+  const navigate = useNavigate();
+  return (
+    <button type="button" onClick={() => navigate(-1)}>
+      Back
+    </button>
+  );
+}
 
 it.each(["aggregate", "registration"])(
   "retains contextual drafts through Chat, Automations, %s host recovery and Settings return",
@@ -54,7 +62,7 @@ it.each(["aggregate", "registration"])(
           <Routes>
             <Route path="/finances/chat" element={<FinanceConversationPage ownerId="owner" />} />
             <Route path="/finances/automations" element={<FinanceAutomationsPage />} />
-            <Route path="/settings" element={<FinanceRecoveryReturn />} />
+            <Route path="/settings" element={<SettingsStub />} />
           </Routes>
         </MemoryRouter>
       </QueryClientProvider>,
@@ -67,6 +75,7 @@ it.each(["aggregate", "registration"])(
     const reconnect = region.querySelector<HTMLAnchorElement>("a[href*='agent-connections']");
     expect(reconnect).not.toBeNull();
     await user.click(reconnect as HTMLAnchorElement);
+    await user.click(await screen.findByRole("button", { name: "Back" }));
     const back = await screen.findByRole("link", { name: "Return to conversation" });
     expect(back).toHaveAttribute("href", target);
     await user.click(back);
@@ -896,7 +905,10 @@ it.each([
     expect(
       `${target.pathname}${target.searchParams.has("section") ? `?section=${target.searchParams.get("section")}` : ""}`,
     ).toBe(href);
-    expect(target.searchParams.get("returnTo")).toBe("/finances/chat?message=source-message");
+    // Settings is left with Back, so only a Finance page carries the way back.
+    expect(target.searchParams.get("returnTo")).toBe(
+      href.startsWith("/finances") ? "/finances/chat?message=source-message" : null,
+    );
     await user.type(screen.getByLabelText("Message"), "Keep my own draft");
     expect(screen.getByRole("button", { name: "Send message" })).toBeDisabled();
     expect(screen.getByLabelText("Message")).toHaveValue("Keep my own draft");

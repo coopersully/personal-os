@@ -11,25 +11,23 @@ import { EditorClose } from "./editor-close";
  * the controls instead of running under them. The title stays hidden until the sides are
  * measured, so the first frame is never off-center.
  *
- * A sheet that only confirms (Done) puts its control on the trailing side with
- * `dismiss="trailing"`; a sheet that can be abandoned keeps Close or Cancel leading and
- * passes its confirming control as `trailing`.
+ * Dismissal is always at the top right: an X for Close and Cancel, the word itself for Done.
+ * A menu for the record goes on the left as `leading`. The button that confirms the sheet is a
+ * `FormSave` at the bottom right, never part of this header.
  */
 export function SheetHeader({
   title,
   label = "Close",
   onClose,
   disabled = false,
-  trailing,
-  dismiss = "leading",
+  leading,
   inset = true,
 }: {
   title: string;
   label?: string;
   onClose: () => void;
   disabled?: boolean;
-  trailing?: ReactNode;
-  dismiss?: "leading" | "trailing";
+  leading?: ReactNode;
   inset?: boolean;
 }) {
   const t = useTheme();
@@ -44,7 +42,6 @@ export function SheetHeader({
   };
   const side = Math.max(widths.leading ?? 0, widths.trailing ?? 0);
   const measured = widths.leading !== null && widths.trailing !== null;
-  const close = <EditorClose label={label} onPress={onClose} disabled={disabled} />;
   return (
     <View
       style={{
@@ -57,7 +54,7 @@ export function SheetHeader({
       }}
     >
       <View testID="sheet-header-leading" style={{ minWidth: side, alignItems: "flex-start" }}>
-        <View onLayout={measure("leading")}>{dismiss === "leading" ? close : null}</View>
+        <View onLayout={measure("leading")}>{leading}</View>
       </View>
       <Text
         accessibilityRole="header"
@@ -80,7 +77,14 @@ export function SheetHeader({
         {title}
       </Text>
       <View testID="sheet-header-trailing" style={{ minWidth: side, alignItems: "flex-end" }}>
-        <View onLayout={measure("trailing")}>{dismiss === "trailing" ? close : trailing}</View>
+        <View onLayout={measure("trailing")}>
+          <EditorClose
+            label={label}
+            icon={label === "Close" || label === "Cancel" ? "cancel" : undefined}
+            onPress={onClose}
+            disabled={disabled}
+          />
+        </View>
       </View>
     </View>
   );

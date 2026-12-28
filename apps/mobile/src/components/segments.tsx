@@ -36,6 +36,7 @@ export function Segments<T extends string>({
             key={option}
             accessibilityRole="button"
             accessibilityState={{ selected }}
+            aria-selected={selected}
             onPress={() => onChange(option)}
             style={{
               ...(stretch ? { flex: 1 } : { flexGrow: 1, paddingHorizontal: spacing.md }),
@@ -47,6 +48,9 @@ export function Segments<T extends string>({
             }}
           >
             <Text
+              // Names share one line of fixed width, so they stop growing before a word breaks.
+              numberOfLines={1}
+              maxFontSizeMultiplier={1.3}
               style={{
                 ...textStyle.subheadline,
                 fontWeight: "600",

@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import type { FinanceGoal, Goal } from "@personal-os/domain";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { PropsWithChildren, ReactNode } from "react";
+import { Keyboard, type KeyboardEvent } from "react-native";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { MobileDataProvider } from "./data";
 import { GoalEditorScreen } from "./goal-editor";
@@ -28,6 +29,7 @@ vi.mock("@tanstack/react-query", async () => {
   return createRequire(`${process.cwd()}/apps/web/package.json`)("@tanstack/react-query");
 });
 vi.mock("react-native", () => import("../../../test/native"));
+vi.mock("react-native-svg", () => import("../../../test/svg"));
 vi.mock("react-native-safe-area-context", () => ({
   SafeAreaView: ({ children }: PropsWithChildren) => <div>{children}</div>,
   useSafeAreaInsets: () => ({ bottom: 20, top: 0 }),
@@ -91,6 +93,7 @@ vi.mock("../auth/context", () => ({
   }),
 }));
 type Header = { headerRight?: () => ReactNode };
+vi.mock("../../components/header-page", () => ({ useWorkspaceHeader: () => {} }));
 vi.mock("expo-router", () => ({
   router: { push: h.push, back: h.back },
   useLocalSearchParams: () => h.params,
@@ -339,9 +342,9 @@ it("sends only the edited fields, and says when a goal is unavailable", async ()
 it("saves a direction without a target, and reports it only in a toast", async () => {
   h.createGoal.mockResolvedValue(goal());
   show(<GoalEditorScreen />);
-  expect(screen.getByText("What would you like to change?")).toBeVisible();
+  expect(screen.getByText("What do you want?")).toBeVisible();
   fireEvent.change(screen.getByLabelText("Goal"), { target: { value: "Be more present" } });
-  fireEvent.click(screen.getByRole("button", { name: /save/i }));
+  fireEvent.click(screen.getByRole("button", { name: "Add goal" }));
   await waitFor(() =>
     expect(h.success).toHaveBeenCalledWith("Goal saved", expect.objectContaining({ id: "toast" })),
   );
@@ -392,7 +395,7 @@ it("names one goal under a task, directly or through its project", async () => {
 it("describes a goal plainly", () => {
   expect(goalDetail(goal({ targetDate: "2027-04-12" }), today)).toBe("April 12, 2027 · 15 weeks");
   expect(goalDetail(goal({ targetDate: "2026-12-23" }), today)).toBe("December 23 · tomorrow");
-  expect(goalDetail(goal({ targetDate: "2026-12-01" }), today)).toBe("December 1");
+  expect(goalDetail(goal({ targetDate: "2026-12-01" }), today)).toBe("Was due December 1");
   expect(
     goalDetail(
       goal({
@@ -437,4 +440,43 @@ it("reads amounts strictly and sends only what changed", () => {
     id,
     measure: { name: null, unit: "books", baseline: 0, current: 0, target: 12 },
   });
+});
+
+it("ends a new goal above its button, with and without the keyboard", async () => {
+  const frames = new Set<(event: KeyboardEvent) => void>();
+  const listen = vi.spyOn(Keyboard, "addListener").mockImplementation(((
+    name: string,
+    listener: (event: KeyboardEvent) => void,
+  ) => {
+    if (name === "keyboardWillChangeFrame") frames.add(listener);
+    return { remove: () => frames.delete(listener) };
+  }) as never);
+  show(<GoalEditorScreen />);
+  expect(screen.getByTestId("form-save-space")).toBeInTheDocument();
+  act(() => {
+    for (const listener of frames) listener({ endCoordinates: { screenY: 0 } } as KeyboardEvent);
+  });
+  expect(screen.getByTestId("form-save-space")).toBeInTheDocument();
+  listen.mockRestore();
+});
+
+/** The words of the menu that holding a row opens, in order. */
+function held(row: HTMLElement) {
+  fireEvent.contextMenu(row);
+  const menu = screen.getByRole("dialog");
+  return within(menu)
+    .getAllByRole("button")
+    .map((item) => item.textContent)
+    .filter(Boolean);
+}
+
+it("completes, pauses and deletes a goal from the list", async () => {
+  h.goals = [goal()];
+  h.updateGoal.mockResolvedValue(goal({ status: "completed" }));
+  show(<GoalsScreen />);
+  await screen.findByText("Run a 10K");
+  const row = screen.getAllByRole("button", { name: /Run a 10K/ })[0] as HTMLElement;
+  expect(held(row)).toEqual(["Mark complete", expect.stringMatching(/Pause/), "Delete goal"]);
+  fireEvent.click(screen.getByRole("button", { name: "Mark complete" }));
+  await waitFor(() => expect(h.updateGoal).toHaveBeenLastCalledWith(id, { status: "completed" }));
 });

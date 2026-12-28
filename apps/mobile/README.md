@@ -8,8 +8,8 @@ plus category/notes editing, category budget limits and conversation sending. To
 Tasks and Finance reads with a time/weather hero and optional foreground location. Other workspace experiences
 retain their existing preview boundaries. Full Finance web parity (creation, approvals, imports and automation configuration)
 remains in progress.
-On web, this Expo project now renders the full nohmi web UI from `apps/web` instead of the native
-screens; Vite still builds the production PWA and the Tauri desktop UI. See the
+On web, this Expo project is the nohmi website and the Mac app's interface: its own shell, sign-in
+and setup, with the workspace pages still coming from `apps/web`. See the
 [Expo web migration](../../docs/engineering/expo-web-migration.md) for how that works and what remains.
 
 Sessions use SecureStore; domain reads stay in memory and writes require connectivity. Encrypted
@@ -51,13 +51,27 @@ pnpm --filter @personal-os/mobile archive
 
 The Release simulator build needs no signing identity. Archive uses Xcode automatic signing
 for John Cooper (`7J7HDVDCKQ`), bundle ID `app.personal-os.mobile`, version and build number from `app.json`.
-Archive builds explicitly bind to `https://nohmi-api.coopersully.me`, reject development API
+Archive builds explicitly bind to `https://api.nohmi.xyz`, reject development API
 overrides and disable dotenv loading. Verify the signed archive against the committed source.
 Increment `ios.buildNumber` before every new App Store Connect upload and regenerate native files.
-An archive carries the `applinks:nohmi.coopersully.me` associated-domains entitlement, so the
+An archive carries the `applinks:nohmi.xyz` associated-domains entitlement, so the
 App ID needs the Associated Domains capability. Automatic signing is expected to add it; if the
 archive fails on the provisioning profile, enable the capability for `app.personal-os.mobile` in
 the Apple developer portal and archive again.
+
+## App icons
+
+Settings, Look changes the app's icon through the local module `modules/app-icon`.
+`plugins/with-app-icons.cjs` adds one icon set for each entry of `app-icons/catalog.json` to the
+generated Xcode project. The artwork is `app-icons/artwork.mjs`; `pnpm app-icons` draws the 1024px
+icons and the pictures in the picker from it. iOS shows its own message when the icon changes. An
+older build without the module hides the picker, so a new icon needs a new native build.
+
+"Workspace icons" under the picker (`features/appearance/workspace-icons.tsx`) is the setup guide.
+A row opens `/open/<workspace>/?add` on the public site in the browser, and the person adds it to
+the Home Screen: a page with that workspace's icon that opens
+`personal-os://<workspace>`. The pages are `apps/web/src/features/public-site/home-screen.ts`, and
+`pnpm app-icons` draws their icons too.
 
 ## Widgets and Siri
 
@@ -69,11 +83,12 @@ decode each glance the same way. `TodayGlance.swift` matches the Mac briefing de
 iPhone-only wording, links and the cache live in `TodayGlanceWidget.swift`. `TodayChecklist.swift`
 and `TodayChecklistRequest.swift` link to the Mac package for the Tasks checklist's model and
 session tests. `swift test` in `apps/desktop/macos` covers all of them, and
-`bash apps/mobile/scripts/typecheck-widgets.sh` type-checks the whole extension on a Mac without a
-build.
+`bash apps/mobile/scripts/typecheck-widgets.sh` type-checks the whole extension and the app's
+Siri intents on a Mac without a build.
 `plugins/with-app-shortcuts.cjs` builds `native/app-shortcuts` into the app, because App Shortcuts
-must be registered by the app, and an app has one provider (`NohmiShortcuts`). Mail and Calendar
-may each use at most their two phrases. Today adds three for seven of the ten available.
+must be registered by the app, and an app has one provider (`NohmiShortcuts`). Mail, Calendar
+and Finances may each use at most two App Shortcuts. Today adds three, for nine of the ten Apple
+allows.
 `_shared/CalendarToday.swift` mirrors the Mac's `CalendarNow` (it lives inside the Mac snapshot
 file, so it cannot be shared by symlink); keep the two in step. "Hide titles on the Lock Screen" in
 Calendar settings is a device-only App Group value, written in
@@ -91,6 +106,22 @@ invalidates cached briefings and old buttons even when the original token return
 may use the same generation’s cache for up to 15 minutes. Unknown Keychain state blocks the read.
 A second timeline entry expires private rows if WidgetKit defers the refresh. After an authorization
 failure, reopen the signed-in app to reestablish the handoff. Siri omits money while locked.
+
+Finances has four widgets: Am I okay? (home small; lock screen inline, circular and rectangular),
+Left to spend (home small and medium), Next bill (home small, lock screen rectangular) and Goal
+(home small). They read `GET /v1/finances/glance` with Today's session generation and share one
+answer for five minutes. `FinanceWidgetContent.swift`, `FinanceGlance.swift` and
+`FinanceGlanceSession.swift` are symlinks to the Mac package, so both platforms use one layout, one
+decoder and one tested set of spoken answers. An old answer says "As of …". While the iPhone is
+locked, widgets and Siri give the verdict only. "Show amounts when locked" (Settings › Widgets &
+Siri, `finance-widget-settings.ios.ts`) allows amounts and bill names there. "Am I okay in nohmi?"
+and "Can I afford this in nohmi?" are its App Shortcuts; next bill, payday, goal, category and
+question count are plain Shortcuts actions. All of them only read.
+
+"Finances needs you" (home medium) asks one question from `GET /v1/finances/glance/needs-you`: is this
+charge that category? Yes, No and Undo use the ordinary Finance Inbox routes with the exact revisions
+and session the widget was drawn for, and the case's own history confirms the result. The question is
+never cached. `FinanceNeedsYouWidget.swift` and `FinanceQuestion.swift` are also shared with the Mac.
 
 The small and medium Tasks checklist uses the signed-in session’s canonical API origin and
 `GET /v1/task-workspace` with both read scopes. The open personal view covers assigned work,
@@ -217,22 +248,21 @@ picker. Tap to keep the picker open; hold 300 ms, slide over a row and release t
 release outside to cancel. Actual workspace changes through the picker request selection haptics.
 The account control opens preview settings. Search filters only the isolated sample fixtures.
 The picker uses native Expo GlassView on supported iOS and an opaque surface fallback elsewhere.
-Bottom bars now follow the web workspace sections (see below). Native tap navigation/settings and browser sample search were
+Bottom bars follow the workspace sections below. Native tap navigation/settings and browser sample search were
 checked; hold-slide feel, physical haptics, and VoiceOver require hands-on acceptance.
 
 
 ### Contextual bottom navigation
 
 The top picker changes workspaces; native icon-only Liquid Glass tabs navigate within each
-workspace. `src/navigation/workspace-pages.ts` mirrors the web's
-`apps/web/src/navigation/workspace-sections.ts` (labels, order and semantic icons):
+workspace. `src/navigation/workspace-pages.ts` holds their labels, order and semantic icons:
 
 - Tasks: today, views, pinned, history.
 - Mail: inbox, mailboxes.
 - Finances: overview, money, planning, manage.
 - Settings is an account utility entered through the account menu, with a searchable grouped root
   and native-stack detail pages. It has no bottom app bar or Settings tabs.
-- Today and Calendar: no bottom bar, matching the web contract.
+- Today and Calendar: no bottom bar.
 
 These destinations are route shells with titles only. They do not implement the sidebar groups'
 child links, domain content, account mutations or data reads yet. Today retains its existing sample
@@ -263,7 +293,7 @@ preview uses the custom dock. Tabs show system-positioned text labels beneath th
 and the shared workspace tint. Settings' agent page sits outside its native tab group.
 
 The app now requires an existing nohmi account. Set `EXPO_PUBLIC_API_URL` to an API
-origin before starting/building; the default is `https://nohmi-api.coopersully.me`,
+origin before starting/building; the default is `https://api.nohmi.xyz`,
 the same hosted API as desktop. Non-loopback origins must use HTTPS. Passwords are
 submitted only to the configured API and never stored. The shared API client uses
 `POST /v1/auth/login`, `GET /v1/me`, `POST /v1/auth/logout`, and password recovery.

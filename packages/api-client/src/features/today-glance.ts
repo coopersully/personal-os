@@ -11,8 +11,10 @@ type Request = <T>(path: string, init?: RequestInit) => Promise<T>;
 /** The shared Today glance read by Today, widgets, the morning notification and Siri. */
 export function createTodayGlanceApi(request: Request) {
   return {
-    async getTodayGlance(): Promise<TodayGlance> {
-      return (await request<{ glance: TodayGlance }>("/v1/today/glance")).glance;
+    /** `timeZone` is where the person is; left out, the account's own zone sets the day and its times. */
+    async getTodayGlance(timeZone?: string): Promise<TodayGlance> {
+      const query = timeZone ? `?timeZone=${encodeURIComponent(timeZone)}` : "";
+      return (await request<{ glance: TodayGlance }>(`/v1/today/glance${query}`)).glance;
     },
     /** Setup progress and the morning briefing setting, shared across the account's devices. */
     getTodaySetup(): Promise<TodaySetup> {

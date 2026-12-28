@@ -8,6 +8,7 @@ import type { PropsWithChildren, ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import CalendarRoute from "../../app/(workspaces)/calendar";
 import CalendarEventRoute from "../../app/calendar-event";
+import { saveCalendarSet } from "./calendar-set-store";
 import { BrowserCalendarGrid } from "./grid.web";
 
 vi.mock("react", async () => {
@@ -41,6 +42,7 @@ const h = vi.hoisted(() => ({
     setCalendarSelected: vi.fn(),
     applyCalendarSelection: vi.fn(),
     searchWorkspace: vi.fn(),
+    listTaskWorkspace: vi.fn(),
   },
 }));
 vi.mock("react-native", async () => ({
@@ -48,11 +50,20 @@ vi.mock("react-native", async () => ({
   Linking: { openURL: h.openURL },
   AppState: {
     addEventListener: (_event: string, callback: (state: string) => void) => {
-      h.foreground = callback;
+      const earlier = h.foreground;
+      h.foreground = (state) => {
+        earlier?.(state);
+        callback(state);
+      };
       return { remove: () => {} };
     },
   },
 }));
+vi.mock("react-native-svg", () => ({ default: "svg" }));
+vi.mock("../../components/workspace-chrome", () => ({
+  WorkspaceChrome: ({ children }: PropsWithChildren) => children,
+}));
+vi.mock("../../components/page-bar-backdrop", () => ({ PageBarBackdrop: () => null }));
 vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ bottom: 0 }) }));
 vi.mock("expo-router", () => ({
   router: { push: h.push, navigate: h.navigate },
@@ -161,6 +172,8 @@ function mount(node: ReactNode) {
   return view;
 }
 const heading = () => screen.getAllByRole("heading")[0]?.textContent;
+/** The date under the page title. */
+const shownDay = () => screen.getAllByRole("heading")[0]?.nextSibling?.textContent;
 const press = (name: string | RegExp) => fireEvent.click(screen.getByRole("button", { name }));
 const ranges = () =>
   h.api.listEvents.mock.calls.map(
@@ -184,6 +197,7 @@ beforeEach(() => {
   h.api.setCalendarSelected.mockReset();
   h.api.applyCalendarSelection.mockReset();
   h.api.searchWorkspace.mockReset().mockResolvedValue({ items: [], nextOffset: null });
+  h.api.listTaskWorkspace.mockReset().mockResolvedValue({ items: [], nextCursor: null, total: 0 });
   h.openURL.mockReset().mockResolvedValue(undefined);
   h.replaceTab.mockReset();
   h.closeTab.mockReset();
@@ -203,10 +217,10 @@ afterEach(() => {
 it("shows today as all-day events above a timeline that marks overlapping events", async () => {
   mount(<CalendarRoute />);
   expect(screen.getByRole("progressbar")).toBeVisible();
-  expect(await screen.findByText("All day")).toBeVisible();
-  expect(heading()).toBe("Fri, Nov 13");
+  expect(await screen.findByRole("button", { name: /^Founders day, All day/ })).toBeVisible();
+  expect(shownDay()).toBe("Fri, Nov 13");
   expect(ranges()).toEqual(["11-08→11-15"]);
-  expect(screen.getByRole("button", { name: /Founders day/ })).toHaveTextContent("All day · Work");
+  expect(screen.getByRole("button", { name: "Founders day, All day, Work" })).toBeVisible();
   expect(
     screen.getByRole("button", {
       name: "Standup, 9:00 AM – 9:30 AM, Work, overlaps another event",
@@ -236,7 +250,7 @@ it("routes calendar dates and all view choices through the browser URL owner", a
       browser={{ day: { year: 2026, month: 11, day: 13 }, view: "Day", setDay, setView }}
     />,
   );
-  await screen.findByText("All day");
+  await screen.findByRole("button", { name: /^Founders day/ });
   press("Next day");
   expect(setDay).toHaveBeenCalledWith({ year: 2026, month: 11, day: 14 });
   for (const view of ["Agenda", "Week", "Month"]) {
@@ -247,7 +261,7 @@ it("routes calendar dates and all view choices through the browser URL owner", a
 
 it("moves between days with the arrows, the week strip and Today", async () => {
   mount(<CalendarRoute />);
-  await screen.findByText("All day");
+  await screen.findByRole("button", { name: /^Founders day/ });
   const today = screen.getByRole("button", {
     name: "Friday, November 13, today, has events",
   });
@@ -258,24 +272,54 @@ it("moves between days with the arrows, the week strip and Today", async () => {
   );
 
   press("Next day");
-  expect(heading()).toBe("Sat, Nov 14");
+  expect(shownDay()).toBe("Sat, Nov 14");
   expect(screen.getByRole("button", { name: "Night train, Until 1:00 AM, Work" })).toBeVisible();
-  expect(screen.queryByText("All day")).toBeNull();
+  expect(screen.queryByRole("button", { name: /^Founders day/ })).toBeNull();
   expect(ranges()).toEqual(["11-08→11-15"]);
 
   press("Next day");
-  expect(heading()).toBe("Sun, Nov 15");
+  expect(shownDay()).toBe("Sun, Nov 15");
   await waitFor(() => expect(ranges()).toEqual(["11-08→11-15", "11-15→11-22"]));
   expect(await screen.findByText("Nothing scheduled.")).toBeVisible();
 
   press("Previous day");
   press("Wednesday, November 11");
-  expect(heading()).toBe("Wed, Nov 11");
+  expect(shownDay()).toBe("Wed, Nov 11");
   expect(await screen.findByText("Nothing scheduled.")).toBeVisible();
 
   press("Go to today");
-  expect(heading()).toBe("Fri, Nov 13");
+  expect(shownDay()).toBe("Fri, Nov 13");
   expect(screen.queryByRole("button", { name: "Go to today" })).toBeNull();
+});
+
+it("jumps to any date from the title, with a dot on days that have events", async () => {
+  mount(<CalendarRoute />);
+  await screen.findByRole("button", { name: /^Standup/ });
+  press("Choose a date");
+  const sheet = within(screen.getByRole("dialog"));
+  expect(sheet.getByRole("heading", { name: "November 2026" })).toBeVisible();
+  expect(
+    await sheet.findByRole("button", { name: "Friday, November 13, today, has events" }),
+  ).toBeVisible();
+  fireEvent.click(sheet.getByRole("button", { name: "Next month" }));
+  expect(sheet.getByRole("heading", { name: "December 2026" })).toBeVisible();
+  fireEvent.click(sheet.getByRole("button", { name: "Previous month" }));
+  fireEvent.click(sheet.getByRole("button", { name: "Next month" }));
+  fireEvent.click(sheet.getByRole("button", { name: /^Saturday, December 5/ }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(heading()).toBe("Saturday");
+  expect(screen.getByText("Sat, Dec 5")).toBeVisible();
+  press("Choose a date");
+  press("Close");
+  expect(heading()).toBe("Saturday");
+});
+
+it("marks the current time on today's timeline only", async () => {
+  mount(<CalendarRoute />);
+  await screen.findByRole("button", { name: /^Standup/ });
+  expect(screen.getByTestId("calendar-now-line")).toBeInTheDocument();
+  press("Next day");
+  await waitFor(() => expect(screen.queryByTestId("calendar-now-line")).toBeNull());
 });
 
 it("keeps every crowded event named when five overlap", async () => {
@@ -299,7 +343,7 @@ it("starts the week strip on the account's chosen weekday", async () => {
     preferences: { weekStartsOn: "monday" },
   });
   mount(<CalendarRoute />);
-  await screen.findByText("All day");
+  await screen.findByRole("button", { name: /^Founders day/ });
   expect(h.api.getWorkspaceSettings).toHaveBeenCalledWith("calendar");
   expect(ranges()).toEqual(["11-09→11-16"]);
   const strip = screen
@@ -313,23 +357,23 @@ it("starts the week strip on the account's chosen weekday", async () => {
   h.api.listEvents.mockClear();
   h.api.getWorkspaceSettings.mockRejectedValue(new Error("offline"));
   mount(<CalendarRoute />);
-  await screen.findByText("All day");
+  await screen.findByRole("button", { name: /^Founders day/ });
   expect(ranges()).toEqual(["11-08→11-15"]);
 });
 
 it("keeps the last events on screen while another week or view loads", async () => {
   mount(<CalendarRoute />);
-  await screen.findByText("All day");
+  await screen.findByRole("button", { name: /^Founders day/ });
   h.api.listEvents.mockReturnValue(new Promise(() => {}));
 
   press("Agenda");
-  expect(screen.getByRole("button", { name: /^Standup/ })).toBeVisible();
+  expect(screen.getByRole("button", { name: /^Review/ })).toBeVisible();
   expect(screen.queryByRole("progressbar")).toBeNull();
 
   press("Day");
   press("Next day");
   press("Next day");
-  expect(heading()).toBe("Sun, Nov 15");
+  expect(shownDay()).toBe("Sun, Nov 15");
   await waitFor(() => expect(ranges().at(-1)).toBe("11-15→11-22"));
   expect(screen.getByRole("progressbar")).toBeVisible();
   expect(screen.queryByText("Nothing scheduled.")).toBeNull();
@@ -338,28 +382,52 @@ it("keeps the last events on screen while another week or view loads", async () 
 
 it("follows the account's day when the app returns to the foreground", async () => {
   mount(<CalendarRoute />);
-  await screen.findByText("All day");
+  await screen.findByRole("button", { name: /^Founders day/ });
   vi.setSystemTime(new Date("2026-11-14T15:00:00.000Z"));
   act(() => h.foreground?.("background"));
-  expect(heading()).toBe("Fri, Nov 13");
+  expect(shownDay()).toBe("Fri, Nov 13");
   act(() => h.foreground?.("active"));
-  expect(heading()).toBe("Sat, Nov 14");
+  expect(shownDay()).toBe("Sat, Nov 14");
+});
+
+it("follows the account's day past midnight while Calendar stays open", async () => {
+  vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+  vi.setSystemTime(new Date("2026-11-14T04:58:30.000Z")); // 11:58 PM in New York
+  mount(<CalendarRoute />);
+  await screen.findByRole("button", { name: /^Founders day/ });
+  act(() => void vi.advanceTimersByTime(60_000));
+  expect(shownDay()).toBe("Fri, Nov 13");
+  act(() => void vi.advanceTimersByTime(60_000));
+  expect(shownDay()).toBe("Sat, Nov 14");
 });
 
 it("lists a bounded agenda from the chosen day, grouped by day", async () => {
   mount(<CalendarRoute />);
-  await screen.findByText("All day");
+  await screen.findByRole("button", { name: /^Founders day/ });
   press("Agenda");
-  expect(await screen.findByText("Today · Fri, Nov 13")).toBeVisible();
+  expect(await screen.findByRole("heading", { name: "Tomorrow" })).toBeVisible();
   expect(ranges()).toEqual(["11-08→11-15", "11-13→11-27"]);
-  expect(screen.getByText("Saturday, November 14")).toBeVisible();
+  // The page title names the first day once.
+  expect(screen.getAllByRole("heading", { name: "Today" })).toHaveLength(1);
   expect(screen.queryByRole("button", { name: /Wednesday, November 11/ })).toBeNull();
   const rows = screen.getAllByRole("button").map((row) => row.textContent);
-  expect(rows).toContain("Founders dayAll day · Work");
-  expect(rows).toContain("Standup9:00 AM – 9:30 AM · Room 4 · Video call · Work");
-  expect(rows).toContain("Review9:15 AM – 10:15 AM · Tentative · Work");
-  expect(rows).toContain("Lunch12:00 PM – 1:00 PM · Cancelled · Personal");
-  expect(rows).toContain("Night trainUntil 1:00 AM · Work");
+  // 10:00 AM: Standup is over and folded, Review is on, and the rest follows.
+  expect(rows).toEqual(
+    expect.arrayContaining([
+      "Founders day",
+      "Earlier today, 1 event",
+      "9:15 AMReviewTentative · Now, 15 min left",
+      "12:00 PMLunchCancelled · 1 hr",
+      "11:00 PMNight trainUntil 1:00 AM the next day",
+      "Night trainUntil 1:00 AM",
+    ]),
+  );
+  expect(screen.getByLabelText("Now, 10:00 AM")).toBeVisible();
+  expect(screen.queryByRole("button", { name: /^Standup/ })).toBeNull();
+  press("Earlier today, 1 event");
+  expect(screen.getByRole("button", { name: /^Standup/ })).toHaveTextContent(
+    "9:00 AMStandup30 min · Room 4 · Video call",
+  );
 
   h.api.listEvents.mockResolvedValue([]);
   press("Next day");
@@ -381,7 +449,7 @@ it("saves which calendars are shown and re-reads events", async () => {
   expect(
     sheet.getByRole("checkbox", { name: "Show Holidays, work@example.test, Read only" }),
   ).not.toBeChecked();
-  // Shared chrome: a sheet that only confirms keeps Done trailing, and its rows share one group.
+  // Shared chrome: a sheet that only confirms keeps its X trailing, and its rows share one group.
   const done = sheet.getByRole("button", { name: "Close" });
   expect(sheet.getByTestId("sheet-header-trailing").contains(done)).toBe(true);
   expect(sheet.getByTestId("sheet-header-leading").contains(done)).toBe(false);
@@ -391,23 +459,19 @@ it("saves which calendars are shown and re-reads events", async () => {
       .closest('[data-testid="form-group"]'),
   ).not.toBeNull();
   expect(sheet.getByText("work@example.test · Read only")).toBeVisible();
-  expect(sheet.getByText("Stored in nohmi")).toBeVisible();
-  expect(sheet.getAllByText("Updated Fri, Nov 13, 9:41 AM")).toHaveLength(2);
+  // A healthy calendar has nothing to report.
+  expect(sheet.queryByText(/^Updated|Stored in nohmi/)).toBeNull();
 
   fireEvent.click(
     sheet.getByRole("checkbox", { name: "Show Holidays, work@example.test, Read only" }),
   );
-  await waitFor(() =>
-    expect(
-      sheet.getByRole("checkbox", { name: "Show Holidays, work@example.test, Read only" }),
-    ).toBeChecked(),
-  );
-  expect(h.api.applyCalendarSelection).not.toHaveBeenCalled();
-  fireEvent.click(sheet.getByRole("button", { name: "Apply calendar preview" }));
+  expect(
+    sheet.getByRole("checkbox", { name: "Show Holidays, work@example.test, Read only" }),
+  ).toBeChecked();
   await waitFor(() => expect(h.api.applyCalendarSelection).toHaveBeenCalledOnce());
-  await waitFor(() => expect(h.api.listEvents).toHaveBeenCalledTimes(2));
-  expect(screen.queryByText(/calendars shown/)).toBeNull();
-  expect(h.success).toHaveBeenCalledWith("Calendars applied", expect.anything());
+  await waitFor(() => expect(h.api.listEvents.mock.calls.length).toBeGreaterThan(1));
+  await waitFor(() => expect(screen.queryByText(/calendars shown/)).toBeNull());
+  expect(h.success).not.toHaveBeenCalled();
   expect(h.error).not.toHaveBeenCalled();
 
   fireEvent.click(sheet.getByRole("button", { name: "Close" }));
@@ -420,13 +484,12 @@ it("reports a failed calendar choice through Sonner and keeps the saved choice",
   await screen.findByText("2 of 3 calendars shown");
   press("Choose calendars");
   fireEvent.click(screen.getByRole("checkbox", { name: "Show Work, work@example.test" }));
-  await waitFor(() =>
-    expect(screen.getByRole("button", { name: "Apply calendar preview" })).not.toBeDisabled(),
-  );
-  press("Apply calendar preview");
   await waitFor(() => expect(h.error).toHaveBeenCalledTimes(1));
-  expect(h.error.mock.calls[0]?.[0]).toBe("Couldn’t confirm calendar selection.");
-  expect(screen.getByRole("checkbox", { name: "Show Work, work@example.test" })).not.toBeChecked();
+  expect(h.error.mock.calls[0]?.[0]).toBe("Couldn’t confirm which calendars are shown.");
+  // The list shows what the account really has again.
+  await waitFor(() =>
+    expect(screen.getByRole("checkbox", { name: "Show Work, work@example.test" })).toBeChecked(),
+  );
   expect(screen.queryByText(/Couldn’t confirm/)).toBeNull();
   expect(h.api.listEvents).toHaveBeenCalledTimes(2);
 });
@@ -487,7 +550,7 @@ it("offers a retry after a failed read and one notice for a failed pull-to-refre
   h.api.listEvents.mockRejectedValueOnce(new Error("offline"));
   mount(<CalendarRoute />);
   press(await screen.findByText("Retry loading").then(() => "Retry loading"));
-  expect(await screen.findByText("All day")).toBeVisible();
+  expect(await screen.findByRole("button", { name: /^Founders day, All day/ })).toBeVisible();
 
   press("Pull to refresh");
   await waitFor(() => expect(h.api.listEvents).toHaveBeenCalledTimes(3));
@@ -495,7 +558,19 @@ it("offers a retry after a failed read and one notice for a failed pull-to-refre
   h.api.listEvents.mockRejectedValueOnce(new Error("offline"));
   press("Pull to refresh");
   await waitFor(() => expect(h.refreshFailed).toHaveBeenCalledTimes(1));
-  expect(screen.getByText("All day")).toBeVisible();
+  expect(screen.getByRole("button", { name: /^Founders day/ })).toBeVisible();
+});
+
+it("rereads today's free time when the agenda is pulled to refresh", async () => {
+  const today = vi.fn().mockRejectedValue(new Error("offline"));
+  (h.api as Record<string, unknown>).getCalendarToday = today;
+  mount(<CalendarRoute />);
+  press("Agenda");
+  await waitFor(() => expect(today).toHaveBeenCalledTimes(1));
+  await screen.findByRole("button", { name: /^Founders day/ });
+  press("Pull to refresh");
+  await waitFor(() => expect(today).toHaveBeenCalledTimes(2));
+  expect(h.refreshFailed).not.toHaveBeenCalled();
 });
 
 it("asks for a timezone before reading any events", () => {
@@ -627,6 +702,23 @@ it("opens from the list's copy, and recovers from a missing or failed event", as
   expect(h.api.getEvent).toHaveBeenCalledTimes(1);
 });
 
+it("says an event that was open is gone once it is deleted elsewhere", async () => {
+  h.params = { id: "Standup" };
+  mount(<CalendarEventRoute />);
+  expect(await screen.findByRole("heading", { name: "Standup" })).toBeVisible();
+  // Losing the connection says nothing about the event, so it stays.
+  h.api.getEvent.mockRejectedValue(new TypeError("Network request failed"));
+  await act(() => client.refetchQueries({ queryKey: ["calendar", "owner-a", 1, "event"] }));
+  expect(screen.getByRole("heading", { name: "Standup" })).toBeVisible();
+
+  h.api.getEvent.mockRejectedValue(
+    new ApiClientError({ code: "not_found", message: "Event not found.", status: 404 }),
+  );
+  await act(() => client.refetchQueries({ queryKey: ["calendar", "owner-a", 1, "event"] }));
+  expect(await screen.findByText("This event is no longer available.")).toBeVisible();
+  expect(screen.queryByRole("heading", { name: "Standup" })).toBeNull();
+});
+
 it("keeps hybrid event detail available when directions cannot open", async () => {
   h.params = { id: "Standup" };
   h.api.getEvent.mockResolvedValue({
@@ -646,7 +738,7 @@ it("keeps hybrid event detail available when directions cannot open", async () =
   expect(screen.getByRole("heading", { name: "Standup" })).toBeVisible();
 });
 
-it("retains location and meeting metadata offline while suppressing handoffs", async () => {
+it("keeps the place, call and directions one tap away offline", async () => {
   h.params = { id: "Standup" };
   h.api.getEvent.mockResolvedValue({
     ...standup,
@@ -656,46 +748,111 @@ it("retains location and meeting metadata offline while suppressing handoffs", a
   mount(<CalendarEventRoute />);
   await screen.findByRole("button", { name: /Directions/ });
   act(() => onlineManager.setOnline(false));
-  expect(screen.queryByRole("button", { name: /Directions|Join video call/ })).toBeNull();
+  expect(screen.getByRole("button", { name: /Join video call/ })).toBeVisible();
+  expect(screen.getByRole("button", { name: /Directions/ })).toBeVisible();
   expect(screen.getByText("Room 4")).toBeVisible();
-  expect(screen.getByText("https://meet.example.test/standup")).toBeVisible();
   expect(screen.getByRole("heading", { name: "Standup" })).toBeVisible();
 });
 
-it("searches Calendar through the existing authorized workspace search", async () => {
+it("saves a named set of calendars and shows it again in one tap", async () => {
+  h.api.applyCalendarSelection.mockImplementation(async ({ selectedIds }) => {
+    const rows = [work, personal, holidays].map((row) => ({
+      ...row,
+      isSelected: selectedIds.includes(row.id),
+    }));
+    h.api.listCalendars.mockResolvedValue(rows);
+    return rows;
+  });
   mount(<CalendarRoute />);
   await screen.findByText("2 of 3 calendars shown");
   press("Choose calendars");
-  fireEvent.change(screen.getByLabelText("Search events"), { target: { value: "dentist" } });
+  expect(screen.getByRole("button", { name: "Save these as Everyday" }).parentElement).toBe(
+    screen.getByTestId("calendar-set-action"),
+  );
+  press("Save these as Everyday");
+  await waitFor(() => expect(h.success).toHaveBeenCalledWith("Set saved", expect.anything()));
+  fireEvent.click(screen.getByRole("checkbox", { name: "Show Work, work@example.test" }));
+  await waitFor(() => expect(h.api.applyCalendarSelection).toHaveBeenCalledTimes(1));
+  press("Close");
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  press("Choose calendars");
+  fireEvent.click(await screen.findByRole("button", { name: "Show Everyday" }));
+  expect(screen.getByRole("checkbox", { name: "Show Work, work@example.test" })).toBeChecked();
   await waitFor(() =>
-    expect(h.api.searchWorkspace).toHaveBeenCalledWith(
-      "calendar",
-      expect.objectContaining({ q: "dentist", kind: "content" }),
-      expect.anything(),
+    expect(h.api.applyCalendarSelection).toHaveBeenLastCalledWith(
+      expect.objectContaining({ selectedIds: ["work", "personal"] }),
     ),
   );
 });
-it("retains an owner-bound preset calendar set after closing and reopening", async () => {
+
+it("won’t show a set whose calendar is gone, and says when sets can’t be kept", async () => {
+  await saveCalendarSet("owner-a", { name: "Focus", selectedIds: ["work", "gone"] });
   mount(<CalendarRoute />);
   await screen.findByText("2 of 3 calendars shown");
   press("Choose calendars");
-  fireEvent.click(screen.getByRole("checkbox", { name: "Show Work, work@example.test" }));
-  await waitFor(() =>
-    expect(screen.getByRole("button", { name: "Save preview as set" })).not.toBeDisabled(),
-  );
-  press("Save preview as set");
-  await waitFor(() =>
-    expect(h.success).toHaveBeenCalledWith("Calendar set saved", expect.anything()),
-  );
-  press("Close");
-  press("Choose calendars");
-  fireEvent.click(await screen.findByRole("button", { name: "Preview Everyday" }));
-  expect(screen.getByRole("checkbox", { name: "Show Work, work@example.test" })).not.toBeChecked();
+  fireEvent.click(await screen.findByRole("button", { name: "Show Focus" }));
+  expect(h.error).toHaveBeenCalledWith("This set needs review.", {
+    description: "One of its calendars is no longer available.",
+  });
   expect(h.api.applyCalendarSelection).not.toHaveBeenCalled();
 });
 
+it("leaves unreadable saved sets alone and says so", async () => {
+  localStorage.setItem("calendar-sets-v1.owner-a", "broken");
+  mount(<CalendarRoute />);
+  await screen.findByText("2 of 3 calendars shown");
+  press("Choose calendars");
+  await waitFor(() =>
+    expect(h.error.mock.calls.map(([title]) => title)).toContain("Couldn’t load saved calendars."),
+  );
+  press("Save these as Everyday");
+  press("Save these as Everyday");
+  await waitFor(() =>
+    expect(h.error.mock.calls.map(([title]) => title)).toContain("Couldn’t save this set."),
+  );
+  expect(h.success).not.toHaveBeenCalled();
+  expect(localStorage.getItem("calendar-sets-v1.owner-a")).toBe("broken");
+});
+
+it("drops the saving notice when the sheet closes first", async () => {
+  mount(<CalendarRoute />);
+  await screen.findByText("2 of 3 calendars shown");
+  press("Choose calendars");
+  press("Save these as Everyday");
+  press("Close");
+  await waitFor(() => expect(localStorage.getItem("calendar-sets-v1.owner-a")).not.toBeNull());
+  await act(async () => {});
+  expect(h.success).not.toHaveBeenCalled();
+});
+
+it("sends taps made during a save together, against what the server just confirmed", async () => {
+  const pending = Promise.withResolvers<Calendar[]>();
+  const rows = (...shown: string[]) =>
+    [work, personal, holidays].map((row) => ({ ...row, isSelected: shown.includes(row.id) }));
+  h.api.applyCalendarSelection
+    .mockReturnValueOnce(pending.promise)
+    .mockResolvedValue(rows("holidays"));
+  mount(<CalendarRoute />);
+  await screen.findByText("2 of 3 calendars shown");
+  press("Choose calendars");
+  fireEvent.click(screen.getByRole("checkbox", { name: /^Show Work/ }));
+  fireEvent.click(screen.getByRole("checkbox", { name: /^Show Personal/ }));
+  fireEvent.click(screen.getByRole("checkbox", { name: /^Show Holidays/ }));
+  expect(h.api.applyCalendarSelection).toHaveBeenCalledTimes(1);
+  await act(async () => pending.resolve(rows("personal")));
+  await waitFor(() => expect(h.api.applyCalendarSelection).toHaveBeenCalledTimes(2));
+  expect(h.api.applyCalendarSelection).toHaveBeenLastCalledWith({
+    expected: [
+      { id: "work", isSelected: false },
+      { id: "personal", isSelected: true },
+      { id: "holidays", isSelected: false },
+    ],
+    selectedIds: ["holidays"],
+  });
+});
+
 it.each(["success", "lost acknowledgment"])(
-  "keeps the picker mounted through %s despite Close and search attempts",
+  "finishes saving a tap before Done closes the sheet, through %s",
   async (outcome) => {
     const pending = Promise.withResolvers<Calendar[]>();
     h.api.applyCalendarSelection.mockReturnValue(pending.promise);
@@ -703,15 +860,8 @@ it.each(["success", "lost acknowledgment"])(
     await screen.findByText("2 of 3 calendars shown");
     press("Choose calendars");
     fireEvent.click(screen.getByRole("checkbox", { name: "Show Work, work@example.test" }));
-    await waitFor(() =>
-      expect(screen.getByRole("button", { name: "Apply calendar preview" })).not.toBeDisabled(),
-    );
-    press("Apply calendar preview");
-    expect(screen.getByRole("button", { name: "Close" })).toBeDisabled();
     press("Close");
-    fireEvent.change(screen.getByLabelText("Search events"), { target: { value: "dentist" } });
     expect(screen.getByRole("dialog")).toBeVisible();
-    expect(h.api.searchWorkspace).not.toHaveBeenCalled();
     const confirmed = [work, personal, holidays].map((row) => ({
       ...row,
       isSelected: row.id !== "work",
@@ -721,42 +871,16 @@ it.each(["success", "lost acknowledgment"])(
       if (outcome === "success") pending.resolve(confirmed);
       else pending.reject(new Error("lost response"));
     });
-    await waitFor(() => expect(screen.getByRole("button", { name: "Close" })).not.toBeDisabled());
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(client.getQueryData(["settings", "owner-a", 1, "calendar-sources"])).toEqual(confirmed);
-    if (outcome === "success")
-      expect(h.success).toHaveBeenCalledWith("Calendars applied", expect.anything());
+    if (outcome === "success") expect(h.error).not.toHaveBeenCalled();
     else
       expect(h.error).toHaveBeenCalledWith(
-        "Couldn’t confirm calendar selection.",
+        "Couldn’t confirm which calendars are shown.",
         expect.anything(),
       );
-    press("Close");
-    expect(screen.queryByRole("dialog")).toBeNull();
   },
 );
-it("shows search without settings beneath its overlay and opens the authorized event", async () => {
-  h.api.searchWorkspace.mockResolvedValue({
-    items: [
-      {
-        id: "dentist-1",
-        kind: "Event",
-        title: "Dentist visit",
-        preview: "London",
-        href: "/calendar?event=dentist-1",
-        state: null,
-      },
-    ],
-    nextOffset: null,
-  });
-  mount(<CalendarRoute />);
-  await screen.findByText("2 of 3 calendars shown");
-  press("Choose calendars");
-  fireEvent.change(screen.getByLabelText("Search events"), { target: { value: "dentist" } });
-  expect(screen.queryByRole("button", { name: "Apply calendar preview" })).toBeNull();
-  fireEvent.click(await screen.findByRole("button", { name: /Dentist visit/ }));
-  expect(h.push).toHaveBeenCalledWith({ pathname: "/calendar-event", params: { id: "dentist-1" } });
-  expect(screen.queryByRole("dialog")).toBeNull();
-});
 
 it.each(["Day", "Agenda", "Week"])(
   "recovers %s after lost Apply and failed source reconciliation without a repeat write",
@@ -779,23 +903,19 @@ it.each(["Day", "Agenda", "Week"])(
       mount(<CalendarRoute />);
       if (view === "Agenda") press("Agenda");
     }
-    await screen.findByRole("button", { name: /^Standup/ });
+    await screen.findByRole("button", { name: /^Review/ });
     press("Choose calendars");
-    fireEvent.click(screen.getByRole("checkbox", { name: "Show Work, work@example.test" }));
-    await waitFor(() =>
-      expect(screen.getByRole("button", { name: "Apply calendar preview" })).not.toBeDisabled(),
-    );
     h.api.applyCalendarSelection.mockRejectedValue(new Error("lost acknowledgment"));
     h.api.listCalendars.mockRejectedValue(new Error("source offline"));
-    press("Apply calendar preview");
+    fireEvent.click(screen.getByRole("checkbox", { name: "Show Work, work@example.test" }));
     await waitFor(() =>
       expect(h.error).toHaveBeenCalledWith(
-        "Couldn’t confirm calendar selection.",
+        "Couldn’t confirm which calendars are shown.",
         expect.anything(),
       ),
     );
     press("Close");
-    expect(screen.queryByRole("button", { name: /^Standup/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Review/ })).toBeNull();
     expect(screen.queryByText("Room 4")).toBeNull();
     expect(screen.queryByRole("button", { name: /Join|Directions/ })).toBeNull();
     const retry = await screen.findByRole("button", { name: "Retry loading" });
@@ -806,11 +926,11 @@ it.each(["Day", "Agenda", "Week"])(
     expect(screen.queryByText(/No free time|Nothing scheduled/)).toBeNull();
     h.api.listCalendars.mockResolvedValue([{ ...work, isSelected: false }, personal, holidays]);
     h.api.listEvents.mockResolvedValue([
-      { ...standup, id: "personal-check", calendarId: "personal", title: "Personal check" },
+      { ...review, id: "personal-check", calendarId: "personal", title: "Personal check" },
     ]);
     fireEvent.click(await screen.findByRole("button", { name: "Retry loading" }));
     await screen.findByRole("button", { name: /^Personal check/ });
-    expect(screen.queryByRole("button", { name: /^Standup/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Review/ })).toBeNull();
     expect(h.api.applyCalendarSelection).toHaveBeenCalledOnce();
   },
 );

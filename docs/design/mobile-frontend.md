@@ -17,18 +17,47 @@ The Expo project's web target renders the shared web UI rather than these native
 The workspace page bar is not glass (Cooper, Dec 10 2026). Its icons sit on the page itself, like
 the Codex app bar: no capsule, border, shadow or selection pill. Behind them the page color fades
 out going up over a blur of whatever scrolls underneath, so the bar reads as part of the page and
-still reacts to the content passing behind it. The active page shows its filled glyph in the
+still reacts to the content passing behind it. Each icon has its name under it (Cooper, December 23,
+2026). The active page shows its filled glyph in the
 workspace color; the rest are neutral outlines. The same `WorkspaceDock` renders on iOS, Android and
-web; Android draws the fade without the blur. Native menus and pickers own their selection marks,
-sections and dismissal. Use real platform glass rendering for other approved glass controls, with
+web; Android draws the fade without the blur.
+
+The header at the top and the bar at the bottom blur what passes behind them in the same way
+(Cooper, December 25, 2026). Both draw `PageBarBackdrop`, one with `edge="top"` and one with
+`edge="bottom"`: the same blur, the same page color and the same fade. This covers the workspace
+header, the iPhone's system headers and the web and Mac app bar. Never give a header its own gradient,
+an opaque strip or a system material. A page that scrolls calls `useHeaderRoom()` so its content
+starts below the header and scrolls up behind it; a page that doesn't call it sits below the header.
+Put its `up` on the scrolled view or the view around it, spread its `scroll` on the scrolled view, and
+add its `top` to the content's padding. Never leave that space to iOS, which skips it on some pages
+and hides their first rows. A view around the scrolled one needs `collapsable={false}`, or iOS draws
+its own line under the header.
+A page that opens on a drawing (`PictureScreen`) draws it behind the header too, and the blur takes the
+drawing's color until the page's sheet reaches it. Never put a solid color behind an iPhone header.
+Controls that sit under a header, such as a back link or Mail's filters, set the room to 0 for the
+page beneath them.
+
+An icon is solid when its choice is selected, everywhere: the bar, sidebars, menus, pickers and
+settings. Pass `filled` to `Icon`; add new solid glyphs to `selectedIcons` in
+`components/icons.tsx`. Glyphs that are only lines borrow a solid neighbor (tasks, lists, history).
+
+Menus are the shared app-drawn `Dropdown`; see [Expo menus and
+arrowheads](system.md#expo-menus-and-arrowheads). Use real platform glass rendering for other approved glass controls, with
 an honest fallback on unsupported platforms/web. The vertical workspace selector is an explicitly
 accepted custom interaction using native glass. Avoid fake glass shaders or custom tab indicator physics.
 
+One round button sits just above the bar at the bottom right. It adds something in Tasks, writes a
+message in Mail, and asks nohmi on Today and Finances. A page never has two. It is absent over a
+conversation, whose own message field takes that place. In the browser Ask stays a page in the bar.
+
 ## Shell, navigation and motion
 
-Keep shell chrome small and stable. On iPhone and Android the top search row spans available width; its leading
-workspace icon opens the workspace selector and replaces the magnifier. Its trailing account
-control opens account identity, Settings, Workspace settings, Agent settings and Log out.
+Keep shell chrome small and stable. On iPhone a main page starts with a pill naming where you are, a round
+search button and a round "…" button (Cooper, December 24, 2026). There is no search bar. The pill opens a menu
+of the workspaces, Memory, Agents and Settings ([menus](menus.md)); hold it and slide to jump to one. "…" holds what the page can do, workspace settings and Log out. A
+page adds its own items with the hooks in `components/header-page.ts`. Tasks, Accounts and Mail can still show
+only what matches: the words appear in the header with an X. Pages above a workspace have Back, a centered
+title and at most one round button.
 
 The Expo browser and Mac shell has no standing search bar (Cooper, December 21, 2026). Its app bar
 holds the page title and a search button that opens the field in place; Escape, the close button or
@@ -45,11 +74,10 @@ trigger icon; selection accessories sit at the trailing end. Use the same glyph'
 solid states with workspace color for highlighted/selected identities. Unselected glyphs stay
 neutral. Prefer system interaction behavior wherever available.
 
-Switching workspaces replaces the workspace root. A horizontal back swipe never moves from one workspace to another. Workspace changes communicate a vertical relationship; pages within a workspace communicate a
-horizontal relationship. Animate contents inside stable search/body/tab-bar bounds, not the
-entire shell flying away. Keep transitions brief and responsive to rapid selection; interrupt
-rather than queue them. Respect Reduce Motion, avoid loading flashes and keep existing content
-visible during refresh. On iPhone the shared page stack moves inside the fixed shell.
+Switching workspaces changes the page inside a fixed shell. A horizontal back swipe never moves from one workspace to another. On iPhone a workspace fades in over the last one while the header and the bar hold still, and it
+opens on the page and at the place it was left. Nothing slides. A page opened from inside another
+uses the system's own push and swipe back. The times, the loading states and what may move are in
+[loading and motion](loading-and-motion.md#motion-in-the-expo-app).
 
 Workspace-specific tab definitions belong to the navigation registry. Selected icons use the
 solid counterpart and workspace color; unselected icons retain outline and neutral color. Give each icon an accessible name and selected state. Support drag selection with haptic feedback on native devices.
@@ -86,7 +114,7 @@ fields hide behind More details/Show more. Record time zones always inherit acco
 ## Actions and feedback
 
 Zero actions means no control; one action means an accessible icon button; multiple actions use
-a native vertical-ellipsis menu. Put ordinary actions first, then a separated destructive group
+the shared `RowActions` menu. Put ordinary actions first, then a separated destructive group
 at the bottom in red. Actions have semantic icons. Record cancel/trash are destructive; Close or
 Cancel in a picker only dismisses that draft. Preserve explicit destructive confirmations.
 
@@ -95,8 +123,8 @@ floating bottom-right plain-check Save, with safe-area and keyboard clearance. C
 until an explicit edit; then Cancel prompts before discarding. Untouched Save is disabled; dirty
 Save also respects validity, pending, conflicts and permissions. Lifecycle actions stay top-right.
 
-Use Sonner for discrete pending/success/failure feedback, preserving one toast through the action.
-Do not inject action-result banners into content. Successful background autosaves remain quiet.
+Results follow the [five questions](feedback.md#five-questions), which win over any older sentence on this page
+that describes one toast running from loading to a result. Successful background autosaves remain quiet.
 Never treat an uncertain write as failure that can be blindly retried. Preserve drafts/revisions.
 
 ## Task organization and view controls
@@ -126,7 +154,7 @@ archived containers, not merely closed projects; those remain under Projects. Tr
 Restore. Give Archive and Trash distinct icons. Trash does not offer capture or permanent deletion
 without an explicit product decision and confirmation. A failed restore keeps the item recoverable.
 
-Filters live in a bounded sheet; sort/group use native selected menus. Global views narrow by
+Filters live in a bounded sheet; sort/group are titled groups in the shared menu. Global views narrow by
 List, Project and the Today, Tomorrow and Next 7 days due shortcuts. Display human-readable
 active chips and effective sorting/grouping beside results. Preserve fixed destination scope,
 distinguish filter reset from view reset, and make saved defaults explicit. See the detailed form
@@ -134,7 +162,8 @@ contract for geometry, state and reset behavior. Do not scatter configuration th
 
 ### Task selection, counts and project header
 
-Long-pressing a task row starts a selection; its bar shows the number selected, Cancel, Select
+Holding a task row opens its menu, and Select there starts a selection
+([press and hold](press-and-hold.md)). Its bar shows the number selected, Cancel, Select
 all and the actions every selected item allows. Select all selects the loaded items that can
 change, up to the selection limit of 100, and replaces the current selection, so a read-only
 pick that was blocking the actions is dropped. It is not offered when nothing loaded can change
@@ -167,7 +196,7 @@ under the title and above the filters and tasks. A project with neither shows no
 
 A task row keeps its full title, wrapping rather than truncating, then quieter lines below it.
 The scan line stays about urgency: Read-only, Reminder, Cancelled, High priority and the due
-date, with the overdue treatment unchanged. A one-line context line follows with reserved time
+date, a missed one reading "Was due". A one-line context line follows with reserved time
 and the estimate, then the owning List / Project on a line of its own, so neither a long
 reservation nor a long container name can push the other out of view. Reserved time
 and the container always show when the task has them; a row inside a list or project browser, or
@@ -196,14 +225,22 @@ drawn like a completed one.
 
 ## Accessibility and verification
 
+The iPhone's JavaScript engine has only `Collator`, `DateTimeFormat` and `NumberFormat` of `Intl`. App tests
+run with only those and lint rejects the rest; use `wordList` and `isKnownCurrency` from the domain package.
+An error while a file loads closes the app, past every error screen, so keep work out of module scope.
+
 Preserve Dynamic Type, meaningful accessible labels, checked/selected/disabled states, keyboard
 avoidance, safe areas and sufficient contrast. Color and haptics supplement text/shape, never carry
 meaning alone. Verify creation/editing, populated/empty/long content, modal cancellation, rapid
 navigation, dock dragging, filter clearing, conflicts and recovery. Never claim native
 visual acceptance from web preview or unit tests alone.
 
-Notification permission is contextual and user initiated. Use standard OS permission/settings
-flows, account-owned scheduling and generic lock-screen copy. Report only confirmed scheduling
+On iPhone, one page right after sign-in asks for every permission nohmi uses, notifications and
+location, and Continue opens the iOS prompts (Cooper, December 23, 2026). It has no second button: the
+iOS prompt is where a person says no, as Apple's guidelines ask. Alerts for due tasks, Mail and
+Finances are on by default once iOS allows them; one the person turned off stays off, and a switch
+reads on only while iOS lets it through. Add any new permission to that page. Use standard OS
+permission/settings flows, account-owned scheduling and generic lock-screen copy. Report only confirmed scheduling
 or delivery outcomes. Local notifications do not guarantee always-on cross-device monitoring;
 see the notification boundary record for current limitations.
 
@@ -211,13 +248,12 @@ see the notification boundary record for current limitations.
 
 Glass controls must remain readable over their actual rendered material, not merely the page
 background. Header capsules use a legible dark foreground on the native light glass treatment;
-menu content follows its light/dark menu appearance. Keep enabled text/glyphs at primary emphasis
+menus are opaque and follow the app theme. Keep enabled text/glyphs at primary emphasis
 and disabled buttons visibly present with a distinct disabled state. Inspect both appearances
-and the editor header, floating Save and native popup together. Retain native glass rendering.
+and the editor header, floating Save and an open menu together. Retain native glass rendering.
 
-Menu text and icons share the same semantic color, including destructive red. UIImage menu
-assets preserve original pixels, so use generated semantic-color assets when template tint is
-unavailable. Reuse the exact Trash/Archive glyphs from their destination pages. Cancel record
+Menu text and icons share the same semantic color, including destructive red. The shared
+menu draws both from the registry and theme, so it needs no generated image assets. Reuse the exact Trash/Archive glyphs from their destination pages. Cancel record
 uses the cancel glyph; never substitute a disconnected-link icon. Ordinary actions and their
 icons remain neutral. Keep these rules in shared controls, not page-specific patches.
 
@@ -234,9 +270,9 @@ page's clock; a fresh refresh recalculates urgency. Mobile Auto views refresh ev
 Auto is a view option and To-do default, not a persisted workspace-wide sort preference.
 
 Overdue means an open, non-trashed item whose due timestamp is in the past, including earlier
-today. Use a subtle destructive-color surface tint and a red, explicitly named Overdue date;
-keep title and other metadata in their normal colors. Include deadline time. The due-date editor
-retains red date treatment while the draft deadline is past. Quick draft-only choices are In 1
+today. State it calmly as "Was due" with the date and deadline time, in the row's ordinary metadata
+color and on the ordinary surface. Never use red, a tint or the word Overdue in a row; Cooper decided
+on no red overdue (December 6, 2026). The due-date editor adds "Past due" to its label, uncolored. Quick draft-only choices are In 1
 hour, Tomorrow at 9 AM, and In 1 week at 9 AM, all relative to now/today in the account timezone,
 not relative to the old overdue date. Use calendar days across DST. Save/Cancel retain their
 existing semantics; a shortcut never saves automatically. Clear removes the deadline.
@@ -255,20 +291,17 @@ Use the same 20-point page inset across lists and directories. Avoid additive ma
 a large empty band between the title and filters.
 
 Use AppToaster everywhere, with one active default-channel host: the root normally, or the host
-inside the native task/container editor sheet. Enable Sonner stacking with up to three visible
-notices, 8-point separation, and five-second ordinary notices (Undo keeps its longer window).
-Use an opaque contrasting surface, legible text, subtle border/shadow, and an explicit close
-control; never translucent glass for feedback. Keep Undo buttons at least 44 points tall. Update
-one toast ID for loading/result; name outcomes such as “List pinned” rather than a generic Saved
+inside the native task/container editor sheet. Its place, look and times are in
+[feedback](feedback.md#how-a-toast-looks-and-behaves). Never use translucent glass for feedback. Name outcomes such as “List pinned” rather than a generic Saved
 when the action has a more informative name. Do not duplicate the same toast in root and sheet.
 
 ### Finance workspace destinations
 
-The approved mobile Finance map uses Overview, Spending, Plan, Accounts, and Assistant
-as five stable pages in the workspace dock. Spending owns Summary and Transactions; Plan owns Budget,
+The approved mobile Finance map uses Overview, Spending, Plan and Accounts
+in the workspace dock, and Ask as the round button on iPhone. Spending owns Summary and Transactions; Plan owns Budget,
 Cash flow, and Wealth. Assistant presents the existing conversation, review queue, approvals,
 review and correction pages, and recorded activity; it does not create a second decision store. Preserve the
-selected workspace tint, filled icons and the Assistant unread count on its dock icon.
+selected workspace tint, filled icons and the Ask unread count on its button.
 
 Finance summaries must preserve the server's currency, contribution basis, coverage,
 and freshness qualifications. Unknown included balances are not zero. Do not display
@@ -299,8 +332,7 @@ schedule must never imply a projected bank balance. Conversation sends require s
 retain the draft and delivery key after uncertain results, and acknowledge only confirmed delivery.
 Review actions use displayed revisions and disclose whether a decision was actually applied.
 
-Sonner status icons must be visually distinct from the single dismiss X. Action labels are centered
-in consistently rounded controls with at least 44-point height.
+Toast marks and buttons are drawn by `AppToaster`; a feature never styles its own.
 
 Overview KPI cards show their label and amount, with a separate 44-point information trigger.
 Calculation assumptions, included accounts, coverage and source freshness belong in a scrollable
@@ -795,8 +827,8 @@ source disagrees with its kind, is shown as text. Further evidence loads on requ
 Sonner toast and is refused whole if it does not continue the loaded evidence; evidence the account
 may no longer read is dropped from the screen.
 
-The Assistant tab carries the unread count of the Finance conversation as a dock badge, named
-for a screen reader ("assistant, 3 unread messages"), and the conversation row says the same. An
+Ask carries the unread count of the Finance conversation as a badge, named
+for a screen reader ("Ask about your finances, 3 unread messages"), and the conversation row says the same. An
 unknown count shows no badge; it is never shown as zero. The conversation is recorded as read
 through its latest loaded message when the transcript is on screen at that message, however many
 earlier messages are still unloaded, so a read mark far behind the latest page does not leave the
@@ -832,7 +864,7 @@ ask, are:
    in planning and net worth, and records individual ownership when it was unknown; Shared with
    someone? opens the account to set a share. Notes for nohmi take tap-to-add suggestions or free
    text. Going on saves through `PATCH /v1/finances/accounts/:id` (`role`, `parentAccountId`,
-   `purposeCategoryId`, `notes`) in one Sonner toast with a ten-second Undo that restores every
+   `purposeCategoryId`, `notes`) in a toast with a six-second Undo that restores every
    field it touched. A confirmed role sets the account's kind and overrides the provider subtype
    in the draft.
 4. Missed accounts, only when a mailbox is connected: on opening,
@@ -855,7 +887,7 @@ ask, are:
    message or its subject. A find a linked account covers (same institution and last four, or no
    digits to compare) is left out. Each card offers Link it (Plaid; a linked bank answers its own
    find), Not mine and Closed; an answer is saved through
-   `POST /v1/finances/setup/mail-accounts/:id/answer` with one Sonner toast and a ten-second Undo
+   `POST /v1/finances/setup/mail-accounts/:id/answer` with a toast with a six-second Undo
    that takes the answer back. An answered find is never asked again; an unanswered one is asked
    on the next visit. A mailbox that fails is named in one Sonner error ("Couldn’t look in Gmail.
    Reconnect it in Settings.") while the others carry on; when every mailbox failed, or the look
@@ -866,7 +898,7 @@ ask, are:
    Your home is Rent, Own or Live with family. Pay, bills and balances come from accounts, so it
    doesn't ask them. Each answer can be skipped. Continue writes the location and household to the
    financial profile (`PATCH /v1/finances/profile`) and the home to the payroll profile
-   (`PUT /v1/finances/profile`), in one Sonner toast with a ten-second Undo that restores both.
+   (`PUT /v1/finances/profile`), in a toast with a six-second Undo that restores both.
 6. Goals, only when there are none: "What are you saving for?" with Emergency fund, Pay off debt,
    Retirement, A home, A big trip, A car, A wedding and Add your own. Each pick needs an amount and
    takes an optional date; Save goals creates each through `POST /v1/finances/goals`, and Undo
@@ -889,9 +921,14 @@ ask, are:
    "Can't tell yet" and why.
    It lists the pay, bills and ignored transfers it used. Check these walks the steps below; Looks
    right, skip saves nohmi's answers as they are and goes to How your budget works.
-9. Pay: one card per income source with its amount, cadence, Steady or Irregular and next payday;
-   Yes, my pay or Not pay, and Fix amount or day.
-10. Bills: "N bills found. All correct?" Untick to remove; tap to fix the amount or next due date.
+9. Pay: says what counts as pay (money you earn and can count on coming again) and what doesn't,
+   then one card per deposit with its amount, cadence, Steady or Irregular and next payday;
+   This is my pay or Not my pay, and Fix amount or day. Bank interest and deposits on a card or loan
+   account are never offered as pay.
+10. Bills: "Are these N bills you still pay?" with what a bill is in the same words every time
+   (`BillMeaning`). Each row says why it is there: its last charges, up to a year back, and the account they came from.
+   Untick to remove; tap to fix the amount or next due date. nohmi lists a bill only when the
+   charges show one; see [how nohmi finds bills](../product/finance-bill-detection.md).
    The page appears whenever a bank is synced, with "No bills found yet." when there are none.
    Add another one (a grey row with a chevron) searches the person's own settled spending from
    linked accounts over the last year, one row per merchant with its latest charge. Tapping one asks
@@ -902,7 +939,7 @@ ask, are:
    made (`source: user`, active). Earlier charges from the same merchant (merchant identity, or the
    name without store and reference numbers) count as that bill in the budget split. A merchant that
    is already a bill is refused; one the person removed is brought back instead of added twice. One
-   Sonner toast runs from "Adding …" to "Added … as a bill" with a ten-second Undo, which cancels the
+   Sonner toast runs from "Adding …" to "Added … as a bill" with a six-second Undo, which cancels the
    bill again (`PATCH /v1/finances/recurring/:id`). Moving on saves the bills again with the new one.
 11. Not spending: the transfers, card payments and refunds nohmi leaves out of spending. Correct
    saves every pay and bill answer at once through `POST /v1/finances/setup/draft/confirm`.
@@ -913,14 +950,14 @@ ask, are:
    runs over, and the weekly check-in day. It never borrows from next month, and bills and
    set-asides never cover an overspend. The page says each can be changed in Settings › Finances.
    If the settings don't load, one Sonner error offers Try again and the rows are left out.
-13. Your budget for <month>: monthly, with flexible spending from the average of up to three full
+13. Does this budget for <month> look right?: monthly, with flexible spending from the average of up to three full
    months (fixable). Lines are grouped Fixed (confirmed bills, by category), Flexible (that amount
    split by how the person spends in each category) and Goals; what carries over follows the
    rollover settings. Each
    active goal with a date gets what it needs each month to reach its target, highest priority
    first, capped by what's left; the line's reason says when it's short. The rest is the buffer.
    Every line carries its reason and group (`description`, `group` on the allocation).
-   Start with: This month or Next month; in the last seven days of a month Next month is chosen and
+   When should it start?: This month or Next month; in the last seven days of a month Next month is chosen and
    the page says why (`financeSetupBudgetStart`). The budget's `effectiveFrom` is that month, and
    goals are paced from its first day. Bills every 3 months or once a year become a Fixed
    "<name> set-aside" line (marked `setAside` on the allocation) of a third or a twelfth of the bill, with the amount and next due month
@@ -937,10 +974,10 @@ ask, are:
    Continue with Claude opens the person's own Claude (`claude.ai/new`) with a prompt to read their
    finances through the nohmi connector and propose a budget with `create_finance_budget`, without
    approving it. When the app returns to the front, setup reads the newest budget again. A proposed
-   budget created by an agent while onboarding is incomplete shows "It looks like you already made a
-   budget. Continue?" with its Fixed, Flexible and Goals totals; Start over sets it aside for
+   budget created by an agent while onboarding is incomplete shows "Use the budget you made with
+   Claude?" with its Fixed, Flexible and Goals totals; Start over sets it aside for
    nohmi's draft.
-14. What nohmi can track for you: categorized lines are tracked from the charges nohmi sorts into
+14. Approve this budget?: categorized lines are tracked from the charges nohmi sorts into
    them, goals from the progress the person confirms, and a line with no category is flagged as one
    nohmi can't follow. Approve budget creates and approves nohmi's draft, or approves the Claude
    version as it is. Skip for now leaves the budget unapproved.
@@ -1019,7 +1056,7 @@ connection readiness must remain honest and action outcomes use Sonner.
 
 ### Fields needing input
 
-Preserve the standard settings-row layout, spacing, icon, label and background. Color only the value yellow when it needs attention or a decision (for example, Uncategorized). Color the value red when it is known to be incorrect or past its deadline (for example, an overdue task date). Do not add yellow row backgrounds, borders, warning icons or duplicate callout panels. Keep the actual value readable and expose the reason through an accessibility hint so color is not the only signal. Keep the label/value row vertically centered and tappable. Open a focused picker directly from details instead of requiring the full edit form for one field. Put suggestion approval beside the suggested value. Optional empty fields do not need attention styling. Clear attention only after a confirmed save or review resolution; pending, failed and unconfirmed writes retain the real record state and use Sonner for feedback. Refresh associated queues so the item also leaves Needs your input after resolution.
+Preserve the standard settings-row layout, spacing, icon, label and background. Color only the value yellow when it needs attention or a decision (for example, Uncategorized). Color the value red when it is known to be incorrect (for example, a failed validation); a missed task deadline is stated, not colored. Do not add yellow row backgrounds, borders, warning icons or duplicate callout panels. Keep the actual value readable and expose the reason through an accessibility hint so color is not the only signal. Keep the label/value row vertically centered and tappable. Open a focused picker directly from details instead of requiring the full edit form for one field. Put suggestion approval beside the suggested value. Optional empty fields do not need attention styling. Clear attention only after a confirmed save or review resolution; pending, failed and unconfirmed writes retain the real record state and use Sonner for feedback. Refresh associated queues so the item also leaves Needs your input after resolution.
 
 Finance applies value-only attention styling to unknown ownership, reconnect/sync status and unavailable expected amounts. Intentional states such as excluded-from-planning, manual accounts, optional notes and ordinary debt balances are neutral, not errors. Invalid entered amounts or ownership percentages are red; pacing high is yellow and overspending is red. Source-owned values stay read-only. User-owned planning/ownership, notes and monthly limits are editable from their detail rows with bounded controls and revision checks.
 
@@ -1030,12 +1067,15 @@ Coming next and Cash flow show the scheduled date, saved recurring type and matc
 ### Calendar day and agenda
 
 Calendar on iPhone is one screen with Day and Agenda segments; it does not reproduce the web week
-grid. The heading names the chosen day. Previous/next arrows step one day, a week strip that starts on
+grid. The heading says Today, Tomorrow, Yesterday or the weekday, with the date beneath. Tapping it
+opens a month to jump to any day, with a dot on days that have events. Previous/next arrows step one day, a week strip that starts on
 the account's "Week starts on" setting jumps within the week and marks today and days that have
 events, and Today returns to the
 current day in the account planning timezone. Day shows all-day events as rows above an hour
 timeline that covers 8 AM–6 PM and widens to contain earlier or later events; overlapping events
-sit side by side and say so in their accessible label. Agenda lists the next 14 days from the
+sit side by side and say so in their accessible label. A line marks the current time on today's
+timeline. More than two tasks and reminders fold into one row that opens, so the day itself stays on
+the first screen. Agenda lists the next 14 days from the
 chosen day, grouped by day, omitting empty days.
 
 Reads are bounded: Day loads the chosen week and Agenda its 14 days, both as instants derived from
@@ -1043,12 +1083,13 @@ the account timezone. Provider all-day events stay on their calendar date; an ev
 midnight appears on each day with From/Until wording. Rows carry time, tentative/cancelled state,
 location, a video-call marker and the calendar name; color comes from the calendar.
 
-Choose calendars opens a sheet of every calendar with its source account, read-only state and
-last-update freshness. Showing or hiding a calendar saves the same account-level choice web and
-Settings use, then re-reads events; success is silent and failure uses Sonner. Hidden or absent
+Choose calendars opens a sheet of every calendar with its source account and read-only state, and
+its freshness only when something is wrong. A tap saves at once, to the same account-level choice web
+and Settings use, then re-reads events; success is silent and failure uses Sonner. Taps made during a
+save are sent together after it, and Done waits for the save. Saved sets apply in one tap. Hidden or absent
 calendars and calendars that may be out of date are stated on the page rather than rendered as an
 empty day. Event details show date and time with the display timezone and the event's
-own timezone when different, repeat/tentative/cancelled state, location, the meeting link or its
+own timezone when different, repeat/tentative/cancelled state, location, Join or the call's
 pending/failed state, calendar and source, freshness, reminders, guests and notes. Blocking time
 and conflict review are separate work (COO-242).
 
@@ -1059,13 +1100,20 @@ be written to. Event details offer Edit and Delete in the top-right action contr
 event's calendar is writable and the event is not a busy block that mirrors another event. A
 read-only calendar offers neither.
 
-The event form follows [Mobile settings-style forms](mobile-forms.md): title, then When (All day,
-Starts, Start time, Ends, End time), Calendar, and Details (Location, Notes). A new event starts
+Join and Directions show whenever the event has them, on Next and on details, offline too. A tap
+waits up to 2.5 seconds for the event's latest link and otherwise opens the one shown; only a failure
+is reported.
+
+The event form follows [Mobile settings-style forms](mobile-forms.md): title with the keyboard up,
+then When (All day,
+Starts, Start time, Ends, End time), Calendar, Details (Location, Notes) and a closed More options
+(reminder, show as, visibility, event type) on nohmi calendars only. A day or time typed at the end of
+the title ("Dentist Tue 2–3 pm") is offered as one tap and never applied by itself. A new event starts
 at the next whole hour today, or 9 AM on another chosen day, lasts the account's default event
 length, and goes to the approved default calendar, else the primary writable one. Moving the start
 keeps the event's length, and turning All day on for an event shorter than a day makes it that
 one day. Without an approved default, a calendar the agenda shows is preferred. An event stays on its calendar; the Calendar row is fixed when editing.
-Guests, reminders, repeat rules and meeting links are not edited on iPhone.
+Guests, repeat rules and meeting links are not edited on iPhone.
 
 Dates and times are entered in the account planning timezone and saved with it; there is no
 per-event timezone selector. An all-day event covers whole calendar days through its last day and
@@ -1101,7 +1149,7 @@ blocks on other calendars) counts as unconfirmed, not as a refusal. The re-read 
 never delays that write's result and raises no notice of its own.
 
 Delete asks for confirmation, then moves the event to the API's recoverable deleted state. Its
-confirmed toast offers Undo for ten seconds, which restores the event with the revision the delete
+confirmed toast offers Undo for six seconds, which restores the event with the revision the delete
 returned and reports its own result, inside the session that deleted it. An unconfirmed delete
 offers no Undo. A restore the API plainly refuses changed nothing, so its error toast offers Try again
 once (not after a conflict or a missing record); an unconfirmed restore is never repeated. Undo is offered only when restoring returns the same event: always for nohmi's
@@ -1211,6 +1259,12 @@ Thread lists read only the body-free summary contract (`GET /v1/mail/thread-summ
 
 Search is typed in the workspace header and runs on the server against the current mailbox, debounced, through the `mailSearch` route parameter; the header shows no results overlay on Mail, and the list keeps a visible indicator until the search read settles; results never mix with the unfiltered list, and switching mailbox clears the search. A search typed over the mailbox list, with no mailbox open, shows matches from every inbox. Distinguish an unavailable read from an empty mailbox, no connected account and no search matches. Pull-to-refresh follows the native refresh exception; an explicit Try again uses one Sonner toast from loading to outcome.
 
+The three status counts open as plain views: "Needs a reply" runs `reply:needed` and "Waiting on others" runs `reply:waiting`. The view says what it holds and offers Show all instead of Search filters. Search filters appear beside results while searching and otherwise wait in Inbox options.
+
+A conversation opens on its newest message. Earlier messages fold to one line each (sender, first words, time), more than three of them behind one "N earlier messages" row, and a message a decision points at stays open. Attachments are rows with a name and size. A tap downloads the file (10 MB at most) and opens Apple's own viewer, which shares, saves and prints; the copy in the app's cache is deleted when the viewer closes. In the browser the same tap downloads the file, always as a plain download. Pictures already shown inside the message are not listed again.
+
+Decisions, Chat and Ask agent appear only once a Mail agent is connected.
+
 ### Header search results
 
 The header field has two behaviours and never shows sample data. Tasks, Mail and Finances Accounts
@@ -1260,7 +1314,7 @@ claims only these links on its web origin; every other nohmi page stays in the b
 | `/reminders?reminder=<id>` | the reminder editor |
 | `/finances/transactions?transactionId=<id>` | the transaction |
 | `/calendar?…&event=<id>` | the event |
-| `/mail?…&thread=<id>` | the conversation in the Mail reader, read-only |
+| `/mail?…&thread=<id>` | the conversation in the Mail reader, with Reply, Forward, Archive and Snooze |
 
 - `features/links/parse.ts` is the one list of supported links. The hosted association file
   (`apps/web/public/.well-known/apple-app-site-association`) must claim exactly that list; a test
@@ -1289,11 +1343,11 @@ These actions change the person's mailbox at the provider, so the list shows the
 
 Every write carries the conversation's displayed `updatedAt`, so a conversation that changed elsewhere is rejected rather than overwritten. A definitive rejection (a 4xx other than 408 that does not carry `partialEffect`) puts the conversation back as it was and says it was not changed, that it changed, or that it is no longer available. Anything else (a timeout, a lost connection, a server fault, or a provider change the API could not record) is unconfirmed: the conversation goes back to its last confirmed state, the toast says the change could not be confirmed and may have reached the mailbox, and Mail is re-read rather than assuming either outcome. Nothing is retried automatically. That re-read returns nohmi's record, which catches up with the provider at the account's next sync, so Mail is read once more five seconds later. An outcome is reported against the session that sent the change: one that settles after the list has closed still reports, and one that settles after sign-out reports nothing and its Undo does nothing.
 
-A confirmed Archive of a Gmail conversation offers Undo for ten seconds. An iCloud archive moves the message to another mailbox and the API cannot yet move it back (it would report success without changing the mailbox), so an iCloud archive offers no Undo. Undo is used once, restores the mailboxes the conversation had against the revision the archive returned, and reports its own outcome in its own toast. A confirmed Undo puts the conversation back in the loaded inbox at its place by date without waiting for the read that follows; a search is left to that read. Read and unread are their own inverse and offer no Undo. No action-result copy is rendered in the list or the conversation.
+A confirmed Archive of a Gmail conversation offers Undo for six seconds. An iCloud archive moves the message to another mailbox and the API cannot yet move it back (it would report success without changing the mailbox), so an iCloud archive offers no Undo. Undo is used once, restores the mailboxes the conversation had against the revision the archive returned, and reports its own outcome in its own toast. A confirmed Undo puts the conversation back in the loaded inbox at its place by date without waiting for the read that follows; a search is left to that read. Read and unread are their own inverse and offer no Undo. No action-result copy is rendered in the list or the conversation.
 
 ### Mail snooze and selection
 
-Snooze is nohmi's own record, not a change to the provider mailbox. A conversation's actions include Snooze, which opens a sheet asking when it should return: In 3 hours, Tomorrow morning and Next week (eight o'clock, next week on Monday), or any day and time still ahead. Every time is read and shown in the account's planning time zone, wherever the device is. The time sent is worked out when a row is pressed, not when the sheet opened, and a time that is no longer ahead is refused with a toast and nothing is sent. Choosing a time is the whole decision: the sheet closes, the conversation leaves the list and one Sonner toast runs from loading to "Snoozed until …" with Undo. Opened from a conversation, the sheet sits over it and the conversation closes once a time is chosen. The iOS menu reads its icons once when it mounts, so Mail gives a conversation's menu a new key whenever its actions or their icons change; without that an action that arrives after the mailboxes load shows the wrong icon or none. Mailboxes lists Snoozed under All inboxes. Each row there shows when the conversation returns ("Returns …", also read to assistive technology), from the `snoozedUntil` the API includes on conversations listed as snoozed, and offers End snooze instead of Snooze. End snooze removes the record through `DELETE /v1/mail/threads/:id/snooze`, which leaves a conversation that is not snoozed as it is. Its toast offers Undo, which snoozes the conversation again until the time it was waiting for, while that time is still ahead. A snooze or an End snooze that is refused or unconfirmed puts the conversation back and re-reads Mail.
+Snooze is nohmi's own record, not a change to the provider mailbox. A conversation's actions include Snooze, which opens a sheet asking when it should return: In 3 hours, Tomorrow morning and Next week (eight o'clock, next week on Monday), or any day and time still ahead. Every time is read and shown in the account's planning time zone, wherever the device is. The time sent is worked out when a row is pressed, not when the sheet opened, and a time that is no longer ahead is refused with a toast and nothing is sent. Choosing a time is the whole decision: the sheet closes, the conversation leaves the list and one Sonner toast runs from loading to "Snoozed until …" with Undo. Opened from a conversation, the sheet sits over it and the conversation closes once a time is chosen. Mailboxes lists Snoozed under All inboxes. Each row there shows when the conversation returns ("Returns …", also read to assistive technology), from the `snoozedUntil` the API includes on conversations listed as snoozed, and offers End snooze instead of Snooze. End snooze removes the record through `DELETE /v1/mail/threads/:id/snooze`, which leaves a conversation that is not snoozed as it is. Its toast offers Undo, which snoozes the conversation again until the time it was waiting for, while that time is still ahead. A snooze or an End snooze that is refused or unconfirmed puts the conversation back and re-reads Mail.
 
 Touching and holding a conversation starts a selection. While one is under way a tap selects instead of opening, each row shows whether it is selected, and the rows' own actions step aside. The bar under the title shows the number selected, Cancel, Select all, and the actions the selection allows: Mark as read and Mark as unread when some selected conversation would change, Archive when every selected conversation is in an inbox, and Snooze (End snooze under Snoozed). A selection holds at most 100 conversations; Select all takes the first 100 listed. The selection is what is still listed, and a new search clears it.
 
@@ -1358,28 +1412,30 @@ again.
 
 ### Mail drafts, reply and send
 
-Mailboxes lists nohmi's unsent drafts, including ones an agent prepared, with Needs review or Sending beside a draft whose send is not settled. Inbox and mailbox lists offer New message, and a loaded conversation opened from Mail offers Reply and Forward; the conversation opened from Today offers neither. A reply stays in its conversation and goes to the sender, their reply address, or the other party when the latest message is the person's own. A forward is a new message carrying the latest message's text. Messages are plain text, and attachments cannot be added or forwarded because the draft API has no attachment field.
+Mailboxes lists nohmi's unsent drafts, including ones an agent prepared, with Needs review or Sending beside a draft whose send is not settled. Inbox and mailbox lists offer New message, and a loaded conversation offers Reply and Forward, wherever it was opened from. A reply stays in its conversation and goes to the sender, their reply address, or the other party when the latest message is the person's own. A forward is a new message carrying the latest message's text. Messages are plain text, and attachments cannot be added or forwarded because the draft API has no attachment field.
 
 One shared composer writes new messages, replies, forwards and saved drafts (NOH-153). On iPhone it is a native page sheet that a swipe closes only while nothing typed is unsaved and no write is running; otherwise Close asks before discarding anything not yet saved. In the browser it is an inline region (`role="dialog"`, named for what it writes) beside the list or conversation, not an overlay. While it is open the reader's `j`/`k`/Escape keys are held wherever focus is, so a key never moves to another conversation and discards the message; Escape asks the composer to close instead. Opening it moves focus to its first empty field and closing returns focus to the control that had it; the region traps nothing. Opening, stepping to or closing another conversation asks a composer written in the open one first, exactly as Close does, and browser Back that drops `compose=reply` closes that reply the same way; a forward or reply all opened locally is left alone. In the browser a reply lives in the address (`compose=reply` beside `thread`), so reload and back reopen it; leaving that conversation ends it. A new message (`compose=new`) may sit beside an open conversation. Draft text is held only while a screen shows it, like an open conversation. Save draft creates or updates the draft against the revision it opened with. Every create carries the API's create identity (`clientRequestId`); a create the API never confirmed is replayed with that identity and its original text, so the API answers with the draft the first request made (or makes it now) and never a second one; text typed since is then saved onto that draft, and if that save fails the composer keeps editing the settled draft, so a later save never creates another. A replay that answers with text other than what this device asked for means another device changed the draft after the create: that is a conflict like any other, so nothing is written over a revision this device never saw. No draft list is searched to guess which draft a create made. A draft that changed on another device is not overwritten: the toast says so, the typed text stays, and the newer revision becomes the one the next save is made against, so saving again is the decision to replace it and Close still asks first. A draft that was sent from another device in the meantime is shown locked instead. An interrupted update reads its draft back by id before writing again. A recipient name that holds a comma or semicolon is quoted so it stays one recipient. A draft saved on the iPhone opens in the browser's Drafts at the revision the API holds, and vice versa.
 
-Sending takes two deliberate steps. Review and send saves the draft and shows the saved record back: sender, recipients, subject and message. Only Send message on that review sends it, at the revision reviewed; a second tap while one is in flight does nothing. A send is called sent only when the API confirms it. After any failure the draft is read again and its record decides: recorded as sent is reported as sent; a refusal the API vouches for (a 4xx other than 408 without `partialEffect`, or `retrySafe`) with the draft still unsent returns to the draft and says it was not sent; everything else is unconfirmed, including an unsent record after a lost connection, because that request may still reach the provider. An unconfirmed message locks: it shows the message read-only with Check again, which reads the draft's record and sends nothing, and, once the API marks it for review, It was sent and It was not sent, which record what the person found in Sent mail. A draft is marked on the device before its send leaves and unmarked only by a confirmed outcome or a successful check, so neither reopening the draft nor restarting the app lifts the lock; only draft ids are stored, never message text. Stored marks are read back before any mark is written, from every composer entry point, so a write never replaces marks the app has not yet seen. If the mark cannot be stored, nothing is sent; if stored marks cannot be read, drafts stay closed behind Load drafts until they can. When a check finds the draft recorded as unsent, the draft is saved again unchanged before it unlocks: that moves its revision on, so the API refuses an interrupted request that had not yet claimed the draft. It does not stop a send the API had already claimed: if the provider call outlives the API's claim timeout and the person records It was not sent, that message can still be delivered afterwards and a resend would duplicate it. Looking in Sent mail can show a delivery that has already happened; it cannot rule out one that happens afterwards. The API narrows that gap: when the earlier call is accepted after the person recorded It was not sent, the API records the draft as sent, and for ten minutes from that earlier claim it refuses a resend as a conflict without `partialEffect` that names `earlier_send_may_still_complete` and `retryAfter`. Nothing was sent by that refused request. When the record reads unsent but that save is refused (a disconnected account, a deleted conversation), the locked message also offers Discard draft, which warns that the message may already have been sent, sends nothing and ends the lock once the API confirms the draft is gone. A check that finds the draft no longer exists ends the lock and closes the message. A draft whose earlier send is still unconfirmed is never sent again, even if device storage fails, and marks are written one at a time so a slow earlier write cannot replace a later mark. A sent reply re-reads its open conversation. Nothing is ever sent again automatically, and a locked message offers no send. Each action reports through one Sonner toast and no action-result copy is rendered in the composer; the locked note states the draft's recorded state.
+Sending takes two deliberate steps. Review (Review and send in the browser) saves the draft and shows the saved record back: sender, recipients, subject and message. Only Send message on that review sends it, at the revision reviewed; a second tap while one is in flight does nothing. A send is called sent only when the API confirms it. After any failure the draft is read again and its record decides: recorded as sent is reported as sent; a refusal the API vouches for (a 4xx other than 408 without `partialEffect`, or `retrySafe`) with the draft still unsent returns to the draft and says it was not sent; everything else is unconfirmed, including an unsent record after a lost connection, because that request may still reach the provider. An unconfirmed message locks: it shows the message read-only with Check again, which reads the draft's record and sends nothing, and, once the API marks it for review, It was sent and It was not sent, which record what the person found in Sent mail. A draft is marked on the device before its send leaves and unmarked only by a confirmed outcome or a successful check, so neither reopening the draft nor restarting the app lifts the lock; only draft ids are stored, never message text. Stored marks are read back before any mark is written, from every composer entry point, so a write never replaces marks the app has not yet seen. If the mark cannot be stored, nothing is sent; if stored marks cannot be read, drafts stay closed behind Load drafts until they can. When a check finds the draft recorded as unsent, the draft is saved again unchanged before it unlocks: that moves its revision on, so the API refuses an interrupted request that had not yet claimed the draft. It does not stop a send the API had already claimed: if the provider call outlives the API's claim timeout and the person records It was not sent, that message can still be delivered afterwards and a resend would duplicate it. Looking in Sent mail can show a delivery that has already happened; it cannot rule out one that happens afterwards. The API narrows that gap: when the earlier call is accepted after the person recorded It was not sent, the API records the draft as sent, and for ten minutes from that earlier claim it refuses a resend as a conflict without `partialEffect` that names `earlier_send_may_still_complete` and `retryAfter`. Nothing was sent by that refused request. When the record reads unsent but that save is refused (a disconnected account, a deleted conversation), the locked message also offers Discard draft, which warns that the message may already have been sent, sends nothing and ends the lock once the API confirms the draft is gone. A check that finds the draft no longer exists ends the lock and closes the message. A draft whose earlier send is still unconfirmed is never sent again, even if device storage fails, and marks are written one at a time so a slow earlier write cannot replace a later mark. A sent reply re-reads its open conversation. Nothing is ever sent again automatically, and a locked message offers no send. Each action reports through one Sonner toast and no action-result copy is rendered in the composer; the locked note states the draft's recorded state.
 
 ### Transparent sticky workspace search
 
 The workspace search header floats above page content without an opaque full-width backing strip.
+Its backing is the same blur and fade as the workspace dock.
 Keep its native Liquid Glass capsule and reserve its safe-area-plus-header height inside page content
 so initial headings never sit under the controls. Shared Screen and virtualized Tasks lists use the
 same header inset; scrolling content and decorative backgrounds can pass behind the fixed header.
 Native pages scroll under the workspace dock. The page inset includes the icon row and the
-physical safe area once. At the end of a list, the last row must clear the fade and any floating
-Tasks capture button. Keep that extra space in the list so it does not move the controls.
-When Reduce Transparency is on, the iPhone dock uses the opaque page color behind the
-icon row and bottom inset. Leave the fade area above the icons clear. Apply changes live
+physical safe area once. At the end of a list, the last row must clear the fade and any round
+button. Keep that extra space in the list so it does not move the controls.
+When Reduce Transparency is on, the iPhone header and dock use the opaque page color behind their
+controls and safe area. Leave the fade area next to the page clear. Apply changes live
 and stay opaque until the setting is known. In both themes, use the solid workspace fill
 behind white badge counts and the navigation tint for the selected icon.
 The five Finances pages reserve at least 100 points on iPhone.
 Mail on iPhone owns a single dock so it can show the selected inboxes’ unread count, pending
-Decisions when enabled, Chat and New message. Disable New message without a sender.
+Decisions when enabled and Chat. New message is the round button, disabled without a sender.
+Without an agent the bar has Inbox and Sorted, and Decisions while a new sender waits.
 Narrow browser windows reserve the icon row in normal flow as the visible viewport changes.
 The fade can overlap scrolling lists. On Assistant and Chat it stays clear of the composer.
 Wide browser windows keep their sidebar. Details and editors above the workspace have no dock.
@@ -1411,16 +1467,36 @@ Settings object-list pages use the shared floating plus at the bottom right for 
 
 Native Settings uses focused children for connected accounts, device sessions, invitations, agent
 setup/reviews/access/policy, Mail rules, Calendar sources and text-message policies. General rows
-stay neutral and workspace subtrees retain their own accent. Routine pull refresh uses the native
-spinner, silent success and one Sonner error, following Cooper's explicit preference. Native-stack
+stay neutral and workspace subtrees retain their own accent. Routine pull refresh pulses
+the nohmi mark, with silent success and one Sonner error, following Cooper's explicit preference.
+Pass `refreshScope` or `onRefresh` to `Screen`, use `DetailsBody` for a grouped settings page, or pair
+`PageRefreshIndicator` with `PageRefreshMark` in a list; leave all of them off a draft or a chat. The
+mark takes no room, and stays still with Reduce Motion on. Native-stack
 controllers own status-bar contrast, including Today sky overrides; generated iOS configuration
 must enable controller-based status-bar appearance rather than suppress framework warnings.
 
+### Launch, first load and times
+
+- `LaunchMark` pulses while the session is checked, then opens onto the app. On the paper theme the
+  zoom ends in the page's own color. In dark appearance the screen stays dark and the mark fades.
+- `Placeholder` stands in for a region's first load, in the shape of its rows or card. A later refresh
+  keeps what is on screen and never shows it. Spinners remain for searches, paging and work in progress.
+- What replaces a `Placeholder` arrives with `Arrive`, and a tap finishes any motion. See
+  [motion in the Expo app](loading-and-motion.md#motion-in-the-expo-app).
+- Say when something happened with `components/when`: `relativeTime` for freshness ("5 min ago"),
+  `dayAndTime` when the exact time matters ("Tomorrow at 9:00 AM"). Never show a raw locale stamp or a
+  timezone name the person did not ask for.
+
 ### First-launch workspace tour
 
-On native mobile, the first signed-out launch introduces Agent Chat, Tasks, Calendar, Mail,
-Finances and Today. Skip or finish to sign in. Settings → Tour nohmi replays the same examples.
-The phone previews use light and dark sample captures at a fixed screen aspect ratio. Their source
+On iPhone, sign-in comes first. A new person sees the tour once, on a main page after the permissions
+page has closed. Someone who already used nohmi gets one notice that offers it instead, and Settings →
+Tour nohmi opens it at any time. Each page shows one workspace's own drawing in a small phone with
+made-up numbers, labeled as an example, and leaves out workspaces the account can't open. An X at the
+top right closes it. If the phone's storage fails, the tour does not appear by itself.
+
+In a browser and on the Mac, Settings → Tour nohmi introduces Agent Chat, Tasks, Calendar, Mail,
+Finances and Today. Its phone previews use light and dark sample captures at a fixed screen aspect ratio. Their source
 revision, screen surfaces, sample actions, viewport and matrix validation are recorded in
 [`apps/mobile/assets/tour/README.md`](../../apps/mobile/assets/tour/README.md). Crop the surrounding
 viewport to focus on the action. Keep Today’s sky behind the entire top safe area and use dark system

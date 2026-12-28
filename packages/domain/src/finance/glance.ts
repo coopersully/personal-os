@@ -1,5 +1,11 @@
 import { z } from "zod";
 import { idSchema, isoDateTimeSchema } from "../common.js";
+import { addDays, dayNumber } from "../time.js";
+import {
+  type FinanceInboxCase,
+  financeCategoryProposal,
+  financeReviewResolutionSchema,
+} from "./inbox.js";
 import { financePlanningEvidenceCurrencySchema } from "./planning-evidence.js";
 import {
   type FinanceLeftToSpend,
@@ -42,6 +48,9 @@ export type FinanceGlanceReasonCode = z.infer<typeof financeGlanceReasonCodeSche
 /** At most this many budget categories appear on the glance, chosen or by default. */
 export const financeGlanceCategoryLimit = 4;
 
+/** Payday is at most a year away, so this is one bill day for each day. */
+export const financeGlanceBillDayLimit = 366;
+
 export const financeGlanceCategorySchema = z.object({
   categoryId: idSchema,
   name: z.string(),
@@ -58,7 +67,14 @@ export const financeGlanceSchema = z.object({
   reason: z.string().nullable(),
   reasonCode: financeGlanceReasonCodeSchema,
   currencyCode: z.string().nullable(),
-  leftToSpend: z.object({ amountCents: centsSchema, untilDate: isoDateSchema }).nullable(),
+  leftToSpend: z
+    .object({
+      amountCents: centsSchema,
+      untilDate: isoDateSchema,
+      /** Payday came and the paycheck hasn't, so `untilDate` is only today. */
+      waitingForPay: z.literal(true).optional(),
+    })
+    .nullable(),
   categories: z.array(financeGlanceCategorySchema).max(financeGlanceCategoryLimit),
   nextBill: z
     .object({
@@ -69,6 +85,16 @@ export const financeGlanceSchema = z.object({
       coveredBeforePayday: z.boolean().nullable(),
     })
     .nullable(),
+  /**
+   * What each day takes out before payday, in date order, so a widget can draw the way there from
+   * left-to-spend. Totals by day only, never names. Null when that way can't be drawn truthfully:
+   * no amount, a late paycheck, or money that lands before payday. Absent from older servers.
+   */
+  billsToPayday: z
+    .array(z.object({ dueDate: isoDateSchema, amountCents: centsSchema.positive() }))
+    .max(financeGlanceBillDayLimit)
+    .nullable()
+    .optional(),
   /** Open Finance questions, reviews and approvals waiting on the person. */
   openQuestions: z.number().int().nonnegative(),
   goal: z
@@ -85,6 +111,11 @@ export const financeGlanceSchema = z.object({
    * sync, a manual account's last edit. The request time only when no spending account exists.
    */
   computedAt: isoDateTimeSchema,
+  /**
+   * The person's planning time zone: `untilDate` and `dueDate` are days there, so a widget or Siri
+   * says "today" for the same day nohmi means. Absent only from servers released before it.
+   */
+  timeZone: z.string().min(1).optional(),
   lastVerdictChange: z
     .object({
       from: financeGlanceStateSchema.nullable(),
@@ -95,6 +126,64 @@ export const financeGlanceSchema = z.object({
 });
 export type FinanceGlance = z.infer<typeof financeGlanceSchema>;
 export const financeGlanceResponseSchema = z.object({ glance: financeGlanceSchema });
+
+/**
+ * The one Finance question a widget can ask: a proposed category a yes or no settles. It carries
+ * everything the ordinary Inbox answer needs, bound to the revisions the person was shown.
+ */
+export const financeGlanceQuestionSchema = z.object({
+  id: idSchema,
+  revision: z.string(),
+  transactionRevision: z.string(),
+  merchant: z.string(),
+  amountCents: centsSchema.nonnegative(),
+  currencyCode: z.string().nullable(),
+  direction: z.enum(["income", "expense", "transfer"]),
+  date: isoDateSchema,
+  category: z.string(),
+  /** Sent back unchanged as the answer's `resolution` when the person says yes. */
+  proposal: financeReviewResolutionSchema.refine((value) => "categoryId" in value),
+});
+export type FinanceGlanceQuestion = z.infer<typeof financeGlanceQuestionSchema>;
+export const financeGlanceNeedsYouSchema = z.object({
+  /** Null when no question the Inbox shows now can be settled by a yes or no. */
+  question: financeGlanceQuestionSchema.nullable(),
+  /** The same count as the glance: everything in Finances waiting on the person. */
+  openQuestions: z.number().int().nonnegative(),
+});
+export type FinanceGlanceNeedsYou = z.infer<typeof financeGlanceNeedsYouSchema>;
+
+/**
+ * The first open category question, in Inbox order. Skips a case the person put off for today,
+ * one already waiting on a note they left, and one whose category is gone. `cases` is the Inbox's
+ * own short list, so putting its questions off never brings up more than the app would ask.
+ */
+export function selectFinanceGlanceQuestion(
+  cases: readonly FinanceInboxCase[],
+  categories: ReadonlyMap<string, string>,
+  deferred: ReadonlyMap<string, string>,
+): FinanceGlanceQuestion | null {
+  for (const item of cases) {
+    const found = financeCategoryProposal(item);
+    const category = found && categories.get(found.proposal.categoryId);
+    if (!found || !category || !found.transaction.revision) continue;
+    if (found.note !== undefined || typeof item.evidence.clarification === "string") continue;
+    if (deferred.get(found.id) === found.revision) continue;
+    return {
+      id: found.id,
+      revision: found.revision,
+      transactionRevision: found.transaction.revision,
+      merchant: found.transaction.merchant,
+      amountCents: Math.round(Math.abs(found.transaction.amount) * 100),
+      currencyCode: found.transaction.currencyCode,
+      direction: found.transaction.direction,
+      date: found.transaction.date,
+      category,
+      proposal: found.proposal,
+    };
+  }
+  return null;
+}
 
 const headlines = {
   okay: "You’re okay",
@@ -116,8 +205,6 @@ const unknownReasons: Record<Extract<FinanceSetupVerdict, { state: "unknown" }>[
     incomplete_history: "Review missing statement dates",
     balance_review: "Check which payments your balance includes",
   };
-
-const dayNumber = (value: string) => Date.parse(`${value}T00:00:00Z`) / 86_400_000;
 
 /** "today", "tomorrow", a weekday within the week ahead, otherwise "Dec 18". */
 export function financeGlanceDayWords(date: string, asOf: string): string {
@@ -226,8 +313,14 @@ export function projectFinanceGlanceVerdict(
     );
   if (!financePlanningEvidenceCurrencySchema.safeParse(currencyCode).success)
     return cantTell("mixed_currency", unknownReasons.mixed_currency);
-  const when = financeGlanceDayWords(verdict.untilDate, input.asOf);
-  const leftToSpend = { amountCents: verdict.amountCents, untilDate: verdict.untilDate };
+  const when = verdict.waitingForPay
+    ? "your paycheck arrives"
+    : financeGlanceDayWords(verdict.untilDate, input.asOf);
+  const leftToSpend = {
+    amountCents: verdict.amountCents,
+    untilDate: verdict.untilDate,
+    ...(verdict.waitingForPay && { waitingForPay: true as const }),
+  };
   if (verdict.amountCents >= 0)
     return {
       state: "okay",
@@ -245,9 +338,11 @@ export function projectFinanceGlanceVerdict(
     reason: verdict.protectedFloorCents
       ? low < 0
         ? `You could go ${financeGlanceMoneyWords(low, currencyCode, "up")} below zero, ${short} below your protected minimum`
-        : `You’re ${short} below your protected minimum by ${when}`
+        : `You’re ${short} below your protected minimum ${verdict.waitingForPay ? "until" : "by"} ${when}`
       : verdict.billsBeforePaydayCount > 0
-        ? `Bills before ${when} leave you ${short} short`
+        ? verdict.waitingForPay
+          ? `Bills due now leave you ${short} short until ${when}`
+          : `Bills before ${when} leave you ${short} short`
         : `You’re ${short} short until ${when}`,
     reasonCode: "short_before_payday",
     currencyCode,
@@ -389,7 +484,7 @@ export function selectFinanceGlanceNextBill(
   asOf: string,
   billCurrencies: ReadonlyMap<string, string | null>,
 ): FinanceGlance["nextBill"] {
-  const horizon = new Date((dayNumber(asOf) + 400) * 86_400_000).toISOString().slice(0, 10);
+  const horizon = addDays(asOf, 400);
   const next = leftToSpend.bills
     .filter((bill) => bill.status === "active" && bill.kind !== "savings")
     .flatMap((bill) => {
@@ -419,6 +514,29 @@ export function selectFinanceGlanceNextBill(
   };
 }
 
+/**
+ * The bills between today and payday, one total a day. An overdue bill is left out because
+ * left-to-spend already sets it aside today.
+ */
+export function selectFinanceGlanceBillsToPayday(
+  { verdict: estimate }: Pick<FinanceLeftToSpend, "verdict">,
+  verdict: Pick<FinanceGlanceVerdict, "leftToSpend">,
+  asOf: string,
+  depositBeforePayday: boolean,
+): FinanceGlance["billsToPayday"] {
+  const left = verdict.leftToSpend;
+  if (!left || left.waitingForPay || depositBeforePayday) return null;
+  if (estimate.state !== "estimate" || !estimate.remainingBills) return null;
+  const days = new Map<string, number>();
+  for (const bill of estimate.remainingBills)
+    if (bill.date >= asOf && bill.date <= left.untilDate)
+      days.set(bill.date, (days.get(bill.date) ?? 0) + bill.amountCents);
+  return [...days]
+    .filter(([, amountCents]) => amountCents > 0)
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([dueDate, amountCents]) => ({ dueDate, amountCents }));
+}
+
 /* ---------- goal ---------- */
 
 const goalPriority = { high: 0, medium: 1, low: 2 } as const;
@@ -426,7 +544,8 @@ const goalPriority = { high: 0, medium: 1, low: 2 } as const;
 export interface FinanceGlanceGoalRow {
   id: string;
   name: string;
-  currentAmountCents: number;
+  /** Null until someone confirms what is saved. */
+  currentAmountCents: number | null;
   targetAmountCents: number | null;
   deadline: string | null;
   priority: keyof typeof goalPriority;
@@ -434,12 +553,19 @@ export interface FinanceGlanceGoalRow {
   createdAt: string;
 }
 
-/** The highest-priority active goal; ties go to the nearest deadline, then the oldest goal. */
+/**
+ * The highest-priority active goal; ties go to the nearest deadline, then the oldest goal. A goal
+ * whose savings nobody confirmed is left out, because this answer has no way to say "unknown".
+ */
 export function selectFinanceGlanceGoal(
   rows: readonly FinanceGlanceGoalRow[],
 ): FinanceGlance["goal"] {
   const goal = rows
-    .filter((row) => row.status === "active")
+    .flatMap((row) =>
+      row.status === "active" && row.currentAmountCents !== null
+        ? [{ ...row, currentAmountCents: row.currentAmountCents }]
+        : [],
+    )
     .sort(
       (a, b) =>
         goalPriority[a.priority] - goalPriority[b.priority] ||

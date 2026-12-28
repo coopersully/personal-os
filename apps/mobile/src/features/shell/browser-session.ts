@@ -130,13 +130,28 @@ export function createBrowserSession(options: {
         }
         signedOut();
       }),
+    /** After the account itself was deleted: the API ended the session and cleared its cookie. */
+    accountDeleted: () =>
+      exclusive(async () => {
+        // The Mac app holds the session itself. It lets go on sign-out, or, when sign-out waits for
+        // rituals that can no longer sync, on the 401 any read now gets.
+        if (options.kind === "desktop-bridge")
+          await client()
+            .logout()
+            .catch(() => client().getMe())
+            .catch(() => undefined);
+        signedOut();
+      }),
     /** Redeems an invitation and signs in as the new account (the API sets the cookie). */
     register: (input: RegisterInput) =>
       exclusive(async () => {
         accept(await client().register(input), true);
       }),
-    /** Whether an invitation code can still be redeemed; reads, never redeems. */
-    validateInvitation: (inviteCode: string) => client().validateInvitation({ inviteCode }),
+    /** Whether an invitation code can still be redeemed, and who it was emailed to; never redeems. */
+    invitationDetails: (inviteCode: string) => client().invitationDetails({ inviteCode }),
+    /** Texts the code an emailed invitation needs, and returns the challenge to redeem it with. */
+    verifyInvitationPhone: (inviteCode: string, phone: string) =>
+      client().startInvitationPhoneVerification({ inviteCode, phone }),
     recover: (email: string) => client().requestPasswordReset({ email }),
     /** Confirms an email verification link and signs in as its account. */
     confirmEmail: (token: string) =>
@@ -144,9 +159,9 @@ export function createBrowserSession(options: {
         accept(await client().confirmEmailVerification({ token }), true);
       }),
     /** Resets the password from a reset link. The reset revokes every session, so this one ends. */
-    resetPassword: (token: string, password: string) =>
+    resetPassword: (token: string, password: string, disconnectAgents = false) =>
       exclusive(async () => {
-        await client().resetPassword({ token, password });
+        await client().resetPassword({ token, password, disconnectAgents });
         if (owner) signedOut();
       }),
   } satisfies ReturnType<typeof createSession> & Record<string, unknown>;

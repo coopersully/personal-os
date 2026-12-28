@@ -1,11 +1,11 @@
 import DateTimePicker from "@expo/ui/community/datetime-picker";
 import { localDateAt, localDateTimeToUtc } from "@personal-os/domain";
 import { useEffect, useState } from "react";
-import { Pressable, View } from "react-native";
+import { Keyboard, Pressable, View } from "react-native";
 import { Action, Actions, formRow } from "../../components/forms/form-rows";
 import { useSettingsAccent } from "../../components/settings-accent";
 import { SettingLabel, SettingValue } from "../../components/settings-row-content";
-import { spacing, useTheme } from "../../theme";
+import { spacing } from "../../theme";
 import { useAuth } from "../auth/context";
 import type { DateFieldProps } from "./date-field";
 import { isPastDue, relativeDueDate } from "./due-date";
@@ -15,15 +15,25 @@ export function DateField({
   onChange,
   dateOnly = false,
   due = false,
+  open = false,
+  onClose,
 }: DateFieldProps) {
-  const t = useTheme();
   const accent = useSettingsAccent();
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 30_000);
     return () => clearInterval(timer);
   }, []);
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState(open);
+  const close = () => {
+    setEditing(false);
+    onClose?.();
+  };
+  // The calendar opens below the row, where an open keyboard would cover it.
+  const edit = () => {
+    Keyboard.dismiss();
+    setEditing(true);
+  };
   const { state } = useAuth();
   const timezone = state.user?.planningTimezone;
   const dateString = (date: Date) => {
@@ -36,12 +46,15 @@ export function DateField({
     return (
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`${label}${overdue ? ", overdue" : ""}, ${value}`}
-        onPress={() => setEditing(true)}
+        accessibilityLabel={`${label}${overdue ? ", past due" : ""}, ${value}`}
+        onPress={edit}
         style={({ pressed }) => [formRow, { opacity: pressed ? 0.6 : 1 }]}
       >
-        <SettingLabel>{label}</SettingLabel>
-        <SettingValue numberOfLines={1} style={overdue ? { color: t.destructive } : undefined}>
+        <SettingLabel>
+          {label}
+          {overdue ? " · Past due" : ""}
+        </SettingLabel>
+        <SettingValue numberOfLines={1}>
           {dateOnly
             ? new Intl.DateTimeFormat(undefined, {
                 timeZone: timezone,
@@ -74,9 +87,7 @@ export function DateField({
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`Set ${label.toLowerCase()}`}
-        onPress={() => {
-          setEditing(true);
-        }}
+        onPress={edit}
         style={({ pressed }) => [formRow, { opacity: pressed ? 0.6 : 1 }]}
       >
         <SettingLabel>{label}</SettingLabel>
@@ -86,9 +97,9 @@ export function DateField({
   return (
     <View>
       <View style={formRow}>
-        <SettingLabel style={overdue ? { color: t.destructive } : undefined}>
+        <SettingLabel>
           {label}
-          {overdue ? " · Overdue" : ""}
+          {overdue ? " · Past due" : ""}
         </SettingLabel>
       </View>
       {due && (
@@ -113,7 +124,7 @@ export function DateField({
               label={option.label}
               onPress={() => {
                 onChange(relativeDueDate(option.value, timezone));
-                setEditing(false);
+                close();
               }}
             />
           ))}
@@ -137,7 +148,7 @@ export function DateField({
                 : new Date(value)
           }
           timeZoneName={timezone}
-          accentColor={overdue ? t.destructive : accent}
+          accentColor={accent}
           mode="date"
           display="inline"
           onChange={(_event, date) => {
@@ -148,7 +159,7 @@ export function DateField({
           <DateTimePicker
             value={new Date(value ?? now)}
             timeZoneName={timezone}
-            accentColor={overdue ? t.destructive : accent}
+            accentColor={accent}
             mode="time"
             display="spinner"
             onChange={(_event, date) => {
@@ -161,10 +172,18 @@ export function DateField({
             label="Clear"
             onPress={() => {
               if (value) onChange(null);
-              setEditing(false);
+              close();
             }}
           />
-          <Action label="Done" onPress={() => setEditing(false)} />
+          <Action
+            label="Done"
+            onPress={() => {
+              // An empty field opens on today, and tapping the day already shown reports nothing.
+              if (!value)
+                onChange(dateOnly ? dateString(new Date(now)) : new Date(now).toISOString());
+              close();
+            }}
+          />
         </Actions>
       </View>
     </View>

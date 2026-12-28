@@ -282,6 +282,14 @@ final class TodayGlanceTests: XCTestCase {
     XCTAssertEqual(defaults.verdict.count, 2)
     XCTAssertNil(defaults.money)
     XCTAssertNil(defaults.nextEvent)
+    var said = g
+    said.day = TodayGlanceDay(sentence: "Dana needs the lease before lunch.")
+    said.eventsLeft = 2
+    said.more = [.init(workspace: "mail", count: 2), .init(workspace: "tasks", count: 1)]
+    let kept = said.filtered(workspaces: ["tasks", "reminders", "calendar", "finances"])
+    XCTAssertNil(kept.day)
+    XCTAssertNil(kept.eventsLeft)
+    XCTAssertEqual(kept.more?.map(\.workspace), ["tasks"])
     let tasksOnly = g.filtered(workspaces: ["tasks", "finances", "mail"])
     XCTAssertEqual(tasksOnly.needsYou.map(\.id), ["task:t1", "mail:m1"])
     XCTAssertNil(tasksOnly.nextEvent)

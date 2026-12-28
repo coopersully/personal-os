@@ -1,3 +1,4 @@
+import { type WorkspaceAccess, workspaceAccess } from "@personal-os/client-features/navigation";
 import { byDisplayName } from "@personal-os/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
@@ -29,10 +30,13 @@ import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemTitle }
 
 export function AppRecovery({
   owner,
+  access = workspaceAccess(undefined),
   accountBlocked,
   children,
 }: {
   owner: string | undefined;
+  /** Connections outside the account's workspaces are never checked. */
+  access?: WorkspaceAccess;
   accountBlocked: boolean;
   children: ReactNode;
 }) {
@@ -51,7 +55,7 @@ export function AppRecovery({
   }, [owner]);
   // Remount on owner changes: no identity can inherit another account's dialog or snooze.
   return owner ? (
-    <SessionRecovery key={owner} owner={owner} accountBlocked={accountBlocked}>
+    <SessionRecovery key={owner} owner={owner} access={access} accountBlocked={accountBlocked}>
       {children}
     </SessionRecovery>
   ) : (
@@ -61,10 +65,12 @@ export function AppRecovery({
 
 function SessionRecovery({
   owner,
+  access,
   accountBlocked,
   children,
 }: {
   owner: string;
+  access: WorkspaceAccess;
   accountBlocked: boolean;
   children: ReactNode;
 }) {
@@ -72,12 +78,14 @@ function SessionRecovery({
   const navigate = useNavigate();
   const reads = useReadRecovery(true);
   const accounts = useQuery({
+    enabled: access.full,
     queryKey: ["connectors"],
     queryFn: api.listConnectors,
     refetchOnMount: "always",
     refetchInterval: visibleConnectorRefreshInterval,
   });
   const finance = useQuery({
+    enabled: access.includes("finances"),
     queryKey: ["finance-accounts"],
     queryFn: () => api.listFinanceAccounts(),
     refetchOnMount: "always",

@@ -1,7 +1,9 @@
 import type { TaskList, TaskProject, TaskWorkspaceQuery } from "@personal-os/domain";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
+import { Platform } from "react-native";
 import { actionToast } from "../../components/action-toast";
+import { isReadFailureOwned } from "../../components/read-feedback-scope";
 import type { ContainerRow } from "./container-directory";
 import { errorMessage, useTaskApi } from "./data";
 
@@ -10,10 +12,13 @@ export type TaskScope = Partial<TaskWorkspaceQuery>;
 /** The Browse destinations. Each row opens, and counts, exactly this scope. */
 export const browseScopes = {
   all: { view: "all" },
+  today: { view: "today" },
   upcoming: { view: "upcoming" },
   scheduled: { view: "all", reserved: "scheduled", sort: "reserved" },
   reminders: { view: "all", kind: "reminder" },
   tasks: { view: "all", kind: "task" },
+  /** No deadline, no reserved time and no chosen day. */
+  undated: { view: "all", kind: "task", due: "none", reserved: "none", workDay: "none" },
   trash: { view: "trash" },
   history: { view: "history" },
 } satisfies Record<string, TaskScope>;
@@ -33,10 +38,28 @@ export const containerScope = ({ kind, record }: ContainerRow, archived: boolean
     : { projectId: record.id, listId: (record as TaskProject).listId }),
 });
 
+/**
+ * The browser's own page for a scope, which keeps the Tasks frame around it. An archived or
+ * finished container has none here, because its page needs the scope itself.
+ */
+export function browserScopeHref({ listId, projectId, status, ...rest }: TaskScope) {
+  if (status) return null;
+  if (projectId) return `/tasks?project=${projectId}`;
+  if (listId) return `/tasks?list=${listId}`;
+  const params = new URLSearchParams(
+    Object.entries(rest).flatMap(([key, value]) => (value ? [[key, String(value)]] : [])),
+  );
+  return `/tasks?${params}`;
+}
+
 /** The status a view lists when neither the destination nor the person has chosen one. */
 export const viewStatus = (scope: TaskScope, showCompletedTasks: boolean | undefined) =>
   scope.status ??
-  (showCompletedTasks && scope.view !== "history" && scope.view !== "trash"
+  // The browser's views list open items; only its list and project pages follow the setting.
+  (showCompletedTasks &&
+  (Platform.OS !== "web" || scope.listId || scope.projectId) &&
+  scope.view !== "history" &&
+  scope.view !== "trash"
     ? ("open_and_completed" as const)
     : undefined);
 
@@ -79,8 +102,46 @@ export function useItemCounts(scopes: TaskScope[]): (number | undefined)[] {
   useEffect(() => {
     if (!settled || !failure || failedAt <= reported.current) return;
     reported.current = failedAt;
+    if (isReadFailureOwned(failure.error)) return;
     // Tab screens stay mounted, so one id keeps several directories to a single toast.
     actionToast(errorMessage(failure.error)).error({ id: "task-counts" });
   }, [settled, failure, failedAt]);
   return results.map((result) => (result.isError ? undefined : result.data?.total));
+}
+
+/** Only an open project has a next step. */
+export const tracksProgress = (project: TaskProject) =>
+  project.lifecycle === "open" && project.availability === "active";
+
+/**
+ * How far an open project is and what comes next in it, from two one-item pages. Undefined until
+ * both are read, or when either fails: the card then shows the project without a guess.
+ */
+export function useProjectProgress(project: TaskProject) {
+  const api = useTaskApi();
+  const enabled = tracksProgress(project);
+  const read = (status: "open" | "open_and_completed") => {
+    const query = {
+      view: "all" as const,
+      kind: "task" as const,
+      projectId: project.id,
+      listId: project.listId,
+      status,
+      limit: 1,
+    };
+    return {
+      queryKey: ["tasks", "project-progress", query],
+      enabled,
+      meta: { scopedReadFeedback: true },
+      queryFn: () => api.listTaskWorkspace(query),
+    };
+  };
+  const [open, all] = useQueries({ queries: [read("open"), read("open_and_completed")] });
+  if (!enabled || !open.data || !all.data || open.isError || all.isError) return undefined;
+  const next = open.data.items[0];
+  return {
+    done: Math.max(0, all.data.total - open.data.total),
+    total: all.data.total,
+    next: next?.kind === "task" ? next.record.title : undefined,
+  };
 }

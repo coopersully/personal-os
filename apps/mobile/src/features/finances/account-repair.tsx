@@ -71,7 +71,7 @@ export function useAccountRepair() {
         if (active.current !== owner) return void dismissToast(id);
         actionToast(
           "Repair started. nohmi is reading the bank’s history; Ledger checks shows what it finds.",
-        ).success({ id });
+        ).unseen({ id });
       } catch (error) {
         if (active.current !== owner) return void dismissToast(id);
         actionToast(

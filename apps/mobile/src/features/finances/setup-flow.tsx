@@ -1,4 +1,4 @@
-import { ApiClientError } from "@personal-os/api-client";
+import { ApiClientError, isConflict } from "@personal-os/api-client";
 import {
   type ConfirmFinanceSetupDraftInput,
   type FinanceBudgetVersion,
@@ -21,12 +21,18 @@ import { router } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, AppState, Pressable, Text, TextInput, View } from "react-native";
 import { actionToast, dismissToast } from "../../components/action-toast";
+import { Chevron } from "../../components/chevron";
 import { Icon } from "../../components/icons";
+import { RowPressable } from "../../components/row-pressable";
+import { relativeTime } from "../../components/when";
+import { useWorkspaceAccess } from "../../navigation/access";
 import { spacing, useTheme } from "../../theme";
 import { useFinancePush } from "../notifications/finance-push-provider";
 import { Field } from "../tasks/ui";
 import { accountStructure, accountsInOrder } from "./account-kind";
-import { amountCents, monthName, useCurrentSession, writeFailure } from "./budget-write";
+import { amountCents, monthName, writeFailure } from "./budget-write";
+import { cashflowPage } from "./cashflow-data";
+import { useCurrentSession } from "./current-session";
 import { useFinance, useFinanceRead } from "./data";
 import { confirmedRejection, rejectionReason } from "./mutations";
 import { formatLocalDate, formatMoney } from "./presentation";
@@ -61,6 +67,7 @@ import {
   SetupPayReview,
   SetupPaySummary,
   setupAmount,
+  setupPayCadence,
   validSetupDate,
 } from "./setup-pay";
 import {
@@ -140,6 +147,7 @@ const money = (cents: number | null, currency: string | null) =>
  */
 export function FinanceSetupFlow({ payOnly = false }: { payOnly?: boolean } = {}) {
   const { api, owner } = useFinance();
+  const access = useWorkspaceAccess();
   const client = useQueryClient();
   const current = useCurrentSession();
   const push = useFinancePush();
@@ -188,7 +196,7 @@ export function FinanceSetupFlow({ payOnly = false }: { payOnly?: boolean } = {}
   const mail = useFinanceRead(
     ["setup-mail-accounts"],
     (api) => api.getFinanceMailAccounts(),
-    !!draftQuery.data,
+    !!draftQuery.data && access.includes("mail"),
   );
   const [step, setStep] = useState<Step | null>(payOnly ? "pay" : null);
   /**
@@ -304,7 +312,14 @@ export function FinanceSetupFlow({ payOnly = false }: { payOnly?: boolean } = {}
     return <SetupReview key={owner} initial={onboarding.data} refetch={onboarding.refetch} />;
   }
   // Waits for the Mail check too, so its page doesn't appear ahead of one already shown.
-  if (checking || !draft || !onboarding.data || !accounts.data || !asks || mail.isPending) {
+  if (
+    checking ||
+    !draft ||
+    !onboarding.data ||
+    !accounts.data ||
+    !asks ||
+    (access.includes("mail") && mail.isPending)
+  ) {
     const failed =
       draftQuery.isError ||
       onboarding.isError ||
@@ -599,7 +614,10 @@ export function FinanceSetupFlow({ payOnly = false }: { payOnly?: boolean } = {}
         {result.state === "proposal" ? (
           <>
             <Lead>{`Review your saved budget for ${monthName(result.budget.effectiveFrom)}`}</Lead>
-            <Hint>Check the amounts before approving. Your pay and bills are already saved.</Hint>
+            <Hint>
+              A budget says how much goes to bills, everyday spending and goals each month. Check
+              the amounts before approving. Your pay and bills are already saved.
+            </Hint>
             <BudgetGroups {...versionLines(result.budget)} currency="USD" />
             {[...new Set(result.budget.assumptions)].map((note) => (
               <Hint key={note}>{note}</Hint>
@@ -657,7 +675,7 @@ export function FinanceSetupFlow({ payOnly = false }: { payOnly?: boolean } = {}
         {...common}
         title="Review recurring payments"
         nextLabel="Open Cash Flow"
-        next={() => router.push("/finance-cashflow")}
+        next={() => cashflowPage("bills")}
       >
         <Lead>More than 1,000 payments need review.</Lead>
         <Hint>
@@ -681,6 +699,11 @@ export function FinanceSetupFlow({ payOnly = false }: { payOnly?: boolean } = {}
         }}
         nextLabel={steps[index + 1] === "bills" ? "Review bills" : "Continue"}
       >
+        <Lead>Here’s where you stand</Lead>
+        <Hint>
+          This is a first estimate of what you can spend before your next payday: the money in your
+          spending accounts, less the bills due by then. Next, you check the bills behind it.
+        </Hint>
         <SetupPaySummary
           gross={known.payroll?.grossAnnualIncome ?? null}
           monthlyCents={reviewedTakeHome(draft)}
@@ -831,8 +854,16 @@ export function FinanceSetupFlow({ payOnly = false }: { payOnly?: boolean } = {}
       >
         {draft.bills.length ? (
           <>
-            <Lead>{`${draft.bills.length} ${draft.bills.length === 1 ? "bill" : "bills"} found. All correct?`}</Lead>
-            <Hint>Untick anything that isn’t a bill. Tap one to fix it.</Hint>
+            <Lead>
+              {draft.bills.length === 1
+                ? "Is this a bill you still pay?"
+                : `Are these ${draft.bills.length} bills you still pay?`}
+            </Lead>
+            <BillMeaning />
+            <Hint>
+              Untick anything that isn’t a bill or that you’ve stopped paying. Tap a name to fix its
+              amount or date.
+            </Hint>
             <Stack>
               {draft.bills.slice(0, billLimit).map((row) => (
                 <BillRow
@@ -856,7 +887,8 @@ export function FinanceSetupFlow({ payOnly = false }: { payOnly?: boolean } = {}
         ) : (
           <>
             <Lead>No bills found yet.</Lead>
-            <Hint>If you pay something regularly, add it from one of your charges.</Hint>
+            <BillMeaning />
+            <Hint>If you have one, add it from one of its charges.</Hint>
           </>
         )}
         <AddAnotherRow onPress={() => setAddingBill(true)} />
@@ -882,7 +914,11 @@ export function FinanceSetupFlow({ payOnly = false }: { payOnly?: boolean } = {}
         nextLabel="Correct"
       >
         <Lead>{`nohmi won’t count ${parts.join(", ")} as spending. Correct?`}</Lead>
-        <Hint>These moved money between your own accounts, paid a card or came back to you.</Hint>
+        <Hint>
+          A transfer moves money between your own accounts. A card payment pays for things nohmi
+          already counted when you bought them. A refund is money back. Check that nothing here is
+          something you bought. You can fix one later from its page in Finances.
+        </Hint>
         <Stack>
           {counts.items.map((item) => (
             <Line
@@ -1053,7 +1089,7 @@ export function FinanceSetupFlow({ payOnly = false }: { payOnly?: boolean } = {}
       nextLabel="Yes, tell me"
       disabled={pending || !!push?.pending}
     >
-      <Lead>Tell you when this changes?</Lead>
+      <Lead>Should nohmi notify you about your money?</Lead>
       <Hint>
         nohmi will notify this iPhone when Finances needs you, like a bill that changed or something
         to check. iOS asks for permission next.
@@ -1192,7 +1228,7 @@ export function FinanceSetupFlow({ payOnly = false }: { payOnly?: boolean } = {}
     if (uncertain) void recovery.refetch();
     else {
       if (intent) setResolvedAttempt(intent.approve);
-      if (error instanceof ApiClientError && error.status === 409) reviewChangedBudget(versionId);
+      if (isConflict(error)) reviewChangedBudget(versionId);
     }
     actionToast(
       !uncertain && confirmedRejection(error)
@@ -1290,7 +1326,12 @@ function PlanStep({
         common.disabled || !goalsReady || !lines || !setupBudgetResources(draft, selectedPayday)
       }
     >
-      <Lead>{`Your budget for ${monthLabel}`}</Lead>
+      <Lead>{`Does this budget for ${monthLabel} look right?`}</Lead>
+      <Hint>
+        A budget gives each part of your pay a job. Fixed is your bills. Flexible is everyday
+        spending, like food and shopping. Goals are what you’re saving for. nohmi filled it in from
+        your last few months; tap flexible spending to change it.
+      </Hint>
       {!sources.length && income !== null && (
         <Hint>
           Confirm a payday in a spending account to use this budget. Deposits to savings stay in
@@ -1320,7 +1361,7 @@ function PlanStep({
         </Question>
       )}
       <Question
-        title="Start with"
+        title="When should it start?"
         detail={
           start.late
             ? `${label(start.thisMonth)} is almost over, so nohmi suggests starting in ${label(start.nextMonth)}.`
@@ -1501,7 +1542,7 @@ function Verdict({ draft }: { draft: FinanceSetupDraft }) {
               {verdict.spendingAccounts.map((row) => (
                 <Hint key={row.id}>
                   {row.name} · {row.shareBps / 100}% · {money(row.amountCents, currency)} ·{" "}
-                  {new Date(row.asOf).toLocaleString()}
+                  {relativeTime(row.asOf)}
                 </Hint>
               ))}
               {(verdict.pendingCents ?? 0) > 0 && (
@@ -1531,7 +1572,7 @@ function Verdict({ draft }: { draft: FinanceSetupDraft }) {
         </View>
       )}
       {verdict.state === "estimate" && verdict.cardBalancesExcluded && (
-        <Hint>Card payments count as bills. Card balances stay separate.</Hint>
+        <Hint>This doesn’t subtract what you owe on your credit cards yet.</Hint>
       )}
       {assumptions.map((row) => (
         <View
@@ -1589,6 +1630,7 @@ function PayCard({
   const regular = row.cadence !== "irregular";
   const needsDate = regular && (!row.nextDate || row.nextDate <= asOf || !date || date <= asOf);
   const days = decision?.semimonthlyDays ?? row.payCalendarDays;
+  const cadence = setupPayCadence(row, decision);
   const dayField = (index: 0 | 1) => (
     <Field
       label={index ? "Second monthly payday" : "First monthly payday"}
@@ -1607,7 +1649,7 @@ function PayCard({
       <View style={{ gap: 4 }}>
         <Text style={{ color: t.ink, fontSize: 18, fontWeight: "600" }}>{row.name}</Text>
         <Text style={{ color: t.secondary, fontSize: 15 }}>
-          {`${money(amount, currency)} ${cadenceCopy[row.cadence]} · ${row.steady ? "Steady" : "Irregular"}`}
+          {`${money(amount, currency)} ${cadenceCopy[cadence]} · ${row.steady ? "Steady" : "Irregular"}`}
         </Text>
         <Text style={{ color: t.secondary, fontSize: 15 }}>
           {date && validSetupDate(date) && date > asOf
@@ -1638,12 +1680,12 @@ function PayCard({
       {!required && (
         <View style={{ flexDirection: "row", gap: spacing.sm }}>
           <Choice
-            label="Current pay"
+            label="This is my pay"
             selected={decision?.keep === true}
             onPress={() => change({ ...decision, keep: true })}
           />
           <Choice
-            label="Exclude from forecast"
+            label="Not my pay"
             selected={decision?.keep === false}
             onPress={() => change({ keep: false })}
           />
@@ -1661,7 +1703,13 @@ function PayCard({
               after={regular ? asOf : undefined}
               change={change}
             />
-            {row.cadence === "semimonthly" && (
+            {row.cadence === "biweekly" && !decision.semimonthlyDays && (
+              <TextButton
+                label="I’m paid twice a month"
+                onPress={() => change({ ...decision, keep: true, semimonthlyDays: [0, 0] })}
+              />
+            )}
+            {cadence === "semimonthly" && (
               <>
                 {dayField(0)}
                 {dayField(1)}
@@ -1679,11 +1727,31 @@ function PayCard({
   );
 }
 
+/** What nohmi calls a bill, in the same words wherever setup asks about one. */
+function BillMeaning() {
+  return (
+    <Hint>
+      A bill is something you’re charged for on a schedule, like rent, your phone, insurance or a
+      subscription. Groceries, eating out, card payments and transfers aren’t bills. nohmi keeps
+      money for your bills when it works out what’s left to spend.
+    </Hint>
+  );
+}
+
+/** Why nohmi listed this bill: the charges it saw, and the account they came from. */
+function billEvidence(row: FinanceSetupBill) {
+  const dates = (row.recentCharges ?? []).map((charge) => formatLocalDate(charge.date));
+  const charged = dates.length
+    ? `Charged ${dates.length > 1 ? `${dates.slice(0, -1).join(", ")} and ${dates.at(-1)}` : dates[0]}`
+    : null;
+  return [charged, row.accountLabel].filter(Boolean).join(" · ");
+}
+
 /** A grey row with a chevron: opens the search for a bill nohmi missed. */
 function AddAnotherRow({ onPress }: { onPress: () => void }) {
   const t = useTheme();
   return (
-    <Pressable
+    <RowPressable
       accessibilityRole="button"
       accessibilityHint="Search your charges for a bill nohmi missed"
       onPress={onPress}
@@ -1703,8 +1771,8 @@ function AddAnotherRow({ onPress }: { onPress: () => void }) {
       <Text style={{ flex: 1, color: t.ink, fontSize: 16, fontWeight: "600" }}>
         Add another one
       </Text>
-      <Icon name="chevron" size={16} color={t.secondary} />
-    </Pressable>
+      <Chevron />
+    </RowPressable>
   );
 }
 
@@ -1726,6 +1794,7 @@ function BillRow({
   const amount =
     decision.amountText !== undefined ? setupAmount(decision.amountText) : row.amountCents;
   const date = decision.nextDate ?? row.nextDate;
+  const why = billEvidence(row);
   return (
     <View style={{ gap: spacing.sm }}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.md }}>
@@ -1748,7 +1817,7 @@ function BillRow({
         >
           {decision.keep && <Icon name="check" size={16} color="#ffffff" />}
         </Pressable>
-        <Pressable
+        <RowPressable
           accessibilityRole="button"
           accessibilityLabel={`Fix ${row.name}`}
           disabled={!decision.keep}
@@ -1764,7 +1833,8 @@ function BillRow({
           <Text style={{ color: t.secondary, fontSize: 14 }}>
             {`${money(amount, currency)} ${cadenceCopy[row.cadence]}${date && validSetupDate(date) ? ` · next ${formatLocalDate(date)}` : " · due date unknown"}`}
           </Text>
-        </Pressable>
+          {!!why && <Text style={{ color: t.secondary, fontSize: 14 }}>{why}</Text>}
+        </RowPressable>
       </View>
       {changed && (
         <>

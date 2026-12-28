@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import { actionToast, dismissToast } from "../../components/action-toast";
 import { useAuth } from "../auth/context";
 import { useMail } from "./data";
+import { mailWriteRejected } from "./logic";
 
 /** The chip that lists what the plain rules filed out of the inbox. */
 export const FILED_VIEW = "filed";
@@ -23,7 +24,7 @@ export function useMailRuleSummary(enabled: boolean) {
 
 /**
  * Moves a filed conversation back to the inbox, so the rules leave it there from now on. The
- * result is one Sonner toast with a ten-second Undo that lets the rules file it again.
+ * result is one Sonner toast with an Undo that lets the rules file it again.
  */
 export function useKeepInInbox() {
   const { api, owner } = useMail();
@@ -47,7 +48,6 @@ export function useKeepInInbox() {
       description: kept ? "Rules won’t file this conversation again." : undefined,
       ...(kept
         ? {
-            duration: 10_000,
             action: {
               label: "Undo",
               onClick: () => {
@@ -62,6 +62,62 @@ export function useKeepInInbox() {
     await refresh();
   }
   return (thread: MailThreadSummary) => change(thread, true);
+}
+
+/**
+ * "Not expecting a reply": takes a conversation the person wrote last in out of "Waiting on" until
+ * its next message. nohmi's own record, so nothing changes in the mailbox. One toast with Undo.
+ */
+export function useExpectNoReply() {
+  const { api, owner } = useMail();
+  const { session } = useAuth();
+  const cache = useQueryClient();
+  const busy = useRef(new Set<string>());
+  async function change(threadId: string, cleared: boolean, through?: string) {
+    if (!owner || busy.current.has(threadId)) return;
+    busy.current.add(threadId);
+    const epoch = session.epoch();
+    const id = actionToast(cleared ? "Taking off Waiting on" : "Putting back").loading();
+    try {
+      await (through
+        ? api.clearMailThread(threadId, cleared, through)
+        : api.clearMailThread(threadId, cleared));
+    } catch (error) {
+      dismissToast(id);
+      if (epoch !== session.epoch()) return;
+      const rejected = mailWriteRejected(error);
+      actionToast(cleared ? "Couldn’t take it off Waiting on" : "Couldn’t put it back").error(
+        rejected
+          ? "Nothing changed. Try again."
+          : "nohmi couldn’t confirm it. Check Waiting on once Mail refreshes.",
+      );
+      // The change may have been saved before the answer was lost.
+      if (!rejected) await cache.invalidateQueries({ queryKey: ["mail", owner] });
+      return;
+    } finally {
+      busy.current.delete(threadId);
+    }
+    if (epoch !== session.epoch()) return void dismissToast(id);
+    let undone = false;
+    actionToast(cleared ? "Not waiting on a reply" : "Back on Waiting on").success({
+      id,
+      ...(cleared
+        ? {
+            description: "It comes back only if someone writes again.",
+            action: {
+              label: "Undo",
+              onClick: () => {
+                if (undone || epoch !== session.epoch()) return;
+                undone = true;
+                void change(threadId, false);
+              },
+            },
+          }
+        : {}),
+    });
+    await cache.invalidateQueries({ queryKey: ["mail", owner] });
+  }
+  return (threadId: string, through?: string) => change(threadId, true, through);
 }
 
 export const mailSenderScreeningKey = (owner?: string) =>
@@ -79,7 +135,7 @@ export function useMailSenderScreening(enabled: boolean) {
 }
 
 /**
- * Answers the new-sender card with one Sonner toast and a ten-second Undo that clears the answer,
+ * Answers the new-sender card with one Sonner toast and an Undo that clears the answer,
  * so the card comes back. One answer per address is in flight at a time: a double tap, or a tap
  * during a swipe, sends nothing more, and `busy` hides the card until the answer settles.
  */
@@ -165,7 +221,6 @@ export function useScreenSender() {
         decision === "blocked" ? `Mail from ${address} stays out of your inbox.` : undefined,
       ...(undoable
         ? {
-            duration: 10_000,
             action: {
               label: "Undo",
               onClick: () => {

@@ -1,4 +1,4 @@
-import type { PropsWithChildren, ReactNode } from "react";
+import type { ComponentProps, PropsWithChildren, ReactNode } from "react";
 import { Children, useState } from "react";
 import {
   Platform,
@@ -11,11 +11,19 @@ import {
   View,
 } from "react-native";
 import { radius, spacing, touchTarget, useTheme } from "../../theme";
-import { Icon, type IconName } from "../icons";
+import { Chevron } from "../chevron";
+import { FieldProblem, FormFeedback, usePressFeedback } from "../feedback-places";
+import { answering, clearFormProblems } from "../feedback-store";
+import { useHeaderRoom } from "../header-room";
+import type { IconName } from "../icons";
 import { KeyboardScrollView } from "../keyboard-scroll-view";
+import { Arrive } from "../motion";
 import { useSettingsAccent, useSettingsAccentColor } from "../settings-accent";
 import { SettingDetail, SettingLabel, SettingValue } from "../settings-row-content";
+import { useSteadyPress } from "../steady-press";
+import { useSwitchColors } from "../switch-colors";
 import { formBlock, formRow } from "./form-row";
+import { RowIcon, useRowTiles } from "./row-look";
 
 export { formBlock, formRow, insetRow } from "./form-row";
 export {
@@ -40,21 +48,23 @@ export function Action({
   accessibilityLabel?: string;
 }) {
   const t = useTheme();
+  const feedback = usePressFeedback(label);
   const accent = useSettingsAccent();
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={accessibilityLabel}
-      accessibilityState={{ disabled }}
-      disabled={disabled}
-      onPress={onPress}
+      accessibilityLabel={accessibilityLabel ?? label}
+      accessibilityState={{ disabled: disabled || feedback.busy, busy: feedback.busy }}
+      aria-busy={feedback.busy}
+      disabled={disabled || feedback.busy}
+      onPress={feedback.press(onPress)}
       style={({ pressed }) => ({
         minHeight: touchTarget,
         minWidth: touchTarget,
         borderRadius: radius.control,
         justifyContent: "center",
         paddingHorizontal: spacing.md,
-        opacity: disabled ? 0.4 : pressed ? 0.6 : 1,
+        opacity: disabled || feedback.busy ? 0.4 : pressed ? 0.6 : 1,
       })}
     >
       <Text
@@ -64,7 +74,7 @@ export function Action({
           color: destructive ? t.destructive : accent,
         }}
       >
-        {label}
+        {feedback.label}
       </Text>
     </Pressable>
   );
@@ -86,7 +96,7 @@ export function Actions({ children, inset = true }: PropsWithChildren<{ inset?: 
         marginHorizontal: (inset ? spacing.lg : 0) - spacing.md,
       }}
     >
-      {children}
+      <FormFeedback>{children}</FormFeedback>
     </View>
   );
 }
@@ -96,12 +106,13 @@ export function Actions({ children, inset = true }: PropsWithChildren<{ inset?: 
  */
 export function Group({ children }: PropsWithChildren) {
   const t = useTheme();
+  const tiles = useRowTiles();
   return (
-    <View
+    <Arrive
       testID="form-group"
       style={{
         backgroundColor: t.surface,
-        borderRadius: radius.panel,
+        borderRadius: tiles ? 20 : radius.panel,
         borderCurve: "continuous",
         overflow: "hidden",
       }}
@@ -113,36 +124,41 @@ export function Group({ children }: PropsWithChildren) {
               style={{
                 height: StyleSheet.hairlineWidth,
                 backgroundColor: t.line,
-                marginLeft: spacing.lg,
+                marginLeft: tiles ? 0 : spacing.lg,
               }}
             />
           )}
           {child}
         </View>
       ))}
-    </View>
+    </Arrive>
   );
 }
 export function Section({ title, children }: PropsWithChildren<{ title?: string }>) {
   const t = useTheme();
+  const tiles = useRowTiles();
   return (
-    <View style={{ marginBottom: spacing.xl }}>
+    <Arrive style={{ marginBottom: spacing.xl }}>
       {title && (
         <Text
           accessibilityRole="header"
-          style={{
-            color: t.secondary,
-            fontSize: 13,
-            fontWeight: "500",
-            marginBottom: spacing.sm,
-            marginHorizontal: spacing.lg,
-          }}
+          style={
+            tiles
+              ? { color: t.ink, fontSize: 20, fontWeight: "700", marginBottom: spacing.md }
+              : {
+                  color: t.secondary,
+                  fontSize: 13,
+                  fontWeight: "500",
+                  marginBottom: spacing.sm,
+                  marginHorizontal: spacing.lg,
+                }
+          }
         >
           {title}
         </Text>
       )}
       <Group>{children}</Group>
-    </View>
+    </Arrive>
   );
 }
 export function NavigationRow({
@@ -156,18 +172,19 @@ export function NavigationRow({
   onPress: () => void;
   disabled?: boolean;
 }) {
-  const t = useTheme();
+  const tiles = useRowTiles();
+  const steady = useSteadyPress(onPress);
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityState={{ disabled }}
       disabled={disabled}
-      onPress={onPress}
+      {...steady}
       style={({ pressed }) => [styles.row, { opacity: disabled ? 0.4 : pressed ? 0.6 : 1 }]}
     >
-      <Icon name={icon} color={t.secondary} size={22} />
+      <RowIcon name={icon} />
       <SettingLabel>{label}</SettingLabel>
-      <Icon name="chevron" color={t.secondary} size={16} />
+      {!tiles && <Chevron />}
     </Pressable>
   );
 }
@@ -213,10 +230,10 @@ export function ToggleRow({
 }) {
   const t = useTheme();
   const fallbackAccent = useSettingsAccent();
-  const accent = useSettingsAccentColor(fallbackAccent, t.secondary);
+  const switchColors = useSwitchColors(useSettingsAccentColor(fallbackAccent, t.secondary));
   return (
     <View style={styles.settingRow}>
-      {icon && <Icon name={icon} size={22} color={t.secondary} />}
+      {icon && <RowIcon name={icon} />}
       {detail ? (
         <View style={{ flex: 1, minWidth: 0, gap: spacing.xs }}>
           <SettingLabel style={{ flex: 0 }}>{label}</SettingLabel>
@@ -229,9 +246,12 @@ export function ToggleRow({
         accessibilityLabel={label}
         accessibilityHint={detail}
         value={value}
-        onValueChange={onChange}
+        onValueChange={(next) => {
+          clearFormProblems();
+          onChange(next);
+        }}
         disabled={disabled}
-        trackColor={{ true: accent }}
+        {...switchColors}
       />
     </View>
   );
@@ -271,6 +291,7 @@ export function TitleField({
         scrollEnabled={false}
         maxLength={240}
         {...props}
+        onChangeText={answering(props.onChangeText)}
         style={[
           {
             flex: 1,
@@ -287,7 +308,16 @@ export function TitleField({
     </View>
   );
 }
-export function Field({
+/** A labelled input, with room under it for what is wrong (`actionToast(…).field(label)`). */
+export function Field(props: ComponentProps<typeof FieldInput>) {
+  return (
+    <>
+      <FieldInput {...props} />
+      <FieldProblem label={props.label} />
+    </>
+  );
+}
+function FieldInput({
   label,
   icon,
   compact = true,
@@ -305,12 +335,14 @@ export function Field({
   if (compact && !editing && (!expandedValue || inlineEditing))
     return (
       <View style={styles.settingRow}>
-        {icon && <Icon name={icon} size={22} color={t.secondary} />}
+        {icon && <RowIcon name={icon} />}
         <SettingLabel>{label}</SettingLabel>
         <TextInput
           {...props}
+          onChangeText={answering(props.onChangeText)}
           accessibilityLabel={label}
           placeholderTextColor={t.secondary}
+          maxFontSizeMultiplier={2}
           // The input stays compact so the row keeps its standard height; the slop keeps
           // the full row height tappable.
           hitSlop={{ top: spacing.md, bottom: spacing.md }}
@@ -330,6 +362,7 @@ export function Field({
               props.keyboardType === "number-pad" || props.keyboardType === "numeric"
                 ? "30%"
                 : "55%",
+            flexShrink: 1,
             textAlign: "right",
             padding: 0,
           }}
@@ -346,7 +379,7 @@ export function Field({
         onPress={() => setEditing(true)}
         style={styles.settingRow}
       >
-        {icon && <Icon name={icon} size={22} color={t.secondary} />}
+        {icon && <RowIcon name={icon} />}
         <SettingLabel>{label}</SettingLabel>
         <SettingValue style={{ color: props.value ? t.ink : t.secondary }}>
           {props.value || props.placeholder || "Not set"}
@@ -356,7 +389,7 @@ export function Field({
   return (
     <View style={formBlock}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.md }}>
-        {icon && <Icon name={icon} size={22} color={t.secondary} />}
+        {icon && <RowIcon name={icon} />}
         <SettingLabel>{label}</SettingLabel>
         {compact && <Action label="Done" onPress={() => setEditing(false)} />}
       </View>
@@ -364,6 +397,7 @@ export function Field({
         accessibilityLabel={label}
         placeholderTextColor={t.secondary}
         {...props}
+        onChangeText={answering(props.onChangeText)}
         autoFocus={props.autoFocus ?? (compact && editing)}
         onBlur={(event) => {
           setEditing(false);
@@ -385,11 +419,16 @@ export function Field({
 }
 export function FormBody({ children }: PropsWithChildren) {
   const t = useTheme();
+  const room = useHeaderRoom();
   return (
     <KeyboardScrollView
-      contentInsetAdjustmentBehavior="automatic"
-      style={{ flex: 1, backgroundColor: t.canvas }}
-      contentContainerStyle={{ padding: spacing.page, paddingBottom: 112 }}
+      {...room.scroll}
+      style={{ flex: 1, backgroundColor: t.canvas, ...room.up, ...room.clear }}
+      contentContainerStyle={{
+        padding: spacing.page,
+        paddingTop: room.top + spacing.page,
+        paddingBottom: 112,
+      }}
     >
       {children}
     </KeyboardScrollView>

@@ -1,14 +1,18 @@
 import type { MailThreadSummary } from "@personal-os/domain";
 import { decodeHTMLStrict } from "entities";
-import { Platform, Pressable, Text, View } from "react-native";
+import { Platform, Pressable, Text, useWindowDimensions, View } from "react-native";
+import { HoldPressable } from "../../components/hold-pressable";
 import { Icon } from "../../components/icons";
 import type { RowAction } from "../../components/row-action-button";
 import { RowActions } from "../../components/row-actions";
 import { spacing, touchTarget, useTheme, workspaceColor } from "../../theme";
-import { actionsKey, messageTime, senderName } from "./logic";
+import { messageTime, senderName } from "./logic";
 import { decodeMailPreview } from "./message-content";
 
 import { SenderAvatar } from "./sender-avatar";
+
+/** The phone lines rows up with the page above them; the browser's selected row needs its inset. */
+export const threadRowInset = Platform.OS === "web" ? spacing.md : spacing.page;
 
 export function ThreadRow({
   thread,
@@ -20,6 +24,7 @@ export function ThreadRow({
   active = false,
   onOpen,
   onSelect,
+  hold,
 }: {
   thread: MailThreadSummary;
   decision?: boolean;
@@ -31,8 +36,12 @@ export function ThreadRow({
   active?: boolean;
   onOpen: () => void;
   onSelect?: () => void;
+  /** Pressing and holding the row, or right-clicking it, opens these. */
+  hold?: readonly RowAction[];
 }) {
   const t = useTheme();
+  // At accessibility text sizes the date takes its own line, so the name keeps the first.
+  const large = useWindowDimensions().fontScale > 1.4;
   const accent = workspaceColor(t, "mail");
   const sender = senderName(thread.from);
   const subject = decodeHTMLStrict(thread.subject) || "No subject";
@@ -44,17 +53,30 @@ export function ThreadRow({
   const time = messageTime(thread.receivedAt);
   const star = actions.find((action) => action.id === "star");
   const remaining = actions.filter((action) => action.id !== "star");
+  const date = (
+    <Text
+      style={{
+        color: thread.unread ? t.ink : t.secondary,
+        fontSize: 12,
+        fontWeight: thread.unread ? "600" : "400",
+      }}
+    >
+      {time}
+    </Text>
+  );
   return (
     <View
       style={{
         backgroundColor: active ? t.surface : t.canvas,
         flexDirection: "row",
-        paddingHorizontal: spacing.md,
+        paddingHorizontal: threadRowInset,
         paddingVertical: spacing.sm,
       }}
     >
       <View style={{ flex: 1, minWidth: 0 }}>
-        <Pressable
+        <HoldPressable
+          hold={selecting ? undefined : hold}
+          name={subject}
           accessibilityRole="button"
           accessibilityLabel={[
             thread.unread ? "Unread" : "",
@@ -71,16 +93,20 @@ export function ThreadRow({
             .filter(Boolean)
             .join(". ")}
           accessibilityHint={
-            selecting
-              ? "Selects or deselects the conversation."
-              : "Opens the conversation. Touch and hold to select it."
+            selecting ? "Selects or deselects the conversation." : "Opens the conversation."
           }
           accessibilityState={
             selecting ? { selected: marked } : active ? { selected: true } : undefined
           }
+          {...(selecting ? { "aria-selected": marked } : active && { "aria-selected": true })}
           onPress={selecting && onSelect ? onSelect : onOpen}
-          onLongPress={onSelect}
-          style={{ minHeight: 60, minWidth: 0, flexDirection: "row", gap: spacing.md }}
+          style={({ pressed }) => ({
+            minHeight: 60,
+            minWidth: 0,
+            flexDirection: "row",
+            gap: spacing.md,
+            opacity: pressed ? 0.6 : 1,
+          })}
         >
           <View
             style={{
@@ -118,7 +144,7 @@ export function ThreadRow({
           <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
             <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
               <Text
-                numberOfLines={1}
+                numberOfLines={large ? 2 : 1}
                 style={{
                   color: t.ink,
                   flex: 1,
@@ -143,16 +169,9 @@ export function ThreadRow({
                 </View>
               )}
               {thread.agentDiscussedAt && <Icon name="comment" size={15} color={t.secondary} />}
-              <Text
-                style={{
-                  color: thread.unread ? t.ink : t.secondary,
-                  fontSize: 12,
-                  fontWeight: thread.unread ? "600" : "400",
-                }}
-              >
-                {time}
-              </Text>
+              {!large && date}
             </View>
+            {large && date}
             <View style={{ paddingRight: !selecting && star ? touchTarget : 0 }}>
               <Text
                 numberOfLines={Platform.OS === "web" ? 1 : 2}
@@ -169,7 +188,7 @@ export function ThreadRow({
             </View>
             {wake && <Text style={{ color: accent, fontSize: 13 }}>Returns {wake}</Text>}
           </View>
-        </Pressable>
+        </HoldPressable>
         {!selecting && star && (
           <Pressable
             accessibilityRole="button"
@@ -198,11 +217,7 @@ export function ThreadRow({
         )}
       </View>
       {!selecting && Platform.OS !== "ios" && (
-        <RowActions
-          key={actionsKey(remaining)}
-          label={`Actions for ${subject}`}
-          actions={remaining}
-        />
+        <RowActions label={`Actions for ${subject}`} actions={remaining} />
       )}
     </View>
   );

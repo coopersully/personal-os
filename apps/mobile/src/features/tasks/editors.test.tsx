@@ -2,6 +2,7 @@
 import { ApiClientError } from "@personal-os/api-client";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { PropsWithChildren, ReactNode } from "react";
+import { Keyboard, type KeyboardEvent } from "react-native";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import ContainerEditorScreen from "../../app/task-container";
 import TaskEditorScreen from "../../app/task-editor";
@@ -13,6 +14,7 @@ vi.mock("react", async () => {
 });
 // The goal line reads its own data; goals.test.tsx covers it.
 vi.mock("./goal-line", () => ({ TaskGoalLine: () => null }));
+vi.mock("../notes/about", () => ({ NotesAbout: () => null }));
 const h = vi.hoisted(() => ({
   params: {} as Record<string, string>,
   record: undefined as unknown,
@@ -47,6 +49,7 @@ const h = vi.hoisted(() => ({
     completeReminder: vi.fn(),
     trashReminder: vi.fn(),
     restoreReminder: vi.fn(),
+    setAppearance: vi.fn(),
     createTaskList: vi.fn(),
     updateTaskList: vi.fn(),
     archiveTaskList: vi.fn(),
@@ -67,8 +70,11 @@ const h = vi.hoisted(() => ({
   },
 }));
 // Native primitives are rendered as accessible DOM controls; real form/state/action modules run.
+vi.mock("../../components/dropdown", () => import("../../../test/dropdown"));
 vi.mock("react-native", () => {
-  const Box = ({ children }: PropsWithChildren) => <div>{children}</div>;
+  const Box = ({ children, testID }: PropsWithChildren<{ testID?: string }>) => (
+    <div data-testid={testID}>{children}</div>
+  );
   return {
     useWindowDimensions: () => ({ width: 390, height: 844, fontScale: 1, scale: 3 }),
     Keyboard: { addListener: () => ({ remove: () => {} }) },
@@ -158,6 +164,8 @@ vi.mock("react-native", () => {
     Alert: { alert: vi.fn() },
   };
 });
+vi.mock("react-native-screens", () => ({ FullWindowOverlay: () => null }));
+vi.mock("react-native-svg", () => import("../../../test/svg"));
 vi.mock("react-native-safe-area-context", async () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
   SafeAreaView: ({ children }: PropsWithChildren) => <div>{children}</div>,
@@ -167,6 +175,7 @@ vi.mock("expo-glass-effect", () => ({
   isLiquidGlassAvailable: () => false,
 }));
 vi.mock("expo-router", () => ({
+  usePreventRemove: () => () => {},
   router: { back: h.back, replace: h.replace, canGoBack: h.canGoBack },
   useLocalSearchParams: () => h.params,
   usePathname: () => "/task-editor",
@@ -201,6 +210,7 @@ vi.mock("../auth/context", () => ({
   useOptionalAuth: () => null,
   useAuth: () => ({
     state: { status: "signedIn", user: { id: h.userId, planningTimezone: h.timezone } },
+    session: { api: () => h.api },
   }),
 }));
 vi.mock("sonner-native", () => ({
@@ -220,7 +230,12 @@ vi.mock("@tanstack/react-query", async () => {
       const useSelectedQuery = h.liveQueries
         ? real.useQuery
         : () => ({
-            data: options.queryKey[1] === "shared" ? h.sharedProjects : h.record,
+            data:
+              options.queryKey[0] === "appearances"
+                ? []
+                : options.queryKey[1] === "shared"
+                  ? h.sharedProjects
+                  : h.record,
             isPending: !h.record && !h.isError,
             isError: h.isError,
             error: h.loadError,
@@ -298,7 +313,9 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
 });
-const save = () => screen.getByRole("button", { name: "Save changes" });
+const more = () => fireEvent.click(screen.getByRole("button", { name: "More options" }));
+const save = () =>
+  screen.getByRole("button", { name: /^(Save changes|Add (list|project|task|reminder))$/ });
 it.each(["list", "project"])(
   "creates a %s only after editing and preserves compact identity fields",
   async (kind) => {
@@ -369,6 +386,7 @@ it.each(["task", "reminder"])("creates a %s with edited title and priority", asy
   render(<TaskEditorScreen />);
   expect(save()).toBeDisabled();
   fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Plan meals" } });
+  more();
   fireEvent.click(screen.getByRole("button", { name: "Priority, Medium" }));
   fireEvent.click(screen.getByRole("radio", { name: "High" }));
   fireEvent.click(save());
@@ -422,6 +440,7 @@ it.each(["task", "reminder"])(
 it("validates a task estimate before making a network mutation and permits correction", async () => {
   render(<TaskEditorScreen />);
   fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Plan meals" } });
+  more();
   fireEvent.change(screen.getByLabelText("Estimate (minutes)"), { target: { value: "-4" } });
   fireEvent.click(save());
   await waitFor(() => expect(h.error).toHaveBeenCalled());
@@ -452,11 +471,10 @@ it("confirms discarding drafts and changing between task and reminder", () => {
   vi.mocked(window.confirm).mockReturnValue(false);
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
   expect(h.back).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole("button", { name: "Item type, Task" }));
+  more();
   fireEvent.click(screen.getByRole("radio", { name: "Reminder" }));
   expect(h.replace).not.toHaveBeenCalled();
   vi.mocked(window.confirm).mockReturnValue(true);
-  fireEvent.click(screen.getByRole("button", { name: "Item type, Task" }));
   fireEvent.click(screen.getByRole("radio", { name: "Reminder" }));
   expect(h.replace).toHaveBeenCalledWith({
     pathname: "/task-editor",
@@ -664,7 +682,7 @@ it("confirms release of another assignee separately and keeps the draft through 
   await waitFor(() =>
     expect(h.error).toHaveBeenCalledWith("Cannot save changes", { id: "action" }),
   );
-  expect(screen.queryByText("Cannot save changes")).not.toBeInTheDocument();
+  expect(screen.getAllByText("Cannot save changes")).toHaveLength(1);
   expect(h.api.moveTask).toHaveBeenCalledOnce();
   expect(h.api.updateTask).toHaveBeenCalledOnce();
   expect(h.api.updateTask).toHaveBeenCalledWith(
@@ -743,17 +761,37 @@ it.each(["list", "project"])(
     fireEvent.click(save());
     await waitFor(() =>
       expect(
-        screen.getByRole("button", { name: "Review containers before creating again" }),
+        screen.getByRole("button", { name: `Check your ${kind}s before adding it again` }),
       ).toBeVisible(),
     );
     expect(save()).toBeDisabled();
     fireEvent.click(
-      screen.getByRole("button", { name: "Review containers before creating again" }),
+      screen.getByRole("button", { name: `Check your ${kind}s before adding it again` }),
     );
     expect(h.back).toHaveBeenCalledOnce();
     expect(create).toHaveBeenCalledOnce();
   },
 );
+it.each(["list", "project"])("lets a person rename a %s whose name is taken", async (kind) => {
+  h.params = { kind };
+  const create = kind === "list" ? h.api.createTaskList : h.api.createTaskProject;
+  create.mockRejectedValueOnce(
+    new ApiClientError({
+      status: 409,
+      code: "CONFLICT",
+      message: `An active ${kind} with that name already exists.`,
+    }),
+  );
+  render(<ContainerEditorScreen />);
+  fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Garden" } });
+  fireEvent.click(save());
+  await waitFor(() => expect(create).toHaveBeenCalledOnce());
+  await waitFor(() => expect(save()).toBeEnabled());
+  expect(screen.queryByRole("button", { name: /before adding it again/ })).toBeNull();
+  fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Balcony" } });
+  fireEvent.click(save());
+  await waitFor(() => expect(create).toHaveBeenCalledTimes(2));
+});
 it("requires an explicit project move preview and commits its token", async () => {
   h.params = { kind: "project", id: garden.id };
   h.record = {
@@ -818,7 +856,7 @@ it("keeps Inbox permanent and archived containers read-only", () => {
   h.params = { kind: "list", id: garden.id };
   h.record = { ...garden, availability: "archived", icon: "list", color: null, description: null };
   rerender(<ContainerEditorScreen />);
-  expect(screen.getByText("This container is archived and read-only.")).toBeVisible();
+  expect(screen.getByText("This list is archived and read-only.")).toBeVisible();
   expect(screen.queryByRole("button", { name: "Save changes" })).not.toBeInTheDocument();
 });
 it.each(["Complete", "Cancel task", "Move to Trash"])(
@@ -891,7 +929,7 @@ it("resolves list archival only after explicitly choosing how to handle active c
   );
   render(<ContainerEditorScreen />);
   fireEvent.click(screen.getByRole("button", { name: "Archive" }));
-  await screen.findByText("Resolve open contents");
+  await screen.findByText("What happens to its tasks?");
   expect(screen.getByRole("button", { name: "Move active contents" })).toBeDisabled();
   fireEvent.click(screen.getByRole("button", { name: "Destination list, None" }));
   fireEvent.click(screen.getByRole("button", { name: "Inbox" }));
@@ -908,13 +946,14 @@ it("resolves list archival only after explicitly choosing how to handle active c
 it("edits fallback due-date fields inline and clears them without a timezone selector", async () => {
   render(<TaskEditorScreen />);
   fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Plan meals" } });
-  fireEvent.change(screen.getByLabelText("Due date (ISO date/time)"), {
+  more();
+  fireEvent.change(screen.getByLabelText("Due by (ISO date/time)"), {
     target: { value: "2026-12-01T12:00:00Z" },
   });
   fireEvent.change(screen.getByLabelText("Reserved time (ISO date/time)"), {
     target: { value: "2026-12-01T11:00:00Z" },
   });
-  fireEvent.change(screen.getByLabelText("Due date (ISO date/time)"), { target: { value: "" } });
+  fireEvent.change(screen.getByLabelText("Due by (ISO date/time)"), { target: { value: "" } });
   fireEvent.click(save());
   await waitFor(() =>
     expect(h.api.createTask).toHaveBeenCalledWith(
@@ -965,7 +1004,7 @@ it.each(["Complete open tasks", "Cancel open tasks", "Move open tasks"])(
     render(<ContainerEditorScreen />);
     fireEvent.click(screen.getByRole("button", { name: "Record actions" }));
     fireEvent.click(screen.getByRole("button", { name: "Complete project" }));
-    await screen.findByText("Resolve open contents");
+    await screen.findByText("What happens to its tasks?");
     if (resolution === "Move open tasks") {
       expect(screen.getByRole("button", { name: resolution })).toBeDisabled();
       fireEvent.click(screen.getByRole("button", { name: "Destination list, None" }));
@@ -1011,7 +1050,7 @@ it("lets the user leave a conflicted project unchanged and exit a stale containe
   fireEvent.click(screen.getByRole("button", { name: "Record actions" }));
   fireEvent.click(screen.getByRole("button", { name: "Complete project" }));
   fireEvent.click(await screen.findByRole("button", { name: "Keep unchanged" }));
-  expect(screen.queryByText("Resolve open contents")).not.toBeInTheDocument();
+  expect(screen.queryByText("What happens to its tasks?")).not.toBeInTheDocument();
   expect(h.back).not.toHaveBeenCalled();
   h.api.updateTaskProject.mockRejectedValueOnce(
     new ApiClientError({ status: 409, code: "CONFLICT", message: "Stale" }),
@@ -1249,21 +1288,26 @@ it("closes an unavailable existing container without inventing an editable recor
   expect(h.back).toHaveBeenCalledOnce();
   expect(h.api.updateTaskList).not.toHaveBeenCalled();
 });
-it("retains a reviewed list appearance in the draft and submits its identity only on Save", async () => {
+it("gives a new list the look chosen for it once the list exists", async () => {
   h.params = { kind: "list" };
+  h.api.createTaskList.mockResolvedValueOnce({ ...garden, name: "Home improvements" });
+  h.api.setAppearance.mockResolvedValueOnce({ kind: "task_list", recordId: garden.id });
   render(<ContainerEditorScreen />);
   fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Home improvements" } });
-  fireEvent.click(screen.getByRole("button", { name: "Edit list icon and color" }));
-  fireEvent.click(screen.getByRole("button", { name: "home icon" }));
-  fireEvent.click(screen.getByRole("button", { name: "#22c55e" }));
+  fireEvent.click(screen.getByRole("button", { name: "Choose icon and color" }));
+  fireEvent.click(screen.getByRole("radio", { name: "Repair" }));
+  fireEvent.click(screen.getByRole("radio", { name: "Green" }));
   fireEvent.click(screen.getByRole("button", { name: "Done" }));
   expect(h.api.createTaskList).not.toHaveBeenCalled();
+  expect(h.api.setAppearance).not.toHaveBeenCalled();
   fireEvent.click(save());
   await waitFor(() =>
-    expect(h.api.createTaskList).toHaveBeenCalledWith(
-      expect.objectContaining({ name: "Home improvements", icon: "home", color: "#22c55e" }),
-    ),
+    expect(h.api.setAppearance).toHaveBeenCalledWith("task_list", garden.id, {
+      icon: "repair",
+      color: "#007f3d",
+    }),
   );
+  await waitFor(() => expect(h.back).toHaveBeenCalledOnce());
 });
 
 it.each([
@@ -1376,6 +1420,7 @@ it("saves a new work day without touching the deadline", async () => {
   h.params = { kind: "task", id: garden.id };
   h.record = { ...existingTask(), dueAt: "2026-12-18T22:00:00.000Z", workDay: null };
   render(<TaskEditorScreen />);
+  fireEvent.click(screen.getByRole("button", { name: "Pick a date" }));
   fireEvent.change(screen.getByLabelText("Work day (ISO date/time)"), {
     target: { value: "2026-12-16" },
   });
@@ -1431,8 +1476,9 @@ it("previews the next three dates of a new repeat and saves it", async () => {
   h.params = { kind: "task", id: garden.id };
   h.record = { ...existingTask(), workDay: "2027-01-31", recurrence: null };
   render(<TaskEditorScreen />);
+  more();
   fireEvent.click(screen.getByRole("button", { name: "Repeat, Never" }));
-  fireEvent.click(screen.getByRole("radio", { name: "Every month" }));
+  fireEvent.click(screen.getByRole("radio", { name: "Every month, Day 31" }));
   expect(
     screen.getByText("Every month. Next: Sun, Jan 31; Sun, Feb 28; Wed, Mar 31."),
   ).toBeVisible();
@@ -1564,5 +1610,82 @@ it.each([
   act(() => options.action.onClick());
   await waitFor(() =>
     expect(h.api.reopenTask).toHaveBeenCalledWith(task.id, { expectedRevision: 9 }),
+  );
+});
+
+it.each([
+  ["Today", 1, "2026-12-23"],
+  ["Tomorrow", 1, "2026-12-24"],
+  ["Tomorrow", 2, null],
+])("plans a new task with %s tapped %i times", async (day, taps, workDay) => {
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-23T18:00:00Z") });
+  try {
+    render(<TaskEditorScreen />);
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Pack a bag" } });
+    for (let tap = 0; tap < taps; tap++) fireEvent.click(screen.getByRole("button", { name: day }));
+    fireEvent.click(screen.getByRole("button", { name: "Add task" }));
+    await waitFor(() =>
+      expect(h.api.createTask).toHaveBeenCalledWith(
+        expect.objectContaining({ title: "Pack a bag", workDay, dueAt: null }),
+      ),
+    );
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("ends a new project above its button, with and without the keyboard", async () => {
+  const frames = new Set<(event: KeyboardEvent) => void>();
+  const listen = vi.spyOn(Keyboard, "addListener").mockImplementation(((
+    name: string,
+    listener: (event: KeyboardEvent) => void,
+  ) => {
+    if (name === "keyboardWillChangeFrame") frames.add(listener);
+    return { remove: () => frames.delete(listener) };
+  }) as never);
+  h.params = { kind: "project" };
+  render(<ContainerEditorScreen />);
+  expect(screen.getByTestId("form-save-space")).toBeInTheDocument();
+  act(() => {
+    for (const listener of frames) listener({ endCoordinates: { screenY: 0 } } as KeyboardEvent);
+  });
+  expect(screen.getByTestId("form-save-space")).toBeInTheDocument();
+  listen.mockRestore();
+});
+
+it("ends the form above Save while there is no keyboard, so no value sits under it", () => {
+  h.params = { kind: "task", id: existingTask().id };
+  h.record = { ...existingTask(), scheduledAt: "2026-12-01T11:00:00Z" };
+  render(<TaskEditorScreen />);
+  const space = screen.getByTestId("form-save-space");
+  const following = (a: Element, b: Element) =>
+    a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING;
+  expect(following(screen.getByLabelText("Reserved time (ISO date/time)"), space)).toBeTruthy();
+  expect(following(space, save())).toBeTruthy();
+});
+
+it("carries what the New task sheet had filled in into the full editor", async () => {
+  h.params = {
+    kind: "task",
+    title: "dentist",
+    workDay: "2026-12-25",
+    dueAt: "2026-12-25T19:00:00.000Z",
+    estimate: "45",
+    listId: garden.id,
+  };
+  h.api.createTask.mockResolvedValueOnce({ id: "new" });
+  render(<TaskEditorScreen />);
+  expect(screen.getByLabelText("Title")).toHaveValue("dentist");
+  // It is already a draft, so it can be saved as it is.
+  fireEvent.click(save());
+  await waitFor(() =>
+    expect(h.api.createTask).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: "dentist",
+        workDay: "2026-12-25",
+        dueAt: "2026-12-25T19:00:00.000Z",
+        estimateMinutes: 45,
+      }),
+    ),
   );
 });

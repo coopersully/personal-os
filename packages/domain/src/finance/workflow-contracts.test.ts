@@ -1100,9 +1100,46 @@ describe("classifyFinancePositionGaps", () => {
         },
       }),
     ).toEqual({
+      confirmations: [],
       missingPersonFacts: ["commitments", "protection_policy"],
       unavailableEvidence: [],
     });
+  });
+
+  const spendable = (reasons: string[]) => ({
+    cash: verified,
+    pendingExposure: { quality: "qualified", reasons: ["pending_transactions"] },
+    committed: { quality: "qualified", reasons: ["inferred_person_fact"] },
+    protected: { quality: "qualified", reasons: ["inferred_person_fact"] },
+    spendable: { quality: "unavailable", reasons },
+  });
+  it.each([
+    [["incomplete_evidence", "inferred_person_fact", "pending_transactions"], "balance_payments"],
+    [["inferred_person_fact", "source_unavailable"], "spending_balance"],
+  ])(
+    "asks for a confirmation when only the amount left to spend is withheld: %s",
+    (reasons, confirmation) => {
+      expect(classifyFinancePositionGaps(spendable(reasons))).toEqual({
+        confirmations: [confirmation],
+        missingPersonFacts: [],
+        unavailableEvidence: [],
+      });
+    },
+  );
+
+  it("keeps spendable as unavailable evidence when a figure it needs is unavailable or absent", () => {
+    const { committed, ...withoutCommitted } = spendable(["incomplete_evidence"]);
+    expect(committed.quality).toBe("qualified");
+    expect(classifyFinancePositionGaps(withoutCommitted)).toMatchObject({
+      confirmations: [],
+      unavailableEvidence: ["spendable"],
+    });
+    expect(
+      classifyFinancePositionGaps({
+        ...spendable(["source_unavailable"]),
+        cash: { quality: "unavailable", reasons: ["source_unavailable"] },
+      }),
+    ).toMatchObject({ confirmations: [], unavailableEvidence: ["cash", "spendable"] });
   });
 
   it("keeps genuinely unavailable evidence separate and ignores qualified facts", () => {
@@ -1113,7 +1150,11 @@ describe("classifyFinancePositionGaps", () => {
         committed: { quality: "unavailable", reasons: ["missing_commitments"] },
         netWorth: { quality: "unavailable", reasons: ["source_unavailable"] },
       }),
-    ).toEqual({ missingPersonFacts: ["commitments"], unavailableEvidence: ["cash", "netWorth"] });
+    ).toEqual({
+      confirmations: [],
+      missingPersonFacts: ["commitments"],
+      unavailableEvidence: ["cash", "netWorth"],
+    });
     expect(financePersonFactIds).toEqual(["commitments", "protection_policy"]);
   });
 });

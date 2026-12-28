@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statfsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { run } from "./commands.mjs";
@@ -7,6 +7,7 @@ import { writePrivate } from "./safety.mjs";
 
 // Build clean committed source, never an operator's ignored .env or dirty tree.
 process.umask(0o077);
+const apiOrigin = "https://api.nohmi.xyz";
 let temporary;
 try {
   const [revision, output, ...options] = process.argv.slice(2);
@@ -27,7 +28,13 @@ try {
   delete env.DOCKER_CONTEXT;
   if ((await run("git", ["-C", repository, "rev-parse", `${revision}^{commit}`])) !== revision)
     throw new Error("Release must resolve to the exact supplied commit.");
-  temporary = mkdtempSync(join(tmpdir(), "personal-os-release-build-"));
+  // The live database's virtual disk grows on this same volume, so never build it full.
+  const { bavail, bsize } = statfsSync(tmpdir());
+  if (bavail * bsize < 6 * 1024 ** 3)
+    throw new Error("Building needs 6 GiB free on the host; the live release is unchanged.");
+  // macOS reaches its temporary folder through a link. A script that checks whether it is the
+  // program being run compares real paths, and would otherwise exit without doing anything.
+  temporary = realpathSync(mkdtempSync(join(tmpdir(), "personal-os-release-build-")));
   const source = join(temporary, "source");
   mkdirSync(source);
   const archive = join(temporary, "source.tar");
@@ -35,6 +42,47 @@ try {
   // Preserve Git's executable/read permissions despite our private host umask.
   // Nginx runs unprivileged and must read its root-owned copied configuration.
   await run("tar", ["-xpf", archive, "-C", source]);
+  // The web export is built here, not in the engine's VM: Metro needs about 5 GB, more than
+  // the VM that also runs the live services has.
+  const web = join(temporary, "web");
+  // Metro caches about 265 MB per build under TMPDIR, so it goes where the cleanup below reaches.
+  const cache = join(temporary, "cache");
+  mkdirSync(cache);
+  const buildEnv = {
+    ...env,
+    CI: "1",
+    COREPACK_ENABLE_DOWNLOAD_PROMPT: "0",
+    EXPO_PUBLIC_API_BASE_URL: apiOrigin,
+    EXPO_PUBLIC_API_URL: apiOrigin,
+    EXPO_PUBLIC_APP_URL: "https://app.nohmi.xyz",
+    NODE_OPTIONS: "--max-old-space-size=4096",
+    TMPDIR: cache,
+  };
+  console.log(`Building the web export from ${revision}.`);
+  // Corepack picks the pnpm version pinned by the folder it runs in, not by `--dir`.
+  await run("corepack", ["pnpm", "install", "--frozen-lockfile"], {
+    cwd: source,
+    env: buildEnv,
+    timeout: 1_800_000,
+  });
+  await run(
+    process.execPath,
+    [
+      join(source, "scripts/build-web-release.mjs"),
+      "--target",
+      "production",
+      "--revision",
+      revision,
+      "--output",
+      web,
+      "--max-workers",
+      "2",
+    ],
+    { cwd: source, env: buildEnv, timeout: 1_800_000 },
+  );
+  // Nginx runs unprivileged and must read these files despite our private host umask.
+  await run("chmod", ["-R", "a+rX", web]);
+  rmSync(join(source, "node_modules"), { recursive: true, force: true });
   const images = {};
   for (const name of ["api", "mcp", "web"]) {
     console.log(`Building ${name} from ${revision} (private output capture).`);
@@ -52,11 +100,9 @@ try {
         "--label",
         `org.opencontainers.image.revision=${revision}`,
         "--build-arg",
-        "VITE_API_BASE_URL=https://nohmi-api.coopersully.me",
-        // Production keeps the Vite output until the Expo cutover is approved; the release
-        // candidate (the Dockerfile default) is the stamped Expo web export.
-        "--build-arg",
-        "WEB_OUTPUT=vite",
+        `VITE_API_BASE_URL=${apiOrigin}`,
+        // Serve the export built above instead of the Dockerfile's own `web-export` stage.
+        ...(name === "web" ? ["--build-context", `web-export=${web}`] : []),
         "--build-arg",
         `PERSONAL_OS_RELEASE_SHA=${revision}`,
         "-t",

@@ -22,14 +22,14 @@ import {
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { auditValues } from "../audit.js";
 import { AppError } from "../errors.js";
-import { lockReimbursementTopology } from "../finance-reimbursement-locks.js";
 import type { Principal } from "../types.js";
 import { requireWorkspaceExecution } from "../workspace-execution.js";
-import { assertSimpleClassification } from "./ledger-allocations.js";
+import { assertSimpleClassification, clearActiveAllocations } from "./ledger-allocations.js";
 import {
   findUnverifiedLegacyFinanceEffects,
   isStatedOwnerDecision,
 } from "./legacy-maintenance-evidence.js";
+import { lockReimbursementTopology } from "./reimbursement-locks.js";
 import { nextFinanceTransactionRevision } from "./transaction-revision-lock.js";
 
 type Context = { principal: Principal; requestId: string };
@@ -146,16 +146,9 @@ async function replaceAllocation(
   tx: Executor,
   transaction: TransactionRow,
   allocation: { categoryId: string; rationale: string | null } | null,
+  now: () => Date,
 ) {
-  await tx
-    .delete(financeTransactionAllocations)
-    .where(
-      and(
-        eq(financeTransactionAllocations.transactionId, transaction.id),
-        eq(financeTransactionAllocations.userId, transaction.userId),
-        eq(financeTransactionAllocations.state, "active"),
-      ),
-    );
+  await clearActiveAllocations(tx, transaction, allocation !== null, now);
   if (allocation)
     await tx.insert(financeTransactionAllocations).values({
       allocationOrder: 0,
@@ -300,7 +293,7 @@ export function createFinanceStatedDecisionService({ db, now }: { db: Database; 
           const allocationReplaced =
             !before.pending && (corrected || priorAllocation?.categoryId !== category.id);
           if (allocationReplaced)
-            await replaceAllocation(tx, after, { categoryId: category.id, rationale });
+            await replaceAllocation(tx, after, { categoryId: category.id, rationale }, now);
           const [classification] = before.pending
             ? []
             : await tx
@@ -527,7 +520,7 @@ export function createFinanceStatedDecisionService({ db, now }: { db: Database; 
           .returning();
         /* v8 ignore next -- the row is locked above; the update cannot miss it. */
         if (!after) throw new AppError("internal_error", "The transaction could not be updated.");
-        if (syncAllocation) await replaceAllocation(tx, after, restoredAllocation);
+        if (syncAllocation) await replaceAllocation(tx, after, restoredAllocation, now);
         if (stated.classificationDecisionId)
           await tx
             .update(financeClassificationDecisions)

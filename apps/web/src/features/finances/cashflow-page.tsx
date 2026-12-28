@@ -150,7 +150,7 @@ export function FinanceCashflowPage() {
   return (
     <div className="wide-page flex min-w-0 w-full max-w-6xl flex-col gap-6 pb-8">
       <div className="flex flex-col gap-4">
-        <WorkspaceHeaderControls label="Cash flow views" placement="leading">
+        <WorkspaceHeaderControls label="Cash flow views">
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button

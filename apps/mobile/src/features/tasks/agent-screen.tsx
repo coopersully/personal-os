@@ -1,51 +1,17 @@
 import type { TasksAgentItem } from "@personal-os/domain";
 import { useQuery } from "@tanstack/react-query";
-import { Stack } from "expo-router";
-import { ActivityIndicator, Share, Text } from "react-native";
-import { actionToast, type UndoOutcome } from "../../components/action-toast";
+import { router, Stack } from "expo-router";
+import { Text } from "react-native";
+import { actionToast } from "../../components/action-toast";
 import { Action, Section, SectionNote } from "../../components/forms/form-rows";
+import { Placeholder } from "../../components/placeholder";
 import { Screen } from "../../components/screen";
+import { relativeTime } from "../../components/when";
 import { useTheme } from "../../theme";
 import { useAuth } from "../auth/context";
-import {
-  type DecisionResult,
-  type DecisionSide,
-  DecisionStack,
-  type StackDecision,
-} from "../decisions/decision-stack";
-
-function day(value: string, timeZone: string | null) {
-  return new Intl.DateTimeFormat(undefined, {
-    weekday: "short",
-    month: "short",
-    day: "numeric",
-    timeZone: timeZone ?? undefined,
-  }).format(new Date(value));
-}
-
-/** The one yes/no question a waiting card asks. */
-export function tasksAgentQuestion(item: TasksAgentItem) {
-  if (item.action === "add") return `Add “${item.title}”?`;
-  if (item.action === "reschedule" && item.dueAt)
-    return `Move “${item.title}” to ${day(item.dueAt, item.timezone)}?`;
-  return `Drop “${item.title}”?`;
-}
-
-const answered: Record<TasksAgentItem["action"], { yes: string; no: string }> = {
-  add: { yes: "Task added", no: "Skipped" },
-  complete: { yes: "Done", no: "Kept" },
-  drop: { yes: "Task dropped", no: "Kept as it is" },
-  reschedule: { yes: "Due date moved", no: "Kept as it is" },
-};
-
-/** How a refused Undo reads: changed since, not allowed, or unknown. */
-export function undoOutcome(error: unknown): UndoOutcome {
-  const status =
-    typeof error === "object" && error !== null && "status" in error ? error.status : null;
-  if (status === 409) return "changed";
-  if (status === 403) return "refused";
-  return "failed";
-}
+import { DecisionStack, decideOwn } from "../decisions/decision-stack";
+import { turnOnPath } from "../settings/turn-on-path";
+import { useAgentDecisions, useTasksAgentItems } from "./task-decisions";
 
 /**
  * "Add the Tasks agent": one message to share with the person's Claude or Codex, the agent once it
@@ -62,14 +28,10 @@ export function TasksAgentScreen() {
     queryFn: () => api.getTasksAgentSetup(),
     enabled: !!owner,
   });
-  const items = useQuery({
-    queryKey: ["tasks-agent", owner, "items"],
-    queryFn: () => api.listTasksAgentItems(),
-    enabled: !!owner,
-  });
+  const items = useTasksAgentItems();
+  const decisions = useAgentDecisions(items);
   const connected = setup.data?.schedules.some((s) => s.state === "active") ?? false;
   const all = items.data?.items ?? [];
-  const waiting = all.filter((item) => item.status === "pending");
   const closed = all.filter((item) => item.kind === "close_out");
 
   const disconnect = (id: string, version: number) => {
@@ -103,43 +65,8 @@ export function TasksAgentScreen() {
       );
   };
 
-  const decisions = waiting.map((item): StackDecision & { item: TasksAgentItem } => ({
-    key: `${item.id}:${item.revision}`,
-    workspace: "tasks",
-    question: tasksAgentQuestion(item),
-    detail: item.action === "add" && item.dueAt ? `Due ${day(item.dueAt, item.timezone)}` : null,
-    reason: item.action === "add" ? item.evidence?.summary : item.reason,
-    noLabel: item.action === "add" ? "Skip" : "Keep",
-    item,
-  }));
-  async function decide(
-    { item }: { item: TasksAgentItem },
-    side: DecisionSide,
-  ): Promise<DecisionResult> {
-    const { outcome } = await api.answerTasksAgentItem(item.id, {
-      answer: side,
-      expectedRevision: item.revision,
-    });
-    await items.refetch();
-    if (outcome === "stale") return { outcome: "stale" };
-    return {
-      outcome: "applied",
-      title: answered[item.action][side],
-      undo: async () => {
-        try {
-          await api.undoTasksAgentItem(item.id);
-          return "undone";
-        } catch (error) {
-          return undoOutcome(error);
-        } finally {
-          await items.refetch();
-        }
-      },
-    };
-  }
-
   return (
-    <Screen>
+    <Screen refreshScope={["tasks-agent", "tasks"]}>
       <Stack.Screen options={{ title: "Tasks agent" }} />
       <Section title="Your agent">
         {setup.data ? (
@@ -148,7 +75,7 @@ export function TasksAgentScreen() {
               <SectionNote key={s.id}>
                 {s.label} ·{" "}
                 {s.lastObservedAt
-                  ? `Last check ${new Date(s.lastObservedAt).toLocaleString()}`
+                  ? `Last check ${relativeTime(s.lastObservedAt)}`
                   : "Awaiting first check"}{" "}
                 · {s.state}
               </SectionNote>
@@ -164,22 +91,16 @@ export function TasksAgentScreen() {
               ))}
             <SectionNote>
               {connected
-                ? "Your Tasks agent is connected. Each hour it offers to-dos it finds in Mail, closes tasks that are clearly done, and asks about stale ones."
-                : "Start a dedicated Tasks chat with your agent and give it this message. It offers to-dos from Mail as yes/no cards and closes a task by itself only when a record shows it’s done, with Undo."}
+                ? "Your Tasks agent is connected. It offers to-dos it finds in Mail, closes tasks that are clearly done, and asks about stale ones."
+                : "Turn it on and it works in your own Claude or Codex. It offers to-dos from Mail as yes/no cards and closes a task by itself only when a record shows it’s done, with Undo."}
             </SectionNote>
             <Action
-              label="Share Tasks setup message"
-              onPress={() => {
-                const message = setup.data?.bootstrap;
-                if (message)
-                  void Share.share({ message }).catch(() =>
-                    actionToast("Couldn’t share the message").error("Try again in a moment."),
-                  );
-              }}
+              label={connected ? "Change how often it runs" : "Turn on the Tasks agent"}
+              onPress={() => router.push(turnOnPath(["tasks"]))}
             />
           </>
         ) : setup.isPending ? (
-          <ActivityIndicator accessibilityLabel="Loading agent setup" />
+          <Placeholder label="Loading agent setup" />
         ) : (
           <Action label="Retry agent setup" onPress={() => void setup.refetch()} />
         )}
@@ -191,7 +112,7 @@ export function TasksAgentScreen() {
       )}
       {decisions.length > 0 && (
         <Section title="Decisions">
-          <DecisionStack decisions={decisions} decide={decide} />
+          <DecisionStack decisions={decisions} decide={decideOwn} />
         </Section>
       )}
       {closed.length > 0 && (

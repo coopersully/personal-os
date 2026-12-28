@@ -1,17 +1,25 @@
 import { selectTaskContainers, type TaskList, type TaskProject } from "@personal-os/domain";
 import { useQueryClient } from "@tanstack/react-query";
-import { router, useFocusEffect } from "expo-router";
+import { type Href, router, useFocusEffect } from "expo-router";
 import { useCallback, useRef, useState } from "react";
-import { FlatList, Pressable, ScrollView, Text, View } from "react-native";
+import { FlatList, Platform, Pressable, ScrollView, Text, View } from "react-native";
+import { Chevron } from "../../components/chevron";
+import { PageProblems } from "../../components/feedback-places";
 import { FilterChip } from "../../components/filter-chip";
+import { useHeaderRoom } from "../../components/header-room";
 import { Icon, type IconName } from "../../components/icons";
-import { Segments } from "../../components/segments";
+import {
+  PageRefreshIndicator,
+  PageRefreshMark,
+  usePageRefresh,
+} from "../../components/page-refresh";
+import { RowPressable } from "../../components/row-pressable";
 import { SettingLabel, SettingValue } from "../../components/settings-row-content";
 import { useShellSidebar, useShellTitle } from "../../components/shell-title";
 import { useWorkspaceListPadding } from "../../components/workspace-clearance";
 import { useWorkspaceHeaderInset } from "../../components/workspace-header-inset";
 import { radius, spacing, useTheme, workspaceColor } from "../../theme";
-import { PendingInviteStack, SharedProjectsSection } from "../sharing/invites";
+import { SharedProjectsSection } from "../sharing/invites";
 import {
   type ContainerRow,
   containerDirectory,
@@ -22,8 +30,15 @@ import {
 } from "./container-directory";
 import { ListRow, PinnedContainers, ProjectRow } from "./container-rows";
 import { useTaskAction, useTaskApi, useTaskResources, useTaskSearch } from "./data";
-import { browseScopes, containerScope, type TaskScope, useItemCounts } from "./navigation-counts";
+import {
+  browserScopeHref,
+  browseScopes,
+  containerScope,
+  type TaskScope,
+  useItemCounts,
+} from "./navigation-counts";
 import { itemCount, partitionPinned } from "./presentation";
+import { TasksDecisions } from "./task-decisions";
 import { TaskListScreen } from "./task-list";
 import { Group, Heading, NavigationRow, SearchField, State, styles } from "./ui";
 
@@ -33,14 +48,13 @@ const headings = {
   projects: "Projects",
   archive: "Archive",
 } as const;
+/** What a pull rereads on a Tasks page. */
+const taskReads = ["tasks"];
 export function TasksHub({
   mode,
   browser,
-  switcher = false,
 }: {
   mode: "views" | "lists" | "projects" | "archive";
-  /** The Lists & Projects page switches between its three directories in place. */
-  switcher?: boolean;
   browser?: {
     params: URLSearchParams;
     onStatus: (status: string) => void;
@@ -49,8 +63,10 @@ export function TasksHub({
 }) {
   const t = useTheme();
   const titled = useShellTitle();
-  const sidebar = useShellSidebar();
+  const _sidebar = useShellSidebar();
   const headerInset = useWorkspaceHeaderInset();
+  const room = useHeaderRoom();
+  const refresh = usePageRefresh(taskReads);
   const bottom = useWorkspaceListPadding();
   const api = useTaskApi();
   const resources = useTaskResources();
@@ -86,8 +102,11 @@ export function TasksHub({
     filtered,
     mode === "archive" ? undefined : preferences,
   );
-  const go = (title: string, scope: TaskScope) =>
-    router.push({ pathname: "/task-browser", params: { title, ...scope } });
+  const go = (title: string, scope: TaskScope) => {
+    const address = Platform.OS === "web" && browserScopeHref(scope);
+    if (address) router.push(address as Href);
+    else router.push({ pathname: "/task-browser", params: { title, ...scope } });
+  };
   // A row opens and counts one scope, so its count is the total of the list it opens (before
   // any search narrows that list).
   const scopeOf = (row: ContainerRow) => containerScope(row, mode === "archive");
@@ -116,6 +135,10 @@ export function TasksHub({
     );
   };
   const browse: { label: string; icon: IconName; view: keyof typeof browseScopes }[] = [
+    // The browser's To-do opens on the Inbox, so today's tasks need a way in.
+    ...(Platform.OS === "web"
+      ? [{ label: "Today", icon: "today" as const, view: "today" as const }]
+      : []),
     { label: "All tasks & reminders", icon: "views", view: "all" },
     { label: "Upcoming", icon: "clock", view: "upcoming" },
     { label: "Scheduled", icon: "calendar", view: "scheduled" },
@@ -174,43 +197,29 @@ export function TasksHub({
     resources.lists.isError || resources.projects.isError || resources.settings.isError;
   if (searching) return <TaskListScreen title="Search" scope={{ view: "all" }} />;
   return (
-    <View style={{ flex: 1, backgroundColor: t.canvas }}>
+    <View collapsable={false} style={{ flex: 1, backgroundColor: t.canvas, ...room.up }}>
       <FlatList
-        contentInsetAdjustmentBehavior={headerInset ? "never" : "automatic"}
-        scrollIndicatorInsets={{ top: headerInset }}
+        style={room.clear}
+        {...room.scroll}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
         contentContainerStyle={{
           padding: spacing.page,
-          paddingTop: headerInset + spacing.page,
+          paddingTop: headerInset + room.top + spacing.page,
           paddingBottom: bottom,
         }}
+        refreshControl={<PageRefreshIndicator refresh={refresh} offset={headerInset + room.top} />}
         data={directoryRows}
         keyExtractor={(item) => `${item.kind}:${item.record.id}`}
         ListHeaderComponent={
           <>
+            <PageRefreshMark refreshing={refresh.refreshing} top={-spacing.page} />
+            <PageProblems />
             {titled && mode !== "archive" ? null : <Heading>{headings[mode]}</Heading>}
-            {switcher && !sidebar && (
-              <View style={{ marginBottom: spacing.lg }}>
-                <Segments
-                  value={mode === "projects" ? "Projects" : mode === "views" ? "Browse" : "Lists"}
-                  options={["Lists", "Projects", "Browse"] as const}
-                  onChange={(next) =>
-                    router.navigate(
-                      next === "Lists"
-                        ? "/tasks/lists"
-                        : next === "Projects"
-                          ? "/tasks/projects"
-                          : "/tasks/views",
-                    )
-                  }
-                />
-              </View>
-            )}
             {mode === "archive" && (
               <SearchField
-                accessibilityLabel="Search containers"
-                placeholder="Home"
+                accessibilityLabel="Search Archive"
+                placeholder="Search Archive"
                 placeholderTextColor={t.secondary}
                 value={search}
                 onChangeText={setSearch}
@@ -219,7 +228,9 @@ export function TasksHub({
 
             {mode === "views" && (
               <>
-                <PendingInviteStack />
+                <View style={{ gap: spacing.md, marginBottom: spacing.lg }}>
+                  <TasksDecisions />
+                </View>
                 <View style={{ marginBottom: spacing.xl }}>
                   <Group>
                     <NavigationRow
@@ -227,12 +238,26 @@ export function TasksHub({
                       icon="calendar"
                       onPress={() => router.push("/tasks/plan")}
                     />
+                    <NavigationRow
+                      label="Habits"
+                      icon="refresh"
+                      onPress={() => router.navigate("/tasks/habits")}
+                    />
+                    <NavigationRow
+                      label="Goals"
+                      icon="target"
+                      onPress={() => router.navigate("/tasks/goals")}
+                    />
                   </Group>
                 </View>
                 <ScrollView
                   horizontal
                   showsHorizontalScrollIndicator={false}
-                  contentContainerStyle={{ gap: spacing.md, paddingBottom: spacing.xl }}
+                  contentContainerStyle={{
+                    flexGrow: 1,
+                    gap: spacing.md,
+                    paddingBottom: spacing.xl,
+                  }}
                 >
                   {links
                     .filter((link) => ["Upcoming", "History"].includes(link.label))
@@ -247,7 +272,10 @@ export function TasksHub({
                         }
                         onPress={link.press}
                         style={({ pressed }) => ({
-                          width: 160,
+                          // On a phone the two cards reach the edge that the rows below reach.
+                          flexGrow: 1,
+                          flexBasis: 160,
+                          maxWidth: 240,
                           minHeight: 104,
                           padding: spacing.lg,
                           gap: spacing.md,
@@ -280,7 +308,7 @@ export function TasksHub({
                 {[
                   {
                     title: "Task views",
-                    labels: ["All tasks & reminders", "Tasks", "Reminders", "Scheduled"],
+                    labels: ["Today", "All tasks & reminders", "Tasks", "Reminders", "Scheduled"],
                   },
                   { title: "Storage", labels: ["Archive", "Trash"] },
                 ].map((group) => (
@@ -385,7 +413,13 @@ export function TasksHub({
                   : undefined
               }
               empty={
-                mode === "projects" ? projectEmptyMessage(status, search) : "No matching lists."
+                mode === "projects"
+                  ? projectEmptyMessage(status, search)
+                  : mode === "archive"
+                    ? search.trim()
+                      ? "Nothing in Archive matches."
+                      : "Archive is empty."
+                    : "No matching lists."
               }
             />
           )
@@ -439,7 +473,7 @@ function CountRow({
 }) {
   const t = useTheme();
   return (
-    <Pressable
+    <RowPressable
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityValue={count === undefined ? undefined : { text: itemCount(count, unit) }}
@@ -449,7 +483,7 @@ function CountRow({
       <Icon name={icon} color={t.secondary} size={22} />
       <SettingLabel>{label}</SettingLabel>
       {count !== undefined && <SettingValue>{count.toLocaleString("en-US")}</SettingValue>}
-      <Icon name="chevron" color={t.secondary} size={16} />
-    </Pressable>
+      <Chevron />
+    </RowPressable>
   );
 }

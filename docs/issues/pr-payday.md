@@ -51,4 +51,4 @@ Decided by Cooper on December 13: payday is a Finances job, not a ritual.
   `apps/mcp/src/tools/finance-attention.test.ts`,
   `apps/mobile/src/features/finances/payday.test.tsx`,
   `apps/mobile/src/features/decisions/inbox-stack.test.tsx`,
-  `apps/api/src/today-glance-service.test.ts`, `e2e/expo-workstation.spec.ts`.
+  `apps/api/src/today/glance-service.test.ts`, `e2e/expo-workstation.spec.ts`.

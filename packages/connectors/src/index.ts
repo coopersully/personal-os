@@ -1,6 +1,7 @@
 export { type ClaudeRoutineResult, fireClaudeRoutine } from "./claude-routine.js";
 export * from "./claude-subscription-host.js";
 export * from "./desktop-release.js";
+export * from "./dropbox.js";
 export * from "./failures.js";
 export * from "./google.js";
 export * from "./http.js";

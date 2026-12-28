@@ -1,5 +1,10 @@
 import { ApiClientError, type createApiClient } from "@personal-os/api-client";
-import type { TaskWorkspaceItem } from "@personal-os/domain";
+import type {
+  Task,
+  TaskWorkspaceItem,
+  UpdateReminderInput,
+  UpdateTaskInput,
+} from "@personal-os/domain";
 export async function allPages<T>(
   load: (cursor?: string) => Promise<{ items: T[]; nextCursor: string | null }>,
 ) {
@@ -99,3 +104,35 @@ export async function actWithUndo(
     },
   };
 }
+
+/** Changes when an item is planned for. Its Undo puts back exactly what was there. */
+export async function planWithUndo(
+  api: Pick<ReturnType<typeof createApiClient>, "updateTask" | "updateReminder">,
+  item: TaskWorkspaceItem,
+  task: Pick<UpdateTaskInput, "workDay" | "scheduledAt" | "priority">,
+  reminder: Pick<UpdateReminderInput, "dueAt" | "priority">,
+): Promise<() => Promise<unknown>> {
+  if (item.readOnly) throw new Error("This item is read-only.");
+  if (item.kind === "task") {
+    const { id, revision } = item.record;
+    const before = previous(item.record, task);
+    const saved = await api.updateTask(id, { ...task, expectedRevision: revision });
+    return () => api.updateTask(id, { ...before, expectedRevision: saved.revision });
+  }
+  const { id, updatedAt, dueAt, priority } = item.record;
+  const saved = await api.updateReminder(id, { ...reminder, expectedUpdatedAt: updatedAt });
+  return () =>
+    api.updateReminder(id, {
+      ...("dueAt" in reminder && { dueAt }),
+      ...("priority" in reminder && { priority }),
+      expectedUpdatedAt: saved.updatedAt,
+    });
+}
+const previous = (
+  { workDay = null, scheduledAt, priority }: Task,
+  change: Pick<UpdateTaskInput, "workDay" | "scheduledAt" | "priority">,
+) => ({
+  ...("workDay" in change && { workDay }),
+  ...("scheduledAt" in change && { scheduledAt }),
+  ...("priority" in change && { priority }),
+});

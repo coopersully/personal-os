@@ -1,7 +1,7 @@
 import Foundation
 
-// The Finances glance (`GET /v1/finances/glance`) as widgets and, later, App Intents read it.
-// Foundation only, so the same file can build into the Mac widget bundle and an iPhone target.
+// The Finances glance (`GET /v1/finances/glance`) as widgets and App Intents read it. Foundation
+// only, so the same file builds into the Mac widget bundle and the iPhone app and widgets.
 // Every surface answers "Am I okay?" in words first; amounts only support the verdict.
 
 enum FinanceVerdict: String, Codable, Equatable {
@@ -56,6 +56,16 @@ struct FinanceGlanceGoal: Codable, Equatable {
   var savedCents: Int
   var targetCents: Int?
   var targetDate: String?
+  /// Saved share of the target, clamped to 0...1; nil without a target to measure against.
+  var savedFraction: Double? {
+    guard let targetCents, targetCents > 0 else { return nil }
+    return min(1, max(0, Double(savedCents) / Double(targetCents)))
+  }
+}
+/// What is due on one day before payday. A total, never a bill's name.
+struct FinanceBillsDay: Codable, Equatable {
+  var dueDate: String
+  var amountCents: Int
 }
 struct FinanceVerdictChange: Codable, Equatable {
   /// Null for the first verdict ever stored.
@@ -73,17 +83,22 @@ struct FinanceGlance: Codable, Equatable {
   var leftToSpend: FinanceLeftToSpend?
   var categories: [FinanceGlanceCategory]
   var nextBill: FinanceNextBill?
+  /// Every bill left to spend already set aside, by day. Nil when nohmi can't lay them out, or from
+  /// an older server.
+  var billsToPayday: [FinanceBillsDay]?
   var openQuestions: Int
   var goal: FinanceGlanceGoal?
   var computedAt: String?
+  /// The person's planning time zone, which the glance's dates are days in.
+  var timeZone: String?
   var lastVerdictChange: FinanceVerdictChange?
 
   init(
     state: FinanceVerdict, headline: String? = nil, reason: String? = nil, reasonCode: String = "",
     currencyCode: String? = "USD", leftToSpend: FinanceLeftToSpend? = nil,
     categories: [FinanceGlanceCategory] = [], nextBill: FinanceNextBill? = nil,
-    openQuestions: Int = 0, goal: FinanceGlanceGoal? = nil, computedAt: String?,
-    lastVerdictChange: FinanceVerdictChange? = nil
+    billsToPayday: [FinanceBillsDay]? = nil, openQuestions: Int = 0, goal: FinanceGlanceGoal? = nil, computedAt: String?,
+    timeZone: String? = nil, lastVerdictChange: FinanceVerdictChange? = nil
   ) {
     self.state = state
     self.headline = headline ?? state.headline
@@ -93,15 +108,17 @@ struct FinanceGlance: Codable, Equatable {
     self.leftToSpend = leftToSpend
     self.categories = Array(categories.prefix(4))
     self.nextBill = nextBill
+    self.billsToPayday = billsToPayday
     self.openQuestions = openQuestions
     self.goal = goal
     self.computedAt = computedAt
+    self.timeZone = timeZone
     self.lastVerdictChange = lastVerdictChange
   }
 
   private enum CodingKeys: String, CodingKey {
     case state, headline, reason, reasonCode, currencyCode, leftToSpend, categories, nextBill,
-      openQuestions, goal, computedAt, lastVerdictChange
+      billsToPayday, openQuestions, goal, computedAt, timeZone, lastVerdictChange
   }
 
   /// Lenient: unknown fields and reason codes are ignored, malformed optional parts are dropped,
@@ -118,9 +135,14 @@ struct FinanceGlance: Codable, Equatable {
     let rows = (try? c.decodeIfPresent([Lossy<FinanceGlanceCategory>].self, forKey: .categories))
     categories = currencyCode == nil ? [] : Array((rows ?? []).compactMap(\.value).prefix(4))
     nextBill = try? c.decodeIfPresent(FinanceNextBill.self, forKey: .nextBill)
+    // One unreadable day would leave a hill that ends in the wrong place, so it is all or nothing.
+    billsToPayday =
+      currencyCode == nil
+      ? nil : try? c.decodeIfPresent([FinanceBillsDay].self, forKey: .billsToPayday)
     openQuestions = max(0, (try? c.decodeIfPresent(Int.self, forKey: .openQuestions)) ?? 0)
     goal = try? c.decodeIfPresent(FinanceGlanceGoal.self, forKey: .goal)
     computedAt = try? c.decodeIfPresent(String.self, forKey: .computedAt)
+    timeZone = Self.trimmed(try? c.decodeIfPresent(String.self, forKey: .timeZone))
     lastVerdictChange = try? c.decodeIfPresent(FinanceVerdictChange.self, forKey: .lastVerdictChange)
   }
 
@@ -179,6 +201,16 @@ enum FinanceMoney {
 }
 
 enum FinanceGlanceText {
+  /// Whole days from today to a date, negative once it has passed.
+  static func days(to date: String, now: Date, timeZone: TimeZone = .current) -> Int? {
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = timeZone
+    let parts = date.split(separator: "-").compactMap { Int($0) }
+    guard parts.count == 3,
+      let day = calendar.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2]))
+    else { return nil }
+    return calendar.dateComponents([.day], from: calendar.startOfDay(for: now), to: day).day
+  }
   /// "today", "tomorrow", "Friday", or "Dec 14" for the left-to-spend date.
   static func until(
     _ date: String, now: Date, timeZone: TimeZone = .current, locale: Locale = .current
@@ -199,12 +231,13 @@ enum FinanceGlanceText {
     f.setLocalizedDateFormatFromTemplate(days > 1 && days < 7 ? "EEEE" : "MMMd")
     return f.string(from: day)
   }
-  /// "until Friday" ("today" when the date is today), or nil when the date can't be read.
+  /// "until Friday", or nil when the date can't be read. The glance runs to today only while a due
+  /// paycheck hasn't shown up, so that day is the wait the app names, never today's allowance.
   static func untilPhrase(
     _ left: FinanceLeftToSpend, now: Date, timeZone: TimeZone = .current, locale: Locale = .current
   ) -> String? {
     until(left.untilDate, now: now, timeZone: timeZone, locale: locale).map {
-      $0 == "today" ? "today" : "until \($0)"
+      $0 == "today" ? "until your paycheck arrives" : "until \($0)"
     }
   }
   /// "$310 left until Friday" or "$12 over until Friday".
@@ -231,6 +264,46 @@ enum FinanceGlanceText {
     case .notSetUp: return "Connect an account to get a daily answer."
     }
   }
+  /// "Due Thursday", or "Was due Dec 3" for an unpaid bill whose date has passed.
+  static func due(
+    _ bill: FinanceNextBill, now: Date, timeZone: TimeZone = .current, locale: Locale = .current
+  ) -> String? {
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = timeZone
+    let today = calendar.dateComponents([.year, .month, .day], from: now)
+    let key = String(format: "%04d-%02d-%02d", today.year ?? 0, today.month ?? 0, today.day ?? 0)
+    return until(bill.dueDate, now: now, timeZone: timeZone, locale: locale).map {
+      bill.dueDate < key ? "Was due \($0)" : "Due \($0)"
+    }
+  }
+  /// Whether the bill is covered, or nil when nohmi can't say.
+  static func coverage(_ bill: FinanceNextBill) -> String? {
+    bill.coveredBeforePayday.map { $0 ? "Covered before payday" : "Not covered before payday" }
+  }
+  /// "$1,250 of $3,000", or "$1,250 saved" without a target; nil when the currency is unknown.
+  static func goalProgress(
+    _ goal: FinanceGlanceGoal, currencyCode: String?, locale: Locale = .current
+  ) -> String? {
+    guard currencyCode != nil else { return nil }
+    let saved = FinanceMoney.format(cents: goal.savedCents, currencyCode: currencyCode, locale: locale)
+    guard let target = goal.targetCents else { return "\(saved) saved" }
+    return
+      "\(saved) of \(FinanceMoney.format(cents: target, currencyCode: currencyCode, locale: locale))"
+  }
+  /// "By Sep 1, 2027": a goal's target date, always with its year.
+  static func goalDate(_ goal: FinanceGlanceGoal, locale: Locale = .current) -> String? {
+    let parts = (goal.targetDate ?? "").split(separator: "-").compactMap { Int($0) }
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = TimeZone(identifier: "UTC")!
+    guard parts.count == 3,
+      let day = calendar.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2]))
+    else { return nil }
+    let f = DateFormatter()
+    f.timeZone = calendar.timeZone
+    f.locale = locale
+    f.setLocalizedDateFormatFromTemplate("yMMMd")
+    return "By \(f.string(from: day))"
+  }
   /// "As of 9:40 AM", with the day when it isn't today.
   static func asOf(
     _ glance: FinanceGlance, now: Date, timeZone: TimeZone = .current, locale: Locale = .current
@@ -249,7 +322,7 @@ enum FinanceGlanceText {
     }
     return "As of \(f.string(from: at))"
   }
-  private static func sentence(_ text: String) -> String {
+  static func sentence(_ text: String) -> String {
     var value = text.trimmingCharacters(in: .whitespacesAndNewlines)
     while let last = value.last, ".!?".contains(last) { value.removeLast() }
     return value
@@ -311,6 +384,4 @@ struct FinanceWidgetResult {
   let identity: String
   let timeZone: TimeZone
   let fromCache: Bool
-
-  func isVisible(in snapshot: NativeSnapshot?) -> Bool { snapshot?.financeIdentity == identity }
 }

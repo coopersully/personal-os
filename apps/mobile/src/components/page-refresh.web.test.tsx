@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { render, screen } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
-import { PageRefreshControl } from "./page-refresh";
+import { PageRefreshIndicator, PageRefreshMark } from "./page-refresh";
 
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
@@ -11,11 +11,18 @@ vi.mock("react-native", () => ({ Platform: { OS: "web" }, RefreshControl: () => 
 vi.mock("sonner-native", () => ({ toast: { error: vi.fn() } }));
 vi.mock("../theme", () => ({ useTheme: () => ({ ink: "black" }) }));
 
+const refresh = { refreshing: true, refresh: async () => {}, enabled: true };
+
 it("keeps the scrollable content React Native Web passes through its refresh control", () => {
   render(
-    <PageRefreshControl>
+    <PageRefreshIndicator refresh={refresh}>
       <section aria-label="Conversations">Inbox</section>
-    </PageRefreshControl>,
+    </PageRefreshIndicator>,
   );
   expect(screen.getByRole("region", { name: "Conversations" }).textContent).toBe("Inbox");
+});
+
+it("draws no mark in the browser, which has no pull gesture", () => {
+  const { container } = render(<PageRefreshMark refreshing />);
+  expect(container.childElementCount).toBe(0);
 });

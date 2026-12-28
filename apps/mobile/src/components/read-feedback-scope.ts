@@ -1,3 +1,11 @@
+/** Failures a held refresh already speaks for, so a reporter that runs later stays silent. */
+const ownedFailures = new WeakSet<object>();
+export function ownReadFailure(error: unknown) {
+  if (error instanceof Error) ownedFailures.add(error);
+}
+export function isReadFailureOwned(error: unknown) {
+  return error instanceof Error && ownedFailures.has(error);
+}
 /** Exact Query objects own read feedback; overlapping refreshes retain independent ownership. */
 const heldReads = new WeakMap<object, number>();
 export function isReadFeedbackHeld(query: object) {

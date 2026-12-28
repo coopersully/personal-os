@@ -1,6 +1,6 @@
 import { Children, type PropsWithChildren } from "react";
-import { ActivityIndicator } from "react-native";
 import { Field as SharedField } from "../../components/forms/form-rows";
+import { Placeholder } from "../../components/placeholder";
 import { confirmChoice } from "../finances/goal-confirm";
 import { SettingsActionRow } from "../settings/settings-row";
 
@@ -29,10 +29,12 @@ export function Field({
   placeholder,
   multiline = false,
   disabled = false,
+  autoFocus = false,
 }: {
   label: string;
   value: string;
   onChange: (value: string) => void;
+  autoFocus?: boolean;
   placeholder?: string;
   multiline?: boolean;
   disabled?: boolean;
@@ -48,6 +50,7 @@ export function Field({
       placeholder={placeholder}
       multiline={multiline}
       compact={!multiline}
+      autoFocus={autoFocus}
     />
   );
 }
@@ -61,7 +64,7 @@ export function ReadState({
   retry: () => void;
 }) {
   return pending ? (
-    <ActivityIndicator accessibilityLabel="Loading" />
+    <Placeholder label="Loading" />
   ) : error ? (
     <Action onPress={retry}>Unable to load. Retry</Action>
   ) : null;

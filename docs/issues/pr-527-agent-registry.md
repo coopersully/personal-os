@@ -42,11 +42,11 @@ this change and owns registration, storage lookup and instruction loading.
    separately before loading instructions.
 3. Reserve the texting fallback for Claude events with only `textingAgentScopes`. An event
    with additional Finance maintenance authority belongs to Finance. The existing saved
-   routine exception in `apps/api/src/texting-agent-service.ts` applies to an already configured
+   routine exception in `apps/api/src/texting/agent-service.ts` applies to an already configured
    schedule ID. It does not expand the registry rule for new routines.
 
 At `b5f3b46b`, [PR #528 — Shared host](https://github.com/coopersully/personal-os/pull/528)
-uses bidirectional JSONB containment in `apps/api/src/workspace-agent-host-service.ts`.
+uses bidirectional JSONB containment in `apps/api/src/agents/workspace-agent-host-service.ts`.
 Its [Mail integration test](https://github.com/coopersully/personal-os/blob/b5f3b46b51bbfc87852040fa5780f0d72d458f40/integration/workspace-agent/mail.integration.test.ts#L467-L496)
 covers extra grants, reordered replay and connection isolation. This addresses the ordered
 lookup risk in the child draft. The parent preserves its existing API and storage code.

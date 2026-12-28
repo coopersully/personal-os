@@ -20,7 +20,7 @@ test("does not exempt retired names in their previous owning files", () => {
       `${formerName}.pet.position`,
     ],
     [
-      "apps/api/src/connector-notification-service.ts",
+      "apps/api/src/connectors/notification-service.ts",
       `${formerName}/connector-notification/remote-identity/v1`,
     ],
   ]) {

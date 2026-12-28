@@ -40,16 +40,16 @@ afterEach(() => {
 it("opens each policy on the public site, which serves it even from a development server", () => {
   render(<PolicyLinks />);
   fireEvent.click(screen.getByRole("link", { name: "Privacy Policy" }));
-  expect(h.assign).toHaveBeenCalledWith("https://nohmi.coopersully.me/privacy/");
+  expect(h.assign).toHaveBeenCalledWith("https://nohmi.xyz/privacy/");
   fireEvent.click(screen.getByRole("link", { name: "Docs" }));
-  expect(h.assign).toHaveBeenLastCalledWith("https://nohmi.coopersully.me/docs/");
+  expect(h.assign).toHaveBeenLastCalledWith("https://nohmi.xyz/docs/");
   expect(h.openURL).not.toHaveBeenCalled();
 });
 
 it("opens policies in the system browser in the Mac app, keeping the app document", async () => {
   h.desktop = true;
   openPolicyDocument("/terms/");
-  expect(h.openDesktop).toHaveBeenCalledWith("https://nohmi.coopersully.me/terms/");
+  expect(h.openDesktop).toHaveBeenCalledWith("https://nohmi.xyz/terms/");
   expect(h.openURL).not.toHaveBeenCalled();
   expect(h.assign).not.toHaveBeenCalled();
   h.openDesktop.mockRejectedValueOnce(new Error("not allowed"));

@@ -1,26 +1,41 @@
 import type {
+  TaskList,
   TasksWorkspacePreferences,
   TaskWorkspaceItem,
   TaskWorkspaceQuery,
 } from "@personal-os/domain";
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { router } from "expo-router";
-import { useContext, useEffect, useRef, useState } from "react";
-import { FlatList, Modal, Platform, RefreshControl, Text, View } from "react-native";
+import { router, Stack } from "expo-router";
+import { type ReactNode, useEffect, useRef, useState } from "react";
+import { FlatList, Platform, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { actionToast } from "../../components/action-toast";
+import { editorActionsOptions } from "../../components/editor-header";
+import { PageProblems } from "../../components/feedback-places";
 import { FloatingAdd } from "../../components/floating-add";
+import { useHeaderRoom } from "../../components/header-room";
+import { Modal } from "../../components/modal";
+import {
+  PageRefreshIndicator,
+  PageRefreshMark,
+  usePageRefresh,
+} from "../../components/page-refresh";
+import { hasPictures } from "../../components/picture-chrome";
+import { isReadFailureOwned } from "../../components/read-feedback-scope";
+import { RoundButton } from "../../components/round-button";
 import { SheetHeader } from "../../components/sheet-header";
 import { useWorkspaceListPadding } from "../../components/workspace-clearance";
 import { useWorkspaceHeaderInset } from "../../components/workspace-header-inset";
-import { WebShellOwnsCapture } from "../../navigation/web-shell-capture";
+import { useShownInterval } from "../../navigation/shown";
 import { entityDictionary } from "../../product/entities";
 import { spacing, useTheme } from "../../theme";
 import { useAuth } from "../auth/context";
 import { usePeople, useSharedProject, useSharedProjectNames } from "../sharing/data";
 import { ProjectShareBar } from "../sharing/project-bar";
 import { ActiveFilters } from "./active-filters";
+import { useContainerActions } from "./container-actions";
 import { projectAcceptsNewWork } from "./container-directory";
+import { useContainerOption } from "./container-options";
 import {
   actWithUndo,
   errorMessage,
@@ -40,9 +55,10 @@ import {
   identifyShortcut,
   shortcutBounds,
 } from "./date-shortcuts";
-import { listOption } from "./list-presentation";
+import { useItemActions } from "./item-actions";
 import { viewStatus } from "./navigation-counts";
 import { OptionsMenu } from "./options-menu";
+import { PageTitle } from "./page-parts";
 import { formatTargetDate, itemCount } from "./presentation";
 import { SearchableChoice } from "./searchable-choice";
 import { useTaskCompletion } from "./task-completion";
@@ -61,17 +77,22 @@ import {
 } from "./ui";
 import { buildViewOptions } from "./view-options";
 
+/** What a pull rereads on a Tasks page. */
+const taskReads = ["tasks"];
 export function TaskListScreen({
   title,
   scope,
   standalone = false,
   initialFilters = {},
+  lead,
   browser,
 }: {
   title: string;
   scope: Partial<TaskWorkspaceQuery>;
   standalone?: boolean;
   initialFilters?: Partial<TaskWorkspaceQuery>;
+  /** Shown between the title and the list, except while searching. */
+  lead?: ReactNode;
   browser?: {
     setFilters: (filters: Partial<TaskWorkspaceQuery>) => void;
     open: (item: TaskWorkspaceItem, index: number) => void;
@@ -86,9 +107,9 @@ export function TaskListScreen({
 }) {
   const t = useTheme();
   const headerInset = useWorkspaceHeaderInset();
+  const room = useHeaderRoom();
+  const refresh = usePageRefresh(taskReads);
   const bottom = useWorkspaceListPadding();
-  // The compatibility host's web shell draws Tasks' create button; one capture per page.
-  const shellOwnsCapture = useContext(WebShellOwnsCapture);
   const api = useTaskApi();
   const { state } = useAuth();
   const timeZone = state.user?.planningTimezone ?? "UTC";
@@ -110,6 +131,7 @@ export function TaskListScreen({
     else setLocalFilters(update);
   }
   const [showFilters, setShowFilters] = useState(false);
+  const [findOpen, setFindOpen] = useState(false);
   const [selected, setSelected] = useState<string[]>([]);
   const action = useTaskAction();
   // One task's completion follows the shared contract from the container it was listed in;
@@ -147,12 +169,18 @@ export function TaskListScreen({
           ? ("all" as const)
           : viewStatus(scope, preferences?.showCompletedTasks)),
     ...filters,
+    // The field keeps the space someone has just typed. A tag never ends with one.
+    ...(filters.tag ? { tag: filters.tag.trim() } : {}),
     // Lists and projects only hold tasks; narrowing by one never returns reminders.
     ...(filters.listId || filters.projectId ? { kind: "task" as const } : {}),
     ...(debounced ? { query: debounced } : {}),
   };
   // A list or project browser keeps its own scope, and reminders have no container.
   const containerFilters = !scope.listId && !scope.projectId && scope.kind !== "reminder";
+  const containerOption = useContainerOption();
+  const scopeRecord = scope.projectId
+    ? resources.projects.data?.find((row) => row.id === scope.projectId)
+    : resources.lists.data?.find((row) => row.id === scope.listId);
   const listChoices = (resources.lists.data ?? []).filter(
     (row) => !row.deletedAt && row.availability === "active",
   );
@@ -224,7 +252,7 @@ export function TaskListScreen({
     queryKey: ["tasks", "workspace", query],
     initialPageParam: undefined as string | undefined,
     queryFn: ({ pageParam }) => api.listTaskWorkspace({ ...query, cursor: pageParam, limit: 30 }),
-    refetchInterval: query.sort === "auto" ? 60_000 : false,
+    refetchInterval: useShownInterval(query.sort === "auto" ? 60_000 : false),
     getNextPageParam: (last) => last.nextCursor ?? undefined,
   });
   // Outside a list or project the server leaves archived containers out of every status but
@@ -253,7 +281,8 @@ export function TaskListScreen({
     if (!archivedFailed || !mainSettled || reportedArchivedError.current === archivedErrorAt)
       return;
     reportedArchivedError.current = archivedErrorAt;
-    if (!mainFailed) actionToast(errorMessage(archivedError)).error();
+    if (!mainFailed && !isReadFailureOwned(archivedError))
+      actionToast(errorMessage(archivedError)).error();
   }, [archivedFailed, mainSettled, mainFailed, archivedErrorAt, archivedError]);
   const matches = uniqueItems(page.data?.pages.flatMap((result) => result.items) ?? []);
   // Archived matches follow the complete set of other matches, never interleave with a page.
@@ -342,6 +371,17 @@ export function TaskListScreen({
       ...(after && before ? { dueAfter: after, dueBefore: before } : {}),
     }));
   };
+  const reminders = scope.kind === "reminder";
+  const addLabel = reminders ? "Add reminder" : "Add task";
+  const add = () =>
+    router.push({
+      pathname: hasPictures && !reminders ? "/task-new" : "/task-editor",
+      params: {
+        kind: reminders ? "reminder" : "task",
+        listId: scope.listId ?? joinedProject?.listId,
+        projectId: scope.projectId,
+      },
+    });
   const edit = (item: TaskWorkspaceItem, index: number) =>
     browser
       ? browser.open(item, index)
@@ -409,6 +449,10 @@ export function TaskListScreen({
       );
     else execute();
   };
+  const itemActions = useItemActions(
+    (item) => perform([item], "complete"),
+    action.pending || completion.pending,
+  );
   // The selection is what is still listed: a refresh that drops a row drops it from the count
   // and the actions together.
   const selectedItems = items.filter((item) => selected.includes(itemKey(item)));
@@ -421,163 +465,214 @@ export function TaskListScreen({
   const allSelected =
     selectedItems.length === selectable.length && selectable.every((key) => selected.includes(key));
   const canAct = selectedItems.length > 0 && selectedItems.every((item) => !item.readOnly);
+  const optionsMenu = (
+    <OptionsMenu
+      choices={menuChoices}
+      onChange={updateFilter}
+      onAdvanced={() => setShowFilters(true)}
+      onReset={() => {
+        setFilters(browser ? {} : initialFilters);
+        setSearch("");
+      }}
+    />
+  );
+  // On iPhone a pushed list keeps its tools in the header's "…", so the page is only its rows.
+  const inHeader = hasPictures && standalone;
+  const containerActions = useContainerActions(
+    "list",
+    scope.projectId ? undefined : (scopeRecord as TaskList | undefined),
+  );
+  const summary = (
+    <Text style={{ color: t.secondary, marginRight: "auto" }}>
+      {total === null ? "" : itemCount(total)}
+      {` · ${menuChoices.find((choice) => choice.key === "sort")?.options.find((option) => option.value === query.sort)?.label ?? "Recommended"}`}
+      {query.group && query.group !== "none" ? ` · Grouped by ${query.group}` : ""}
+    </Text>
+  );
+  const plainHeader = (
+    <>
+      {inHeader ? (
+        <View style={{ marginBottom: spacing.md }}>
+          <PageTitle title={title} />
+        </View>
+      ) : (
+        <View
+          style={{
+            flexDirection: "row",
+            alignItems: "flex-start",
+            justifyContent: "space-between",
+            marginBottom: spacing.md,
+          }}
+        >
+          <View style={{ flex: 1 }}>
+            <Heading
+              compact
+              icon={
+                scope.projectId
+                  ? scopeRecord
+                    ? containerOption("project", scopeRecord).icon
+                    : entityDictionary.project.icon
+                  : scope.listId
+                    ? scopeRecord
+                      ? containerOption("list", scopeRecord).icon
+                      : entityDictionary.list.icon
+                    : undefined
+              }
+            >
+              {title}
+            </Heading>
+          </View>
+          <View>{optionsMenu}</View>
+        </View>
+      )}
+      {!search.trim() && lead}
+      {scope.projectId && (
+        <ProjectShareBar projectId={scope.projectId} canShare={!closedProject && !!scopedProject} />
+      )}
+      {scopedProject && (scopedProject.why || scopedProject.targetDate) && (
+        <View style={{ gap: spacing.xs, marginBottom: spacing.md }}>
+          {!!scopedProject.why && (
+            <Text numberOfLines={3} style={{ color: t.secondary, fontSize: 15 }}>
+              {scopedProject.why}
+            </Text>
+          )}
+          {!!scopedProject.targetDate && (
+            <Text style={{ color: t.secondary, fontSize: 13 }}>
+              Target {formatTargetDate(scopedProject.targetDate)}
+            </Text>
+          )}
+        </View>
+      )}
+      <ActiveFilters
+        filters={filters}
+        choices={menuChoices}
+        search={search}
+        names={selectedNames}
+        onRemove={(keys) => setFilters((current) => without(current, keys))}
+        onClearSearch={() => setSearch("")}
+        onClear={() => {
+          setFilters({});
+          setSearch("");
+        }}
+      />
+      {standalone && (!inHeader || findOpen || !!search) && (
+        <SearchField
+          autoFocus={inHeader}
+          accessibilityLabel="Search tasks"
+          placeholder="Search tasks"
+          placeholderTextColor={t.secondary}
+          value={search}
+          onChangeText={setSearch}
+        />
+      )}
+      {!inHeader && <View style={[styles.toolbar, { marginBottom: spacing.md }]}>{summary}</View>}
+      {selectedItems.length > 0 && (
+        <Section>
+          <View style={styles.toolbar}>
+            <Text style={{ color: t.ink, padding: 12 }}>{selectedItems.length} selected</Text>
+            <Action label="Cancel" onPress={() => setSelected([])} />
+            {selectable.length > 0 && !allSelected && (
+              <Action
+                label="Select all"
+                disabled={action.pending || completion.pending}
+                onPress={() => setSelected(selectable)}
+              />
+            )}
+            {canAct && (
+              <>
+                {selectedItems.every((item) => !item.deletedAt && isOpen(item)) && (
+                  <Action
+                    label="Complete"
+                    disabled={action.pending || completion.pending}
+                    onPress={() => perform(selectedItems, "complete")}
+                  />
+                )}
+                {selectedItems.every((item) => !item.deletedAt && !isOpen(item)) && (
+                  <Action
+                    label="Reopen"
+                    disabled={action.pending || completion.pending}
+                    onPress={() => perform(selectedItems, "reopen")}
+                  />
+                )}
+                {selectedItems.every((item) => !!item.deletedAt) ? (
+                  <Action
+                    label="Restore"
+                    disabled={action.pending || completion.pending}
+                    onPress={() => perform(selectedItems, "restore")}
+                  />
+                ) : (
+                  selectedItems.every((item) => !item.deletedAt) && (
+                    <Action
+                      label="Trash"
+                      destructive
+                      disabled={action.pending || completion.pending}
+                      onPress={() => perform(selectedItems, "trash")}
+                    />
+                  )
+                )}
+              </>
+            )}
+          </View>
+        </Section>
+      )}
+    </>
+  );
   return (
-    <View style={{ flex: 1, backgroundColor: t.canvas }}>
+    <View collapsable={false} style={{ flex: 1, backgroundColor: t.canvas, ...room.up }}>
+      {inHeader && (
+        <Stack.Screen
+          options={{
+            title: "",
+            ...editorActionsOptions(
+              `Actions for ${title}`,
+              [
+                {
+                  id: "search",
+                  label: "Search",
+                  icon: "search",
+                  onPress: () => setFindOpen(true),
+                },
+                {
+                  id: "arrange",
+                  label: "Sort and filter",
+                  icon: "views",
+                  onPress: () => setShowFilters(true),
+                },
+                ...(selectable.length > 0 && !selectedItems.length
+                  ? [
+                      {
+                        id: "select",
+                        label: "Select all",
+                        icon: "check" as const,
+                        onPress: () => setSelected(selectable),
+                      },
+                    ]
+                  : []),
+                ...containerActions,
+              ],
+              t,
+            ),
+          }}
+        />
+      )}
       <FlatList
+        style={room.clear}
         data={items}
         keyExtractor={itemKey}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
-        contentInsetAdjustmentBehavior={headerInset ? "never" : "automatic"}
-        scrollIndicatorInsets={{ top: headerInset }}
+        {...room.scroll}
         contentContainerStyle={{
           paddingHorizontal: spacing.page,
-          paddingTop: headerInset + spacing.page,
+          paddingTop: headerInset + room.top + spacing.page,
           paddingBottom: bottom,
         }}
-        refreshControl={
-          <RefreshControl
-            refreshing={page.isRefetching || (searchArchived && archivedPage.isRefetching)}
-            onRefresh={() => {
-              void page.refetch();
-              if (searchArchived) void archivedPage.refetch();
-            }}
-            tintColor={t.ink}
-          />
-        }
+        refreshControl={<PageRefreshIndicator refresh={refresh} offset={headerInset + room.top} />}
         ListHeaderComponent={
           <View>
-            <View
-              style={{
-                flexDirection: "row",
-                alignItems: "flex-start",
-                justifyContent: "space-between",
-                marginBottom: spacing.md,
-              }}
-            >
-              <View style={{ flex: 1 }}>
-                <Heading
-                  compact
-                  icon={
-                    scope.projectId
-                      ? entityDictionary.project.icon
-                      : scope.listId
-                        ? entityDictionary.list.icon
-                        : undefined
-                  }
-                >
-                  {title}
-                </Heading>
-              </View>
-              <View>
-                <OptionsMenu
-                  choices={menuChoices}
-                  onChange={updateFilter}
-                  onAdvanced={() => setShowFilters(true)}
-                  onReset={() => {
-                    setFilters(browser ? {} : initialFilters);
-                    setSearch("");
-                  }}
-                />
-              </View>
-            </View>
-            {scope.projectId && (
-              <ProjectShareBar
-                projectId={scope.projectId}
-                canShare={!closedProject && !!scopedProject}
-              />
-            )}
-            {scopedProject && (scopedProject.why || scopedProject.targetDate) && (
-              <View style={{ gap: spacing.xs, marginBottom: spacing.md }}>
-                {!!scopedProject.why && (
-                  <Text numberOfLines={3} style={{ color: t.secondary, fontSize: 15 }}>
-                    {scopedProject.why}
-                  </Text>
-                )}
-                {!!scopedProject.targetDate && (
-                  <Text style={{ color: t.secondary, fontSize: 13 }}>
-                    Target {formatTargetDate(scopedProject.targetDate)}
-                  </Text>
-                )}
-              </View>
-            )}
-            <ActiveFilters
-              filters={filters}
-              choices={menuChoices}
-              search={search}
-              names={selectedNames}
-              onRemove={(keys) => setFilters((current) => without(current, keys))}
-              onClearSearch={() => setSearch("")}
-              onClear={() => {
-                setFilters({});
-                setSearch("");
-              }}
-            />
-            {standalone && (
-              <SearchField
-                accessibilityLabel="Search tasks"
-                placeholder="Plan meals"
-                placeholderTextColor={t.secondary}
-                value={search}
-                onChangeText={setSearch}
-              />
-            )}
-            <View style={[styles.toolbar, { marginBottom: spacing.md }]}>
-              <Text style={{ color: t.secondary, marginRight: "auto" }}>
-                {total === null ? "" : itemCount(total)}
-                {` · ${menuChoices.find((choice) => choice.key === "sort")?.options.find((option) => option.value === query.sort)?.label ?? "Recommended"}`}
-                {query.group && query.group !== "none" ? ` · Grouped by ${query.group}` : ""}
-              </Text>
-            </View>
-            {selectedItems.length > 0 && (
-              <Section>
-                <View style={styles.toolbar}>
-                  <Text style={{ color: t.ink, padding: 12 }}>{selectedItems.length} selected</Text>
-                  <Action label="Cancel" onPress={() => setSelected([])} />
-                  {selectable.length > 0 && !allSelected && (
-                    <Action
-                      label="Select all"
-                      disabled={action.pending || completion.pending}
-                      onPress={() => setSelected(selectable)}
-                    />
-                  )}
-                  {canAct && (
-                    <>
-                      {selectedItems.every((item) => !item.deletedAt && isOpen(item)) && (
-                        <Action
-                          label="Complete"
-                          disabled={action.pending || completion.pending}
-                          onPress={() => perform(selectedItems, "complete")}
-                        />
-                      )}
-                      {selectedItems.every((item) => !item.deletedAt && !isOpen(item)) && (
-                        <Action
-                          label="Reopen"
-                          disabled={action.pending || completion.pending}
-                          onPress={() => perform(selectedItems, "reopen")}
-                        />
-                      )}
-                      {selectedItems.every((item) => !!item.deletedAt) ? (
-                        <Action
-                          label="Restore"
-                          disabled={action.pending || completion.pending}
-                          onPress={() => perform(selectedItems, "restore")}
-                        />
-                      ) : (
-                        selectedItems.every((item) => !item.deletedAt) && (
-                          <Action
-                            label="Trash"
-                            destructive
-                            disabled={action.pending || completion.pending}
-                            onPress={() => perform(selectedItems, "trash")}
-                          />
-                        )
-                      )}
-                    </>
-                  )}
-                </View>
-              </Section>
-            )}
+            <PageRefreshMark refreshing={refresh.refreshing} top={-spacing.page} />
+            <PageProblems />
+            {plainHeader}
           </View>
         }
         ListEmptyComponent={
@@ -594,7 +689,9 @@ export function TaskListScreen({
             empty={
               debounced || Object.keys(filters).length
                 ? "No matches. Adjust your filters or search."
-                : "Nothing needs you here."
+                : scope.view === "trash"
+                  ? "Trash is empty."
+                  : "Nothing needs you here."
             }
           />
         }
@@ -656,6 +753,7 @@ export function TaskListScreen({
                 last={index === items.length - 1 || starts(index + 1)}
                 onSelect={toggle}
                 onOpen={() => edit(item, index)}
+                {...itemActions(item, toggle)}
                 openRef={(row) => {
                   if (row) openRows.current.set(itemKey(item), row);
                   else openRows.current.delete(itemKey(item));
@@ -691,12 +789,26 @@ export function TaskListScreen({
       >
         <SafeAreaView style={{ flex: 1, backgroundColor: t.canvas }}>
           <SheetHeader
-            title="Filters"
+            title={inHeader ? "Sort and filter" : "Filters"}
             label="Done"
-            dismiss="trailing"
             onClose={() => setShowFilters(false)}
           />
           <FormBody>
+            {inHeader && (
+              <Section title="Arrange">
+                {menuChoices
+                  .filter((choice) => choice.section === "presentation")
+                  .map((choice) => (
+                    <Choice
+                      key={choice.key}
+                      label={choice.label}
+                      value={choice.value}
+                      options={choice.options}
+                      onChange={(value) => updateFilter(choice.key, value)}
+                    />
+                  ))}
+              </Section>
+            )}
             <Section title="Match items">
               {menuChoices
                 .filter((choice) => choice.section === "filter")
@@ -718,7 +830,7 @@ export function TaskListScreen({
                     value={filters.listId ?? ""}
                     options={[
                       anyContainer("Any list"),
-                      ...listChoices.map(listOption),
+                      ...listChoices.map((row) => containerOption("list", row)),
                       ...currentChoice("listId", listChoices),
                     ]}
                     onChange={(value) => chooseContainer("listId", value)}
@@ -730,7 +842,7 @@ export function TaskListScreen({
                     value={filters.projectId ?? ""}
                     options={[
                       anyContainer("Any project"),
-                      ...projectChoices.map((row) => ({ value: row.id, label: row.name })),
+                      ...projectChoices.map((row) => containerOption("project", row)),
                       ...currentChoice("projectId", projectChoices),
                     ]}
                     onChange={(value) => chooseContainer("projectId", value)}
@@ -752,7 +864,7 @@ export function TaskListScreen({
                 label="Tag"
                 placeholder="errands"
                 value={filters.tag ?? ""}
-                onChangeText={(value) => updateFilter("tag", value.trim())}
+                onChangeText={(value) => updateFilter("tag", value.trimStart())}
                 autoCapitalize="none"
               />
               <Choice
@@ -815,25 +927,16 @@ export function TaskListScreen({
         </SafeAreaView>
       </Modal>
       {standalone &&
-        !shellOwnsCapture &&
         scope.view !== "history" &&
         scope.view !== "trash" &&
         !closedProject &&
-        !closedList && (
-          <FloatingAdd
-            label={scope.kind === "reminder" ? "Add reminder" : "Add task"}
-            onPress={() =>
-              router.push({
-                pathname: "/task-editor",
-                params: {
-                  kind: scope.kind === "reminder" ? "reminder" : "task",
-                  listId: scope.listId ?? joinedProject?.listId,
-                  projectId: scope.projectId,
-                },
-              })
-            }
-          />
-        )}
+        !closedList &&
+        // Beside the browser's bottom bar this one rests above its fade.
+        (inHeader || Platform.OS === "web" ? (
+          <RoundButton icon="add" workspace="tasks" label={addLabel} onPress={add} />
+        ) : (
+          <FloatingAdd workspace="tasks" label={addLabel} onPress={add} />
+        ))}
     </View>
   );
 }

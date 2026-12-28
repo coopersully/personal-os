@@ -37,7 +37,7 @@ templates, imports, clients and tools. Preserve history when migrating them.
 
 ## Built but not proven on a real device or in production
 
-- iPhone widgets (Mail, Today, Tasks, Calendar) and Siri phrases.
+- iPhone widgets (Mail, Today, Tasks, Calendar, Finances) and Siri phrases.
 - The new app bar (needs a native build).
 - Ritual card and Live Activity on iPhone; real APNs delivery of the morning briefing.
 - Mac widgets and the menu bar title in a signed app.
@@ -49,7 +49,6 @@ templates, imports, clients and tools. Preserve history when migrating them.
 - "Continue with [agent]" split button; preferred-agent onboarding question.
 - Ritual pre-fill API.
 - Calendar Siri actions, Live Activity, held time blocks.
-- Finances iPhone widgets and Siri phrases.
 - Friends: push notifications, invites in Today's decision preview, ownership transfer on account
   deletion.
 - Retiring `apps/web`; retiring the old Finance chat tables.

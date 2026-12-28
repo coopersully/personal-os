@@ -352,6 +352,40 @@ describe.sequential("canonical Finance account and ledger mutations", () => {
     expect(disconnected).toMatchObject({ encryptedCredentials: null, providerItemId: null });
   });
 
+  it("lets the owner give a hand-entered account its missing currency once", async () => {
+    const service = createFinanceAccountService({ db: database.db, now: () => new Date() });
+    const [row] = await database.db
+      .insert(financeAccounts)
+      .values({
+        institution: "By hand",
+        name: "Wallet",
+        provider: "manual",
+        status: "manual",
+        userId,
+      })
+      .returning();
+    if (!row) throw new Error("Missing account");
+    const owner = { ...context, actorId: userId, actorType: "user" as const };
+    const set = {
+      currencyCode: "USD",
+      expectedUpdatedAt: row.updatedAt.toISOString(),
+      idempotencyKey: "manual-currency",
+    };
+    const saved = await service.update(row.id, set, owner);
+    expect(saved.data.currencyCode).toBe("USD");
+    await expect(
+      service.update(
+        row.id,
+        {
+          currencyCode: "EUR",
+          expectedUpdatedAt: saved.data.updatedAt,
+          idempotencyKey: "manual-currency-again",
+        },
+        owner,
+      ),
+    ).rejects.toMatchObject({ code: "conflict" });
+  });
+
   it("rejects stale account edits and advances the revision even within one clock tick", async () => {
     const instant = new Date("2026-09-03T10:00:00.000Z");
     const service = createFinanceAccountService({ db: database.db, now: () => instant });

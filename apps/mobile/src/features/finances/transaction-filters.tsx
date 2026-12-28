@@ -6,13 +6,15 @@ import type {
 } from "@personal-os/domain";
 import { transactionAmountLimit, transactionSelectionLimit } from "@personal-os/domain";
 import { useState } from "react";
-import { Modal, Pressable, ScrollView, Text, View } from "react-native";
+import { ScrollView, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { EnumChoice } from "../../components/forms/enum-choice";
 import { EnumChoiceLabel } from "../../components/forms/enum-choice-label";
 import { Action, Actions, Field, Group, Section } from "../../components/forms/form-rows";
 import { SegmentedControl } from "../../components/forms/segmented-control";
 import { Icon, type IconName } from "../../components/icons";
+import { Modal } from "../../components/modal";
+import { RowPressable } from "../../components/row-pressable";
 import { SettingsAccentProvider, useSettingsAccent } from "../../components/settings-accent";
 import { SheetHeader } from "../../components/sheet-header";
 import { spacing, useTheme } from "../../theme";
@@ -244,13 +246,7 @@ export function TransactionFilters({
   return (
     <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
       <View accessibilityViewIsModal style={{ flex: 1, backgroundColor: t.canvas }}>
-        <SheetHeader
-          title="Filters"
-          disabled={invalid}
-          label="Done"
-          dismiss="trailing"
-          onClose={onClose}
-        />
+        <SheetHeader title="Filters" disabled={invalid} label="Done" onClose={onClose} />
         <SettingsAccentProvider workspace="finances">
           <ScrollView
             keyboardShouldPersistTaps="handled"
@@ -346,6 +342,7 @@ export function TransactionFilters({
               />
               <EnumChoice
                 label="Order"
+                pair
                 value={view.sortDirection}
                 options={(["desc", "asc"] as const).map((direction) => ({
                   value: direction,
@@ -423,7 +420,7 @@ function ChoiceRow({
   onPress: () => void;
 }) {
   return (
-    <Pressable
+    <RowPressable
       accessibilityRole="button"
       accessibilityLabel={`${label}, ${value}`}
       onPress={onPress}
@@ -437,7 +434,7 @@ function ChoiceRow({
         options={[]}
         onChange={() => undefined}
       />
-    </Pressable>
+    </RowPressable>
   );
 }
 
@@ -463,7 +460,7 @@ export function MultiChoice({
   return (
     <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
       <View accessibilityViewIsModal style={{ flex: 1, backgroundColor: t.canvas }}>
-        <SheetHeader title={title} label="Done" dismiss="trailing" onClose={onClose} />
+        <SheetHeader title={title} label="Done" onClose={onClose} />
         <ScrollView
           contentContainerStyle={{
             gap: spacing.lg,
@@ -481,7 +478,7 @@ export function MultiChoice({
               const checked = values.includes(option.value);
               const disabled = full && !checked && option.value !== uncategorizedValue;
               return (
-                <Pressable
+                <RowPressable
                   key={option.value}
                   accessibilityRole="checkbox"
                   accessibilityLabel={option.label}
@@ -507,7 +504,7 @@ export function MultiChoice({
                     {option.label}
                   </Text>
                   {checked && <Icon name="save" color={accent} size={20} />}
-                </Pressable>
+                </RowPressable>
               );
             })}
           </Group>

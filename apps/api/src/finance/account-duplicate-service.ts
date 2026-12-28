@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import {
   type Database,
   financeAccounts,
@@ -6,10 +5,11 @@ import {
   financeTransactions,
 } from "@personal-os/database";
 import { and, eq, inArray, sql } from "drizzle-orm";
+import { sha256Json } from "../digest.js";
 import { AppError } from "../errors.js";
-import { plaidAccountsHaveSameIdentity } from "../finance-provider-item-service.js";
 import { isFinanceAccountSourceCurrent } from "./account-source-current.js";
 import type { FinanceTransaction } from "./context.js";
+import { plaidAccountsHaveSameIdentity } from "./provider-item-service.js";
 
 const normalized = (value: string) => value.normalize("NFKC").trim().toLocaleLowerCase("en-US");
 
@@ -193,15 +193,11 @@ export async function inspectFinanceAccountDuplicate(
   // Read time after the last row lock and comparison query, not at transaction start.
   if (lock && !isFinanceAccountSourceCurrent(kept, item, now()))
     throw new AppError("conflict", "Choose a connected, current account to keep.");
-  const revision = createHash("sha256")
-    .update(
-      JSON.stringify({
-        rows: rows.map((row) => ({ ...row, contextualRevision: String(row.contextualRevision) })),
-        stats: stats.rows.sort((a, b) => a.account_id.localeCompare(b.account_id)),
-        item: { id: item.id, state: item.syncState, updatedAt: item.updatedAt },
-      }),
-    )
-    .digest("hex");
+  const revision = sha256Json({
+    rows: rows.map((row) => ({ ...row, contextualRevision: String(row.contextualRevision) })),
+    stats: stats.rows.sort((a, b) => a.account_id.localeCompare(b.account_id)),
+    item: { id: item.id, state: item.syncState, updatedAt: item.updatedAt },
+  });
   return {
     redundant,
     kept,

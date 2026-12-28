@@ -20,9 +20,9 @@ import {
   configDigest,
   localRevision,
   publicConfigKeys,
+  releaseShell,
   targetDefaults,
   webArtifactDigest,
-  webShell,
 } from "./check-web-release.mjs";
 
 const repository = resolve(fileURLToPath(new URL("..", import.meta.url)));
@@ -39,11 +39,6 @@ export function publicConfig(target, environment) {
     if (value === undefined) throw new Error(`${key} is required for the ${target} target.`);
     config[key] = value;
   }
-  // Opt-in parity candidates may exercise the native shell. Keep the release default off.
-  const shell = environment.EXPO_PUBLIC_PERSONAL_OS_EXPO_SHELL;
-  if (shell === "1" && target === "production")
-    throw new Error("The production shell cutover is not enabled.");
-  if (shell === "1") config.EXPO_PUBLIC_PERSONAL_OS_EXPO_SHELL = shell;
   return config;
 }
 
@@ -80,7 +75,7 @@ export function releaseStamp({ revision, target, config, artifactDigest }) {
     target,
     channel: "web",
     renderer: "expo-export",
-    shell: webShell(config),
+    shell: releaseShell,
     publicConfig: config,
     configDigest: configDigest(config),
     artifactDigest,

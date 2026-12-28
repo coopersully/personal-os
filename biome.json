@@ -32,18 +32,11 @@
       "!apps/web/src/styles.css",
       "!**/macos/.build",
       "!**/macos/build",
-      "!.codex/run"
+      "!.codex/run",
+      "!e2e/fixtures/old-web-worker"
     ]
   },
   "overrides": [
-    {
-      "includes": ["docs/design/library/preview.css"],
-      "css": {
-        "parser": {
-          "tailwindDirectives": true
-        }
-      }
-    },
     {
       "includes": ["**/*.test.ts", "**/*.test.tsx"],
       "linter": {

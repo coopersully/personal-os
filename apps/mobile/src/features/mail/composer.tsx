@@ -12,7 +12,8 @@ import {
   Section,
   SectionNote,
 } from "../../components/forms/form-rows";
-import { GlassButton } from "../../components/glass-button";
+import { FormSave, FormSaveSpace } from "../../components/forms/form-save";
+import { useUnsavedWarning } from "../../components/forms/use-unsaved-warning";
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { SheetHeader } from "../../components/sheet-header";
 import { byDisplayName } from "../../lib/display-order";
@@ -33,6 +34,7 @@ import {
   sendProblem,
 } from "./draft-logic";
 import { type SendResult, sendUnconfirmed, type UnconfirmedSave, useDraftWrites } from "./drafts";
+import { holdSend } from "./held-send";
 import {
   type BodySelection,
   PrivateSnippets,
@@ -77,7 +79,7 @@ export function MailComposer({
   const [draft, setDraft] = useState<MailDraft | null>(start.draft ?? null);
   // What the API last confirmed, so Close knows whether anything typed would be lost.
   const [saved, setSaved] = useState(start.draft ? start.form : null);
-  const [reviewing, setReviewing] = useState(false);
+  const [reviewing, setReviewing] = useState(!!start.review);
   // Delivery is not known: set by an unconfirmed send, cleared only by a check or a record.
   // It starts from what this device remembers, so reopening a draft cannot skip the check.
   const { owner, epoch } = useMail();
@@ -101,6 +103,7 @@ export function MailComposer({
   const stage = draft ? draftStage(draft) : "editable";
   const locked = unknown || stage !== "editable";
   const dirty = !locked && !same(form, saved ?? opened);
+  useUnsavedWarning(dirty || writes.pending);
   const edit = (change: Partial<DraftForm>) => {
     if (change.body !== undefined) setSelection(null);
     setForm((current) => ({ ...current, ...change }));
@@ -173,7 +176,18 @@ export function MailComposer({
     if (decline) confirm(...ask, proceed, true, decline);
     else confirm(...ask, proceed, true);
   };
-  const leave = () => guard(close);
+  const phone = Platform.OS === "ios";
+  /** A save on the way out failed, so leaving again asks instead of trying forever. */
+  const unsaved = useRef(false);
+  /** On iPhone closing keeps what was typed as a draft; anything it cannot keep is asked about. */
+  const leave = () => {
+    const kept = phone && dirty && !unsaved.current && !writes.pending && !saveProblem(form);
+    if (!kept) return guard(close);
+    void save().then((record) => {
+      unsaved.current = !record;
+      if (record && mounted.current) close();
+    });
+  };
   const latestGuard = useRef(guard);
   latestGuard.current = guard;
   // biome-ignore lint/correctness/useExhaustiveDependencies: registered once per composer.
@@ -184,7 +198,8 @@ export function MailComposer({
   }, []);
 
   const discardDraft = () => {
-    if (!draft) return;
+    // Nothing saved yet: there is only the text here to drop.
+    if (!draft) return guard(close);
     confirm(
       "Discard this draft?",
       "The draft is deleted. This can’t be undone.",
@@ -195,10 +210,23 @@ export function MailComposer({
       true,
     );
   };
+  /** Sends what the person wrote: saved first, then held for ten seconds with Undo. */
+  const sendWritten = (record: MailDraft) => {
+    if (!mounted.current || session.epoch() !== epoch) return;
+    // A send that never settled is checked before anything else can go out.
+    if (sendUnconfirmed(owner, record.id)) return setUnknown(true);
+    holdSend(
+      record,
+      () => writes.send(record),
+      () => session.epoch() === epoch,
+    );
+    close();
+  };
   const sendReviewed = () => {
     if (!owner || !draft || session.epoch() !== epoch) return;
     if (unfinishedSnippet(draft.body) && draft.body !== literalBody.current)
       return void actionToast("Check the saved snippet fields.").error();
+    if (phone) return sendWritten(draft);
     void writes.send(draft).then(settle);
   };
   const reviewDraft = () => {
@@ -218,15 +246,16 @@ export function MailComposer({
         return;
       literalBody.current = unfinishedSnippet(form.body) ? form.body : null;
       // Review shows the saved record, so what is confirmed is what is sent.
-      if (draft && !dirty) return setReviewing(true);
+      const ready = phone ? sendWritten : () => setReviewing(true);
+      if (draft && !dirty) return ready(draft);
       void save().then((record) => {
-        if (record) setReviewing(true);
+        if (record) ready(record);
       });
     };
     if (unfinishedSnippet(form.body))
       confirm(
         "Keep the double braces?",
-        "Your message has unfilled fields. Continue to review only if you want to send those fields exactly as written.",
+        "Your message has unfilled fields. Continue only if you want to send those fields exactly as written.",
         review,
       );
     else review();
@@ -288,16 +317,14 @@ export function MailComposer({
               title={start.title}
               form={form}
               edit={edit}
-              snippets={snippets}
-              select={select}
               from={from}
               accounts={accounts}
               owner={owner}
               pending={writes.pending}
               close={leave}
               save={saveDraft}
-              review={reviewDraft}
-              discard={draft ? discardDraft : undefined}
+              send={reviewDraft}
+              discard={draft || dirty ? discardDraft : undefined}
             />
           ) : (
             <>
@@ -306,17 +333,6 @@ export function MailComposer({
                 label={dirty ? "Cancel" : "Close"}
                 disabled={writes.pending}
                 onClose={leave}
-                trailing={
-                  Platform.OS === "ios" && reviewing && !locked ? (
-                    <GlassButton
-                      label="Send message"
-                      icon="send"
-                      tint={t.mail}
-                      disabled={writes.pending || !draft}
-                      onPress={sendReviewed}
-                    />
-                  ) : undefined
-                }
               />
               <FormBody>
                 {reviewing || locked ? (
@@ -388,13 +404,6 @@ export function MailComposer({
                           disabled={writes.pending}
                           onPress={() => setReviewing(false)}
                         />
-                        {Platform.OS !== "ios" && (
-                          <Action
-                            label="Send message"
-                            disabled={writes.pending || !draft}
-                            onPress={sendReviewed}
-                          />
-                        )}
                       </Actions>
                     )}
                   </>
@@ -481,7 +490,16 @@ export function MailComposer({
                     </Actions>
                   </>
                 )}
+                {reviewing && !locked && <View style={{ height: 80 }} />}
               </FormBody>
+              {reviewing && !locked && <FormSaveSpace />}
+              {reviewing && !locked && (
+                <FormSave
+                  label="Send message"
+                  disabled={writes.pending || !draft}
+                  onPress={sendReviewed}
+                />
+              )}
             </>
           )}
         </SafeAreaView>

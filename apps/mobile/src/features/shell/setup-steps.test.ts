@@ -1,15 +1,14 @@
 // @vitest-environment jsdom
+import { workspaceAccess } from "@personal-os/client-features/navigation";
 import type { User } from "@personal-os/domain";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   adjacentStep,
-  connectionReturn,
   isReplay,
   readSetupReplay,
   setupExit,
   setupSteps,
   shownStep,
-  withoutConnectionReturn,
   writeSetupReplay,
 } from "./setup-steps";
 
@@ -66,19 +65,14 @@ describe("replay", () => {
   });
   it("returns a replay to Settings and a first run to its destination", () => {
     expect(setupExit(false)).toBe("/today");
-    expect(setupExit(true)).toBe("/settings?page=profile&subpage=setup");
+    expect(setupExit(true)).toBe("/settings?page=profile");
     expect(setupExit(true, "/settings?page=connections")).toBe("/settings?page=connections");
   });
-});
-
-describe("connector returns", () => {
-  it("reads an attempt or a restart and drops them from the address", () => {
-    expect(connectionReturn("?connection_attempt=abc")).toEqual({ kind: "attempt", id: "abc" });
-    expect(connectionReturn("?connection_result=restart_required")).toEqual({ kind: "restart" });
-    expect(connectionReturn("?connection_result=other")).toBeNull();
-    expect(connectionReturn("")).toBeNull();
-    expect(withoutConnectionReturn("?connection_attempt=abc&keep=1")).toBe("/setup?keep=1");
-    expect(withoutConnectionReturn("?replay=1")).toBe("/setup");
-    expect(withoutConnectionReturn("")).toBe("/setup");
+  it("gives a Finances-only account no workspace choice and ends in Finances", () => {
+    expect(setupSteps(["finances"], false, false)).toEqual(["welcome", "finances", "ready"]);
+    expect(adjacentStep("welcome", ["finances"], false, 1, false)).toBe("finances");
+    const access = workspaceAccess({ workspaces: ["finances"] });
+    expect(setupExit(false, undefined, access)).toBe("/finances");
+    expect(setupExit(true, "/finances", access)).toBe("/settings?page=profile");
   });
 });

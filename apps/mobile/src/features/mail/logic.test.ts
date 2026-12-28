@@ -2,7 +2,6 @@ import { ApiClientError } from "@personal-os/api-client";
 import type { Mailbox, MailThreadSummary } from "@personal-os/domain";
 import { expect, it } from "vitest";
 import {
-  actionsKey,
   archivedMailboxIds,
   conversations,
   leftMailTarget,
@@ -232,10 +231,10 @@ it("offers snooze times in the planning time zone, with mornings at eight and ne
   expect(snoozeChoices(new Date("2026-11-16T13:00:00.000Z"), chicago)[2].until.toISOString()).toBe(
     "2026-11-23T14:00:00.000Z",
   );
-  // On a Sunday it is the next day.
-  expect(snoozeChoices(new Date("2026-11-15T18:00:00.000Z"), chicago)[2].until.toISOString()).toBe(
-    "2026-11-16T14:00:00.000Z",
-  );
+  // On a Sunday next week starts tomorrow, so that time is offered once.
+  expect(
+    snoozeChoices(new Date("2026-11-15T18:00:00.000Z"), chicago).map(({ label }) => label),
+  ).toEqual(["In 3 hours", "Tomorrow morning"]);
 });
 
 it("keeps mornings at eight across a daylight-saving change", () => {
@@ -303,16 +302,6 @@ it("knows a snooze is running only while its time is ahead", () => {
 it("counts conversations in words", () => {
   expect(conversations(1)).toBe("1 conversation");
   expect(conversations(3)).toBe("3 conversations");
-});
-
-it("gives a menu a new key when an action or its icon changes", () => {
-  const read = { id: "unread", icon: "check" };
-  const snooze = { id: "snooze", icon: "clock" };
-  expect(actionsKey([read, snooze])).toBe(actionsKey([{ ...read }, { ...snooze }]));
-  expect(actionsKey([read, snooze])).not.toBe(
-    actionsKey([read, { id: "archive", icon: "archive" }, snooze]),
-  );
-  expect(actionsKey([read])).not.toBe(actionsKey([{ id: "unread", icon: "mail" }]));
 });
 
 it("reads Mail in UTC when the stored planning time zone is not one the device accepts", () => {

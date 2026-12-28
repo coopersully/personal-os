@@ -6,17 +6,16 @@ import type {
   MailThreadSummary,
 } from "@personal-os/domain";
 import { type InfiniteData, useQueryClient } from "@tanstack/react-query";
-import { type ReactNode, useState } from "react";
+import { useState } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { EnumChoice } from "../../components/forms/enum-choice";
-import { GlassButton } from "../../components/glass-button";
-import { GlassSurface } from "../../components/glass-surface";
-import { Icon } from "../../components/icons";
+import { FormSave, FormSaveSpace } from "../../components/forms/form-save";
 import { KeyboardScrollView } from "../../components/keyboard-scroll-view";
 import { RowActions } from "../../components/row-actions";
 import { separatorWidth } from "../../components/separator";
+import { SheetHeader } from "../../components/sheet-header";
 import { byDisplayName } from "../../lib/display-order";
-import { spacing, useTheme, workspaceColor } from "../../theme";
+import { spacing, useTheme } from "../../theme";
 import {
   type DraftForm,
   MAIL_SUBJECT_LIMIT,
@@ -26,11 +25,7 @@ import {
   sendProblem,
 } from "./draft-logic";
 
-import type { BodySelection } from "./private-snippets";
-
 type Props = {
-  select: (next: BodySelection) => void;
-  snippets: ReactNode;
   title: string;
   form: DraftForm;
   edit: (change: Partial<DraftForm>) => void;
@@ -40,13 +35,11 @@ type Props = {
   pending: boolean;
   close: () => void;
   save: () => void;
-  review: () => void;
+  send: () => void;
   discard?: () => void;
 };
 
 export function CompactComposer({
-  snippets,
-  select,
   title,
   form,
   edit,
@@ -56,14 +49,14 @@ export function CompactComposer({
   pending,
   close,
   save,
-  review,
+  send,
   discard,
 }: Props) {
   const t = useTheme();
   const client = useQueryClient();
   const [ccOpen, setCcOpen] = useState(Boolean(form.cc));
   const [focused, setFocused] = useState<"to" | "cc" | null>(null);
-  const reviewDisabled = pending || sendProblem(form) !== null;
+  const sendDisabled = pending || sendProblem(form) !== null;
   const completion = recipientCompletion(focused ? form[focused] : "");
   const term = completion.term.toLowerCase();
   const matches = new Map<string, MailAddress>();
@@ -180,32 +173,12 @@ export function CompactComposer({
   );
   return (
     <>
-      <View
-        style={{
-          flexDirection: "row",
-          alignItems: "center",
-          gap: spacing.sm,
-          paddingHorizontal: spacing.page,
-          paddingVertical: spacing.sm,
-        }}
-      >
-        <GlassButton label="Cancel" icon="cancel" disabled={pending} onPress={close} />
-        <Text
-          accessibilityRole="header"
-          numberOfLines={1}
-          style={{ flex: 1, color: t.ink, fontSize: 17, fontWeight: "600", marginLeft: spacing.xs }}
-        >
-          {title}
-        </Text>
-        <GlassSurface
-          colorScheme={t.dark ? "dark" : "light"}
-          style={{
-            borderRadius: 22,
-            overflow: "hidden",
-            flexDirection: "row",
-            alignItems: "center",
-          }}
-        >
+      <SheetHeader
+        title={title}
+        label="Close"
+        disabled={pending}
+        onClose={close}
+        leading={
           <RowActions
             placement="header"
             label="Draft options"
@@ -225,36 +198,8 @@ export function CompactComposer({
                 : []),
             ]}
           />
-          <View
-            style={{
-              height: 20,
-              width: StyleSheet.hairlineWidth,
-              backgroundColor: t.secondary,
-              opacity: 0.4,
-            }}
-          />
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Review and send"
-            accessibilityState={{ disabled: reviewDisabled }}
-            disabled={reviewDisabled}
-            onPress={review}
-            style={({ pressed }) => ({
-              minHeight: 44,
-              minWidth: 48,
-              alignItems: "center",
-              justifyContent: "center",
-              opacity: reviewDisabled ? 0.45 : pressed ? 0.6 : 1,
-            })}
-          >
-            <Icon
-              name="send"
-              size={23}
-              color={reviewDisabled ? t.secondary : workspaceColor(t, "mail")}
-            />
-          </Pressable>
-        </GlassSurface>
-      </View>
+        }
+      />
       <KeyboardScrollView contentContainerStyle={{ flexGrow: 1, paddingHorizontal: spacing.page }}>
         {recipient("to", "To")}
         {ccOpen && recipient("cc", "Cc")}
@@ -297,10 +242,11 @@ export function CompactComposer({
           style={{ ...input, minHeight: 200, paddingTop: spacing.lg, lineHeight: 24 }}
           value={form.body}
           onChangeText={(body) => edit({ body })}
-          onSelectionChange={({ nativeEvent }) => select(nativeEvent.selection)}
         />
-        {snippets}
+        <View style={{ height: 80 }} />
       </KeyboardScrollView>
+      <FormSaveSpace />
+      <FormSave label="Send" disabled={sendDisabled} onPress={send} />
     </>
   );
 }

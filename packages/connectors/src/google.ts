@@ -52,6 +52,34 @@ const tokenResponseSchema = z.object({
   token_type: z.string().default("Bearer"),
 });
 
+/** Google's lightest Drive permission. It shows no files nohmi did not make, only the totals. */
+export const driveTotalsScope = "https://www.googleapis.com/auth/drive.file";
+export const driveNamesScope = "https://www.googleapis.com/auth/drive.metadata.readonly";
+// Google writes byte counts as text.
+const bytesSchema = z.coerce.number().int().nonnegative();
+const storageSchema = z.object({
+  storageQuota: z.object({
+    limit: bytesSchema.optional(),
+    usage: bytesSchema.default(0),
+    usageInDrive: bytesSchema.default(0),
+    usageInDriveTrash: bytesSchema.default(0),
+  }),
+});
+const driveFilesSchema = z.object({
+  nextPageToken: z.string().optional(),
+  files: z.array(
+    z.object({
+      id: z.string(),
+      name: z.string(),
+      mimeType: z.string().default(""),
+      parents: z.array(z.string()).default([]),
+      quotaBytesUsed: bytesSchema.default(0),
+      modifiedTime: z.iso.datetime(),
+      viewedByMeTime: z.iso.datetime().optional(),
+    }),
+  ),
+});
+
 const profileSchema = z.object({
   email: z.email(),
   id: z.string(),
@@ -66,6 +94,7 @@ const calendarListEntrySchema = z.object({
   primary: z.boolean().optional(),
   selected: z.boolean().optional(),
   summary: z.string(),
+  summaryOverride: z.string().optional(),
   timeZone: z.string().optional(),
 });
 
@@ -84,7 +113,8 @@ const eventSchema = z.object({
   attendees: z
     .array(
       z.object({
-        email: z.email(),
+        // Google returns the guest's address as it was typed, or none at all.
+        email: z.string().optional(),
         displayName: z.string().optional(),
         organizer: z.boolean().default(false),
         responseStatus: z
@@ -405,7 +435,7 @@ export function createGoogleConnector(options: GoogleConnectorOptions): GoogleCo
           accessRole: calendar.accessRole,
           color: calendar.backgroundColor ?? null,
           id: calendar.id,
-          name: calendar.summary,
+          name: calendar.summaryOverride || calendar.summary,
           primary: calendar.primary ?? false,
           selected: calendar.selected ?? true,
           timezone: calendar.timeZone ?? "UTC",
@@ -989,6 +1019,8 @@ export function createGoogleConnector(options: GoogleConnectorOptions): GoogleCo
           "https://www.googleapis.com/auth/gmail.send",
         );
       }
+      if (services.includes("storage")) scopes.push(driveTotalsScope);
+      if (services.includes("storage_files")) scopes.push(driveNamesScope);
       const url = new URL("https://accounts.google.com/o/oauth2/v2/auth");
       url.search = new URLSearchParams({
         access_type: "offline",
@@ -1025,7 +1057,8 @@ export function createGoogleConnector(options: GoogleConnectorOptions): GoogleCo
         `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(remoteCalendarId)}/events/${encodeURIComponent(remoteEventId)}`,
         { ...(etag ? { headers: { "if-match": etag } } : {}), method: "DELETE" },
       );
-      await parseResponse(result.response);
+      // Someone already deleted it at Google, which is what was asked for.
+      if (![404, 410].includes(result.response.status)) await parseResponse(result.response);
       return result.credentials;
     },
 
@@ -1114,6 +1147,74 @@ export function createGoogleConnector(options: GoogleConnectorOptions): GoogleCo
         channel,
         operation,
       );
+    },
+
+    async getStorage(credentials) {
+      const url = new URL("https://www.googleapis.com/drive/v3/about");
+      url.searchParams.set("fields", "storageQuota");
+      const result = await authenticatedRequest(credentials, url.toString());
+      const { storageQuota } = storageSchema.parse(await parseResponse(result.response));
+      return {
+        credentials: result.credentials,
+        value: {
+          totalBytes: storageQuota.limit ?? null,
+          usedBytes: storageQuota.usage,
+          driveBytes: storageQuota.usageInDrive,
+          trashBytes: storageQuota.usageInDriveTrash,
+        },
+      };
+    },
+
+    async listDriveFiles(credentials, pageToken) {
+      const url = new URL("https://www.googleapis.com/drive/v3/files");
+      url.search = new URLSearchParams({
+        corpora: "user",
+        fields:
+          "nextPageToken,files(id,name,mimeType,parents,quotaBytesUsed,modifiedTime,viewedByMeTime)",
+        pageSize: "1000",
+        q: "'me' in owners and trashed = false",
+        ...(pageToken ? { pageToken } : {}),
+      }).toString();
+      const result = await authenticatedRequest(credentials, url.toString());
+      const page = driveFilesSchema.parse(await parseResponse(result.response));
+      return {
+        credentials: result.credentials,
+        value: {
+          files: page.files.map((file) => ({
+            id: file.id,
+            name: file.name,
+            isFolder: file.mimeType === "application/vnd.google-apps.folder",
+            parentId: file.parents[0] ?? null,
+            size: file.quotaBytesUsed,
+            modifiedAt: file.modifiedTime,
+            openedAt: file.viewedByMeTime ?? null,
+          })),
+          nextPageToken: page.nextPageToken ?? null,
+        },
+      };
+    },
+
+    async revokeAccess(credentials) {
+      const response = await providerFetch(request, "https://oauth2.googleapis.com/revoke", {
+        body: new URLSearchParams({ token: credentials.refreshToken || credentials.accessToken }),
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        method: "POST",
+      });
+      // Google answers 400 invalid_token once the grant is gone, however it went.
+      if (response.status === 400) {
+        const body: unknown = await response.json().catch(() => null);
+        if (body && typeof body === "object" && "error" in body && body.error === "invalid_token")
+          return;
+        throw new ConnectorError({
+          category: "rejected",
+          code: "google_revoke_rejected",
+          disposition: "retry",
+          message: "Google rejected the request.",
+          status: 400,
+        });
+      }
+      if (!response.ok) throw await connectorHttpError(response, "google");
+      await response.body?.cancel().catch(() => undefined);
     },
 
     async stopCalendarWatch(credentials, channelId, resourceId, operation) {
@@ -1392,7 +1493,15 @@ export function createGoogleConnector(options: GoogleConnectorOptions): GoogleCo
           method: "POST",
         },
       );
-      await parseResponse(response);
+      try {
+        await parseResponse(response);
+      } catch (error) {
+        // Gmail refused this request, so nothing was sent and the draft can be fixed or tried again.
+        // A timeout or a server error leaves that open.
+        if (response.status >= 400 && response.status < 500 && response.status !== 408)
+          throw new MailSendPreAcceptanceError("Google Mail refused the message.", error);
+        throw error;
+      }
       return currentCredentials;
     },
 
@@ -1416,7 +1525,7 @@ export function createGoogleConnector(options: GoogleConnectorOptions): GoogleCo
       );
       url.searchParams.set("conferenceDataVersion", "1");
       const result = await authenticatedRequest(credentials, url.toString(), {
-        body: JSON.stringify(toGoogleEvent(input)),
+        body: JSON.stringify(toGoogleEvent(input, { patch: true })),
         ...(etag ? { headers: { "if-match": etag } } : {}),
         method: "PATCH",
       });
@@ -1470,10 +1579,14 @@ function mailboxRole(id: string): RemoteMailbox["role"] {
 function normalizeMailThread(
   thread: z.infer<typeof gmailThreadSchema>,
 ): NormalizedRemoteMailThread {
-  const last = thread.messages.at(-1) as z.infer<typeof gmailMessageSchema>;
+  // Gmail keeps an unsent reply inside its conversation. Nobody has received it, so it is neither a
+  // message here nor the newest one. A conversation that is only a draft stays, for Drafts.
+  const delivered = thread.messages.filter((message) => !message.labelIds.includes("DRAFT"));
+  const current = delivered.length ? delivered : thread.messages;
+  const last = current.at(-1) as z.infer<typeof gmailMessageSchema>;
   const subject = gmailHeader(last, "subject") || "(No subject)";
   const receivedAt = new Date(Number(last.internalDate ?? 0));
-  const messages = thread.messages.map((message) => ({
+  const messages = current.map((message) => ({
     attachments: projectGmailAttachments(message.payload),
     authenticationResults: gmailHeaders(message, "authentication-results"),
     ...gmailBodies(message.payload),
@@ -1495,7 +1608,7 @@ function normalizeMailThread(
     mailboxIds: [...new Set(thread.messages.flatMap((message) => message.labelIds))],
     messages,
     messagesComplete: true,
-    messageCount: thread.messages.length,
+    messageCount: current.length,
     receivedAt: Number.isNaN(receivedAt.getTime()) ? new Date(0) : receivedAt,
     remoteThreadId: thread.id,
     snippet: last.snippet,
@@ -1640,16 +1753,22 @@ function gmailBodies(root: z.infer<typeof gmailPartSchema>) {
 }
 
 function splitAddresses(value: string): Array<{ address: string; name: string | null }> {
-  return value
-    .split(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/)
-    .map((entry) => parseMailAddress(entry))
-    .filter((entry) => entry.address);
+  return (
+    value
+      .split(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/)
+      .map((entry) => parseMailAddress(entry))
+      // `undisclosed-recipients:;` names nobody.
+      .filter((entry) => entry.address.includes("@"))
+  );
 }
 
 function parseMailAddress(value: string): { address: string; name: string | null } {
-  const match = value.trim().match(/^(?:"?([^"<]+?)"?\s*)?<([^>]+)>$/);
-  if (match) return { address: String(match[2]).trim(), name: match[1]?.trim() || null };
-  return { address: value.trim(), name: null };
+  const match = value.trim().match(/^(.*)<([^<>]+)>$/s);
+  if (!match) return { address: value.trim(), name: null };
+  const name = String(match[1]).trim();
+  // Quotes around the whole name are syntax; quotes inside it, as in John "Johnny" Doe, are the name.
+  const quoted = name.match(/^"((?:[^"\\]|\\.)*)"$/)?.[1]?.replace(/\\(.)/g, "$1");
+  return { address: String(match[2]).trim(), name: (quoted ?? name).trim() || null };
 }
 
 function normalizeChange(event: GoogleEvent, fallbackTimezone: string): RemoteEventChange {
@@ -1691,13 +1810,19 @@ function normalizeEvent(event: GoogleEvent, fallbackTimezone: string): Normalize
     extractConferenceUrl(event.location);
   return {
     allDay,
-    attendees: event.attendees.map((attendee) => ({
-      email: attendee.email,
-      name: attendee.displayName ?? null,
-      isOrganizer: attendee.organizer,
-      response:
-        attendee.responseStatus === "needsAction" ? "needs_action" : attendee.responseStatus,
-    })),
+    attendees: event.attendees.flatMap((attendee) => {
+      const email = z.email().safeParse(attendee.email);
+      if (!email.success) return [];
+      return [
+        {
+          email: email.data,
+          name: attendee.displayName ?? null,
+          isOrganizer: attendee.organizer,
+          response:
+            attendee.responseStatus === "needsAction" ? "needs_action" : attendee.responseStatus,
+        },
+      ];
+    }),
     conferenceStatus:
       event.conferenceData?.createRequest?.status.statusCode ?? (conferenceUrl ? "success" : null),
     conferenceUrl,
@@ -1715,8 +1840,15 @@ function normalizeEvent(event: GoogleEvent, fallbackTimezone: string): Normalize
   };
 }
 
-function toGoogleEvent(input: CreateEventInput | UpdateEventInput): Record<string, unknown> {
+function toGoogleEvent(
+  input: CreateEventInput | UpdateEventInput,
+  options: { patch?: boolean } = {},
+): Record<string, unknown> {
   const value: Record<string, unknown> = {};
+  // PATCH merges start and end with what is stored, and Google refuses an event holding both a
+  // date and a time, so switching all-day on or off clears the other form.
+  const timed = options.patch ? { date: null } : {};
+  const dated = options.patch ? { dateTime: null } : {};
   const conferenceUrl = "conferenceUrl" in input ? input.conferenceUrl : undefined;
   const conferenceProvider = "conferenceProvider" in input ? input.conferenceProvider : undefined;
   if (input.title !== undefined) value.summary = input.title;
@@ -1735,13 +1867,13 @@ function toGoogleEvent(input: CreateEventInput | UpdateEventInput): Record<strin
   const allDay = input.allDay ?? false;
   if (input.startsAt !== undefined) {
     value.start = allDay
-      ? { date: providerAllDayDate(input.startsAt, input.timezone ?? "UTC") }
-      : { dateTime: input.startsAt, timeZone: input.timezone };
+      ? { ...dated, date: providerAllDayDate(input.startsAt, input.timezone ?? "UTC") }
+      : { ...timed, dateTime: input.startsAt, timeZone: input.timezone };
   }
   if (input.endsAt !== undefined) {
     value.end = allDay
-      ? { date: providerAllDayEndDate(input.endsAt, input.timezone ?? "UTC") }
-      : { dateTime: input.endsAt, timeZone: input.timezone };
+      ? { ...dated, date: providerAllDayEndDate(input.endsAt, input.timezone ?? "UTC") }
+      : { ...timed, dateTime: input.endsAt, timeZone: input.timezone };
   }
   return value;
 }

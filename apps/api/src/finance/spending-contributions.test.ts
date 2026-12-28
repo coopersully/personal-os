@@ -453,6 +453,58 @@ describe("recognized Spending contributions", () => {
     });
   });
 
+  it("takes a refund off the purchase's category unless the person chose one for it", () => {
+    const refundFor = (credit: object, splits: string[] = []) =>
+      projectFinanceSpending(
+        input({
+          transactions: [
+            tx("expense", { categoryId: splits.length ? null : "clothes" }),
+            tx("credit", {
+              amount: 400,
+              categoryId: "income",
+              categorySource: "provider",
+              direction: "income",
+              providerDirection: "income",
+              ...credit,
+            }),
+          ],
+          allocations: splits.map((categoryId, index) => ({
+            id: `part-${index}`,
+            transactionId: "expense",
+            amount: 1000 / splits.length,
+            state: "active",
+            treatment: "personal",
+            categoryId,
+          })),
+          relationships: [link("refund", ["expense", "credit"])],
+        }),
+        scope,
+      ).contributions.find((item) => item.transactionId === "credit")?.categoryId;
+    expect(refundFor({})).toBe("clothes");
+    expect(refundFor({ categorySource: null, categoryId: null })).toBe("clothes");
+    expect(refundFor({ categorySource: "user" })).toBe("income");
+    expect(refundFor({}, ["clothes"])).toBe("clothes");
+    expect(refundFor({}, ["clothes", "gifts"])).toBe("income");
+  });
+
+  it.each([
+    ["the person's own category", { categorySource: "user" as const }, {}],
+    ["any category over none", {}, { category: null, categoryId: null }],
+  ])("counts the duplicate copy that carries %s", (_case, chosen, other) => {
+    const { contributions } = projectFinanceSpending(
+      input({
+        transactions: [
+          tx("a", { category: "SHOPPING", categoryId: "shopping", categorySource: null, ...other }),
+          tx("b", { categorySource: null, ...chosen }),
+        ],
+        relationships: [link("duplicate", ["a", "b"])],
+      }),
+      scope,
+    );
+    expect(contributions).toMatchObject([
+      { transactionId: "b", categoryId: "dining", netCents: 1000 },
+    ]);
+  });
   it("excludes split parents, duplicates, transfers and unclassified credits", () => {
     const result = projectFinanceSpending(
       input({

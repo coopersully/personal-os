@@ -15,7 +15,6 @@ import {
   browserCookieJarFetch,
   createAuthenticatedReadFixture,
 } from "@personal-os/client-features/session/testing";
-import { taskQueryScope } from "@personal-os/client-features/tasks";
 import { isCancelledError } from "@tanstack/react-query";
 import { invoke } from "@tauri-apps/api/core";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -23,7 +22,6 @@ import { apiTransport } from "./api.js";
 import { currentApiOrigin } from "./api-origin.js";
 import { resetDesktopConnection } from "./features/desktop/bridge.js";
 import { resetDesktopSession } from "./features/desktop/session.js";
-import { readTaskQueryScope } from "./features/tasks/task-query.js";
 import { appClientSession, createAppQueryClient } from "./lib/query-client.js";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
@@ -89,7 +87,6 @@ describe("web session scope across two accounts and two servers", () => {
     client.setQueryData(["me"], people.one);
     const a1 = { accountId: "user-1", origin: originA };
     expect(session?.current()).toEqual(a1);
-    expect(readTaskQueryScope(client)).toEqual(a1);
 
     const first = lateMessageRead(client, a1);
     // Logout clears the cache; the next person signs in on the same server.
@@ -107,7 +104,6 @@ describe("web session scope across two accounts and two servers", () => {
     origin = originB;
     await resetDesktopSession(client, "origin_changed");
     expect(session?.state()).toMatchObject({ status: "ended", reason: "origin_changed" });
-    expect(readTaskQueryScope(client)).toBeNull();
     client.setQueryData(["me"], people.two);
     const b2 = { accountId: "user-2", origin: originB };
     expect(session?.current()).toEqual(b2);
@@ -156,15 +152,6 @@ describe("web session scope across two accounts and two servers", () => {
     const unscoped = createAppQueryClient();
     unscoped.setQueryData(["me"], people.one);
     expect(appClientSession(unscoped)?.current()).toBeNull();
-  });
-
-  it("falls back to the confirmed user for clients without a shared session", async () => {
-    const { QueryClient } = await import("@tanstack/react-query");
-    const plain = new QueryClient();
-    plain.setQueryData(["me"], people.one);
-    expect(readTaskQueryScope(plain)).toEqual(
-      taskQueryScope({ accountId: "user-1", origin: currentApiOrigin() }),
-    );
   });
 });
 

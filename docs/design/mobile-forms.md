@@ -25,7 +25,8 @@ therefore be top-aligned on a project card and vertically centered in a Project 
 - `TitleField` owns the prominent, growing record name/title input.
 - `Field` owns a persistent label and its text input. Stacked labels and multiline notes are one
   field block, not a key/value row; multiline text starts at the top of its input.
-- `Choice` owns finite single-selection choices using native popup menus on iOS. `SearchableChoice` owns entity association selection with
+- `Choice` owns finite single-selection choices using the shared app-drawn menu, or both choices in the row
+  with `pair` when there are always two short ones ([menus](menus.md)). `SearchableChoice` owns entity association selection with
   the canonical entity icon, search, selection, cancellation, and a no-results state.
 - `ToggleRow` owns label/switch presentation. `DateField` owns the native date/time control.
 - `Section`/`Group` own rounded surfaces and inset seams. `FormBody` owns scroll and keyboard insets.
@@ -57,9 +58,9 @@ These live in `apps/mobile/src/components` and are the only way to build form an
   screen's theme so a destructive action stays red. Never set `headerRight: () => null`.
 - `SheetHeader` is the header of an in-content sheet. Both side slots reserve the wider side's
   width, so the title is centered on the sheet and a long title truncates between the controls;
-  the title is hidden until both sides are measured. A sheet that can be abandoned keeps Close
-  or Cancel leading and passes its confirming control as `trailing`. A sheet that only confirms
-  puts Done on the trailing side with `dismiss="trailing"`.
+  the title is hidden until both sides are measured. Its way out is always at the top right: an X
+  for Close and Cancel, or the word Done when closing keeps the changes. `leading` holds an optional
+  secondary control. The confirming control is never in the header: use `FormSave` at the bottom right.
 - Name the task in the stack header, such as “Edit transaction.” A record title keeps its spelling. A screen has one title: the bar names the kind of screen and the
   page heading, when there is one, shows the record's own name. Never repeat the bar title as
   the page heading; set the bar title to `""` when the page heading already says it.
@@ -100,9 +101,9 @@ they must not become a way of hiding the form itself.
 
 Preserve drafts while scrolling, opening a picker, or recovering from a conflict. Cancel must not
 write. Save waits for authoritative API acceptance and uses existing revision/idempotency rules.
-Sonner owns discrete pending/success/error feedback; field labels, permission state, correction
-controls, and recovery actions stay in their appropriate sections. Never substitute an inline
-success/error banner. Date controls use the account planning timezone; forms have no record-specific
+The button says “Saving…” while a save runs. What is wrong shows under its field, or just above the
+button when no single field is wrong, and everything typed stays. A save that worked shows nothing
+([five questions](feedback.md#five-questions)). Date controls use the account planning timezone; forms have no record-specific
 timezone selector.
 
 ## Review evidence
@@ -121,15 +122,32 @@ the title and opens one appearance sheet for icon and color. Cancel dismisses th
 changing the draft; Done applies to the draft, and the form's Save persists it. Records without
 appearance fields use their semantic icon rather than offering unsupported customization.
 
+`LookRow` and `LookButton` offer the same icon, color and description for calendars, rituals, habits,
+goals, budget buckets, categories, accounts and mail lists. On a saved record a look is saved when the
+person taps Done, apart from the form's own Save. On a new record it waits until the record exists. An
+icon suggested by the name shows until one is chosen.
+
+A list is a slim row with a round icon and a count. A project is a larger card with a square icon, its
+progress, the next step and a target date. Keep the two shapes apart wherever both can appear.
+
+## What a create form asks first
+
+- Show only what most people fill in: a new task asks for its title, description, day and list. A budget
+  asks what and how much. A bill asks what, how much and how often. A memory is one sentence.
+- Everything else goes in one `MoreOptions`, which opens by itself when a hidden field already has a value.
+- An ordered list, such as a ritual's steps, uses `ReorderList`: hold and drag to move a row, tap to open
+  its own sheet. Move up and Move down stay in that sheet and as VoiceOver actions.
+
 `TagsField` renders individual removable badges in a wrapping grid with a 44-point plus button.
 Adding opens a focused text entry; submit/Add commits a trimmed tag to the draft, Cancel abandons
 it. Preserve domain limits (20 tags, 60 characters each), prevent duplicate tags, and allow long
 badges to wrap. Do not ask people to enter comma-delimited metadata.
 
-Keep Close/Cancel at the top left and an icon-only floating checkmark Save at the bottom right. Existing-record lifecycle actions
+On a sheet, keep the X at the top right and `FormSave` at the bottom right. A stack screen keeps its
+native leading Close or Cancel. Existing-record lifecycle actions
 (complete, reopen, cancel record, archive, trash, restore) share the top-right action
 control, reachable without scrolling. One action gets its own icon button; multiple actions use
-the standard native vertical-ellipsis menu. Header glyphs are centered in their touch target;
+the shared `RowActions` menu. Header glyphs are centered in their touch target;
 content-card action glyphs retain top-right alignment. Record cancellation is distinct from
 closing an unsaved draft. Preserve destructive confirmations and API conflict/move previews.
 
@@ -149,7 +167,7 @@ and remain visible. Allow rows to grow for accessibility rather than forcing cli
 Action menus show semantic icons. Put ordinary actions first, then a separated destructive
 group at the bottom in red. Cancelling a record and deleting/trashing are destructive; dismissing
 a picker or cancelling an unsaved editor is not a destructive record action. Preserve confirmations
-and disabled states. Native menus own their section separators and destructive rendering.
+and disabled states. `Dropdown` draws the hairline between groups and the destructive color.
 
 ## Form session state and Save
 
@@ -196,8 +214,8 @@ drops a project from another list; either choice returns tasks only and removes 
 A project chosen on its own stays when its own list is then chosen.
 Both rows stay disabled until lists and projects have loaded, and while Type is Reminders. If
 that read fails, both read Unavailable beside a retry. If a later refresh fails, the choices
-already loaded stay usable beside the same retry, and the failure is the one Sonner error every
-failed read raises, never copy in the sheet. A selected list or project that is no
+already loaded stay usable beside the same retry, and the failure is the one alert every
+failed read raises on the page. A selected list or project that is no
 longer offered stays in its row under its name, or as Unavailable when it cannot be read; the row
 and its chip always show the same label. Any list and Any project take no entity icon.
 
@@ -206,8 +224,8 @@ range in the planning timezone, written to the same Due after and Due before bou
 presets. A shortcut or a due date picked by hand replaces a due state such as Today & overdue,
 and choosing a due state clears the range. A range edited by hand reads Custom range.
 
-Sort by and Group by are presentation choices, separate from matching filters. On iOS use native
-menu pickers with system selection marks, not check characters prefixed to option text. Describe
+Sort by and Group by are presentation choices, separate from matching filters. Both are
+titled groups in the shared menu, with its trailing check, not check characters prefixed to option text. Describe
 choices in user language (Open & completed, Due date, Newest first), never raw enum values. Show
 the effective sort/group summary next to the result count, including inherited defaults.
 
@@ -221,18 +239,16 @@ a distinct explicit action with Sonner feedback and existing revision safeguards
 ## Selection menus and dates
 
 Finite single-selection settings such as Priority, Mail conversation layout and list density use
-one compact label/value row that opens Apple's native popup menu on iOS. Compose the shared
-`EnumChoice` (also exported as `Choice`); SwiftUI Menu and Picker own Liquid Glass, placement,
-dismissal and adaptive selection marks. Do not expand enum options below the row or recreate the
-system popup with a custom glass sheet. Selection updates the visible value through the existing
-draft/autosave callback; do not change a screen's persistence or confirmation semantics.
+one compact label/value row that opens the shared menu on every platform. Compose the shared
+`EnumChoice` (also exported as `Choice`); `components/dropdown.tsx` owns its surface, placement,
+dismissal and selection marks. Do not expand enum options below the row, open a second menu design
+or use Apple's SwiftUI Menu and Picker. Selection updates the visible value through the existing
+draft/autosave callback. Two fixed, short values use `pair` and open nothing. Do not change a screen's persistence or confirmation semantics.
 
 Vertically center the semantic field icon, leading label, trailing current value and accessory.
 Use neutral value foreground across workspaces and explicit field metadata for semantic icons;
-entity identities still come from the dictionary. Option labels start-align. Native iOS menus use
-the platform’s leading selection mark; non-iOS selection dialogs keep checks trailing. Preserve
-disabled states and accessible label/current-value names. Non-iOS uses an accessible bounded
-selection dialog. Page/view navigation retains its navigation controls;
+entity identities still come from the dictionary. Option labels start-align. The selected
+option has a trailing check. Preserve disabled states and accessible label/current-value names. Page/view navigation retains its navigation controls;
 multiselect, date/time and long searchable entity associations retain their appropriate editors.
 This popup contract supersedes the earlier inline-enum expansion guidance.
 
@@ -244,12 +260,12 @@ ordering and system accessibility. Do not add another custom calendar or raw tim
 
 ## Undo feedback
 
-Confirmed reversible task/reminder lifecycle actions offer a ten-second Sonner Undo action,
+Confirmed reversible task/reminder lifecycle actions offer Undo in a toast for six seconds,
 including successful members of a batch. Name the confirmed action; never offer Undo for an
 unconfirmed write. Each Undo is consumed once, uses the returned revision/updatedAt, reports its
-own pending/result through Sonner, and refreshes results and notification scheduling. A newer
+own failure in a toast, and refreshes results and notification scheduling. A newer
 change must cause a conflict, never be silently overwritten; the original API session bounds the
-callback. Failed batch members remain selected. No inline action-result messages.
+callback. Failed batch members remain selected. 
 
 Container transitions can move/archive/complete children: do not advertise a false inverse.
 Until the API supports transactional reversal of that whole operation, retain the explicit
@@ -259,7 +275,7 @@ not an exception to the goal of reversible actions.
 References: Apple's [Pickers](https://developer.apple.com/design/human-interface-guidelines/pickers)
 guidance favors contextual, predictably ordered selection and provides inline date and time
 styles. [Undo and redo](https://developer.apple.com/design/human-interface-guidelines/undo-and-redo)
-asks for predictable reversal and visible results. Our native popup choices and Sonner actions
+asks for predictable reversal and visible results. Our menu choices and Sonner actions
 are nohmi's application of those principles, not claims of native UIKit menu or undo-manager behavior.
 
 ## Native Settings contracts
@@ -295,11 +311,9 @@ Provider setup is an explicit browser handoff when no registered native return e
 launch is not provider authorization; refresh authoritative connection state on return. Activity
 states its latest-100 contract and filters only that loaded history; detail omits private before/after
 payloads. iPhone due-alert permission/scheduling and server text-message policy are distinct
-capabilities. Sonner owns every discrete action and error, including explicit refresh commands.
-Routine native pull-to-refresh uses the native spinner, silent success and one Sonner error;
-it shows no loading or success toast. Successful background autosaves stay silent.
-Configuration state and correction controls are allowed inline,
-not action-result messages. Device acceptance never proves a visible banner, provider grant,
+capabilities. Results follow the [five questions](feedback.md#five-questions).
+Pull-to-refresh pulses the nohmi mark, with silent success and one toast on failure. Successful
+background autosaves stay silent. Device acceptance never proves a visible banner, provider grant,
 SMS delivery or background execution.
 
 ### Settings hierarchy and color ownership
@@ -339,8 +353,8 @@ supports: browser and operating system, "nohmi app" for the app's own signature,
 product name, or "Unknown device". A device row stacks the name over one line of recency
 ("Active 3 hours ago"); exact times, IP and the raw user agent stay on the child page. Sign out
 sits in its own group below the ordinary account actions. Invitations have separate
-list/create pages. Agents opens concise Connected agents, Setup, Reviews, Access and Review
-policy pages; setup material, token permissions and one-time secrets do not become a root-page wall.
+list/create pages. Agents is one page of apps, upkeep and the person's own
+automations, with a short page behind each row; setup material, token permissions and one-time secrets do not become a root-page wall.
 Agents copy says "permissions", never "scopes", and names permissions in plain language; a
 confirmation states what will happen in the same words as the screen it belongs to.
 All existing human authority, role checks, scope confirmations and secret-clearing guards remain.

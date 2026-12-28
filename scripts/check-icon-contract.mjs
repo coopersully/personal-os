@@ -32,19 +32,58 @@ const mobileRoot = resolve(repositoryRoot, "apps", "mobile");
 // listed here; a new glyph belongs in the mobile icon registry instead.
 const nativeSvgAllowlist = new Set(
   [
+    // The nohmi app mark, drawn in theme colors at any size.
+    "apps/mobile/src/components/nohmi-mark.tsx",
     // Spending progress ring.
     "apps/mobile/src/features/briefing/today-spending.tsx",
     // Budget progress rings.
     "apps/mobile/src/features/finances/budget-overview.tsx",
+    // The disc on a toast and the ring that empties while Undo is still possible.
+    "apps/mobile/src/components/app-toaster.tsx",
     // Sky gradient behind the Today hero.
     "apps/mobile/src/features/briefing/today-hero.tsx",
-    // The ritual's sun path, climbing path, sky gradient and countdown ring.
-    "apps/mobile/src/features/briefing/ritual-arc.tsx",
-    "apps/mobile/src/features/briefing/ritual-path.tsx",
-    "apps/mobile/src/features/briefing/ritual-screen.tsx",
+    // The landscape a ritual happens on, its rating moons and its countdown ring.
+    "apps/mobile/src/features/briefing/ritual-scene.tsx",
+    // The sun and the day's events at the foot of that sky.
+    "apps/mobile/src/features/briefing/today-arc.tsx",
     "apps/mobile/src/features/briefing/ritual-timer.tsx",
     // Sky gradient behind the Mail status.
     "apps/mobile/src/features/mail/status-backdrop.ios.tsx",
+    // Connected apps wired to the workspaces they reach, over the day's runs.
+    "apps/mobile/src/features/settings/agents-overview.tsx",
+    "apps/mobile/src/features/settings/agents-wires.tsx",
+    // The person's computers side by side, and one computer's storage over time.
+    "apps/mobile/src/features/settings/computers-art.tsx",
+    "apps/mobile/src/features/settings/device.tsx",
+    "apps/mobile/src/features/settings/desk-page.tsx",
+    // Each storage account as a cloud filled as far as it is, and one account's use over time.
+    "apps/mobile/src/features/settings/cloud-account.tsx",
+    "apps/mobile/src/features/settings/cloud-art.tsx",
+    // The large page drawings; docs/design/pictures.md holds their rules.
+    "apps/mobile/src/components/picture.tsx",
+    "apps/mobile/src/features/calendar/away-picture.tsx",
+    "apps/mobile/src/features/calendar/day-sky-picture.tsx",
+    "apps/mobile/src/features/calendar/event-page.tsx",
+    "apps/mobile/src/features/calendar/your-day.tsx",
+    "apps/mobile/src/features/finances/accounts-picture.tsx",
+    "apps/mobile/src/features/finances/new-bill.tsx",
+    "apps/mobile/src/features/finances/overview-picture.tsx",
+    "apps/mobile/src/features/finances/payday-picture.tsx",
+    "apps/mobile/src/features/finances/plan-picture.tsx",
+    "apps/mobile/src/features/finances/spending-picture.tsx",
+    "apps/mobile/src/features/knowledge/memory-picture.tsx",
+    "apps/mobile/src/features/settings/agents-night.tsx",
+    "apps/mobile/src/features/mail/inbox-picture.tsx",
+    "apps/mobile/src/features/rituals/steps-picture.tsx",
+    "apps/mobile/src/features/tasks/goal-picture.tsx",
+    "apps/mobile/src/features/tasks/project-path.tsx",
+    "apps/mobile/src/features/tasks/today-picture.tsx",
+    "apps/mobile/src/features/tasks/week-picture.tsx",
+    // The first-run tour's small example phones.
+    "apps/mobile/src/features/auth/tour-pages.tsx",
+    // The sun's path on the first and last pages of setup.
+    "apps/mobile/src/features/auth/setup-sky.tsx",
+    "apps/mobile/src/features/auth/tour-picture-phone.tsx",
   ].map((path) => resolve(repositoryRoot, path)),
 );
 

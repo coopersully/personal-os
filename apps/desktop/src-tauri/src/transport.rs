@@ -1,4 +1,6 @@
-use crate::desktop::{api_path, canonical_server, DesktopState};
+use crate::desktop::{
+    api_path, canonical_server, DesktopState, HOSTED_SERVER, LEGACY_HOSTED_SERVER,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::sync::atomic::Ordering;
@@ -38,6 +40,35 @@ async fn read_response(mut response: reqwest::Response) -> Result<ApiResponse, S
         body: String::from_utf8(bytes).map_err(|_| "The API returned invalid text.")?,
     })
 }
+/// The saved session for a server. One saved before the hosted service moved is carried over once.
+async fn session_token(app: &tauri::AppHandle, origin: &str) -> Result<Option<String>, String> {
+    let saved = crate::native::call(app, json!({"op":"keychain_get","serverUrl":origin})).await?;
+    if let Some(token) = saved["value"].as_str() {
+        return Ok(Some(token.to_owned()));
+    }
+    if origin != HOSTED_SERVER {
+        return Ok(None);
+    }
+    let legacy = crate::native::call(
+        app,
+        json!({"op":"keychain_get","serverUrl":LEGACY_HOSTED_SERVER}),
+    )
+    .await?;
+    let Some(token) = legacy["value"].as_str().map(str::to_owned) else {
+        return Ok(None);
+    };
+    crate::native::call(
+        app,
+        json!({"op":"keychain_set","serverUrl":origin,"value":token}),
+    )
+    .await?;
+    crate::native::call(
+        app,
+        json!({"op":"keychain_delete","serverUrl":LEGACY_HOSTED_SERVER}),
+    )
+    .await?;
+    Ok(Some(token))
+}
 pub async fn send(app: &tauri::AppHandle, request: ApiRequest) -> Result<ApiResponse, String> {
     api_path(&request.path)?;
     let pathname = request.path.split('?').next().unwrap_or("");
@@ -73,9 +104,7 @@ pub async fn send(app: &tauri::AppHandle, request: ApiRequest) -> Result<ApiResp
     let generation = state.generation.load(Ordering::SeqCst);
     let mut changed = state.changed.subscribe();
     let origin = settings.server_url.clone();
-    let credential =
-        crate::native::call(app, json!({"op":"keychain_get","serverUrl":origin})).await?;
-    let token = credential["value"].as_str().map(str::to_owned);
+    let token = session_token(app, &origin).await?;
     if pathname == "/v1/auth/logout" && request.method == "POST" {
         if cfg!(target_os = "macos") {
             let previous_account = match state.account_id.lock().await.clone() {
@@ -85,13 +114,13 @@ pub async fn send(app: &tauri::AppHandle, request: ApiRequest) -> Result<ApiResp
             if let Some(account) = previous_account {
                 crate::native::call(
                     app,
-                    json!({"op":"ritual_store_delete","identity":format!("{origin}|{account}")}),
+                    json!({"op":"ritual_store_delete","identity":crate::ritual::identity_key(&origin, &account)}),
                 )
                 .await?;
             }
             crate::native::call(
                 app,
-                json!({"op":"ritual_store_delete","identity":format!("recovery|{origin}")}),
+                json!({"op":"ritual_store_delete","identity":crate::ritual::recovery_key(&origin)}),
             )
             .await?;
         }

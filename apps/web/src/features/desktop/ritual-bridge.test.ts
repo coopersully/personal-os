@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 import {
-  openCurrentRitual,
   readRitualState,
   ritualContentReady,
   ritualDeviceId,
+  setRitualExpanded,
   showRitualPreview,
   submitRitualAction,
   submitRitualResponse,
@@ -53,43 +53,6 @@ it("hands skip and undo_skip to native in a single invocation without a follow-u
     body: { ...input, kind: "undo_skip" },
   });
 });
-
-it("routes native state, preferences and responses through the account-fenced bridge", async () => {
-  await readRitualState();
-  expect(mocks.invoke).toHaveBeenLastCalledWith("ritual_state");
-  await openCurrentRitual();
-  expect(mocks.invoke).toHaveBeenLastCalledWith("ritual_open");
-  const answer = { ...input, value: "Private text", submitted: false };
-  await submitRitualResponse("occ/one", "step/two", answer);
-  expect(mocks.invoke).toHaveBeenLastCalledWith("ritual_mutate", {
-    path: "/v1/rituals/occurrences/occ%2Fone/responses/step%2Ftwo",
-    method: "PUT",
-    body: answer,
-  });
-  mocks.invoke.mockResolvedValue({ outcome: "applied", state: {} });
-  await submitRitualAction("occ", { ...input, kind: "complete" });
-  expect(mocks.invoke).toHaveBeenLastCalledWith("ritual_mutate", {
-    path: "/v1/rituals/occurrences/occ/actions",
-    method: "POST",
-    body: { ...input, kind: "complete" },
-  });
-  localStorage.removeItem("nohmi.ritual-device");
-  const device = ritualDeviceId();
-  expect(device).toBeTruthy();
-  expect(ritualDeviceId()).toBe(device);
-});
-it("uses authenticated web transport without trying native preferences in a browser", async () => {
-  mocks.desktop.mockReturnValue(false);
-  await readRitualState();
-  expect(mocks.current).toHaveBeenCalled();
-  await openCurrentRitual();
-  const answer = { ...input, value: true, submitted: true };
-  await submitRitualResponse("occ", "step", answer);
-  expect(mocks.response).toHaveBeenCalledWith("occ", "step", answer);
-  await submitRitualAction("occ", input);
-  expect(mocks.action).toHaveBeenCalledWith("occ", input);
-  expect(mocks.invoke).not.toHaveBeenCalled();
-});
 it("starts presentation only after content readiness and forwards preview completion", async () => {
   await ritualContentReady("preview-current");
   expect(mocks.invoke).toHaveBeenLastCalledWith("ritual_ready", {
@@ -102,4 +65,37 @@ it("starts presentation only after content readiness and forwards preview comple
     state: null,
     completed: false,
   });
+});
+
+it("answers through the Mac app's shell, or through the API in a browser", async () => {
+  const response = { requestId: "request" } as unknown as Parameters<
+    typeof submitRitualResponse
+  >[2];
+  await readRitualState();
+  expect(mocks.invoke).toHaveBeenLastCalledWith("ritual_state");
+  await submitRitualResponse("occurrence", "step", response);
+  expect(mocks.invoke).toHaveBeenLastCalledWith(
+    "ritual_mutate",
+    expect.objectContaining({ body: response }),
+  );
+  await setRitualExpanded("occurrence", true);
+  expect(mocks.invoke).toHaveBeenLastCalledWith("ritual_set_expanded", {
+    occurrenceId: "occurrence",
+    expanded: true,
+  });
+  mocks.invoke.mockClear();
+  mocks.desktop.mockReturnValue(false);
+  await readRitualState();
+  await submitRitualResponse("occurrence", "step", response);
+  await submitRitualAction("occurrence", input);
+  expect(mocks.current).toHaveBeenCalledOnce();
+  expect(mocks.response).toHaveBeenCalledWith("occurrence", "step", response);
+  expect(mocks.action).toHaveBeenCalledWith("occurrence", input);
+  expect(mocks.invoke).not.toHaveBeenCalled();
+});
+it("keeps one id for this device", () => {
+  localStorage.clear();
+  const id = ritualDeviceId();
+  expect(id).toMatch(/^[\da-f-]{36}$/);
+  expect(ritualDeviceId()).toBe(id);
 });

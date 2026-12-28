@@ -1,5 +1,5 @@
 import { resolve } from "node:path";
-import { loadQaFixtures, qaFixtureAccounts } from "../apps/api/src/qa-fixtures.js";
+import { loadQaFixtures, qaFixtureAccounts } from "../apps/api/src/qa/fixtures.js";
 import { createDatabaseClient, migrateDatabase } from "../packages/database/src/index.js";
 
 function printAccounts(): void {

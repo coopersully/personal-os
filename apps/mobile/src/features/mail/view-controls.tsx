@@ -7,10 +7,11 @@ import {
   savedMailViewSchema,
 } from "@personal-os/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { Text, View } from "react-native";
 import { actionToast, confirmWithUndo, dismissToast } from "../../components/action-toast";
 import { Action, Field } from "../../components/forms/form-rows";
+import { useMounted } from "../../lib/use-mounted";
 import { spacing, useTheme } from "../../theme";
 import { useAuth } from "../auth/context";
 import { accountName, canRestoreMailView } from "./account-identity";
@@ -143,13 +144,7 @@ export function ViewControls({
   const [name, setName] = useState(editing?.view.name ?? "");
   const [removing, remove] = useState<{ id: string; revision: number }>();
   const [pending, busy] = useState(false);
-  const active = useRef(true);
-  useEffect(() => {
-    active.current = true;
-    return () => {
-      active.current = false;
-    };
-  }, []);
+  const active = useMounted();
   const saving = useRef(false);
   const revision = list.data?.revision;
   const changed = !!editing && editing.revision !== revision;

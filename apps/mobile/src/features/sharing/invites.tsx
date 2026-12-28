@@ -1,16 +1,21 @@
+import { ApiClientError } from "@personal-os/api-client";
 import type { ProjectInvite, SharedProject } from "@personal-os/domain";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
+import { Chevron } from "../../components/chevron";
+import { DetailsBody } from "../../components/forms/details-body";
 import { Icon } from "../../components/icons";
 import { SettingDetail, SettingLabel } from "../../components/settings-row-content";
 import { spacing, useTheme } from "../../theme";
-import { useTaskAction, useTaskApi } from "../tasks/data";
-import { FormBody, Group, State, styles } from "../tasks/ui";
+import { DecisionCard } from "../decisions/decision-card";
+import type { OwnDecision } from "../decisions/decision-stack";
+import { refreshTaskReads, useTaskAction, useTaskApi } from "../tasks/data";
+import { Group, State, styles } from "../tasks/ui";
 import { AvatarStack } from "./avatars";
 import { usePendingInvites, useSharedProjects } from "./data";
-import { InviteDecisionCard } from "./invite-card";
+import { inviteFace } from "./invite-card";
 
 /** Opens a joined Project where its tasks are. */
 export function sharedProjectHref(project: Pick<SharedProject, "id" | "listId" | "name">) {
@@ -29,41 +34,32 @@ export function openSharedProject(project: Pick<SharedProject, "id" | "listId" |
   router.push(sharedProjectHref(project));
 }
 
-/**
- * Direct invites from friends wait at the top of Tasks as one decision stack: the newest card in
- * front, the rest behind it. Nothing shows when none are waiting.
- */
-export function PendingInviteStack() {
+/** Direct invites from friends, as cards for Tasks' one stack. */
+export function useInviteDecisions(): OwnDecision[] {
   const api = useTaskApi();
-  const action = useTaskAction();
+  const client = useQueryClient();
   const invites = usePendingInvites();
-  const [top, ...rest] = invites.data ?? [];
-  if (!top) return null;
-  return (
-    <InviteDecisionCard
-      invite={top}
-      waiting={rest.length}
-      pending={action.pending}
-      onJoin={() =>
-        void action.run(
-          "Joining…",
-          () => api.acceptProjectInvite({ inviteId: top.id }),
-          undefined,
-          undefined,
-          (project) => ({ message: `Joined ${project.name}` }),
-        )
+  return (invites.data ?? []).map((invite) => ({
+    ...inviteFace(invite),
+    key: `invite:${invite.id}`,
+    decide: async (side) => {
+      try {
+        if (side === "yes") await api.acceptProjectInvite({ inviteId: invite.id });
+        else await api.declineProjectInvite(invite.id);
+      } catch (error) {
+        void refreshTaskReads(client);
+        // Only a refusal says something about the invite, such as that it expired.
+        if (error instanceof ApiClientError && error.status < 500)
+          return { outcome: "refused", title: error.message };
+        throw error;
       }
-      onDecline={() =>
-        void action.run(
-          "Saving…",
-          () => api.declineProjectInvite(top.id),
-          undefined,
-          undefined,
-          () => ({ message: `Declined ${top.projectName}` }),
-        )
-      }
-    />
-  );
+      void refreshTaskReads(client);
+      return {
+        outcome: "applied",
+        title: `${side === "yes" ? "Joined" : "Declined"} ${invite.projectName}`,
+      };
+    },
+  }));
 }
 
 /** A shared link opened in nohmi: preview it, then Join or Not now. */
@@ -85,38 +81,41 @@ function InviteFromLink({ token }: { token: string }) {
   });
   const close = () => (router.canGoBack() ? router.back() : router.replace("/tasks"));
   const invite: ProjectInvite | undefined = preview.data;
+  // Only a refusal says something about the link. Anything else may work the next time.
+  const { error } = preview;
+  const refused = error instanceof ApiClientError && error.status < 500;
+  // A link that was cut short never reaches the invite, so the answer is about the request instead.
+  const refusal = refused && error.code !== "invalid_request" ? error.message : undefined;
   return (
-    <FormBody>
+    <DetailsBody refreshScope={["sharing"]}>
       <Stack.Screen options={{ title: "Invite" }} />
       {invite && !joined ? (
-        <InviteDecisionCard
-          invite={invite}
-          pending={action.pending}
-          onDecline={close}
-          onJoin={() =>
-            void action.run(
-              "Joining…",
-              () => api.acceptProjectInvite({ token }),
-              (project) => {
-                setJoined(project);
-                router.replace(sharedProjectHref(project));
-              },
-              undefined,
-              (project) => ({ message: `Joined ${project.name}` }),
-            )
+        <DecisionCard
+          face={inviteFace(invite)}
+          disabled={action.pending}
+          onAnswer={(side) =>
+            side === "no"
+              ? close()
+              : void action.run(
+                  "Joining…",
+                  () => api.acceptProjectInvite({ token }),
+                  (project) => {
+                    setJoined(project);
+                    router.replace(sharedProjectHref(project));
+                  },
+                  undefined,
+                  (project) => ({ message: `Joined ${project.name}` }),
+                )
           }
         />
       ) : (
         <State
           loading={preview.isPending && token.length > 0}
-          empty={
-            preview.error instanceof Error
-              ? preview.error.message
-              : "This invite link isn’t valid. Ask for a new one."
-          }
+          retry={error && !refused ? () => void preview.refetch() : undefined}
+          empty={refusal ?? "This invite link isn’t valid. Ask for a new one."}
         />
       )}
-    </FormBody>
+    </DetailsBody>
   );
 }
 
@@ -168,7 +167,7 @@ export function SharedProjectsSection() {
               )}
             </View>
             <AvatarStack people={project.members} max={3} size={24} />
-            <Icon name="chevron" color={t.secondary} size={16} />
+            <Chevron />
           </Pressable>
         ))}
       </Group>

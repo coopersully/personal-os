@@ -14,4 +14,9 @@ describe("extractConferenceUrl", () => {
     );
     expect(extractConferenceUrl("Bad https://[not-a-host and ordinary text")).toBeNull();
   });
+  it("stays quick on an invitation full of punctuation", () => {
+    const started = performance.now();
+    expect(extractConferenceUrl(`https://${"!".repeat(200_000)}x`)).toBeNull();
+    expect(performance.now() - started).toBeLessThan(1_000);
+  });
 });

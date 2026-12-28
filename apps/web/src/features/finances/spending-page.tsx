@@ -1,5 +1,6 @@
 import {
   byDisplayName,
+  dateIn,
   type FinanceSpendingDrillDown,
   type FinanceSpendingGroup,
   type FinancesWorkspacePreferences,
@@ -52,7 +53,7 @@ import {
 import { SpendingChoice, SpendingPeriodControls } from "./spending-controls";
 import { SpendingDetail } from "./spending-detail";
 import { SpendingList } from "./spending-list";
-import { type SpendingPeriod, spendingPeriod, spendingToday } from "./spending-period";
+import { type SpendingPeriod, spendingPeriod } from "./spending-period";
 import { parseSpendingRecovery, spendingRecoveryControls } from "./spending-reference";
 import { FinanceSpendingRhythm } from "./spending-rhythm";
 import { SpendingSummary, SpendingSummaryBreakdown } from "./spending-summary";
@@ -130,7 +131,7 @@ export function FinanceSpendingPage() {
       return false;
     }
   })();
-  const today = timezone && timezoneValid ? spendingToday(timezone, now) : "2000-01-01";
+  const today = timezone && timezoneValid ? dateIn(timezone, now) : "2000-01-01";
   const requestedAnchor = params.get("from") ?? today;
   const validAnchor =
     /^\d{4}-\d{2}-\d{2}$/.test(requestedAnchor) &&
@@ -501,7 +502,7 @@ export function FinanceSpendingPage() {
           </Button>
         </p>
       ) : null}
-      <WorkspaceHeaderControls label="Spending range" placement="title">
+      <WorkspaceHeaderControls label="Spending range">
         <Popover>
           <PopoverTrigger asChild>
             <Button
@@ -527,7 +528,7 @@ export function FinanceSpendingPage() {
         </Popover>
         {scopeControls}
       </WorkspaceHeaderControls>
-      <WorkspaceHeaderControls label="Spending controls" placement="leading">
+      <WorkspaceHeaderControls label="Spending controls">
         <div className="flex items-center gap-1 whitespace-nowrap">
           <SpendingChoice
             label="View"

@@ -1,5 +1,6 @@
 import { useRendererLocation, useRendererNavigate } from "@personal-os/web/renderer";
 import { Pressable, Text, View } from "react-native";
+import { HeaderRoom } from "../../../components/header-room";
 import { FinanceTransactionDetail } from "../../../features/finances/details";
 import { FinanceLedger } from "../../../features/finances/ledger";
 import { defaultLedger, ledgerHref, readLedger } from "../../../features/finances/ledger-url";
@@ -32,7 +33,10 @@ export default function FinanceTransactionsRoute() {
         >
           <Text style={{ color: theme.ink }}>Back to transactions</Text>
         </Pressable>
-        <FinanceTransactionDetail key={transactionId} id={transactionId} />
+        {/* The page starts below this button, so it must not reach up under the header. */}
+        <HeaderRoom value={0}>
+          <FinanceTransactionDetail key={transactionId} id={transactionId} />
+        </HeaderRoom>
       </View>
     );
   return <FinanceLedger ledger={ledger} navigate={navigate} />;

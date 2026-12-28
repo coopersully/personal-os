@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import {
   auditEvents,
   type Database,
@@ -16,6 +15,7 @@ import {
 import {
   type ConfirmFinanceBalanceBasisInput,
   confirmFinanceBalanceBasisInputSchema,
+  dateIn,
   type FinanceBalanceBasis,
   type FinanceBalanceBasisSourceSnapshots,
   type FinanceBalanceBasisSourcesQuery,
@@ -31,14 +31,13 @@ import {
   financePlanningEvidenceCurrencySchema,
   financeProvenanceSchema,
   financeRecurringOccurrencesQuerySchema,
-  localDateAt,
-  localDateToIso,
   type PaydayActualMovement,
   type PaydayOccurrence,
   projectPaydayCycle,
 } from "@personal-os/domain";
 import { and, desc, eq, inArray, lte } from "drizzle-orm";
 import { auditValues } from "../audit.js";
+import { sha256Json } from "../digest.js";
 import { AppError } from "../errors.js";
 import { executeFinanceIdempotently, type FinanceMutationContext } from "./context.js";
 import { requirePlanningConfirmation } from "./planning-evidence-service.js";
@@ -274,24 +273,20 @@ export async function readCashflowActuals(
           ),
       )
       .sort((a, b) => a.id.localeCompare(b.id));
-    return createHash("sha256")
-      .update(
-        JSON.stringify({
-          allocations: ownAllocations.map((row) => [row.id, row.revision, row.state, row.amount]),
-          cases: ownCases,
-          matches: matches
-            .filter(
-              (row) =>
-                row.creditTransactionId === transactionId ||
-                ownCases.some((entry) => entry.id === row.reimbursementId),
-            )
-            .sort((a, b) => a.id.localeCompare(b.id)),
-          relationships: relationships
-            .filter((row) => row.transactionIds.includes(transactionId))
-            .sort((a, b) => a.id.localeCompare(b.id)),
-        }),
-      )
-      .digest("hex");
+    return sha256Json({
+      allocations: ownAllocations.map((row) => [row.id, row.revision, row.state, row.amount]),
+      cases: ownCases,
+      matches: matches
+        .filter(
+          (row) =>
+            row.creditTransactionId === transactionId ||
+            ownCases.some((entry) => entry.id === row.reimbursementId),
+        )
+        .sort((a, b) => a.id.localeCompare(b.id)),
+      relationships: relationships
+        .filter((row) => row.transactionIds.includes(transactionId))
+        .sort((a, b) => a.id.localeCompare(b.id)),
+    });
   }
   return {
     accounts: accounts.slice(0, 100),
@@ -752,7 +747,7 @@ export function createFinanceBalanceBasisService({
             columns: { planningTimezone: true },
           });
           if (!timezone) return unavailable("balance_basis_unavailable");
-          const today = localDateToIso(localDateAt(asOf, timezone.planningTimezone));
+          const today = dateIn(timezone.planningTimezone, asOf);
           // Reversal restores an occurrence's residual; it never cancels its commitment.
           // Only the canonical effective interval determines whether history is forecastable.
           const active = schedule.occurrences.filter((row) => row.inCurrentSchedule);
@@ -999,7 +994,7 @@ export function createFinanceBalanceBasisService({
           const floorKnown = floors.every((value) => value !== null);
           const projection = projectPaydayCycle({
             periodStartLocalDate: query.from,
-            asOfLocalDate: localDateToIso(localDateAt(asOf, timezone.planningTimezone)),
+            asOfLocalDate: dateIn(timezone.planningTimezone, asOf),
             asOfInstant: asOf.toISOString(),
             selectedIncomeStreamId: query.selectedIncomeStreamId,
             nextPayday: {

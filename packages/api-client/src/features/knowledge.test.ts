@@ -51,3 +51,29 @@ it("loads a validated dream review page through authenticated transport", async 
     body: JSON.stringify({ limit: 3 }),
   });
 });
+
+it("reads the overview and one memory's usage", async () => {
+  const overview = {
+    total: 0,
+    newThisWeek: 0,
+    sensitive: 0,
+    clusters: [],
+    memories: [],
+    questions: [],
+    questionCount: 0,
+  };
+  const usage = {
+    surfaced30d: 1,
+    applied30d: 1,
+    appliedLifetime: 4,
+    staleApplied30d: 0,
+    corrected30d: 0,
+    lastAppliedAt: null,
+    purposes30d: ["planning"],
+  };
+  const request = vi.fn().mockResolvedValueOnce(overview).mockResolvedValueOnce(usage);
+  const api = createKnowledgeApiClient(request);
+  expect(await api.getKnowledgeOverview()).toEqual(overview);
+  expect(await api.getKnowledgeUsage(id)).toEqual(usage);
+  expect(request.mock.calls).toEqual([["/v1/knowledge/overview"], [`/v1/knowledge/${id}/usage`]]);
+});

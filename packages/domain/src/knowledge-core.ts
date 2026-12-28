@@ -74,6 +74,13 @@ function label(value: string) {
   return value.replace(/_/g, " ").replace(/^./, (character) => character.toUpperCase());
 }
 
+const personSubjects = new Set(
+  "owner|the owner|user|the user|you|me|i|myself|self|the person".split("|"),
+);
+/** Whether a memory's subject is the person it belongs to. Agents write it in several ways. */
+export const isPersonSubject = (subject: string) =>
+  personSubjects.has(subject.trim().toLowerCase());
+
 /** A memory's readable title and text, shared by the app and the session-start core. */
 export function knowledgeSummary(content: KnowledgeRecordSnapshot["content"]): {
   title: string;
@@ -82,17 +89,16 @@ export function knowledgeSummary(content: KnowledgeRecordSnapshot["content"]): {
   switch (content.kind) {
     case "fact":
       return {
-        title:
-          content.value.subject === "owner"
-            ? label(content.value.predicate)
-            : `${content.value.subject} · ${content.value.predicate}`,
+        title: isPersonSubject(content.value.subject)
+          ? label(content.value.predicate)
+          : `${content.value.subject} · ${content.value.predicate}`,
         text: String(content.value.value.value),
       };
     case "preference": {
       const { subject, key, value } = content.value;
       const title = label(key);
       return {
-        title: subject === "owner" ? title : `${subject} · ${title}`,
+        title: isPersonSubject(subject) ? title : `${subject} · ${title}`,
         text: String(value.value),
       };
     }

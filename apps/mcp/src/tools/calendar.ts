@@ -47,7 +47,7 @@ export function registerCalendarEventTools(server: McpServer, api: PersonalOsApi
         readOnlyHint: true,
       },
       description:
-        "List the unified Calendar projection for an explicit time window. Results retain calendar/source identity and provider revision; use list_calendars to interpret capability and freshness.",
+        "List the unified Calendar projection for an explicit time window. A repeating event is listed once for each time it happens in the window, with the times of that occurrence. A Google occurrence has its own id, and changing it changes only that one. Occurrences of any other calendar share the series id, and changing it changes the whole series, so read the series times with get_event before editing them. Results retain calendar/source identity and provider revision; use list_calendars to interpret capability and freshness.",
       inputSchema: z.object({
         calendarIds: z.array(id).optional(),
         from: isoDateTime,
@@ -57,6 +57,27 @@ export function registerCalendarEventTools(server: McpServer, api: PersonalOsApi
       title: "List calendar events",
     },
     async (input) => apiResult(() => api.listEvents(input)),
+  );
+  server.registerTool(
+    "list_event_copies",
+    {
+      annotations: {
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+        readOnlyHint: true,
+      },
+      description:
+        "List the records nohmi folded into one event for an explicit time window. list_events returns each event once; this returns the other calendars' copies under its eventId, with their own identity and revision. Events without copies are left out.",
+      inputSchema: z.object({
+        calendarIds: z.array(id).optional(),
+        from: isoDateTime,
+        query: z.string().max(200).optional(),
+        to: isoDateTime,
+      }),
+      title: "List copies of calendar events",
+    },
+    async (input) => apiResult(() => api.listEventCopies(input)),
   );
   server.registerTool(
     "get_event",

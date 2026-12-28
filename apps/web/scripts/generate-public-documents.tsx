@@ -1,27 +1,31 @@
-// The public site generator. It renders the landing fragment, the public documents and the
+// The public site generator. It renders the landing page, the public documents and the
 // legacy guide redirects from repository-owned content, independent of any bundler.
-//
-//   tsx scripts/generate-public-documents.tsx
-//     Writes the documents into apps/web/public and the landing into .public-site for Vite,
-//     which links its compiled stylesheet in place of the development one.
 //
 //   tsx scripts/generate-public-documents.tsx --export <dir>
 //     Completes a built web output (the Expo export): documents linked to that output's own
-//     stylesheets, the landing inside its shell and the agent skill files.
+//     stylesheets, the landing at /welcome/ with its own script, and the agent skill files.
+//     The export's index.html stays the app shell: nohmi.xyz answers `/` with the landing and
+//     app.nohmi.xyz answers it with the shell (deploy/nginx.conf).
 //
 //   tsx scripts/generate-public-documents.tsx --describe <dir>
 //     After the service worker is added, checks the static metadata and icons, gives every file
 //     an owner and writes /static-output.json for the release wiring.
-import { cp, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
-import { dirname, join, resolve } from "node:path";
+import { cp, mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { build, type Plugin } from "esbuild";
 import type { ReactElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
-import { MemoryRouter } from "react-router-dom";
+import { renderToStaticMarkup, renderToString } from "react-dom/server";
 import { DocsHub, ResearchArticlePage } from "../src/features/public-site/docs-hub.js";
 import { PublicDocument } from "../src/features/public-site/document.js";
 import { guideChapters, legacyGuideChapters } from "../src/features/public-site/guide-pages.js";
-import { ProductLanding } from "../src/features/public-site/landing.js";
+import {
+  homeScreenAsset,
+  homeScreenPage,
+  homeScreenPaths,
+  homeScreenWorkspaces,
+} from "../src/features/public-site/home-screen.js";
+import { LandingPage } from "../src/features/public-site/landing-page.js";
 import { publicDocuments } from "../src/features/public-site/layout.js";
 import {
   type ResearchArticle,
@@ -31,20 +35,16 @@ import {
 import {
   activeCardPreviewFiles,
   associationPath,
+  landingSlug,
 } from "../src/features/public-site/static-output.js";
 import { writeStaticOutputManifest } from "./static-output-files.js";
 
 const root = new URL("../", import.meta.url);
-const origin = "https://nohmi.coopersully.me";
-/** Vite serves this in development and replaces it with the compiled stylesheet in a build. */
-export const developmentStylesheet = "/src/styles.css?direct";
+const origin = "https://nohmi.xyz";
 
+/** Hydratable markup: the browser bundle attaches to exactly this tree. */
 export function renderLanding(): string {
-  return renderToStaticMarkup(
-    <MemoryRouter initialEntries={["/"]}>
-      <ProductLanding />
-    </MemoryRouter>,
-  );
+  return renderToString(<LandingPage />);
 }
 
 type PageMetadata = {
@@ -237,13 +237,18 @@ export async function renderPublicDocuments(stylesheets: string[]): Promise<Map<
       `<!doctype html>\n<html lang="en"><head><meta charset="utf-8"><title>The nohmi guide · nohmi</title><meta name="robots" content="noindex"><link rel="canonical" href="${origin}/docs/guide/"><meta http-equiv="refresh" content="0; url=${target}"></head><body><p><a href="${target}">This guide moved. Continue to the nohmi guide.</a></p></body></html>\n`,
     );
   }
+  for (const workspace of homeScreenWorkspaces)
+    pages.set(`open/${workspace.id}`, homeScreenPage(workspace));
   return pages;
 }
 
-/** Every indexable public page, for /sitemap.xml. Legacy redirects stay out. */
+/** Every indexable public page, for /sitemap.xml. Legacy redirects and icon pages stay out. */
 export function sitemap(pages: Iterable<string>): string {
-  const legacy = new Set(legacyGuideChapters.map((chapter) => `docs/${chapter}`));
-  const paths = ["", ...[...pages].filter((path) => !legacy.has(path)).map((path) => `${path}/`)];
+  const unlisted = new Set([
+    ...legacyGuideChapters.map((chapter) => `docs/${chapter}`),
+    ...homeScreenPaths,
+  ]);
+  const paths = ["", ...[...pages].filter((path) => !unlisted.has(path)).map((path) => `${path}/`)];
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${paths
     .map((path) => `  <url><loc>${origin}/${path}</loc></url>`)
     .join("\n")}\n</urlset>\n`;
@@ -264,28 +269,72 @@ export function stylesheetLinks(html: string): string[] {
   );
 }
 
-/**
- * The landing's search and sharing metadata: apps/web/index.html from its description through
- * the structured data, and its title.
- */
-export async function landingHead(): Promise<string> {
-  const source = await readFile(new URL("index.html", root), "utf8");
-  const metadata = source.match(/<meta name="description"[\s\S]*?<\/script>/)?.[0];
-  const title = source.match(/<title>[^<]*<\/title>/)?.[0];
-  if (!metadata || !title) throw new Error("apps/web/index.html lost the landing metadata.");
-  return `${metadata}\n${title}`;
+/** Drops domain schemas the landing never uses: the package only declares, so importing it is free. */
+const pureDomain: Plugin = {
+  name: "pure-domain",
+  setup(builder) {
+    const domain = fileURLToPath(new URL("../../packages/domain/", root));
+    builder.onResolve({ filter: /^(?:\.|@personal-os\/domain)/ }, async (args) => {
+      if (args.pluginData === pureDomain) return undefined;
+      const { path, errors } = await builder.resolve(args.path, {
+        importer: args.importer,
+        kind: args.kind,
+        resolveDir: args.resolveDir,
+        pluginData: pureDomain,
+      });
+      return errors.length === 0 && path.startsWith(domain)
+        ? { path, sideEffects: false }
+        : undefined;
+    });
+  },
+};
+
+/** Bundles the landing's browser code into hashed files and returns the entry's address. */
+export async function bundleLanding(output: string): Promise<string> {
+  const result = await build({
+    absWorkingDir: fileURLToPath(root),
+    entryPoints: { landing: "src/features/public-site/landing-entry.tsx" },
+    outdir: join(output, "assets/site"),
+    entryNames: "[name]-[hash]",
+    chunkNames: "[name]-[hash]",
+    bundle: true,
+    splitting: true,
+    format: "esm",
+    minify: true,
+    metafile: true,
+    plugins: [pureDomain],
+    target: ["es2022", "safari16.4"],
+    define: {
+      "process.env.NODE_ENV": '"production"',
+      "import.meta.env.DEV": "false",
+      "import.meta.env.VITE_API_BASE_URL": JSON.stringify(
+        process.env.EXPO_PUBLIC_API_BASE_URL ?? "",
+      ),
+    },
+  });
+  const entry = Object.entries(result.metafile.outputs).find(([, file]) => file.entryPoint)?.[0];
+  if (!entry) throw new Error("The landing bundle has no entry.");
+  return `/assets/site/${basename(entry)}`;
 }
 
-/** Gives a built shell the landing's metadata and puts the pre-rendered landing in its root. */
-export function withLanding(html: string, head: string, landing: string): string {
-  const emptyRoot = '<div id="root"></div>';
-  if (!html.includes(emptyRoot) || !html.includes("</head>"))
-    throw new Error("The web shell has no head or empty #root for the landing.");
-  return html
-    .replace(/\s*<meta name="description"[^>]*>/, "")
-    .replace(/\s*<title>[^<]*<\/title>/, "")
-    .replace("</head>", `${head}\n</head>`)
-    .replace(emptyRoot, `<div id="root">${landing}</div>`);
+/** The landing as a complete page: its own metadata, the shared CSS and its own script. */
+export async function landingDocument(stylesheets: string[], script: string): Promise<string> {
+  const head = await readFile(new URL("content/public/landing-head.html", root), "utf8");
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<link rel="icon" href="/icon.svg" type="image/svg+xml" />
+<link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png" />
+<link rel="apple-touch-icon" href="/apple-touch-icon.png" sizes="180x180" />
+${head.trim()}
+${stylesheets.map((href) => `<link rel="stylesheet" href="${href}" />`).join("\n")}
+<script type="module" src="${script}"></script>
+</head>
+<body><div id="root">${renderLanding()}</div></body>
+</html>
+`;
 }
 
 /** Static metadata and icons a release must carry; the export copies them from apps/web/public. */
@@ -301,9 +350,12 @@ async function requiredStaticFiles(): Promise<string[]> {
     "/apple-touch-icon.png",
     "/favicon-32.png",
     "/brand/og.jpg",
-    "/previews/tasks/index.html",
-    "/previews/tasks/screen.js",
+    `/${landingSlug}/index.html`,
     ...activeCardPreviewFiles,
+    ...homeScreenWorkspaces.flatMap(({ id }) => [
+      homeScreenAsset(`${id}.png`),
+      homeScreenAsset(`${id}.webmanifest`),
+    ]),
     ...manifest.icons.map((icon) => icon.src),
   ];
 }
@@ -329,9 +381,10 @@ export async function completeExport(output: string): Promise<void> {
   if (stylesheets.length === 0) throw new Error(`No compiled stylesheet in ${output}/index.html.`);
   const pages = await renderPublicDocuments(stylesheets);
   await writePages(output, pages);
+  await mkdir(join(output, landingSlug), { recursive: true });
   await writeFile(
-    join(output, "index.html"),
-    withLanding(shell, await landingHead(), renderLanding()),
+    join(output, landingSlug, "index.html"),
+    await landingDocument(stylesheets, await bundleLanding(output)),
   );
   const skills = await agentSkillDirectory();
   await cp(skills.source, join(output, skills.target), { recursive: true });
@@ -353,26 +406,9 @@ export async function describeExport(output: string): Promise<void> {
   );
 }
 
-async function generateForVite(): Promise<void> {
-  const landingDirectory = new URL(".public-site/", root);
-  await mkdir(landingDirectory, { recursive: true });
-  await writeFile(new URL("landing.fragment", landingDirectory), renderLanding());
-  const pages = await renderPublicDocuments([developmentStylesheet]);
-  // Generated directories are rewritten whole, so an essay taken off research.json leaves no page.
-  for (const path of new Set([...pages.keys()].map((page) => page.split("/")[0] as string)))
-    await rm(fileURLToPath(new URL(`public/${path}/`, root)), { recursive: true, force: true });
-  await writePages(fileURLToPath(new URL("public/", root)), pages);
-  // Vite serves and emits every generated directory page, research essays included.
-  await writeFile(new URL("directories.json", landingDirectory), JSON.stringify([...pages.keys()]));
-  console.log(
-    `Rendered ${pages.size} public pages into ${fileURLToPath(new URL("public/", root))}`,
-  );
-}
-
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const [mode, output] = process.argv.slice(2);
-  if (mode === undefined) await generateForVite();
-  else if (output && mode === "--export") await completeExport(resolve(output));
+  if (output && mode === "--export") await completeExport(resolve(output));
   else if (output && mode === "--describe") await describeExport(resolve(output));
-  else throw new Error("Usage: generate-public-documents.tsx [--export|--describe <output>]");
+  else throw new Error("Usage: generate-public-documents.tsx --export|--describe <output>");
 }

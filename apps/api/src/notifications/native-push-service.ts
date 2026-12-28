@@ -1096,6 +1096,7 @@ export function createNativePushService(options: {
               return;
             }
           }
+          const from = await alertSender(tx, row.event, row.device.id);
           let result: Awaited<ReturnType<NativePushTransport>>;
           try {
             const { token, alertKey } = decryptJson<{ token: string; alertKey?: string }>(
@@ -1103,7 +1104,6 @@ export function createNativePushService(options: {
               options.encryptionKey,
             );
             const workspace = alertWorkspace(row.event.sourceType);
-            const from = alertKey ? await alertSender(tx, row.event, row.device.id) : null;
             const route = {
               version: 1 as const,
               kind: workspace === "finances" ? ("finance" as const) : workspace,

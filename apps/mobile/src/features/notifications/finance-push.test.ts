@@ -1,3 +1,4 @@
+import { ApiClientError } from "@personal-os/api-client";
 import { describe, expect, it, vi } from "vitest";
 import { createFinancePush, type FinancePushPorts, financePushPayload } from "./finance-push";
 
@@ -54,6 +55,22 @@ describe("native Finance push", () => {
     expect(ports.api.registerNativePushDevice).toHaveBeenLastCalledWith(
       expect.objectContaining({ mailEnabled: true, alertKey: "key" }),
     );
+  });
+  it("registers without the alert key on a server that refuses it", async () => {
+    const { ports } = setup();
+    ports.mail = { read: async () => false, save: async () => {}, update: () => {} };
+    ports.alertKey = async () => "key";
+    const register = vi.mocked(ports.api.registerNativePushDevice);
+    register.mockRejectedValueOnce(
+      new ApiClientError({ code: "x", message: "Invalid", status: 400 }),
+    );
+    const push = createFinancePush(ports);
+    await push.change(true, "mail");
+    expect(register).toHaveBeenCalledTimes(2);
+    expect(register.mock.lastCall?.[0]).not.toHaveProperty("alertKey");
+    register.mockRejectedValueOnce(new ApiClientError({ code: "x", message: "Down", status: 503 }));
+    await expect(push.refresh()).rejects.toThrow("Down");
+    expect(register).toHaveBeenCalledTimes(3);
   });
   it("denial unregisters and does not persist opt-in", async () => {
     const { ports, push } = setup();

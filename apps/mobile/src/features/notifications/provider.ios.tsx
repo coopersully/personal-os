@@ -131,7 +131,9 @@ export function NotificationProvider({ children }: PropsWithChildren) {
       });
     }
     await showWorkspace(
-      changes.schedule.map((alert) => alert.identifier),
+      Object.fromEntries(
+        changes.schedule.map((alert) => [alert.identifier, Date.parse(alert.dueAt)]),
+      ),
       "tasks",
     );
   }
@@ -278,6 +280,7 @@ export function NotificationProvider({ children }: PropsWithChildren) {
               throw new Error("Your notification settings changed.");
             if (!permitted(await Notifications.getPermissionsAsync()))
               throw new Error("Allow notifications in iOS Settings first.");
+            const at = Date.now() + 5000;
             await Notifications.scheduleNotificationAsync({
               identifier: `${notificationPrefix}${owner}.test`,
               content: {
@@ -288,10 +291,10 @@ export function NotificationProvider({ children }: PropsWithChildren) {
               },
               trigger: {
                 type: Notifications.SchedulableTriggerInputTypes.DATE,
-                date: new Date(Date.now() + 5000),
+                date: new Date(at),
               },
             });
-            await showWorkspace([`${notificationPrefix}${owner}.test`], "tasks");
+            await showWorkspace({ [`${notificationPrefix}${owner}.test`]: at }, "tasks");
           })
             .then(() =>
               actionToast(
@@ -337,7 +340,7 @@ export function NotificationSettings() {
         {tasks && (
           <SectionNote>
             {state.status}. Schedules the next 50 due alerts. Changes made elsewhere update when you
-            reopen nohmi. Focus and Scheduled Summary may delay delivery.
+            reopen nohmi. Focus may delay delivery.
           </SectionNote>
         )}
         {state.enabled && (

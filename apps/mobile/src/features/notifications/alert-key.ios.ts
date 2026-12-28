@@ -9,7 +9,7 @@ const account = "current";
 
 /** modules/workspace-alerts. Missing in a build made before it existed. */
 const native = requireOptionalNativeModule<{
-  dress(identifiers: string[], workspace: string): Promise<void>;
+  dress(fireTimes: Record<string, number>, workspace: string): Promise<void>;
   forgetSenders(): Promise<void>;
 }>("WorkspaceAlerts");
 
@@ -53,7 +53,14 @@ export async function forgetAlerts(): Promise<void> {
   ]);
 }
 
-/** Shows the workspace's icon on notifications this iPhone has scheduled; otherwise they stay plain. */
-export async function showWorkspace(identifiers: string[], workspace: "tasks"): Promise<void> {
-  if (identifiers.length) await native?.dress(identifiers, workspace).catch(() => undefined);
+/**
+ * Shows the workspace's icon on notifications this iPhone has scheduled, given when each is due in
+ * milliseconds. Without the module they stay plain.
+ */
+export async function showWorkspace(
+  fireTimes: Record<string, number>,
+  workspace: "tasks",
+): Promise<void> {
+  if (Object.keys(fireTimes).length)
+    await native?.dress(fireTimes, workspace).catch(() => undefined);
 }

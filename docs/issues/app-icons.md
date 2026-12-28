@@ -45,6 +45,7 @@ Cooper asked for these with the icons and said "Ship it and continue" on Decembe
 - [x] Mac notifications name their workspace on the second line. Their picture stays nohmi's icon
 - [x] The payload has the `body` key expo-notifications reads, so a tap reaches the right page
 - [x] No more notifications than before: the hourly and daily ceilings are unchanged
+- [x] Independent review: no blocking defects; its four smaller findings are fixed
 - [ ] Seen on a simulator or an iPhone, locked and unlocked
 - [ ] In a build on Cooper's iPhone, after production serves the new payload
 

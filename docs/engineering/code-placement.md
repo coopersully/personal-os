@@ -60,7 +60,7 @@ import declared exports. During the migration the Expo host uses the web package
 Run `pnpm lint:domain` for the automated production-domain import check. It resolves literal
 imports and re-exports with the domain TypeScript configuration, including type-only imports.
 Production modules may use other production files under `packages/domain/src` and the reviewed
-libraries `zod` and `libphonenumber-js`. Review the library's dependencies and runtime requirements
+libraries `zod`, `libphonenumber-js` and `tldts`. Review the library's dependencies and runtime requirements
 before extending the allowlist. Test files may use fixtures and test infrastructure.
 
 `pnpm lint:imports` includes the domain check and scans the production `src/` trees in web, mobile and

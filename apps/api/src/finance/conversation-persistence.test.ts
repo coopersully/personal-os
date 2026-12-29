@@ -989,6 +989,30 @@ describe("Finance conversation turn and presentation boundaries", () => {
       recordRefs[2],
     ]);
   });
+  it("keeps an unsigned transfer neutral and never attaches its label to another owner", async () => {
+    const f = fixture();
+    const id = randomUUID();
+    const recordRefs = [{ kind: "transaction", id }];
+    f.rows.set(financeChatMessages, [
+      message(1n, { recordRefs }),
+      message(2n, { recordRefs, userId: randomUUID() }),
+    ]);
+    f.rows.set(financeActiveTransactions, [
+      { id, account: "Cash", amount: 1500, currencyCode: null, direction: "transfer" },
+    ]);
+    const page = await f.service.history(owner);
+    expect(page.messages.map((row) => row.recordRefs)).toEqual([
+      [
+        {
+          kind: "transaction",
+          id,
+          displayLabel: "Direction unknown · 15.00 (currency unavailable) · Cash",
+        },
+      ],
+      recordRefs,
+    ]);
+  });
+
   it("retains fractional amounts in chat links even for a zero-decimal currency", async () => {
     const f = fixture();
     const id = randomUUID();

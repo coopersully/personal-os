@@ -4,6 +4,7 @@ import type { Calendar, CalendarEvent } from "@personal-os/domain";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BrowserCalendarGrid } from "./grid.web";
+import { LaneLabel } from "./lane-label.web";
 import { CalendarEventNavigation } from "./ui";
 
 vi.mock("react", async () => {
@@ -182,6 +183,113 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("week grid", () => {
+  it("compacts for either pane dimension without losing the comparison, day or scroll position", () => {
+    let measure: (() => void) | undefined;
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(private readonly resize: () => void) {}
+        observe(element: Element) {
+          if (element.hasAttribute("data-calendar-grid")) measure = this.resize;
+        }
+        disconnect() {}
+      },
+    );
+    try {
+      h.timeZone = "Europe/London";
+      const { container } = grid("Week", "view=week&date=2026-11-17");
+      const pane = container.querySelector("[data-calendar-grid]") as HTMLElement;
+      const scroller = container.querySelector("[data-workspace-scroll]") as HTMLElement;
+      const resize = (width: number, height: number) => {
+        Object.defineProperties(pane, {
+          clientWidth: { value: width, configurable: true },
+          clientHeight: { value: height, configurable: true },
+        });
+        if (!measure) throw Error("The calendar pane was not observed");
+        act(measure);
+      };
+      const picker = screen.getByLabelText("Choose calendars");
+      const allDay = screen.getByLabelText("Thursday, November 19 all-day events");
+      resize(390, 844);
+      expect(picker).toHaveTextContent(/^Calendars$/);
+      expect(allDay).toHaveStyle({ maxHeight: "34px" });
+      fireEvent.click(screen.getByRole("button", { name: "Add comparison zone" }));
+      const zone = screen.getByLabelText("Comparison rail zone");
+      expect(zone).toHaveValue("America/New_York");
+      expect(screen.queryByText(/Home zone:/)).toBeNull();
+      scroller.scrollTop = 240;
+      resize(900, 768);
+      expect(picker).toHaveTextContent("Choose calendars");
+      expect(allDay).toHaveStyle({ maxHeight: "95px" });
+      expect(screen.getByText(/Home zone: Europe\/London/)).toBeVisible();
+      resize(900, 360);
+      expect(picker).toHaveTextContent(/^Calendars$/);
+      expect(scroller.scrollTop).toBe(240);
+      expect(screen.getByLabelText("Comparison rail zone")).toHaveValue("America/New_York");
+      expect(screen.getByLabelText("View Tuesday, November 17, 2026")).toHaveAttribute(
+        "aria-current",
+        "date",
+      );
+      fireEvent.click(picker);
+      expect(screen.getByText("calendar picker")).toBeVisible();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("measures the initial pane and event widths even without resize observation", () => {
+    vi.stubGlobal("ResizeObserver", undefined);
+    const width = vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(320);
+    try {
+      grid("Week", "view=week&date=2026-11-17");
+      expect(screen.getByLabelText("Choose calendars")).toHaveTextContent(/^Calendars$/);
+      const planning = screen.getByLabelText("Planning, 9:00 AM – 10:00 AM, Work");
+      // The hit target should fill the measured day column, apart from its small gutter.
+      expect(Number.parseFloat(planning.style.width)).toBeGreaterThan(300);
+      expect(Number.parseFloat(planning.style.width)).toBeLessThanOrEqual(320);
+      fireEvent.click(planning);
+      expect(open).toHaveBeenCalledWith(expect.objectContaining({ id: meeting }));
+    } finally {
+      width.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("rechecks complete time labels against measured glyphs and tolerates unavailable canvas", () => {
+    const time = "9:00 AM – 10:00 AM";
+    const start = "9:00 AM";
+    const label = (width: number) => (
+      <LaneLabel
+        title="Planning"
+        height={48}
+        width={width}
+        range={time}
+        start={start}
+        color="red"
+      />
+    );
+    vi.stubGlobal("CanvasRenderingContext2D", class {});
+    const context = vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+    try {
+      const { rerender } = render(label(160));
+      expect(screen.getByText(time)).toBeVisible();
+      context.mockReturnValue({
+        measureText: (text: string) => ({ width: text === time ? 128.4 : 55.2 }),
+      } as CanvasRenderingContext2D);
+      rerender(label(129));
+      expect(screen.getByText(time)).toBeVisible();
+      rerender(label(128));
+      expect(screen.queryByText(time)).toBeNull();
+      expect(screen.getByText(start)).toBeVisible();
+      rerender(label(55));
+      expect(screen.queryByText(start)).toBeNull();
+      expect(screen.getByText("Planning")).toBeVisible();
+    } finally {
+      context.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("reads one bounded week and draws its days, all-day row and timeline", () => {
     grid("Week", "view=week&date=2026-11-17");
     expect(screen.getByRole("heading").textContent).toBe("November 15 – 21, 2026");
@@ -276,6 +384,8 @@ describe("week grid", () => {
   it("moves a writable timed event with Alt and the arrow keys through the event write", async () => {
     grid("Week", "view=week&date=2026-11-17");
     const planning = screen.getByLabelText("Planning, 9:00 AM – 10:00 AM, Work");
+    fireEvent.keyDown(planning, { key: "ArrowDown", altKey: true, repeat: true });
+    expect(h.move).not.toHaveBeenCalled();
     await act(async () => {
       fireEvent.keyDown(planning, { key: "ArrowDown", altKey: true });
     });
@@ -824,6 +934,11 @@ it("closes a later day's overlap list from its chip with Escape, ignoring other 
   fireEvent.keyDown(chip, { key: "Enter" });
   expect(screen.getByRole("dialog")).toBe(more);
   fireEvent.keyDown(chip, { key: "Escape" });
+  expect(screen.queryByRole("dialog")).toBeNull();
+  fireEvent.click(chip);
+  expect(chip).toHaveAttribute("aria-expanded", "true");
+  fireEvent.click(chip);
+  expect(chip).toHaveAttribute("aria-expanded", "false");
   expect(screen.queryByRole("dialog")).toBeNull();
 });
 

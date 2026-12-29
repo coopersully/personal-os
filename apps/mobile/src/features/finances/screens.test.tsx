@@ -4678,3 +4678,16 @@ it("names opposite transfer references and keeps missing targets distinct", asyn
     expect(h.push).toHaveBeenLastCalledWith({ pathname: "/finance-transaction", params: { id } });
   }
 });
+
+it.each([
+  ["possible_duplicate", "Ledger checks", "checks"],
+  ["possible_reimbursement", "Review reimbursements", "reimbursements"],
+])("routes a linked %s review to its own workflow", async (reason, label, view) => {
+  h.params = { kind: "review_case", id: "review" };
+  const rationale = "Review the payment before applying a category.";
+  h.api.getFinanceReviewQueue.mockResolvedValue([{ id: "review", reason, rationale, transaction }]);
+  mount(<FinanceConversationReference />);
+  expect(await screen.findByText(rationale)).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: label }));
+  expect(h.push).toHaveBeenCalledWith({ pathname: "/finance-reviews", params: { view } });
+});

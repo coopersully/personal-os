@@ -539,6 +539,36 @@ it("keeps an existing reader open when marking it read returns 404", async () =>
   expect(h.threads.get(id(1))).toMatchObject({ unread: true });
 });
 
+it.each([
+  [404, "This conversation is no longer available."],
+  [503, "Couldn’t mark this conversation as read."],
+] as const)(
+  "checks the conversation itself before reporting a missing thread (read %s)",
+  async (status, message) => {
+    h.href = `/mail?thread=${id(1)}`;
+    const lookup = vi.spyOn(api, "getMailThread");
+    try {
+      h.update.mockImplementationOnce(async () => {
+        lookup.mockRejectedValueOnce(
+          new ApiClientError({
+            code: status === 404 ? "not_found" : "unavailable",
+            status,
+            message: "Thread lookup failed",
+          }),
+        );
+        throw new ApiClientError({ code: "not_found", status: 404, message: "Read unavailable" });
+      });
+      render(wrap(<BrowserMailWorkspace />));
+      await waitFor(() => expect(h.toast.error).toHaveBeenCalledWith(message));
+      expect(lookup).toHaveBeenCalledWith(id(1));
+      expect(h.update).toHaveBeenCalledTimes(1);
+      expect(h.threads.get(id(1))).toMatchObject({ unread: true });
+    } finally {
+      lookup.mockRestore();
+    }
+  },
+);
+
 it("does not mark a readable conversation when its account cannot change read flags", async () => {
   const original = await api.getMailSetupContext();
   const setup = vi.spyOn(api, "getMailSetupContext").mockResolvedValue({

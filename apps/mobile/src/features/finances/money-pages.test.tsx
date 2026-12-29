@@ -1319,3 +1319,20 @@ it("answers in bubbles, with what the newest reply points at as the quick answer
   // Nothing is drawn for an answer that carries only words.
   expect(screen.queryByRole("image")).toBeNull();
 });
+
+it("distinguishes an unverified zero from a refund that offsets a recorded charge", () => {
+  const { snapshot } = dashboard(0);
+  const offset = [{ grossCents: 2000, refundAdjustmentCents: 2000, netCents: 0 }];
+  const totals = (coverage: "partial" | "complete", contributions: typeof offset) =>
+    spendingWords({
+      dashboard: dashboard(0, { snapshot: { ...snapshot, coverage, contributions } }),
+    });
+  expect(totals("partial", [])).toMatchObject({
+    title: "Spending unavailable",
+    detail: "Spending history is incomplete.",
+    art: null,
+  });
+  expect(totals("partial", offset).title).toBe("Partial total · $0.00 recorded");
+  expect(totals("complete", offset).title).toBe("Spending and adjustments balance out");
+  expect(totals("complete", []).title).toBe("Nothing spent in November yet");
+});

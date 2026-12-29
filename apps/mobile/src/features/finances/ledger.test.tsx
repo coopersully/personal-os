@@ -8,6 +8,7 @@ import { HeaderRoom, useHeaderRoom } from "../../components/header-room";
 import { ledgerColumns } from "./ledger";
 import { onboardingFixture } from "./onboarding-fixture";
 
+vi.mock("../../components/dropdown", () => import("../../../test/dropdown"));
 vi.mock("react-native-svg", () => import("../../../test/svg"));
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
@@ -485,4 +486,44 @@ it("sends one selected currency to the API and clears it with the bound", async 
   );
   fireEvent.click(screen.getByRole("button", { name: /EUR.*50.00 or less/ }));
   expect(lastHref()).toBe("/finances/transactions");
+});
+
+it("keeps the entered bounds when narrowing a legacy all-currency range and widening it again", async () => {
+  h.search = "?maxAmount=50&hasNotes=false&uncategorized=true";
+  mount();
+  await screen.findByText("Corner market");
+  const click = (name: string | RegExp) => fireEvent.click(screen.getByRole("button", { name }));
+  expect(screen.getByRole("button", { name: "No notes" })).toBeInTheDocument();
+  click(/^Filters and sort/);
+  click("Currency, All currencies");
+  click("USD");
+  expect(h.setParams).toHaveBeenLastCalledWith(
+    expect.objectContaining({ amountCurrency: "USD", maxAmount: "50", hasNotes: "false" }),
+  );
+  click("Currency, USD");
+  click("All currencies");
+  expect(h.setParams).toHaveBeenLastCalledWith(
+    expect.objectContaining({ amountCurrency: undefined, maxAmount: "50" }),
+  );
+  fireEvent.change(screen.getByLabelText("At most"), { target: { value: "25" } });
+  expect(h.setParams).toHaveBeenLastCalledWith(
+    expect.objectContaining({ amountCurrency: undefined, maxAmount: "25" }),
+  );
+  fireEvent.change(screen.getByLabelText("At most"), { target: { value: "" } });
+  expect(h.setParams).toHaveBeenLastCalledWith(
+    expect.objectContaining({ amountCurrency: undefined, maxAmount: undefined }),
+  );
+});
+
+it("waits for a monetary bound before putting the selected currency in the address", async () => {
+  mount();
+  await screen.findByText("Corner market");
+  fireEvent.click(screen.getByRole("button", { name: /^Filters and sort/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Currency, USD" }));
+  fireEvent.click(screen.getByRole("button", { name: "All currencies" }));
+  expect(h.setParams).not.toHaveBeenCalled();
+  fireEvent.change(screen.getByLabelText("At least"), { target: { value: "20" } });
+  expect(h.setParams).toHaveBeenLastCalledWith(
+    expect.objectContaining({ minAmount: "20", amountCurrency: undefined }),
+  );
 });

@@ -50,6 +50,7 @@ const h = vi.hoisted(() => ({
     setAppearance: vi.fn(),
     createHabit: vi.fn(),
     createGoal: vi.fn(),
+    updateGoal: vi.fn(),
     linkGoal: vi.fn(),
     listGoals: vi.fn(),
     listHabits: vi.fn(),
@@ -555,6 +556,50 @@ it("retries just the connection when the fund changes after the goal was saved",
   expect(h.api.linkGoal).toHaveBeenCalledTimes(2);
   expect(h.api.linkGoal.mock.calls[1]).toEqual(["car", { kind: "finance_goal", targetId: fund }]);
 });
+
+const savedMeasure = { name: null, unit: null, baseline: 0, current: 3, target: 12 };
+it.each([
+  { method: "An amount", measure: { ...savedMeasure, unit: "$" }, targetDate: null },
+  { method: "A count", measure: savedMeasure, targetDate: null },
+  { method: "A date", measure: null, targetDate: "2027-12-01" },
+  { method: "I’ll just know", measure: null, targetDate: null },
+])(
+  "restores the saved goal as $method without posting a second write",
+  async ({ method, measure, targetDate }) => {
+    const saved = {
+      id: "11111111-1111-4111-8111-111111111111",
+      title: "Saved plan",
+      status: "active",
+      description: null,
+      measure,
+      targetDate,
+      progress: measure ? 25 : 0,
+      horizon: null,
+      priority: "medium",
+    };
+    h.api.listGoals.mockResolvedValue([saved]);
+    h.api.createGoal.mockRejectedValueOnce(
+      new ApiClientError({ status: 409, message: "Changed", code: "conflict" }),
+    );
+    show(<GoalEditorScreen />);
+    type("Goal", "Local plan");
+    type("Reach", "500");
+    press("Set goal");
+    await screen.findByText("Use saved version");
+    expect(screen.getByLabelText("Goal")).toHaveValue("Local plan");
+    expect(screen.getByRole("button", { name: "Set goal" })).toBeDisabled();
+    if (measure) expect(screen.getByText(/3 of 12/)).toBeVisible();
+    fireEvent.click(screen.getByText("Use saved version"));
+    expect(screen.getByLabelText("Goal")).toHaveValue(saved.title);
+    expect(screen.getByRole("button", { name: method, pressed: true })).toBeVisible();
+    if (measure) expect(screen.getByLabelText("Reach")).toHaveValue("12");
+    else expect(screen.queryByLabelText("Reach")).toBeNull();
+    press("Save changes");
+    await waitFor(() => expect(h.back).toHaveBeenCalledOnce());
+    expect(h.api.createGoal).toHaveBeenCalledOnce();
+    expect(h.api.updateGoal).not.toHaveBeenCalled();
+  },
+);
 
 it("takes a count, a date or nothing as a way to know", async () => {
   h.api.createGoal.mockResolvedValue({ id: "books" });

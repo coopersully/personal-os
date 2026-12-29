@@ -520,3 +520,59 @@ it("does not offer a no-op switch on a completed goal and can reopen by lowering
     }),
   );
 });
+
+it("keeps a deleted goal unavailable instead of treating the link as a new goal", () => {
+  h.records = [];
+  render(<GoalEditorScreen />);
+  expect(screen.getByText("Record unavailable.")).toBeVisible();
+  expect(screen.queryByText("Save changes")).toBeNull();
+});
+
+it("returns to the saved measurement when a different device started tracking a goal", async () => {
+  h.update.mockRejectedValueOnce(
+    new ApiClientError({ status: 409, message: "Changed", code: "conflict" }),
+  );
+  render(<GoalEditorScreen />);
+  fireEvent.change(screen.getByLabelText("Progress (%)"), { target: { value: "70" } });
+  h.records = [
+    {
+      ...goal,
+      progress: 50,
+      measure: { name: "Distance", unit: "km", baseline: 0, current: 5, target: 10 },
+    },
+  ];
+  fireEvent.click(screen.getByText("Save changes"));
+  expect(await screen.findByText(/5 of 10 km/)).toBeVisible();
+  fireEvent.click(screen.getByText("Use saved version"));
+  expect(screen.queryByLabelText("Progress (%)")).toBeNull();
+  expect(screen.getByText("Save changes")).toBeDisabled();
+  expect(h.update).toHaveBeenCalledOnce();
+});
+
+it("reviews a local pause, progress and deadline against the latest title before retry", async () => {
+  h.update.mockRejectedValueOnce(
+    new ApiClientError({ status: 409, message: "Changed", code: "conflict" }),
+  );
+  render(<GoalEditorScreen />);
+  fireEvent.change(screen.getByLabelText("Target date"), { target: { value: "2027-03-08" } });
+  fireEvent.change(screen.getByLabelText("Progress (%)"), { target: { value: "40" } });
+  fireEvent.click(screen.getByLabelText("Active"));
+  const updatedAt = "2026-11-12T00:00:00Z";
+  h.records = [{ ...goal, title: "New swim plan", progress: 35, updatedAt }];
+  fireEvent.click(screen.getByText("Save changes"));
+  fireEvent.click(await screen.findByText("Review my edits"));
+  expect(screen.getByLabelText("Title")).toHaveValue("New swim plan");
+  expect(screen.getByLabelText("Active")).not.toBeChecked();
+  expect(screen.getByLabelText("Progress (%)")).toHaveValue("40");
+  expect(screen.getByLabelText("Target date")).toHaveValue("2027-03-08");
+  expect(h.update).toHaveBeenCalledOnce();
+  fireEvent.click(screen.getByText("Save changes"));
+  await waitFor(() =>
+    expect(h.update).toHaveBeenLastCalledWith("goal", {
+      expectedUpdatedAt: updatedAt,
+      targetDate: "2027-03-08",
+      progress: 40,
+      status: "paused",
+    }),
+  );
+});

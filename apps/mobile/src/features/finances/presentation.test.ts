@@ -80,3 +80,20 @@ it("formats legacy record amounts as USD and preserves explicit currency", async
   expect(recordAmount(124, "EUR")).toMatch(/EUR\s124\.00/);
   expect(formatLocalDate("2026-01-01")).toBe("Jan 1");
 });
+
+it("distinguishes a transaction flag from an actionable review case", async () => {
+  const { reviewStatus } = await import("./presentation");
+  expect(reviewStatus({ needsReview: true, hasOpenReview: true })).toBe("Flagged · Open review");
+  expect(reviewStatus({ needsReview: false, hasOpenReview: true })).toBe("Open review");
+  expect(reviewStatus({ needsReview: true, hasOpenReview: false })).toBe("Flagged for review");
+  expect(reviewStatus({ needsReview: true })).toBe("Needs review");
+  expect(reviewStatus({ needsReview: false, hasOpenReview: false })).toBeNull();
+});
+
+it("keeps the recorded day without a timezone and leaves unrestricted ranges unlabeled", async () => {
+  const { dateRangeLabel, formatRecordedDay } = await import("./presentation");
+  const recorded = "2026-02-04T01:00:00Z";
+  expect(formatRecordedDay(recorded, undefined)).toBe("Feb 4");
+  expect(formatRecordedDay(recorded, "America/New_York")).toBe("Feb 3");
+  expect(dateRangeLabel()).toBe("");
+});

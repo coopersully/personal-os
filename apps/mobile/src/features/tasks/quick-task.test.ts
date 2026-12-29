@@ -134,3 +134,16 @@ it("does not invent a deadline for a skipped hour or silently move it into the r
 it("finds the next real occurrence when the clock repeats", () => {
   expect(read("Call at 1:30am", [], "2027-11-07T05:45:00Z").dueAt).toBe("2027-11-07T06:30:00.000Z");
 });
+
+it("flags a missing clock time before the spring jump and uses tomorrow after it", () => {
+  // New York skips from 01:59 to 03:00. Before the jump, a bare 02:30 still needs a choice.
+  expect(read("Call at 2:30am", [], "2027-03-14T06:59:00Z")).toMatchObject({
+    skippedTime: true,
+    dueAt: undefined,
+    workDay: undefined,
+  });
+  expect(read("Call at 2:30am", [], "2027-03-14T07:00:00Z")).toMatchObject({
+    workDay: "2027-03-15",
+    dueAt: "2027-03-15T06:30:00.000Z",
+  });
+});

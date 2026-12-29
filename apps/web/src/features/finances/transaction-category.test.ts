@@ -90,3 +90,23 @@ it("keeps the whole split category when displaying a single matching share", () 
     ),
   ).toBe("Meals & groceries");
 });
+
+it("groups by the active allocation identity and never restores a stale category", () => {
+  const source = {
+    amount: 12,
+    categoryId: "food",
+    category: "Groceries",
+    allocations: [{ amount: 12, categoryId: "books", categoryName: "Books", state: "active" }],
+  } as FinanceTransaction;
+  const plain = { amount: 5, categoryId: "books", category: null } as FinanceTransaction;
+  const removed = {
+    ...source,
+    allocations: source.allocations?.map((part) => ({ ...part, state: "invalidated" as const })),
+  };
+  expect(financeTransactionCategoryLabel(source, [], "unavailable")).toBe("Books");
+  const taxonomy = [...categories, { id: "books", name: "Reading" } as FinanceCategory];
+  expect(groupFinanceTransactionsByCategory([source, plain, removed], taxonomy, "ready")).toEqual([
+    { label: "Reading", items: [source, plain] },
+    { label: "Uncategorized", items: [removed] },
+  ]);
+});

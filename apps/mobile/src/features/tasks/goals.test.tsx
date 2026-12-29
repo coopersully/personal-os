@@ -397,6 +397,54 @@ it("recovers a changed create after a lost response without replacing later edit
   expect(h.createGoal).toHaveBeenCalledOnce();
 });
 
+const previousParent = { kind: "parent" as const, targetId: "old", title: "Stay active" };
+
+it("shows the replacement parent without offering Undo that would leave no parent", async () => {
+  h.params = { id };
+  const next = goal({ id: "new", title: "Build endurance" });
+  const target = { kind: "parent" as const, targetId: next.id };
+  h.goals = [goal({ links: [previousParent] }), next];
+  h.linkGoal.mockImplementationOnce(async () => {
+    const saved = goal({ links: [{ ...target, title: next.title }] });
+    h.goals = [saved, next];
+    return saved;
+  });
+  show(<GoalEditorScreen />);
+  fireEvent.click(await screen.findByRole("button", { name: "Part of: Build endurance" }));
+  expect(await screen.findByRole("button", { name: "Disconnect Build endurance" })).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Disconnect Stay active" })).toBeNull();
+  expect(h.linkGoal).toHaveBeenCalledWith(id, target);
+  expect(h.success).toHaveBeenCalledExactlyOnceWith("Build endurance connected", {
+    id: "toast",
+    action: undefined,
+  });
+  expect(screen.queryByText("Build endurance connected")).toBeNull();
+  expect(h.error).not.toHaveBeenCalled();
+});
+
+it("disconnects a parent without offering Undo that could overwrite a newer parent", async () => {
+  h.params = { id };
+  h.goals = [goal({ links: [previousParent] })];
+  h.unlinkGoal.mockImplementationOnce(async () => {
+    h.goals = [goal()];
+    return goal();
+  });
+  show(<GoalEditorScreen />);
+  const disconnect = await screen.findByRole("button", { name: "Disconnect Stay active" });
+  fireEvent.click(disconnect);
+  await waitFor(() => expect(disconnect).not.toBeInTheDocument());
+  expect(h.unlinkGoal).toHaveBeenCalledWith(id, {
+    kind: "parent",
+    targetId: previousParent.targetId,
+  });
+  expect(h.success).toHaveBeenCalledExactlyOnceWith("Stay active disconnected", {
+    id: "toast",
+    action: undefined,
+  });
+  expect(screen.queryByText("Stay active disconnected")).toBeNull();
+  expect(h.error).not.toHaveBeenCalled();
+});
+
 it("connects and disconnects a project, each with Undo", async () => {
   h.params = { id };
   h.linkGoal.mockResolvedValue(linked());
@@ -417,6 +465,9 @@ it("connects and disconnects a project, each with Undo", async () => {
   );
   // A connected record is not offered again.
   expect(screen.queryByRole("button", { name: "Project: Train" })).toBeNull();
+  h.linkGoal.mockClear();
+  undo();
+  await waitFor(() => expect(h.linkGoal).toHaveBeenCalledWith(id, target));
 });
 
 it("names one goal under a task, directly or through its project", async () => {

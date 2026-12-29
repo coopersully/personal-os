@@ -220,6 +220,48 @@ describe("a page", () => {
     expect(h.setParams).toHaveBeenCalledWith(expect.objectContaining({ new: undefined }));
   });
 
+  it.each(["", "Trip to Lisbon"])(
+    "keeps the first line focused after leaving a new title %j",
+    async (text) => {
+      vi.useFakeTimers();
+      try {
+        const view = open(uuid(1), { new: "1" });
+        await act(() => vi.advanceTimersByTimeAsync(0));
+        const field = screen.getByLabelText("Title");
+        field.focus();
+        if (text) await type("Title", text);
+        fireEvent.keyDown(field, { key: "Enter" });
+        const line = screen.getByLabelText(/Start writing/);
+        expect(line).toHaveFocus();
+        await act(() => vi.advanceTimersByTimeAsync(100));
+        expect(line).toHaveFocus();
+        await leave(view);
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
+
+  it("recovers initial title focus only once, even if the title is cleared", async () => {
+    vi.useFakeTimers();
+    try {
+      const view = open(uuid(1), { new: "1" });
+      await act(() => vi.advanceTimersByTimeAsync(0));
+      const field = screen.getByLabelText("Title");
+      field.blur();
+      await act(() => vi.advanceTimersByTimeAsync(100));
+      expect(field).toHaveFocus();
+      await type("Title", "Trip");
+      await type("Title", "");
+      field.blur();
+      await act(() => vi.advanceTimersByTimeAsync(100));
+      expect(field).not.toHaveFocus();
+      await leave(view);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("starts writing from the title and the empty space", async () => {
     h.server.add(notePage(1, { blocks: [] }));
     const view = open(uuid(1));

@@ -11,14 +11,26 @@ Keep the recipient, sign-in and token rules intact across HTML and plain text.
 - [x] Document the [email skill](../../.agents/skills/nohmi-emails/SKILL.md) and
       [offline preview](../../scripts/preview-emails.mts). Verify wording, destinations,
       expiration, privacy and accessibility. Omit recipient data in skipped-send logs.
-- [ ] Check the release revision and public health after deployment. Verify receipt and
+- [x] Check the release revision and public health after deployment. Verify receipt and
       authentication with the authorized demo inbox. If receipt or action links regress,
       revert the renderer change through the protected release process.
-- [ ] Verify sender artwork separately in supported inboxes. Confirm mailbox control
+- [x] Verify the sender artwork through the public Gravatar lookup. Confirm mailbox control
       and provider eligibility before linking a public sender profile.
 
 The template review covered light mode, narrow dark mode, blocked images with embedded
 styles stripped and enlarged text in Chromium and WebKit. All five links showed focus
 outlines. Chromium axe scans reported no violations in either theme. Browser checks
-cannot establish native inbox rendering or delivery. The prior live recovery check
-predates these templates.
+cannot establish native inbox rendering or delivery. On December 29 the deployed demo recovery reached the inbox with
+both message formats and passing SPF, DKIM and DMARC. The sender lookup returned the
+official mark at three sizes. Each inbox decides whether to display it.
+
+## Contact addresses
+
+The email release owner checks the public contacts and reply path through production.
+
+- [x] Use hello@nohmi.xyz for general questions and support@nohmi.xyz for help.
+      The account sender stays the same. Direct replies to support.
+- [x] Verify both aliases reach the operator’s inbox. Separate messages arrived through
+      Cloudflare on December 28. Keep the forwarding destination private.
+- [ ] Check all six published pages after deployment and inspect a demo message for the
+      support Reply-To header. Revert through normal review if delivery regresses.

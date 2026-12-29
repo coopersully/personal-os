@@ -1,11 +1,40 @@
 // @vitest-environment jsdom
 
+import { readFileSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
 import { DocsHub, ResearchArticlePage } from "./docs-hub.js";
 import { PublicDocument } from "./document.js";
 import { guideChapters } from "./guide-pages.js";
+import { publicDocuments } from "./layout.js";
 import type { ResearchArticle } from "./research.js";
+
+it("publishes only the monitored nohmi addresses and links each to its displayed inbox", () => {
+  const contacts = new Map<string, string[]>();
+  for (const { slug } of publicDocuments) {
+    const html = readFileSync(
+      `${import.meta.dirname}/../../../content/public/${slug}.html`,
+      "utf8",
+    );
+    const page = new DOMParser().parseFromString(html, "text/html");
+    const addresses = [...page.querySelectorAll('a[href^="mailto:"]')].map((link) => {
+      const email = link.textContent.trim();
+      expect(link.getAttribute("href")).toBe(`mailto:${email}`);
+      return email;
+    });
+    if (addresses.length) contacts.set(slug, addresses);
+  }
+  const hello = "hello@nohmi.xyz";
+  const support = "support@nohmi.xyz";
+  expect(Object.fromEntries(contacts)).toEqual({
+    about: [hello, support],
+    support: [hello, support],
+    privacy: [support, support, support],
+    terms: [support, support, support],
+    "data-use": [support],
+    sms: [support, support],
+  });
+});
 
 it("renders readable policy content and working public navigation without client scripts", () => {
   const html = renderToStaticMarkup(

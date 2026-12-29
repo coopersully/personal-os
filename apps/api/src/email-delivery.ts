@@ -30,6 +30,7 @@ export function createEmailDelivery(options: EmailDeliveryOptions): EmailDeliver
         body: JSON.stringify({
           from: options.from,
           html: message.html,
+          reply_to: "support@nohmi.xyz",
           subject: message.subject,
           text: message.text,
           to: [message.to],

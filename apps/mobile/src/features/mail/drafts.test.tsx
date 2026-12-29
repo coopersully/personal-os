@@ -15,7 +15,7 @@ import InboxRoute from "../../app/(workspaces)/mail/index";
 import MailboxesRoute from "../../app/(workspaces)/mail/mailboxes";
 import { MailComposer } from "./composer";
 import { leaveConversation } from "./composer-guard";
-import { newStart } from "./draft-logic";
+import { draftStart, newStart } from "./draft-logic";
 import { forgetUnconfirmedSends, useDraftWrites } from "./drafts";
 import { MailReader } from "./reader";
 
@@ -412,7 +412,7 @@ it("keeps what was typed when the draft changed on another device, and saves it 
   );
 });
 
-it("shows a draft that was sent from another device instead of saving over it", async () => {
+it("keeps local edits alongside the message being sent elsewhere, even after delivery", async () => {
   h.update.mockRejectedValueOnce(fault(409));
   await openDraft();
   h.drafts.mockResolvedValue([
@@ -426,8 +426,58 @@ it("shows a draft that was sent from another device instead of saving over it", 
       { id: "toast-1" },
     ),
   );
+  expect(await screen.findByText("This message is being sent.")).toBeVisible();
   expect(composer()).toBeNull();
-  expect(screen.getByText("This message is being sent.")).toBeTruthy();
+  expect(screen.getByText("Edited here")).toBeVisible();
+  const sheet = screen.getAllByRole("dialog").at(-1) as HTMLElement;
+  expect(within(sheet).getByText("See you at ten.")).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Review and send" })).toBeNull();
+  expect(window.dispatchEvent(new Event("beforeunload", { cancelable: true }))).toBe(false);
+
+  h.drafts.mockResolvedValue([draft({ sendStatus: "reconcile" })]);
+  press("Check again");
+  expect(await screen.findByRole("button", { name: "It was sent" })).toBeEnabled();
+  expect(screen.getByText("Edited here")).toBeVisible();
+  h.drafts.mockResolvedValue([draft({ sendStatus: "sent" })]);
+  press("Check again");
+  expect(await screen.findByText("This message was sent.")).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Check again" })).toBeNull();
+  h.confirm.mockImplementationOnce(() => {});
+  press("Cancel");
+  expect(h.confirm).toHaveBeenCalledTimes(1);
+  expect(screen.getByText("Edited here")).toBeVisible();
+  press("Cancel");
+  expect(screen.queryByText("Edited here")).toBeNull();
+  expect(h.update).toHaveBeenCalledTimes(1);
+  expect(h.send).not.toHaveBeenCalled();
+});
+
+it("guards unsaved iPhone edits if another device starts sending before close", async () => {
+  const platform = Platform.OS;
+  Platform.OS = "ios";
+  try {
+    const close = vi.fn();
+    h.update.mockRejectedValueOnce(fault(409));
+    h.drafts.mockResolvedValue([draft({ sendStatus: "sending", body: "Remote version" })]);
+    render(wrap(<MailComposer start={draftStart(draft())} close={close} />));
+    await screen.findByText("me@example.test");
+    type("Message", "Only on my phone");
+    press("Close");
+    expect(await screen.findByText("Remote version")).toBeVisible();
+    expect(screen.getByText("Only on my phone")).toBeVisible();
+    expect(close).not.toHaveBeenCalled();
+    expect(screen.queryByRole("button", { name: "Send" })).toBeNull();
+    h.confirm.mockImplementationOnce(() => {});
+    press("Cancel");
+    expect(close).not.toHaveBeenCalled();
+    expect(screen.getByText("Only on my phone")).toBeVisible();
+    press("Cancel");
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(h.update).toHaveBeenCalledTimes(1);
+    expect(h.send).not.toHaveBeenCalled();
+  } finally {
+    Platform.OS = platform;
+  }
 });
 
 it.each([
@@ -792,8 +842,8 @@ it.each([
   await waitFor(() =>
     expect(h.toast.error).toHaveBeenCalledExactlyOnceWith(text, { id: "toast-1" }),
   );
-  // Back to the draft, text intact; nothing is sent again without a new review.
-  expect(field("Message").value).toBe("See you at ten.");
+  // Reporting the error precedes the transition back from review to the intact draft.
+  expect(await screen.findByRole("textbox", { name: "Message" })).toHaveValue("See you at ten.");
   expect(h.send).toHaveBeenCalledTimes(1);
   expect(h.toast.success).not.toHaveBeenCalled();
   noInlineResult();

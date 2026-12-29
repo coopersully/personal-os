@@ -1,7 +1,28 @@
-import { isConflict } from "@personal-os/api-client";
-import type { Goal } from "@personal-os/domain";
+import { isConflict, type PersonalOsApiClient } from "@personal-os/api-client";
+import type { CreateGoalInput, Goal } from "@personal-os/domain";
+import { useRef } from "react";
 import { SectionNote } from "../../components/forms/form-rows";
 import { Action, Section } from "./controls";
+
+/** Retry an uncertain create by its exact intent. A different draft needs a read first. */
+export function useGoalCreation(onSaved: (goal: Goal) => void) {
+  const intent = useRef<CreateGoalInput | null>(null);
+  async function create(
+    api: Pick<PersonalOsApiClient, "listGoals" | "createGoal">,
+    input: CreateGoalInput,
+  ) {
+    if (intent.current && JSON.stringify(input) !== JSON.stringify(intent.current)) {
+      const saved = (await api.listGoals()).find((goal) => goal.id === intent.current?.id);
+      if (saved) {
+        onSaved(saved);
+        throw new Error("The first goal was saved. Review your latest changes.");
+      }
+    }
+    intent.current = input;
+    return api.createGoal(input);
+  }
+  return { intent, create };
+}
 
 /** Read for comparison only. The write revision changes only after an explicit choice. */
 export async function conflictingGoal(

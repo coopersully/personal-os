@@ -529,6 +529,33 @@ it("sets a money goal that starts from what is really saved", async () => {
   expect(h.api.linkGoal).toHaveBeenCalledWith("car", { kind: "finance_goal", targetId: fund });
 });
 
+it("retries just the connection when the fund changes after the goal was saved", async () => {
+  const account = { id: fund, name: "Car fund", status: "active" };
+  h.api.listFinanceGoals
+    .mockResolvedValueOnce({ data: [{ ...account, confirmed: 4200 }] })
+    .mockResolvedValue({ data: [{ ...account, confirmed: 4500 }] });
+  h.api.createGoal.mockResolvedValue({ id: "car" });
+  h.api.linkGoal.mockRejectedValueOnce(new Error("Offline")).mockResolvedValue({ id: "car" });
+  show(<GoalEditorScreen />);
+  type("Goal", "A car by December");
+  type("Reach", "10,000");
+  await ready("Counts from");
+  press("Counts from");
+  press("Car fund");
+  press("Set goal");
+  await ready("Retry connection");
+  expect(screen.getByText("Goal saved")).toBeVisible();
+  expect(screen.getByText(/connection to Car fund/)).toBeVisible();
+  expect(h.back).not.toHaveBeenCalled();
+  expect(h.api.listFinanceGoals).toHaveBeenCalledTimes(2);
+  expect(h.api.createGoal.mock.calls[0]?.[0].measure.current).toBe(4200);
+  press("Retry connection");
+  await waitFor(() => expect(h.back).toHaveBeenCalledOnce());
+  expect(h.api.createGoal).toHaveBeenCalledOnce();
+  expect(h.api.linkGoal).toHaveBeenCalledTimes(2);
+  expect(h.api.linkGoal.mock.calls[1]).toEqual(["car", { kind: "finance_goal", targetId: fund }]);
+});
+
 it("takes a count, a date or nothing as a way to know", async () => {
   h.api.createGoal.mockResolvedValue({ id: "books" });
   show(<GoalEditorScreen />);

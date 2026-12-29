@@ -25,7 +25,7 @@ import { spacing, useTheme } from "../../theme";
 import { useAuth } from "../auth/context";
 import { useSettingsRefresh } from "../settings/data";
 import { SettingsViewSwitcher } from "../settings/view-switcher";
-import { conflictingGoal, GoalConflict } from "./conflict";
+import { conflictingGoal, GoalConflict, useGoalCreation } from "./conflict";
 import { Action, confirmDelete, Field, ReadState, Section, ToggleRow } from "./controls";
 import { goalChanges, motiveChanges, personalDraft, saveFailureReason } from "./logic";
 export function GoalsSettingsScreen() {
@@ -206,7 +206,7 @@ function PersonalEditor({
   const [pending, setPending] = useState(false);
   const lock = useRef(false);
   const [latest, setLatest] = useState<Goal>();
-  const intent = useRef<ReturnType<typeof createGoalInputSchema.parse> | null>(null);
+  const { intent, create } = useGoalCreation(setLatest);
   const goal = record && "progress" in record ? record : undefined;
   const patch = goalChanges(draft, goal);
   const completed = goal && (patch.status ?? goal.status) === "completed";
@@ -258,17 +258,7 @@ function PersonalEditor({
             ...patch,
             id: intent.current?.id ?? randomUUID(),
           });
-          // A lost response leaves this exact attempt outstanding. Never silently issue a second create.
-          intent.current ??= input;
-          if (JSON.stringify(input) !== JSON.stringify(intent.current)) {
-            const saved = (await api.listGoals()).find((g) => g.id === input.id);
-            if (saved) {
-              setLatest(saved);
-              throw new Error("The first goal was saved. Review your latest changes.");
-            }
-            intent.current = input;
-          }
-          await api.createGoal(intent.current);
+          await create(api, input);
         }
       } else if (record)
         await api.updateMotive(

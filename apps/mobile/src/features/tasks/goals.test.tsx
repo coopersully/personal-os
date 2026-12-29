@@ -367,6 +367,36 @@ it("saves a direction without a target, and reports it only in a toast", async (
   expect(h.back).toHaveBeenCalled();
 });
 
+it("recovers a changed create after a lost response without replacing later edits", async () => {
+  h.goals = [];
+  h.createGoal.mockRejectedValueOnce(new Error("Offline"));
+  show(<GoalEditorScreen />);
+  const title = screen.getByLabelText("Goal");
+  fireEvent.change(title, { target: { value: "Run" } });
+  fireEvent.click(screen.getByRole("button", { name: "Add goal" }));
+  await waitFor(() => expect(h.error).toHaveBeenCalled());
+  const created = goal({
+    id: h.createGoal.mock.calls[0]?.[0].id,
+    title: "Run",
+    description: "Saturday",
+  });
+  h.goals = [created];
+  fireEvent.change(title, { target: { value: "Run outside" } });
+  fireEvent.click(screen.getByRole("button", { name: "Add goal" }));
+  fireEvent.click(await screen.findByText("Review my edits"));
+  expect(title).toHaveValue("Run outside");
+  expect(screen.getByLabelText("Why it matters, Saturday")).toBeVisible();
+  h.updateGoal.mockResolvedValue(created);
+  fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+  await waitFor(() =>
+    expect(h.updateGoal).toHaveBeenCalledWith(created.id, {
+      title: "Run outside",
+      expectedUpdatedAt: created.updatedAt,
+    }),
+  );
+  expect(h.createGoal).toHaveBeenCalledOnce();
+});
+
 it("connects and disconnects a project, each with Undo", async () => {
   h.params = { id };
   h.linkGoal.mockResolvedValue(linked());

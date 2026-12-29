@@ -390,7 +390,7 @@ describe.sequential("Months", () => {
     await database.db.insert(financeTransactionRelationships).values({
       userId: me.userId,
       economicEventId: event.id,
-      relationship: "refund",
+      relationship: "split",
       transactionIds: [required(broken).id, crypto.randomUUID()],
       rationale: "Set up for this test.",
       provenance: provenance(me.userId),
@@ -585,5 +585,155 @@ describe.sequential("Months", () => {
       ["other", "Cash in", 1_100],
     ]);
     expect(november?.notIncome.unsortedCents).toBe(9_500);
+  }, 60_000);
+
+  it("reads a month whose refund is linked to a transaction the bank took away", async () => {
+    const me = await person();
+    const [, returned] = await me.add([
+      { merchant: "Corner Coffee", amount: 5_000, transactionDate: "2026-10-05" },
+      {
+        merchant: "Corner Coffee",
+        amount: 2_000,
+        transactionDate: "2026-10-06",
+        direction: "income",
+      },
+    ]);
+    const event = required(
+      (
+        await database.db
+          .insert(financeEconomicEvents)
+          .values({ userId: me.userId, kind: "refund", stableKey: "gone" })
+          .returning()
+      )[0],
+    );
+    await database.db.insert(financeTransactionRelationships).values({
+      userId: me.userId,
+      economicEventId: event.id,
+      relationship: "refund",
+      transactionIds: [required(returned).id, crypto.randomUUID()],
+      rationale: "Set up for this test.",
+      provenance: provenance(me.userId),
+    });
+    const at = "2026-12-22T17:00:00Z";
+    const october = (await service(at).read(me.userId)).months.find(
+      (item) => item.month === "2026-10",
+    );
+    expect(october).toMatchObject({ totals: { outCents: 3_000 }, notIncome: { unsortedCents: 0 } });
+    // The Spending page opens for the same month, with the same figure.
+    const { snapshot } = await createFinanceSpendingService({
+      db: database.db,
+      now: () => new Date(at),
+    }).readSpending(me.userId, {
+      scope: {
+        from: "2026-10-01",
+        through: "2026-10-31",
+        timezone: "America/New_York",
+        accountIds: null,
+        categoryIds: null,
+        basis: "personal_cost",
+        includePending: true,
+        subtractRefunds: true,
+      },
+      grouping: "auto",
+      includeUncategorized: true,
+    });
+    expect(snapshot.netCents).toBe(3_000);
+  }, 60_000);
+
+  it("goes by the next expected date for pay and bills nobody confirmed a calendar for", async () => {
+    const me = await person();
+    // Left out of the plan by choice, and left behind by a reconnection.
+    const apart = await me.account({ name: "Apart", includeInPlanning: false });
+    const old = await me.account({
+      name: "Old checking",
+      includeInPlanning: false,
+      syncState: "blocked",
+      syncError: "This account is disconnected.",
+      syncErrorCode: "finance_account_disconnected",
+      syncErrorCategory: "authorization",
+      syncRecovery: "reconnect",
+      syncFailureCount: 1,
+    });
+    const plan = {
+      userId: me.userId,
+      accountId: me.checking,
+      amountTolerance: 0,
+      confidence: 10_000,
+      source: "user" as const,
+      status: "active" as const,
+    };
+    await database.db.insert(financeIncomeStreams).values([
+      {
+        ...plan,
+        payer: "studio north",
+        displayName: "Studio North",
+        cadence: "biweekly",
+        expectedAmount: 400_000,
+        nextExpectedDate: "2026-12-18",
+      },
+      {
+        ...plan,
+        accountId: apart,
+        payer: "side job",
+        displayName: "Side job",
+        cadence: "monthly",
+        expectedAmount: 90_000,
+        nextExpectedDate: "2026-12-30",
+      },
+      {
+        ...plan,
+        payer: "interest earned",
+        displayName: "Interest Earned",
+        cadence: "monthly",
+        expectedAmount: 500,
+        nextExpectedDate: "2026-12-30",
+      },
+    ]);
+    const bill = (displayName: string, nextExpectedDate: string | null, more: object = {}) => ({
+      ...plan,
+      merchant: displayName.toLowerCase(),
+      displayName,
+      kind: "bill" as const,
+      cadence: "monthly" as const,
+      expectedAmount: 6_000,
+      nextExpectedDate,
+      ...more,
+    });
+    await database.db
+      .insert(financeRecurringObligations)
+      .values([
+        bill("Cleaner", "2026-12-23", { cadence: "weekly" }),
+        bill("Rent", "2027-01-01"),
+        bill("Old gym", "2026-12-02"),
+        bill("Water", null),
+        bill("Storage", "2026-12-29", { accountId: apart }),
+        bill("Phone", "2026-12-31", { accountId: old }),
+        bill("Paris flat", "2026-12-28", { sourceCurrencyCode: "EUR" }),
+        bill("Rainy day", "2026-12-30", { kind: "savings" }),
+      ]);
+    await me.add([
+      pay("2026-12-04"),
+      {
+        merchant: "Interest earned",
+        amount: 500,
+        transactionDate: "2026-12-01",
+        direction: "income",
+        providerCategory: "INCOME",
+      },
+    ]);
+    const month = (await service("2026-12-22T17:00:00Z").read(me.userId)).months.at(-1);
+    // Interest has a schedule of its own, and it is never a paycheck.
+    expect(month?.paychecks).toHaveLength(1);
+    expect(month?.sources.map((row) => row.kind)).toEqual(["pay", "interest"]);
+    // The paycheck due on the 18th hasn't arrived, so it is still to come.
+    expect(month?.expected).toMatchObject({
+      paychecks: [{ name: "Studio North", date: "2026-12-18", cents: 400_000 }],
+      bills: [
+        { name: "Cleaner", date: "2026-12-23", cents: 6_000 },
+        { name: "Cleaner", date: "2026-12-30", cents: 6_000 },
+        { name: "Phone", date: "2026-12-31", cents: 6_000 },
+      ],
+    });
+    expect(month?.notes[0]).toMatchObject({ detail: "$4,000 was due on December 18" });
   }, 60_000);
 });

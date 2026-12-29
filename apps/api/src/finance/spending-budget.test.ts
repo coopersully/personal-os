@@ -459,6 +459,16 @@ describe("Whole-month budget usage independent from bubble selection", () => {
       projectFinanceSpendingMonthlyBudget(unresolved, query, groups(), baseline),
     ).toMatchObject({ state: "unavailable", reason: "recognition_unresolved" });
   });
+  it("withholds the comparison when a linked transaction is gone", () => {
+    expect(
+      projectFinanceSpendingMonthlyBudget(
+        { ...evidence, missingLinks: true },
+        query,
+        groups(),
+        baseline,
+      ),
+    ).toMatchObject({ state: "unavailable", reason: "recognition_unresolved" });
+  });
   it("withholds unsupported transaction currency despite explicit baseline currency", () => {
     const input = {
       ...evidence,

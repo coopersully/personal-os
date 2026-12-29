@@ -21,16 +21,31 @@ Dec 28, 2026; mockups approved Dec 29 with one condition: no existing page is re
 - [x] A yes or no for a limit that keeps being passed, with Undo.
 - [x] `get_finance_months` for agents, with the same figures.
 
+## Found in production on Dec 29
+
+- [x] One month could not be read, on Months or Spending, because a refund was linked to a transaction that
+  no longer exists. Pages that show figures now read past such a link. Budgets and approvals still stop,
+  and that month is not compared with a budget.
+- [x] A card payment the bank sent twice, a day apart, counted as spending. The repeat is left out.
+- [x] A payment linked to an old copy of a reconnected card counted as spending. The live card settles it.
+- [x] Transfers out filed under Investments or Savings counted as spending. They count as kept.
+- [x] Interest with a schedule of its own was counted as a paycheck.
+- [x] Pay and bills without a confirmed calendar never showed as still to come, and late pay vanished. They
+  go by their next expected date, and stay for a week after it.
+
 ## Limits
 
 - Investment accounts have no balances before nohmi first recorded them, so months before that show no net
   worth change while such an account is in the plan. History for investments is a separate Plaid product.
-- A card payment without a matching half in a linked account still counts as spending.
+- A card payment without a matching half in a linked account still counts as spending, such as one made
+  before the card's own history begins. A payment the bank sent twice is left out.
 - "Seen" and "Keep" are remembered on each device, not across them.
 
 ## Remaining
 
-- [ ] After deployment: compare production's Out with Spending for a finished month.
+- [x] After deployment: compare production's Out with Spending. Dec 29: every month that could be read
+  matched to the cent. The check found what the next section fixes.
+- [ ] After the fixes below are deployed: every month can be read, and the check passes again.
 - [ ] Look at the pages in the installed iPhone app.
 
 ## Evidence

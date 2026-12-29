@@ -211,6 +211,18 @@ describe("what is still to come", () => {
       "$100 of bills left | Electric",
     ]);
     expect(comingNotes({ ...expected, paychecks: [], bills: [] })).toEqual([]);
+    expect(words(comingNotes({ ...expected, paychecks: [pay], bills: [] }, "2027-01-02"))).toEqual([
+      "One more paycheck | $4,125 was due on December 31",
+    ]);
+    // A late bill says when it was due; one still ahead is only named.
+    const bills = [
+      { ...bill("Cleaner"), date: "2026-12-18" },
+      { ...bill("Cleaner"), date: "2026-12-25" },
+      { ...bill("Phone"), date: "2026-12-22" },
+    ];
+    expect(words(comingNotes({ ...expected, paychecks: [], bills }, "2026-12-22"))).toEqual([
+      "$300 of bills left | Cleaner (due December 18) and Phone",
+    ]);
   });
 });
 

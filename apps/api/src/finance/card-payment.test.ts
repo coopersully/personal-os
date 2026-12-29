@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { observesCardPurchases, settledCardPaymentIds } from "./card-payment.js";
+import {
+  observesCardPurchases,
+  settleCardPayments,
+  settledCardPaymentIds,
+} from "./card-payment.js";
 
 const label = "LOAN_PAYMENTS_CREDIT_CARD_PAYMENT";
 const row = (
@@ -70,7 +74,7 @@ describe("settled card payments", () => {
     ).toBe(0);
   });
 
-  it("requires settled same-currency evidence and a unique recipient", () => {
+  it("requires settled same-currency evidence", () => {
     const paid = row("paid", "cash", "expense", 100, "2026-11-01");
     const receipt = row("receipt", "card", "income", 100, "2026-11-01");
     for (const other of [
@@ -80,13 +84,40 @@ describe("settled card payments", () => {
     ]) {
       expect(settledCardPaymentIds([paid, other], cards).has("paid")).toBe(false);
     }
-    expect(
-      settledCardPaymentIds(
-        [paid, receipt, { ...receipt, id: "second", accountId: "card2" }],
-        new Set(["card", "card2"]),
-      ).has("paid"),
-    ).toBe(false);
   });
+
+  it("settles equal payments when the cards received as many, without pairing them", () => {
+    const paid = row("paid", "cash", "expense", 100, "2026-11-01");
+    const receipt = row("receipt", "card", "income", 100, "2026-11-01");
+    const both = new Set(["card", "card2"]);
+    const second = { ...receipt, id: "second", accountId: "card2" };
+    expect(settleCardPayments([paid, receipt, second], both)).toMatchObject({ pairs: [] });
+    expect(settledCardPaymentIds([paid, receipt, second], both).has("paid")).toBe(true);
+    const twice = [paid, { ...paid, id: "paid2" }, receipt, second];
+    expect([...settledCardPaymentIds(twice, both)].sort()).toEqual([
+      "paid",
+      "paid2",
+      "receipt",
+      "second",
+    ]);
+    // Three payments and two receipts: one paid a card nohmi can't see, and any could be it.
+    const third = { ...paid, id: "paid3" };
+    expect([...settledCardPaymentIds([...twice, third], both)].sort()).toEqual([
+      "receipt",
+      "second",
+    ]);
+    // Enough receipts in all, but two of the payments can only reach the same one.
+    const late = { ...paid, id: "late", transactionDate: "2026-11-12" };
+    const later = { ...paid, id: "later", transactionDate: "2026-11-13" };
+    const middle = { ...receipt, id: "middle", transactionDate: "2026-11-07" };
+    const spread = [paid, late, later, receipt, second, middle];
+    expect([...settledCardPaymentIds(spread, both)].sort()).toEqual([
+      "middle",
+      "receipt",
+      "second",
+    ]);
+  });
+
   it("observes purchases only on a connected, planning-included credit card", () => {
     const card = {
       includeInPlanning: true,

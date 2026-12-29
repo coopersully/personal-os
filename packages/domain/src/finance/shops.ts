@@ -36,7 +36,9 @@ export function shopNames(raws: Iterable<string>): Map<string, string> {
     if (shops.has(key)) continue;
     const full =
       key.length >= 8 &&
-      [...shops.keys()].find((other) => other.startsWith(key) && /\p{L}/u.test(other[key.length]));
+      [...shops.keys()].find(
+        (other) => other.startsWith(key) && /\p{L}/u.test(other.charAt(key.length)),
+      );
     shops.set(key, (full && shops.get(full)) || name);
   }
   return new Map(named.map(({ raw, name }) => [raw, shops.get(name.toLowerCase()) ?? name]));

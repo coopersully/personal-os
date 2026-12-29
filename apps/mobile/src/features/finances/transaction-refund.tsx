@@ -1,6 +1,6 @@
 import { isConflict } from "@personal-os/api-client";
 import type { FinanceTransaction, FinanceTransactionQuery } from "@personal-os/domain";
-import { addDays } from "@personal-os/domain";
+import { addDays, shopName } from "@personal-os/domain";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { router, Stack } from "expo-router";
@@ -11,7 +11,6 @@ import { editorDismissOptions } from "../../components/editor-header";
 import { useFinance, useRefreshTransactions } from "./data";
 import { confirmedRejection } from "./mutations";
 import { formatLocalDate, formatMoney } from "./presentation";
-import { shopName } from "./shops";
 import { Card, Copy, FinanceRow, FinanceScreen, ReadState, Section } from "./ui";
 
 /** Whether money in could still be linked to the purchase it pays back. */

@@ -71,7 +71,8 @@ export type CardPaymentPair = { payment: string; receipt: string };
  * The card-side leg on an observed card always qualifies. The funding-side leg does not name
  * the card it paid, so it qualifies only when an observed card received the same amount within
  * `windowDays`; each receipt settles one payment. A payment to an unlinked card finds no
- * receipt and stays in spending.
+ * receipt and stays in spending. When equal payments can't be told apart but the cards received
+ * as many, all of them settled: only which one paid which stays unknown, so none is paired.
  */
 export function settleCardPayments(
   rows: readonly CardPaymentRow[],
@@ -98,6 +99,26 @@ export function settleCardPayments(
     payment.currencyCode === receipt.currencyCode &&
     receipt.amount === payment.amount &&
     Math.abs(dayNumber(receipt.transactionDate) - dayNumber(payment.transactionDate)) <= windowDays;
+  const reaches = new Map(
+    funding.map((payment) => [
+      payment.id,
+      new Set(receipts.filter((receipt) => compatible(payment, receipt)).map(({ id }) => id)),
+    ]),
+  );
+  for (const payment of funding) {
+    // Payments that share a receipt, directly or through another payment, settle together.
+    const group = new Set([payment.id]);
+    const received = new Set(reaches.get(payment.id));
+    for (let size = 0; size !== group.size; ) {
+      size = group.size;
+      for (const [id, ids] of reaches)
+        if (!group.has(id) && [...ids].some((receipt) => received.has(receipt))) {
+          group.add(id);
+          for (const receipt of ids) received.add(receipt);
+        }
+    }
+    if (received.size >= group.size && settlesEach(group, reaches)) settled.add(payment.id);
+  }
   for (const payment of funding) {
     const matches = receipts.filter((receipt) => compatible(payment, receipt));
     const receipt = matches[0];
@@ -112,6 +133,21 @@ export function settleCardPayments(
     pairs.push({ payment: payment.id, receipt: receipt.id });
   }
   return { settled, pairs };
+}
+
+/** Whether every payment can have a receipt of its own. */
+function settlesEach(payments: ReadonlySet<string>, reaches: ReadonlyMap<string, Set<string>>) {
+  const owner = new Map<string, string>();
+  const claim = (payment: string, tried: Set<string>): boolean =>
+    [...(reaches.get(payment) ?? [])].some((receipt) => {
+      if (tried.has(receipt)) return false;
+      tried.add(receipt);
+      const held = owner.get(receipt);
+      if (held !== undefined && !claim(held, tried)) return false;
+      owner.set(receipt, payment);
+      return true;
+    });
+  return [...payments].every((payment) => claim(payment, new Set()));
 }
 
 /** Ids of the rows `settleCardPayments` found, for readers that only leave them out. */

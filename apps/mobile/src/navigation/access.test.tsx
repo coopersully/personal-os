@@ -50,6 +50,7 @@ it("never mounts a screen of a workspace the account does not have", () => {
     ["", "sign-in"],
     ["", "finances"],
     ["", "finances/payday"],
+    ["", "finances/months"],
     ["", "finance-notification"],
     ["", "settings", { screen: "[section]", section: "notifications" }],
     ["/settings", "[section]", { section: "finances" }],

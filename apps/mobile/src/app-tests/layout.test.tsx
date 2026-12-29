@@ -168,6 +168,7 @@ it("hides the bar of a page with its own header before the page mounts", () => {
   expect(shown("finance-cashflow", { view: "add-bill" })).toBe(false);
   expect(shown("task-browser", { projectId: "a" })).toBe(false);
   expect(shown("tasks/plan", {})).toBe(false);
+  expect(shown("finances/months", {})).toBe(false);
 });
 it("leaves a swipe across a decision to its card, not to the way back", () => {
   h.status = "signedIn";

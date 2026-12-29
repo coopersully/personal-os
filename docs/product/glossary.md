@@ -48,6 +48,7 @@ records, or only show them?
 | Cloud storage | An account where the person keeps files, such as iCloud, Google or Dropbox, linked so nohmi can say how full it is. | A Connection, which feeds Mail or Calendar; a Device | Dropbox on Settings, Cloud storage |
 | Reporter | The small program on a device that sends its vitals and carries out the few things the device's own settings allow. | A terminal, or a way into the device | It clears one saved list of files after a yes |
 | Sunday plan | The coordinator's weekly job: Tasks picks what, Calendar picks when, the coordinator refines, and the result arrives as decisions. | A ritual | "7 cards for next week" |
+| Kept | What came in during a month, less what went out. Money moved to savings or investments is still kept. Shown on Months in Finances. | Net worth change, which also holds what markets did | "You kept $5,703 in July" |
 | Payday | The Finances upkeep job that runs when a paycheck lands and proposes where money goes. | A ritual | "Move $200 to Car fund?" |
 | Continue with [agent] | The split button that hands live work to the person's preferred agent. The chevron lists other agents. Onboarding asks for the preference. | An in-app model chat | "Continue with Claude" |
 

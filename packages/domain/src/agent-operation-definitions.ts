@@ -3428,6 +3428,15 @@ export const agentOperationDefinitions = {
     supportingRead: false,
     risk: "dangerous",
   },
+  get_finance_months: {
+    readOnly: true,
+    legacyScopes: ["finances:read"],
+    scopeMatch: "all",
+    capabilities: [],
+    workspace: "finances",
+    supportingRead: false,
+    risk: "ordinary",
+  },
   get_finance_spending: {
     readOnly: true,
     legacyScopes: ["finances:read"],

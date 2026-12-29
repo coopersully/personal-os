@@ -76,6 +76,7 @@ import { createFinanceConversationApi } from "./features/finance-conversation.js
 import { createFinanceConversationEvidenceApi } from "./features/finance-conversation-evidence.js";
 import { createFinanceConversationUnreadApi } from "./features/finance-conversation-unread.js";
 import { createFinanceMaintenanceExecutionApi } from "./features/finance-maintenance-execution.js";
+import { createFinanceMonthsApi } from "./features/finance-months.js";
 import { createFinancePaydayApi } from "./features/finance-payday.js";
 import { createFinanceReviewBacklogApi } from "./features/finance-review-backlog.js";
 import { createFinanceApi } from "./features/finances.js";
@@ -274,6 +275,7 @@ export function createApiClient(options: ClientOptions) {
     ...createFinanceAttentionApi(request),
     ...createFinancePaydayApi(request),
     ...createFinanceBalanceHistoryApi(request),
+    ...createFinanceMonthsApi(request),
     ...createFinanceConversationApi(request),
     ...createFinanceConversationUnreadApi(request),
     ...createNativePushApi(request),

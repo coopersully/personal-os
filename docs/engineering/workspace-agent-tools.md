@@ -9819,6 +9819,24 @@ Read one month's budget close; omit month for last month. Returns its state (ope
 }
 ```
 
+## get_finance_months
+
+Read each month's money, the same numbers the Months page shows: what came in, what went out, what was kept, spending by category and shop, paychecks, bills, and how net worth changed (saving against markets) for this month and up to six before it, plus an average month. Use it for questions such as how much the person makes, spends or saves a month, what a month cost, or why a category went up. Amounts are cents. Only months with state finished count in average; say so when a month is current, settling, partial, gap or unreadable, and never fill in a null. notes holds what stood out. For the charges behind a number use list_finance_spending_transactions with the month's from and through. Requires finances:read.
+
+- Domain: finances; stage: inspect; policy: read_only.
+- Grants (all): finances:read.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/finances.ts); typed API methods: `getFinanceMonths`.
+
+```json
+{
+  "type": "object",
+  "properties": {},
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false
+}
+```
+
 ## get_finance_needs_you
 
 Read the one question the Finances "Needs you" widget asks: a proposed category for one charge, with the revisions its answer needs, or null when none of the questions the Inbox highlights now is a plain yes or no, or each was put off for today. Also returns how many Finance questions are open in all; page get_finance_review_queue for every open review. Relay the person's own answer with answer_finance_review; never answer for them. Requires finances:read.
@@ -10244,7 +10262,7 @@ Read the concise current Finance state. Lead with material issues, not internal 
 
 ## get_finance_spending
 
-Read the Finance Spending dashboard for the exact account/category selection, dates, timezone, basis and grouping. This read never approves or changes a budget.
+Read the Finance Spending dashboard for the exact account/category selection, dates, timezone, basis and grouping. For what came in, went out and was kept month by month, use get_finance_months. This read never approves or changes a budget.
 
 - Domain: finances; stage: inspect; policy: read_only.
 - Grants (all): finances:read.

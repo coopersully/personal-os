@@ -971,6 +971,17 @@ Only a token hash is stored. Revoke a host without ending human sessions or affe
 host. Token administration and provider authentication remain signed-in controls; domain-scoped
 Finance connection and account tools follow the boundaries described above.
 
+## Months
+
+`get_finance_months` (`finances:read`, `GET /v1/finances/months`) returns what the Months page shows:
+this month and up to six before it, each with what came in, what went out, what was kept, spending
+by category and shop, paychecks, and how net worth changed, split into what was kept and what
+markets did. `average` covers only months whose `state` is `finished`. A `current` month carries
+what is still expected; `settling`, `partial`, `gap` and `unreadable` months stay out of the
+average, and an unknown figure is null, never zero. Out equals the Spending page for the same dates,
+so `list_finance_spending_transactions` with a month's `from` and `through` lists the charges behind
+it.
+
 ## Payday
 
 `get_finance_payday` (`finances:read`, `GET /v1/finances/payday`) returns what the Payday screen

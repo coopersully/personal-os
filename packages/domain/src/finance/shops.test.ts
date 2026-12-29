@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { shopName, shopNames } from "./shops";
+import { shopName, shopNames } from "./shops.js";
 
 it.each([
   ["APLPAY CORNER COF NEW YORK NY", "Corner Cof"],

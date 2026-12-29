@@ -464,12 +464,23 @@ export function registerFinanceTools(server: McpServer, api: PersonalOsApiClient
     {
       annotations: { openWorldHint: false, readOnlyHint: true },
       description:
-        "Read the Finance Spending dashboard for the exact account/category selection, dates, timezone, basis and grouping. This read never approves or changes a budget.",
+        "Read the Finance Spending dashboard for the exact account/category selection, dates, timezone, basis and grouping. For what came in, went out and was kept month by month, use get_finance_months. This read never approves or changes a budget.",
       inputSchema: financeSpendingQuerySchema,
       title: "Read Finance Spending",
     },
     async (query) =>
       apiResult(() => api.getFinanceSpending(financeSpendingQuerySchema.parse(query))),
+  );
+  server.registerTool(
+    "get_finance_months",
+    {
+      title: "Read monthly totals",
+      annotations: { openWorldHint: false, readOnlyHint: true },
+      description:
+        "Read each month's money, the same numbers the Months page shows: what came in, what went out, what was kept, spending by category and shop, paychecks, bills, and how net worth changed (saving against markets) for this month and up to six before it, plus an average month. Use it for questions such as how much the person makes, spends or saves a month, what a month cost, or why a category went up. Amounts are cents. Only months with state finished count in average; say so when a month is current, settling, partial, gap or unreadable, and never fill in a null. notes holds what stood out. For the charges behind a number use list_finance_spending_transactions with the month's from and through. Requires finances:read.",
+      inputSchema: z.strictObject({}),
+    },
+    async () => apiResult(() => api.getFinanceMonths()),
   );
   server.registerTool(
     "list_finance_spending_transactions",

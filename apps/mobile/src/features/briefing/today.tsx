@@ -37,6 +37,7 @@ import { RestOfToday } from "../calendar/rest-of-today";
 import { type DecisionSide, DecisionStack, type OwnDecision } from "../decisions/decision-stack";
 import { useReadyReplies } from "../decisions/ready-replies";
 import { scheduleFace } from "../decisions/schedule-card";
+import { openMonths, useMonthFinished } from "../finances/months-data";
 import { usePaydayGoals } from "../finances/payday";
 import { useAnswerCloud, useCloudStorage } from "../settings/cloud-data";
 import { cloudCard } from "../settings/cloud-storage";
@@ -252,6 +253,32 @@ function Tomorrow({ glance, data }: { glance: TodayGlance; data: Data }) {
 }
 const plainLook = { icon: null, color: null, description: null };
 
+/** The month that just finished, in one sentence, once. */
+function MonthNews({ glance, grouped = false }: { glance: TodayGlance; grouped?: boolean }) {
+  const t = useTheme();
+  const news = useMonthFinished(glance.sources.some(({ workspace }) => workspace === "finances"));
+  const [opened, setOpened] = useState<string | null>(null);
+  if (!news || opened === news.month) return null;
+  const row = (
+    <TodayRow
+      icon="finances"
+      color={t.finances}
+      title={news.title}
+      context={news.line}
+      onPress={() => {
+        news.seen();
+        setOpened(news.month);
+        openMonths({ month: news.month });
+      }}
+    />
+  );
+  return grouped ? (
+    <RowGroup>{row}</RowGroup>
+  ) : (
+    <TodaySection title="Last month">{row}</TodaySection>
+  );
+}
+
 /** The browser's schedule card: the next event with its leave-by time, then the money line. */
 function ComingUp({ glance }: { glance: TodayGlance }) {
   const t = useTheme();
@@ -311,6 +338,7 @@ function RestOfDay({ glance, schedule }: { glance: TodayGlance; schedule: TodayS
           />
         </RowGroup>
       )}
+      <MonthNews glance={glance} grouped />
     </>
   );
 }
@@ -741,7 +769,14 @@ export default function TodayHome() {
                   key={`board-${data.owner}`}
                   columns={wide}
                   tasks={checklist.length ? <DailyChecklist items={checklist} data={data} /> : null}
-                  schedule={glance.nextEvent || glance.money ? <ComingUp glance={glance} /> : null}
+                  schedule={
+                    glance.nextEvent || glance.money ? (
+                      <>
+                        <ComingUp glance={glance} />
+                        <MonthNews glance={glance} />
+                      </>
+                    ) : null
+                  }
                 />
               ) : (
                 <>

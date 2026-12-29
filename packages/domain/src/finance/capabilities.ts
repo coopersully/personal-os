@@ -63,6 +63,13 @@ export const financeCapabilityManifest = [
     requiredScope: "finances:read",
   },
   {
+    apiOperation: "getFinanceMonths",
+    capability: "ledger.monthly_totals",
+    mcpTool: "get_finance_months",
+    mode: "read",
+    requiredScope: "finances:read",
+  },
+  {
     apiOperation: "listFinanceSpendingTransactions",
     capability: "ledger.spending_sources",
     mcpTool: "list_finance_spending_transactions",

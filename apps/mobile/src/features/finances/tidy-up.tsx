@@ -1,4 +1,5 @@
 import { type FinanceDecision, readFinanceDecisions } from "@personal-os/api-client/decisions";
+import { shopNames } from "@personal-os/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { router } from "expo-router";
 import { useState } from "react";
@@ -22,7 +23,6 @@ import { monthName, wholeMoney } from "./money-pictures";
 import { formatLocalDate, formatMoney } from "./presentation";
 import { SheetPage } from "./sheet";
 import { type ShopRules, saveShopRules } from "./shop-rules";
-import { shopNames } from "./shops";
 import { ReadState } from "./ui";
 
 export type ShopQuestion = { shop: string; reviews: FinanceDecision[] };

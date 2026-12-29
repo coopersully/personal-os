@@ -57,6 +57,7 @@ export function FinanceScreen({
   tabBar = false,
   browserPage = tabBar,
   editor = false,
+  wide = false,
 }: PropsWithChildren<{
   title: string;
   scroll?: boolean;
@@ -66,6 +67,8 @@ export function FinanceScreen({
   browserPage?: boolean;
   /** Holds a draft, so it has no pull to refresh. */
   editor?: boolean;
+  /** A page whose table needs the whole window. */
+  wide?: boolean;
 }>) {
   useFinancePageRefresh(title);
   const action = useContext(FinanceBrowserAction);
@@ -78,7 +81,7 @@ export function FinanceScreen({
       scroll={scroll}
       tabBar={tabBar}
       refreshScope={editor ? undefined : financeReads}
-      contentMaxWidth={titled && browserPage ? 944 : undefined}
+      contentMaxWidth={wide ? 1280 : titled && browserPage ? 944 : undefined}
     >
       <View
         style={{ gap: spacing.lg, paddingTop: 8, ...(!scroll ? { flex: 1, minHeight: 0 } : {}) }}

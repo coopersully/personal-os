@@ -25,6 +25,7 @@ import { DroppedAccounts, droppedAccounts } from "./dropped-account";
 import { InstitutionLogo } from "./institution-logo";
 import { useManualCreation, useManualCreationRead } from "./manual-creation";
 import { wholeMoney } from "./money-pictures";
+import { openMonths } from "./months-data";
 import { trackingStopped } from "./mutations";
 import { cashPicture, lastKnownBalance, netWorthPicture, ownedBalance } from "./net-worth";
 import { canLinkBank } from "./plaid-link";
@@ -284,6 +285,12 @@ function AccountsPicturePage({ canAddAccount }: { canAddAccount: boolean }) {
         label: "Cash",
         icon: "wallet",
         onPress: () => router.setParams({ view: "Cash" }),
+      },
+      {
+        id: "months",
+        label: "By month",
+        icon: "calendar",
+        onPress: () => openMonths({ view: "worth" }),
       },
       {
         id: "wealth",

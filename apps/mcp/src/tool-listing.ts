@@ -163,6 +163,7 @@ const financeUpkeepTools = [
   "publish_finance_chat_card",
   "create_finance_contextual_question",
   "get_finance_attention",
+  "get_finance_months",
   "get_finance_payday",
   "get_finance_month_close",
   "record_finance_month_close",

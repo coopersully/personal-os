@@ -1,4 +1,4 @@
-import type { PropsWithChildren } from "react";
+import { isValidElement, type PropsWithChildren } from "react";
 import type { DetailBarProps } from "../src/components/workspace-bar";
 
 /** The iPhone header over a pushed page, as plain buttons: Back, its title and every "…" row. */
@@ -22,6 +22,7 @@ export function WorkspaceChrome({
               {action.label}
             </button>
           ))}
+          {isValidElement(detail.trailing) && detail.trailing}
         </header>
       )}
       {children}

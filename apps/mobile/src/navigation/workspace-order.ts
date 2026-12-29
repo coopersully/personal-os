@@ -6,7 +6,7 @@ const pagesAbove = new Set(
   Object.entries({
     tasks: ["agent", "decisions", "messages", "plan"],
     mail: ["decisions", "managed", "messages"],
-    finances: ["decisions", "messages", "payday"],
+    finances: ["decisions", "messages", "months", "payday"],
     calendar: ["agent", "decisions", "messages"],
   }).flatMap(([workspace, pages]) => pages.map((page) => `/${workspace}/${page}`)),
 );

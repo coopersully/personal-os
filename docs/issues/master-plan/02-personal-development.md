@@ -28,6 +28,8 @@ scope and private-habit denial and cross-owner denial; `goals.test.tsx` covers t
 Remaining: one canonical ID shared with Finance goals, offers from repeated observations, a review
 prompt from the cadence, and retiring the Settings goal editor.
 
+- [x] **Tasks · Parent goals.** Apply the [Undo rule](../../design/feedback.md#undo) when replacing or disconnecting a parent. Unlinking the new parent cannot restore the old one, and reconnecting a parent can replace a newer choice. Both unsafe actions reproduced in `goals.test.tsx`. All 41 focused Goals, task action and feedback tests passed after the fix, including Undo in both directions for projects.
+- [ ] The Tasks delivery owner verifies the parent goal change in CI and checks release evidence.
 - [ ] Map owner-scoped Finance goal records and allocations to canonical Goal IDs. Dry-run, migrate twice and roll back with two same-name goals. Reconcile budgets, balances, evidence and Knowledge links without name-based merging.
 - [ ] Offer a goal or habit only from repeated observations or a stated priority. Show why, support decline and verify no record exists until accepted. Changing a target requires a separate approval during review.
 - [ ] **Tasks** add Habits and Goals alongside Today and Lists and Projects. Keep the day first. Extend a goal with horizon, status, priority, measure, baseline, target, unit and optional review cadence. Link parent goals, projects, tasks, trackers and motives by typed reference. Prevent cycles and preserve source permissions.

@@ -401,6 +401,9 @@ it("accepts only a custom range the API can read", () => {
   expect(customRangeProblem("2026-11-01", "2026-11-18")).toBeNull();
   expect(customRangeProblem("2026-11-01", "")).toMatch(/start and an end/);
   expect(customRangeProblem("2026-02-30", "2026-03-01")).toMatch(/start and an end/);
+  expect(customRangeProblem("2026-13-01", "2027-01-01")).toMatch(/start and an end/);
+  expect(customRangeProblem("2026-02-01", "2026-03-00")).toMatch(/start and an end/);
+  expect(customRangeProblem("2028-02-29", "2028-03-01")).toBeNull();
   expect(customRangeProblem("2026-11-19", "2026-11-18")).toMatch(/on or before/);
   expect(customRangeProblem("2010-01-01", "2026-11-18")).toMatch(/ten years or less/);
 });
@@ -792,9 +795,10 @@ it("reads today, this week, this month and a custom range", async () => {
 });
 
 it("holds an unusable custom range beside its fields without reading or guessing", async () => {
-  h.params = { period: "custom" };
+  h.params = { period: "custom", from: "2026-13-01", through: "2027-01-01" };
   mount(<FinanceSpendingScreen />);
   await waitFor(() => expect(h.api.getFinanceSpending).toHaveBeenCalledTimes(1));
+  expect(lastScope()).toEqual(scopeOf("2026-11-18", "2026-11-18"));
   fireEvent.change(screen.getByLabelText(/^Through/), { target: { value: "2026-11-01" } });
   expect(screen.getByText("The start date must be on or before the end date.")).toBeVisible();
   fireEvent.change(screen.getByLabelText(/^From/), { target: { value: "" } });
@@ -822,6 +826,7 @@ it("keeps listing the last usable custom range while the fields hold an unusable
   const reads = h.api.listFinanceTransactions.mock.calls.length;
   for (const [field, value, problem] of [
     [/^Through/, "2026-11-01", "The start date must be on or before the end date."],
+    [/^Through/, "2026-13-01", "Choose a start and an end date."],
     [/^Through/, "", "Choose a start and an end date."],
   ] as const) {
     fireEvent.change(screen.getByLabelText(field), { target: { value } });

@@ -782,6 +782,30 @@ it("keeps the draft when adding is rejected and sends no deadline when none is c
   expectResultSaidOnce();
 });
 
+it("keeps the original goal key when a retry is rate limited after a lost response", async () => {
+  h.api.manageFinanceGoal
+    .mockRejectedValueOnce(new Error("lost response"))
+    .mockRejectedValueOnce(rejection(429))
+    .mockResolvedValueOnce(completed(trip));
+  mount(<FinanceGoalEditor />);
+  await screen.findByLabelText("Name");
+  type("Name", "A big trip");
+  type("Target", "4000");
+  for (const attempt of [1, 2]) {
+    fireEvent.click(save());
+    await waitFor(() => expect(h.error).toHaveBeenCalledTimes(attempt));
+    await waitFor(() => expect(save()).toHaveProperty("disabled", false));
+  }
+  fireEvent.click(save());
+  await waitFor(() => expect(h.back).toHaveBeenCalledOnce());
+  expect(sent(0).idempotencyKey).toEqual(expect.any(String));
+  expect(sent(1)).toEqual(sent(0));
+  expect(sent(2)).toEqual(sent(0));
+  expect(h.error).toHaveBeenLastCalledWith(expect.stringMatching(/confirm/i), { id: "feedback" });
+  expect(h.success).toHaveBeenCalledOnce();
+  expectResultSaidOnce();
+});
+
 it("repeats an unconfirmed add of the same draft under the same key", async () => {
   h.api.manageFinanceGoal.mockRejectedValueOnce(new Error("connection lost"));
   h.api.manageFinanceGoal.mockResolvedValue(completed(trip));

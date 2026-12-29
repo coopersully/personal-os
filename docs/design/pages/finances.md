@@ -802,6 +802,11 @@ never becomes USD. Service identity and price history remain unknown; merchant n
 
 ### Goal progress and hypothetical scenarios
 
+In setup and the goal editor, retrying the same goal in the same session reuses its request key
+while the save is uncertain. A refused retry leaves the original result unknown unless the server
+confirms that the original request failed. Each goal in a batch keeps its own key. A deadline may
+be blank, but a supplied date must be a real calendar day, as in a custom Spending range.
+
 Wealth distinguishes legacy progress from a person's confirmed progress, including an explicitly
 confirmed zero. Confirmation records currency and as-of date against the current goal version;
 a changed version requires reconfirmation before precise saved-goal projections. Owner identity

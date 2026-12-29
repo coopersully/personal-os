@@ -135,7 +135,7 @@ function GoalForm({ record, known }: { record: FinanceGoal | null; known: string
       if (result.data) await look.saveFor(result.data.id);
     } catch (error) {
       if (!current()) return void dismissToast(id);
-      const rejected = confirmedRejection(error);
+      const rejected = confirmedRejection(error, earlier?.payload === payload);
       if (rejected) attempt.current = null;
       unconfirmed.current = rejected ? null : { payload, name: input.name };
       actionToast(

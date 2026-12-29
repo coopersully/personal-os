@@ -10,6 +10,14 @@ People should be able to confirm what they earn, reconcile bills and trust what 
 - [x] Check keyboard visibility and pay confirmation in the iOS simulator. Verify alphabetical accounts, a single web heading and usable controls at phone and desktop widths.
 - [x] Verify all 20 [synthetic users](../engineering/qa-fixtures.md) on four dates and sign into each at both browser widths. Keep intentionally empty accounts empty.
 
+## Goal saves and calendar dates
+
+- [x] Keep the same request key in setup and the goal editor when the first save may have succeeded and a retry was refused. A confirmed first refusal can start over.
+- [x] Reject impossible goal deadlines and custom Spending dates without throwing or losing the last valid selection. Keep each form’s optional fields and range limits.
+- [x] Reproduce the changed key on the third save in both editors, an accepted February 29 in 2027 and an invalid month that threw in Spending. The seven focused suites passed 633 checks after repair, including a partial setup batch, correction to leap day and an invalid Spending link.
+
+The [Finance rules](../design/pages/finances.md#goal-progress-and-hypothetical-scenarios) cover retries of unchanged input within an open editor. The checks use simulated responses and do not exercise a live bank.
+
 ## Delivery and dependencies
 
 - [ ] Delivery owner checks independent review, current head and base, and full CI including native compilation and browser acceptance before the protected merge.

@@ -9,6 +9,7 @@ import {
   type FinanceSetupDraft,
   type FinanceSetupPay,
   financeSetupBudgetStart,
+  isLocalDate,
   setupBudgetResources,
   setupGoalReview,
   setupPaySources,
@@ -68,7 +69,6 @@ import {
   SetupPaySummary,
   setupAmount,
   setupPayCadence,
-  validSetupDate,
 } from "./setup-pay";
 import {
   Chips,
@@ -1652,7 +1652,7 @@ function PayCard({
           {`${money(amount, currency)} ${cadenceCopy[cadence]} · ${row.steady ? "Steady" : "Irregular"}`}
         </Text>
         <Text style={{ color: t.secondary, fontSize: 15 }}>
-          {date && validSetupDate(date) && date > asOf
+          {date && isLocalDate(date) && date > asOf
             ? `Expected payday ${formatLocalDate(date)}`
             : "Upcoming payday unknown"}
         </Text>
@@ -1831,7 +1831,7 @@ function BillRow({
         >
           <Text style={{ color: t.ink, fontSize: 16, fontWeight: "600" }}>{row.name}</Text>
           <Text style={{ color: t.secondary, fontSize: 14 }}>
-            {`${money(amount, currency)} ${cadenceCopy[row.cadence]}${date && validSetupDate(date) ? ` · next ${formatLocalDate(date)}` : " · due date unknown"}`}
+            {`${money(amount, currency)} ${cadenceCopy[row.cadence]}${date && isLocalDate(date) ? ` · next ${formatLocalDate(date)}` : " · due date unknown"}`}
           </Text>
           {!!why && <Text style={{ color: t.secondary, fontSize: 14 }}>{why}</Text>}
         </RowPressable>
@@ -1878,7 +1878,7 @@ function Fixes({
   const dateText = decision.nextDate ?? date ?? "";
   const dateError =
     (after !== undefined || decision.nextDate !== undefined) &&
-    (!validSetupDate(dateText) || (after !== undefined && dateText <= after));
+    (!isLocalDate(dateText) || (after !== undefined && dateText <= after));
   const input = {
     borderWidth: 1,
     borderColor: t.line,

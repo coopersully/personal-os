@@ -6,6 +6,7 @@ import {
   type FinanceProfile,
   type FinanceSetupDraft,
   type FinanceSetupPay,
+  isLocalDate,
   type ManualFinanceSetupPay,
   nextPayCalendarDate,
   reviewedMonthlyIncome,
@@ -53,18 +54,10 @@ export function setupAmount(text: string) {
   return value !== null && value > 0 && value <= 2_147_483_647 ? value : null;
 }
 
-export function validSetupDate(value: string) {
-  return (
-    /^\d{4}-\d{2}-\d{2}$/.test(value) &&
-    Number.isFinite(Date.parse(value)) &&
-    new Date(value).toISOString().slice(0, 10) === value
-  );
-}
-
 export function invalidCorrection(choice?: PayDecision) {
   return (
     (choice?.amountText !== undefined && setupAmount(choice.amountText) === null) ||
-    (choice?.nextDate !== undefined && !validSetupDate(choice.nextDate))
+    (choice?.nextDate !== undefined && !isLocalDate(choice.nextDate))
   );
 }
 
@@ -346,7 +339,7 @@ export function SetupPayReview({
   const [dayTwo, setDayTwo] = useState("");
   const days: [number, number] = [Number(dayOne), Number(dayTwo)];
   const cents = setupAmount(amount);
-  const validDate = validSetupDate(nextDate);
+  const validDate = isLocalDate(nextDate);
   const manual =
     addingPay &&
     name.trim() &&
@@ -379,7 +372,7 @@ export function SetupPayReview({
   const rows = [...draft.pay, ...(draft.pastPay ?? [])];
   const [effectiveDate, setEffectiveDate] = useState(draft.asOf);
   const [unlinkId, setUnlinkId] = useState<string>();
-  const dateValid = validSetupDate(effectiveDate) && effectiveDate <= draft.asOf;
+  const dateValid = isLocalDate(effectiveDate) && effectiveDate <= draft.asOf;
   const transition =
     kind &&
     previousId &&
@@ -423,7 +416,7 @@ export function SetupPayReview({
     const anchors = choice?.semimonthlyDays ?? row.payCalendarDays;
     return (
       !date ||
-      !validSetupDate(date) ||
+      !isLocalDate(date) ||
       !anchors ||
       anchors.length !== 2 ||
       !anchors[0] ||

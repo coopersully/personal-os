@@ -111,9 +111,12 @@ export type TodayGlanceServiceOptions = {
   listMailAccounts: (userId: string) => Promise<TodayGlanceProviderAccount[]>;
   /**
    * Mail's own glance, so Today and Mail's widgets share one "needs a reply" rule owner: its
-   * conversations (longest waiting first), the plain-rule total and work handled since midnight.
+   * conversations (upcoming deadlines first), the plain-rule total and work handled since midnight.
    */
-  mailGlance: (userId: string) => Promise<Pick<MailGlance, "counts" | "needsReply">>;
+  mailGlance: (userId: string) => Promise<{
+    counts: Pick<MailGlance["counts"], "needReply" | "handledToday">;
+    needsReply: MailGlanceNeedsReply[];
+  }>;
   /** Finance accounts in planning; accounts excluded from planning are left out. */
   listFinanceAccounts: (userId: string) => Promise<FinanceAccount[]>;
   /** Finance's own "Am I okay?" answer; the money line is its left-to-spend sentence. */
@@ -261,7 +264,7 @@ export function createTodayGlanceService(options: TodayGlanceServiceOptions) {
     else {
       // Tasks and Reminders are nohmi's own records, read directly, so they are always current.
       sources.push({ checkedAt: generatedAt, coverage: "covered", workspace: "tasks" });
-      items.push(...commitmentItems(tasks.value, current, today, timeZone));
+      items.push(...commitmentItems(tasks.value, current, today));
     }
 
     if (!calendar) sources.push(noAccess("calendar"));
@@ -446,7 +449,7 @@ export function createTodayGlanceService(options: TodayGlanceServiceOptions) {
       ...(unlisted.size
         ? { more: [...unlisted].map(([workspace, count]) => ({ workspace, count })) }
         : {}),
-      needsYou,
+      needsYou: withDueLabels(needsYou, today, timeZone),
       nextEvent,
       ...(tomorrowEvent ? { tomorrowEvent } : {}),
       ...(ahead.length ? { tomorrow: ahead } : {}),
@@ -690,7 +693,6 @@ function commitmentItems(
   commitments: readonly TodayGlanceCommitment[],
   current: Date,
   today: TodayGlanceRange,
-  timeZone: string,
 ): TodayGlanceItem[] {
   const end = Date.parse(today.to);
   return commitments.flatMap((commitment) => {
@@ -702,11 +704,7 @@ function commitmentItems(
       {
         action: "complete" as const,
         at: commitment.dueAt,
-        context: overdue
-          ? due >= Date.parse(today.from)
-            ? `Was due ${timeLabel(commitment.dueAt, timeZone)}`
-            : `Was due ${dateLabel(commitment.dueAt, timeZone)}`
-          : `Due ${timeLabel(commitment.dueAt, timeZone)}`,
+        context: null, // Only the final preview needs a formatted due date.
         id: `${commitment.kind}:${commitment.id}`,
         kind: commitment.kind,
         path: commitmentPath(commitment),
@@ -993,16 +991,21 @@ function oneLine(value: string | null): string | null {
   return line ? line : null;
 }
 
-function timeLabel(value: string, timeZone: string) {
-  return new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit", timeZone })
-    .format(new Date(value))
-    .replace(/\u202f/g, " ");
-}
-
-function dateLabel(value: string, timeZone: string) {
-  return new Intl.DateTimeFormat("en-US", { day: "numeric", month: "short", timeZone }).format(
-    new Date(value),
-  );
+/** Rank and count every commitment, but format only the tasks and reminders on screen. */
+function withDueLabels(rows: TodayGlanceItem[], today: TodayGlanceRange, timeZone: string) {
+  let date: Intl.DateTimeFormat | undefined;
+  let time: Intl.DateTimeFormat | undefined;
+  return rows.map((row) => {
+    if ((row.kind !== "task" && row.kind !== "reminder") || !row.at) return row;
+    const due = Date.parse(row.at);
+    if (due < Date.parse(today.from)) {
+      date ??= new Intl.DateTimeFormat("en-US", { day: "numeric", month: "short", timeZone });
+      return { ...row, context: `Was due ${date.format(due)}` };
+    }
+    time ??= new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit", timeZone });
+    const label = time.format(due).replace(/\u202f/g, " ");
+    return { ...row, context: row.urgency === "overdue" ? `Was due ${label}` : `Due ${label}` };
+  });
 }
 
 function dateTimeLabel(value: string, timeZone: string) {

@@ -495,6 +495,13 @@ the failure fallback. `/v1`, `/mcp`, `/health`, `/.well-known`, public documents
 `verifyEmail`/`resetPassword` links are not intercepted at all. Unit tests cover API, OAuth
 callback, sign-out, MCP and recovery paths in `cors`, `no-cors` and `navigate` modes.
 
+**Public file recovery.** Overlapping requests for the same allowlisted export file share one
+lookup and download. Each reader gets its own stream. The worker keeps the cache write alive with
+`waitUntil` while the page consumes the response. If storage is unavailable, the worker can still
+fetch the file without credentials. Only complete same-origin 200 responses qualify. A later
+request retries a failed download. Authenticated pages, API calls and query variants stay outside
+this path.
+
 **Critical precache.** The page registers the worker after `load`, and the worker reads
 content-hashed `/_expo/static/` files with the default HTTP cache mode, so the scripts and styles
 the page has just loaded install without a second download. Unhashed shell files are fetched with

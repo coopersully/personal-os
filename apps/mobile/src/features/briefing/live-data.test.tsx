@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { ApiClientError } from "@personal-os/api-client";
 import type {
   TodayGlance,
   TodayGlanceChecklistItem,
@@ -9,10 +10,11 @@ import type {
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useState } from "react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ShownPage } from "../../navigation/shown";
-import { errorMessage } from "../tasks/data";
+import { createMobileQueryClient, errorMessage } from "../tasks/data";
 import { openGlancePath, stillSyncingLine, useTodayData } from "./live-data";
+import * as savedToday from "./saved-today";
 
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
@@ -233,8 +235,7 @@ function Consumer() {
   );
 }
 const clients: QueryClient[] = [];
-function mount() {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+function mount(client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
   clients.push(client);
   const view = render(
     <QueryClientProvider client={client}>
@@ -961,6 +962,64 @@ it("drops a reopen failure that lands after the account changed", async () => {
   await act(async () => fail?.());
   await waitFor(() => expect(h.toast.dismiss).toHaveBeenCalledWith("toast-1"));
   expect(h.toast.error).not.toHaveBeenCalledWith("Couldn’t reopen this task", expect.anything());
+});
+
+describe("opening Today", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  function openWithCopy(age: number | null) {
+    // The device and the account use the same clock. A change of zone asks for a different day.
+    vi.spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions").mockReturnValue({
+      timeZone: "UTC",
+    } as Intl.ResolvedDateTimeFormatOptions);
+    const saved = age === null ? null : { glance: glance(), savedAt: Date.now() - age };
+    const read = vi.spyOn(savedToday, "readSavedToday").mockReturnValue(saved);
+    const forget = vi.spyOn(savedToday, "forgetToday").mockImplementation(() => {
+      read.mockReturnValue(null);
+    });
+    const client = createMobileQueryClient();
+    client.setQueryDefaults(["today"], { retryDelay: 0 });
+    mount(client);
+    expect(screen.getByText(saved ? "Loaded" : "Waiting")).toBeVisible();
+    return { client, forget };
+  }
+
+  it.each([null, 5_000, 45_000])(
+    "shows any saved copy immediately and makes one read (age in ms: %s)",
+    async (age) => {
+      current = glance({ handledCount: 1 });
+      openWithCopy(age);
+      await waitFor(() => expect(hook.glance?.handledCount).toBe(1));
+      expect(h.api.getTodayGlance).toHaveBeenCalledOnce();
+    },
+  );
+
+  it.each([401, 403])("clears the saved day when the opening read returns %i", async (status) => {
+    h.api.getTodayGlance.mockRejectedValue(
+      new ApiClientError({ status, code: "DENIED", message: "Denied" }),
+    );
+    const { client, forget } = openWithCopy(45_000);
+    await waitFor(() => expect(forget).toHaveBeenCalledOnce());
+    expect(hook.glance).toBeUndefined();
+    expect(client.getQueryData(["today", "owner", "glance"])).toBeUndefined();
+  });
+
+  it("keeps the saved day through an outage and recovers on Retry", async () => {
+    h.api.getTodayGlance.mockRejectedValue(new TypeError("offline"));
+    const { forget } = openWithCopy(45_000);
+    await waitFor(() => expect(h.toast.error).toHaveBeenCalledOnce());
+    expect(h.api.getTodayGlance).toHaveBeenCalledTimes(2);
+    expect(hook.glance?.handledCount).toBe(0);
+    expect(forget).not.toHaveBeenCalled();
+    h.api.getTodayGlance.mockResolvedValue(glance({ handledCount: 1 }));
+    act(() => lastAction(h.toast.error)?.onClick());
+    await waitFor(() => expect(hook.glance?.handledCount).toBe(1));
+    expect(h.api.getTodayGlance).toHaveBeenCalledTimes(3);
+    expect(h.toast.dismiss).toHaveBeenCalledWith("today-glance-owner");
+    expect(h.api.syncConnector).not.toHaveBeenCalled();
+  });
 });
 
 it("rereads Today only when the app becomes active, and opens a bare query path at the root", async () => {

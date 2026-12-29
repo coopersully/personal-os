@@ -884,6 +884,8 @@ it.each([
       { id: "toast-1" },
     ),
   );
+  // Reporting the error can precede React replacing the disabled review button.
+  await screen.findByRole("button", { name: "Check again" });
   // Nothing is sent again and nothing offers to: only a check, or the person's own record.
   expect(h.send).toHaveBeenCalledTimes(1);
   expect(h.toast.success).not.toHaveBeenCalled();
@@ -891,7 +893,6 @@ it.each([
   expect(screen.queryByRole("button", { name: "Review and send" })).toBeNull();
   expect(composer()).toBeNull();
   expect(screen.getByText("See you at ten.")).toBeTruthy();
-  expect(screen.getByRole("button", { name: "Check again" })).toBeTruthy();
   noInlineResult();
 });
 
@@ -901,6 +902,7 @@ it("locks the message when the drafts cannot be read after an interrupted send",
   h.drafts.mockRejectedValue(offline());
   press("Send message");
   await waitFor(() => expect(h.toast.error).toHaveBeenCalledTimes(1));
+  await screen.findByRole("button", { name: "Check again" });
   expect(screen.queryByRole("button", { name: "Send message" })).toBeNull();
 
   press("Check again");

@@ -28,6 +28,9 @@ import { forgetToday, readSavedToday, saveToday } from "./saved-today";
 
 export const glanceKey = (owner: string | undefined) => ["today", owner, "glance"] as const;
 
+const denied = (error: unknown) =>
+  error instanceof ApiClientError && (error.status === 401 || error.status === 403);
+
 /** Where a source that is not connected gets set up. */
 export const setupRoute: Record<TodayGlanceWorkspace, Href> = {
   tasks: "/tasks",
@@ -116,8 +119,12 @@ export function useTodayData() {
     staleTime: 30_000,
     refetchInterval: useShownInterval(60_000),
     meta: { scopedReadFeedback: true },
-    // The last look at today opens at once and is read again behind it.
-    initialData: () => readSavedToday(owner)?.glance,
+    // Query can ask for initial data again when a denial clears the cached answer, before the
+    // effect below has removed the saved day. Never put that answer back.
+    initialData: () =>
+      denied(client.getQueryState(glanceKey(owner))?.error)
+        ? undefined
+        : readSavedToday(owner)?.glance,
     initialDataUpdatedAt: () => readSavedToday(owner)?.savedAt,
   });
   const { data: read, dataUpdatedAt, error } = glance;
@@ -126,8 +133,7 @@ export function useTodayData() {
   }, [read, owner, dataUpdatedAt]);
   useEffect(() => {
     // An account that may no longer read the day keeps no copy of it.
-    if (error instanceof ApiClientError && (error.status === 401 || error.status === 403))
-      forgetToday();
+    if (denied(error)) forgetToday();
   }, [error]);
   const latest = useRef(glance);
   latest.current = glance;
@@ -137,7 +143,8 @@ export function useTodayData() {
   useFocusEffect(
     useCallback(() => {
       if (!owner) return;
-      void latest.current.refetch();
+      // A stale saved day starts its own read on mount. Focus can share that request.
+      void latest.current.refetch({ cancelRefetch: false });
       const listener = AppState.addEventListener("change", (status) => {
         if (status === "active") void latest.current.refetch();
       });

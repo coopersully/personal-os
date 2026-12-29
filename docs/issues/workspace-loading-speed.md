@@ -74,3 +74,53 @@ Measured in production on December 25 (3:03 to 4:09 PM ET, 3,346 requests, read-
   search results sit on a solid menu.
 - The activity log takes 2.4 s because each page checks the whole log for late entries. It is rarely opened and the
   check is deliberate, so it stays.
+
+## Opening Today and switching workspaces · December 29
+
+Keep the first useful answer visible while a slow read finishes. Use the
+[iPhone copy](../design/pages/today.md) only for its signed-in owner on the same day. On the
+[web](../engineering/expo-web-migration.md), only the existing public export files qualify for reuse.
+
+- [x] Mobile · Share an opening read across mount and focus and let it finish through the
+  workspace fade. Keep an explicit refresh independent. Discard a saved day on an access denial
+  and ignore an unreadable time zone. Skip the opening write of an unchanged copy, but retry
+  after a failed write.
+- [x] API · Use Mail's existing grant, health and reply rules without building setup and widget
+  queues for Today. Rank and count all due items before formatting dates on the visible rows.
+- [x] Web · Share concurrent requests for a public file. Return its stream while the worker
+  saves it and use the network if cache storage is unavailable. Keep offline navigation on the
+  offline page. A lost send response still requires checking the message before any new send.
+- [ ] Release verification · The delivery owner should check the signed iPhone build and web
+  export on a slow connection. Compare launch and switch requests, inspect the public cache,
+  and compare Today timings and source failures on equivalent traffic after rollout.
+
+### Local measurements against `84469e6c0`
+
+These fixtures measure query work and response delivery. They exclude device rendering and
+production network latency.
+
+| Workload | Before | After |
+| --- | ---: | ---: |
+| Cold Today, median to fresh data | 404 ms, 1 read | 404 ms, 1 read |
+| Today with a 5-second copy | 403 ms, 1 read | 403 ms, 1 read |
+| Today with a 45-second copy | 403 ms, 2 reads | 403 ms, 1 read |
+| Switch with a stale read in progress | 585 ms, 2 reads | 403 ms, 1 read |
+| Opening the same iPhone copy before refresh | 1 file write | 0 writes |
+| Today’s Mail source, one Gmail account | 18 SQL statements | 8 SQL statements |
+| Today CPU per call, 100 due items | 7.700 ms | 1.124 ms |
+| Today CPU per call, 500 due items | 32.323 ms | 2.878 ms |
+| One uncached public route file | 38.080 ms | 8.013 ms |
+| Four simultaneous requests for that file | 37.447 ms, 4 downloads | 8.695 ms, 1 download |
+| Warm read after a single download | 0.163 ms | 0.241 ms |
+
+- Mobile used five paired TanStack Query runs with a 400 ms simulated GET, a 30-second stale
+  interval and the 180 ms fade. The saved-file test counted writes in a mock iOS cache.
+- API used Node 22.24, five warmups and 31 sequential calls at 10 AM New York time on December 7.
+  The fixture split due items evenly between tasks and reminders. Mean process CPU fell as
+  formatter construction dropped from one per item to one per call in that fixture. Responses
+  matched. Wall times on the busy host varied, including an empty-day median of 0.171 to 0.261 ms.
+  Drizzle statement counts came from an intercepted pool with a stubbed grant and warm sender
+  signals. They do not measure PostgreSQL execution time.
+- The worker ran in a Node 22 VM with 5 ms network and 25 ms storage delays, alternating versions
+  for 21 paired samples. Medians include stream handling. Warm reads cost about 0.08 ms more.
+  A request arriving during storage waits for that write before checking the cache.

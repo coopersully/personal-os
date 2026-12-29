@@ -85,7 +85,7 @@ test("critical files come from the HTML, not from every export chunk", () => {
   );
 });
 
-function workerHarness({ files, precache, network, existingCaches = [] }) {
+function workerHarness({ files, precache, network, existingCaches = [], beforePut }) {
   const stores = new Map(existingCaches.map((name) => [name, new Map()]));
   const cacheFor = (name) => {
     if (!stores.has(name)) stores.set(name, new Map());
@@ -100,7 +100,10 @@ function workerHarness({ files, precache, network, existingCaches = [] }) {
         }
       },
       match: async (request) => store.get(key(request))?.clone(),
-      put: async (request, response) => void store.set(key(request), response),
+      put: async (request, response) => {
+        await beforePut?.();
+        store.set(key(request), response);
+      },
     };
   };
   const origin = "https://nohmi.test";
@@ -137,11 +140,16 @@ function workerHarness({ files, precache, network, existingCaches = [] }) {
     URL,
   };
   runInNewContext(readFileSync(new URL("./expo-service-worker.js", import.meta.url)), context);
+  const work = [];
   const dispatch = async (path, mode = "no-cors", method = "GET") => {
     let responded = null;
     const request = new Request(new URL(path, origin), { method });
     Object.defineProperty(request, "mode", { value: mode });
-    listeners.fetch({ request, respondWith: (value) => (responded = value) });
+    listeners.fetch({
+      request,
+      respondWith: (value) => (responded = value),
+      waitUntil: (promise) => work.push(promise),
+    });
     return responded ? await responded : null;
   };
   const lifecycle = async (type) => {
@@ -151,7 +159,7 @@ function workerHarness({ files, precache, network, existingCaches = [] }) {
   };
   const install = () => lifecycle("install");
   const activate = () => lifecycle("activate");
-  return { activate, dispatch, install, installed, requests, stores };
+  return { activate, dispatch, install, installed, requests, stores, caches: context.caches, work };
 }
 
 const files = [
@@ -215,6 +223,85 @@ test("export files load on demand once, then from the cache", async () => {
     [...harness.stores.get("nohmi-expo-shell-test").keys()],
     ["/_expo/static/js/web/workspace-page-1.js"],
   );
+});
+
+const workspace = "/_expo/static/js/web/workspace-page-1.js";
+const chunk = () => Object.defineProperty(new Response("workspace"), "type", { value: "basic" });
+
+test("overlapping workspace loads share one download and can read it before storage finishes", async () => {
+  const storage = Promise.withResolvers();
+  const harness = workerHarness({
+    files,
+    precache: [],
+    network: chunk,
+    beforePut: () => storage.promise,
+  });
+  const bodies = [];
+  const readers = Array.from({ length: 4 }, async () => {
+    const response = await harness.dispatch(workspace);
+    bodies.push(await response.text());
+  });
+  try {
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(harness.requests.length, 1);
+    assert.deepEqual(bodies, Array(4).fill("workspace"));
+    assert.equal(harness.work.length, 1, "the worker stays alive for the cache write");
+    readers.push(
+      harness.dispatch(workspace).then(async (response) => {
+        assert.equal(await response.text(), "workspace");
+      }),
+    );
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(harness.requests.length, 1, "a reader arriving during the write reuses it");
+  } finally {
+    storage.resolve();
+    await Promise.all([...readers, ...harness.work]);
+  }
+  assert.equal(await (await harness.dispatch(workspace)).text(), "workspace");
+  assert.equal(harness.requests.length, 1);
+});
+
+test("storage outages leave the public workspace chunk available over the network", async () => {
+  const unavailable = async () => {
+    throw new Error("Storage unavailable");
+  };
+  for (const failure of ["open", "match", "put"]) {
+    const harness = workerHarness({
+      files,
+      precache: [],
+      network: chunk,
+      beforePut: failure === "put" ? unavailable : undefined,
+    });
+    if (failure === "open") harness.caches.open = unavailable;
+    if (failure === "match") harness.caches.open = async () => ({ match: unavailable });
+    assert.equal(await (await harness.dispatch(workspace)).text(), "workspace", failure);
+    await Promise.all(harness.work);
+    assert.equal(harness.requests[0].credentials, "omit");
+    assert.equal(harness.requests[0].redirect, "error");
+  }
+});
+
+test("an interrupted workspace download can be requested again on reconnect", async () => {
+  let online = false;
+  const harness = workerHarness({
+    files,
+    precache: [],
+    network: async () => {
+      if (!online) throw new TypeError("Offline");
+      return chunk();
+    },
+  });
+  await Promise.all([
+    assert.rejects(harness.dispatch(workspace), /Offline/),
+    assert.rejects(harness.dispatch(workspace), /Offline/),
+  ]);
+  assert.equal(harness.requests.length, 1);
+  online = true;
+  assert.equal(await (await harness.dispatch(workspace)).text(), "workspace");
+  await Promise.all(harness.work);
+  online = false;
+  assert.equal(await (await harness.dispatch(workspace)).text(), "workspace");
+  assert.equal(harness.requests.length, 2);
 });
 
 test("an offline navigation shows the offline page and never caches documents", async () => {

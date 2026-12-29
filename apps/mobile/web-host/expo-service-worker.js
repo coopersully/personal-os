@@ -39,17 +39,47 @@ self.addEventListener("activate", (event) => {
     })(),
   );
 });
-async function exportFile(path) {
-  const cache = await caches.open(cacheName);
-  const cached = await cache.match(path);
-  if (cached) return cached;
+const storing = new Map();
+async function exportFile(path, event) {
+  // A tab arriving after the download started streaming may already be offline.
+  // Let the previous copy reach the cache instead of issuing a second request.
+  const write = storing.get(path);
+  if (write) await write;
+  let cache;
+  try {
+    cache = await caches.open(cacheName);
+    const cached = await cache.match(path);
+    if (cached) return cached;
+  } catch {
+    // An unavailable cache must not prevent a public file from loading over the network.
+    cache = undefined;
+  }
   const response = await fetch(new Request(path, fetchOptions));
   // Export files are content-hashed or versioned with this worker. Store only complete
   // same-origin successes, so a failed or partial response is retried on the next request.
-  if (response.status === 200 && response.type === "basic")
-    await cache.put(path, response.clone()).catch(() => {});
+  // Keep the worker alive for storage while the page reads the original stream immediately.
+  if (cache && response.status === 200 && response.type === "basic") {
+    const stored = cache
+      .put(path, response.clone())
+      .catch(() => {})
+      .finally(() => storing.delete(path));
+    storing.set(path, stored);
+    event.waitUntil(stored);
+  }
   return response;
 }
+
+// Concurrent tabs may need the same public chunk. Share the lookup only until it settles,
+// cloning for additional readers before handing the original stream to the first caller.
+const loading = new Map();
+function loadExport(path, event) {
+  const pending = loading.get(path);
+  if (pending) return pending.then((response) => response.clone());
+  const request = exportFile(path, event);
+  loading.set(path, request);
+  return request.finally(() => loading.delete(path));
+}
+
 self.addEventListener("fetch", (event) => {
   const { request } = event;
   const url = new URL(request.url);
@@ -62,7 +92,7 @@ self.addEventListener("fetch", (event) => {
     return;
   if (url.searchParams.has("verifyEmail") || url.searchParams.has("resetPassword")) return;
   if (!url.search && assets.has(url.pathname)) {
-    event.respondWith(exportFile(url.pathname));
+    event.respondWith(loadExport(url.pathname, event));
   } else if (request.mode === "navigate") {
     event.respondWith(
       fetch(request).catch(async () => {

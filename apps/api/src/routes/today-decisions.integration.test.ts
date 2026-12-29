@@ -105,7 +105,7 @@ it("keeps Today and Reviews on the reopened choice through a phone replay and gr
             ],
           }),
         },
-        mail: { glance: unavailable, listSetupContext: unavailable },
+        mail: { todayGlance: unavailable, listReadStatus: unavailable },
         financeGlance: { getFinanceGlance: unavailable },
         finances: { listFinanceAccounts: unavailable },
       }),

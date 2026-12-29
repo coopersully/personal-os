@@ -72,6 +72,7 @@ export function useGoalActions() {
     settle();
     return done;
   };
+  // A parent replaces the previous one. Unlinking loses it, and relinking can overwrite a newer parent.
   const link = (goal: Goal, target: Pick<GoalLink, "kind" | "targetId">, title: string) =>
     run(
       "Connecting…",
@@ -79,7 +80,9 @@ export function useGoalActions() {
       undefined,
       undefined,
       () => ({ message: `${title} connected` }),
-      () => api.unlinkGoal(goal.id, { kind: target.kind, targetId: target.targetId }),
+      target.kind === "parent"
+        ? undefined
+        : () => api.unlinkGoal(goal.id, { kind: target.kind, targetId: target.targetId }),
     );
   const unlink = (goal: Goal, target: GoalLink) =>
     run(
@@ -88,7 +91,9 @@ export function useGoalActions() {
       undefined,
       undefined,
       () => ({ message: `${target.title} disconnected` }),
-      () => api.linkGoal(goal.id, { kind: target.kind, targetId: target.targetId }),
+      target.kind === "parent"
+        ? undefined
+        : () => api.linkGoal(goal.id, { kind: target.kind, targetId: target.targetId }),
     );
   return { pending: action.pending, run, link, unlink };
 }

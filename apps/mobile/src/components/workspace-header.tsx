@@ -4,6 +4,7 @@ import { Keyboard, Pressable, StyleSheet, TextInput, View } from "react-native";
 import { NoteSearchResults } from "../features/notes/search-results";
 import { searchWorkspaces } from "../features/search/data";
 import { WorkspaceSearchResults } from "../features/search/results";
+import { fillWindow } from "../features/shell/fill-window";
 import { shellPageTitle } from "../features/shell/page-title";
 import { useWorkspaceAccess } from "../navigation/access";
 import { useWorkspaceMotion } from "../navigation/workspace-motion";
@@ -184,7 +185,7 @@ export function WorkspaceHeader({ compact = everything }: { compact?: CompactHea
             endSearch();
             Keyboard.dismiss();
           }}
-          style={styles.dismiss}
+          style={fillWindow}
         />
       )}
       <View style={styles.compactBar}>
@@ -274,5 +275,4 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     marginRight: 3,
   },
-  dismiss: { position: "absolute", top: -100, left: -40, right: -40, height: 1800 },
 });

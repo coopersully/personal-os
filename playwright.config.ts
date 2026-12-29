@@ -13,6 +13,10 @@ export default defineConfig({
       name: "mobile-chromium",
       use: { ...devices["iPhone 13"], browserName: "chromium" },
     },
+    // The standard runners install Chromium. Opt in to replay Safari-specific layout checks.
+    ...(process.env.PERSONAL_OS_E2E_WEBKIT === "1"
+      ? [{ name: "mobile-webkit", use: devices["iPhone 13"] }]
+      : []),
   ],
   // The list reporter records each test's duration in the hosted job log.
   reporter: process.env.CI ? [["github"], ["list"], ["html", { open: "never" }]] : "list",

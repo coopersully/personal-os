@@ -355,7 +355,7 @@ function CorrectionForm({
         actionToast(
           "The earlier attempt is still being processed. Wait a moment, then retry the same correction.",
         ).error({ id });
-      } else if (conflict && retrying && /previously failed/i.test(error.message)) {
+      } else if (retrying && confirmedRejection(error, retrying)) {
         // The server recorded the first send as failed and retired its key: nothing was
         // saved, and the same draft can go again as a new request.
         attempt.current = null;

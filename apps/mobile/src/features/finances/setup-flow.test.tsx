@@ -1844,12 +1844,15 @@ it("adds goals typed in, checks their dates, and removes both on Undo", async ()
   expect(
     screen.getByText("Each goal needs an amount. A date is optional, like 2027-06-01."),
   ).toBeTruthy();
-  fireEvent.change(screen.getByLabelText("A boat date"), { target: { value: "2027-06-01" } });
+  fireEvent.change(screen.getByLabelText("A boat date"), { target: { value: "2027-02-29" } });
+  expect(screen.getByRole("button", { name: "Save goals" })).toHaveProperty("disabled", true);
+  expect(h.api.manageFinanceGoal).not.toHaveBeenCalled();
+  fireEvent.change(screen.getByLabelText("A boat date"), { target: { value: " 2028-02-29 " } });
   press("Save goals");
   await waitFor(() => expect(h.success).toHaveBeenCalledWith("2 goals added", expect.anything()));
   expect(h.api.manageFinanceGoal).toHaveBeenNthCalledWith(
     1,
-    expect.objectContaining({ name: "A boat", targetAmount: 5000, deadline: "2027-06-01" }),
+    expect.objectContaining({ name: "A boat", targetAmount: 5000, deadline: "2028-02-29" }),
   );
   undoOf(h.success, 0)();
   await waitFor(() =>
@@ -1860,14 +1863,23 @@ it("adds goals typed in, checks their dates, and removes both on Undo", async ()
   expectResultSaidOnce();
 });
 
-it("keeps the person on goals when one couldn't be added, and adds only the rest on retry", async () => {
+it("creates each setup goal once after a lost response and a rate-limited retry", async () => {
   h.api.listFinanceGoals.mockResolvedValue(result([]));
   const trip = { ...knownGoal, id: id(81), name: "A big trip", version: 1 };
-  const car = { ...knownGoal, id: id(82), name: "A car", version: 1 };
+  const cars = new Map<string, FinanceGoal>();
+  function createCar({ idempotencyKey }: { idempotencyKey: string }) {
+    const car = cars.get(idempotencyKey) ?? { ...knownGoal, id: id(82 + cars.size), name: "A car" };
+    cars.set(idempotencyKey, car);
+    return result(car);
+  }
   h.api.manageFinanceGoal
     .mockResolvedValueOnce(result(trip))
-    .mockRejectedValueOnce(new Error("offline"))
-    .mockResolvedValueOnce(result(car));
+    .mockImplementationOnce(async (input) => {
+      createCar(input);
+      throw new Error("lost response");
+    })
+    .mockRejectedValueOnce(rejection(429))
+    .mockImplementationOnce(async (input) => createCar(input));
   mount();
   await screen.findByText("What are you saving for?");
   fireEvent.click(screen.getByRole("checkbox", { name: "A big trip" }));
@@ -1882,13 +1894,18 @@ it("keeps the person on goals when one couldn't be added, and adds only the rest
     ),
   );
   expect(screen.getByText("What are you saving for?")).toBeTruthy();
-  const [, , firstCar] = h.api.manageFinanceGoal.mock.calls.map(([input]) => input);
-  expect(firstCar).toBeUndefined();
+  expect(h.api.manageFinanceGoal).toHaveBeenCalledTimes(2);
+  press("Save goals");
+  await waitFor(() => expect(h.error).toHaveBeenCalledTimes(2));
   press("Save goals");
   await screen.findByText("Draft");
   const calls = h.api.manageFinanceGoal.mock.calls.map(([input]) => input);
-  expect(calls.map((input) => input.name)).toEqual(["A big trip", "A car", "A car"]);
-  expect(calls[2].idempotencyKey).toBe(calls[1].idempotencyKey);
+  expect(calls.map((input) => input.name)).toEqual(["A big trip", "A car", "A car", "A car"]);
+  expect(calls[1].idempotencyKey).toEqual(expect.any(String));
+  expect(calls.slice(2)).toEqual([calls[1], calls[1]]);
+  expect(cars.size).toBe(1);
+  expect(h.error).toHaveBeenLastCalledWith(expect.stringMatching(/confirm/i), { id: "feedback" });
+  expect(h.success).toHaveBeenCalledWith("2 goals added", expect.anything());
   expectResultSaidOnce();
 });
 
@@ -3683,7 +3700,8 @@ it("says why a goal wasn't added and how many others were", async () => {
     .mockResolvedValueOnce(result(null, "needs_review", "Pick a smaller amount."))
     .mockResolvedValueOnce(result(trip))
     .mockResolvedValueOnce(result(car))
-    .mockRejectedValueOnce(rejection(422, "Duplicate."));
+    .mockRejectedValueOnce(rejection(422, "Duplicate."))
+    .mockResolvedValueOnce(result({ ...knownGoal, id: id(83), name: "A home" }));
   mount();
   await screen.findByText("What are you saving for?");
   for (const name of ["A big trip", "A car", "A home"]) {
@@ -3703,6 +3721,12 @@ it("says why a goal wasn't added and how many others were", async () => {
       { id: "feedback" },
     ),
   );
+  press("Save goals");
+  await screen.findByText("Draft");
+  const calls = h.api.manageFinanceGoal.mock.calls.map(([input]) => input);
+  expect(calls[1].idempotencyKey).not.toBe(calls[0].idempotencyKey);
+  expect(calls[4].name).toBe("A home");
+  expect(calls[4].idempotencyKey).not.toBe(calls[3].idempotencyKey);
 });
 
 it("unpicks a goal, ignores the same goal typed twice, and names an existing goal", async () => {

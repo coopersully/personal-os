@@ -31,6 +31,20 @@ it("only treats a definitive client rejection as proof nothing was written", () 
   expect(confirmedRejection(rejection(503))).toBe(false);
   expect(confirmedRejection(new Error("offline"))).toBe(false);
 });
+it("only releases an unconfirmed key when the server reports the original write failed", () => {
+  const refusal = (status: number, message: string) =>
+    new ApiClientError({ code: "conflict", message, status });
+  const retired = "That Finance mutation previously failed; use a new idempotency key to retry.";
+  expect(confirmedRejection(refusal(409, retired), true)).toBe(true);
+  expect(
+    confirmedRejection(refusal(409, "That Finance mutation is already in progress."), true),
+  ).toBe(false);
+  expect(confirmedRejection(refusal(409, "A different correction previously failed."), true)).toBe(
+    false,
+  );
+  expect(confirmedRejection(refusal(429, retired), true)).toBe(false);
+  expect(confirmedRejection(new Error("offline"), true)).toBe(false);
+});
 it("reads exact balances and keeps blank distinct from invalid", () => {
   expect(parseBalance(" 2,400.50 ")).toBe(2400.5);
   expect(parseBalance("-12")).toBe(-12);

@@ -135,7 +135,7 @@ function GoalForm({ record, known }: { record: FinanceGoal | null; known: string
       if (result.data) await look.saveFor(result.data.id);
     } catch (error) {
       if (!current()) return void dismissToast(id);
-      const rejected = confirmedRejection(error);
+      const rejected = confirmedRejection(error, earlier?.payload === payload);
       if (rejected) attempt.current = null;
       unconfirmed.current = rejected ? null : { payload, name: input.name };
       actionToast(
@@ -165,12 +165,15 @@ function GoalForm({ record, known }: { record: FinanceGoal | null; known: string
     }
     const input = { goalId: goal.id, expectedVersion: goal.version, changes };
     const payload = JSON.stringify(input);
-    if (attempt.current?.payload !== payload) attempt.current = { payload, key: randomUUID() };
+    const previous = attempt.current;
+    const retrying = previous?.payload === payload;
+    const request = retrying ? previous : { payload, key: randomUUID() };
+    attempt.current = request;
     try {
       const result = await api.manageFinanceGoal({
         operation: "update",
         ...input,
-        idempotencyKey: attempt.current.key,
+        idempotencyKey: request.key,
       });
       if (!current()) return void dismissToast(id);
       attempt.current = null;
@@ -181,11 +184,12 @@ function GoalForm({ record, known }: { record: FinanceGoal | null; known: string
       leave();
     } catch (error) {
       if (!current()) return void dismissToast(id);
-      if (confirmedRejection(error)) attempt.current = null;
+      const rejected = confirmedRejection(error, retrying);
+      if (rejected) attempt.current = null;
       actionToast(
-        isConflict(error)
+        !retrying && isConflict(error)
           ? "This goal changed elsewhere. Close and reopen it to review the latest version; your draft is still here."
-          : confirmedRejection(error)
+          : rejected
             ? "Couldn’t save this goal. Your draft is still here."
             : "Couldn’t confirm the save. Your draft is still here. Check the goal before retrying.",
       ).error({ id });

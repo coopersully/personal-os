@@ -10,16 +10,18 @@ export function appliedTransaction<T extends { id: string }>(
 }
 
 /**
- * Only a definitive client rejection proves nothing was written. A timeout, lost
- * connection or server fault leaves the outcome unknown, so its retry key is kept.
+ * Refusing a retry says nothing about the earlier write. Only the server retiring
+ * that key as failed proves the original did not land. An unfamiliar reply stays uncertain.
  */
-export function confirmedRejection(error: unknown): error is ApiClientError {
-  return (
-    error instanceof ApiClientError &&
-    error.status >= 400 &&
-    error.status < 500 &&
-    error.status !== 408
-  );
+export function confirmedRejection(error: unknown, retrying = false): error is ApiClientError {
+  if (!(error instanceof ApiClientError)) return false;
+  if (retrying)
+    return (
+      error.status === 409 &&
+      error.message ===
+        "That Finance mutation previously failed; use a new idempotency key to retry."
+    );
+  return error.status >= 400 && error.status < 500 && error.status !== 408;
 }
 
 /** The server's own reason for a refusal, as a sentence to append; empty when it gave none. */

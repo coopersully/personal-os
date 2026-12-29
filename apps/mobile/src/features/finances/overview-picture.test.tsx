@@ -8,6 +8,7 @@ import type { PropsWithChildren } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { HeaderPage } from "../../components/header-page";
 import type { OwnDecision } from "../decisions/decision-stack";
+import { monthsFixture } from "./months-fixture";
 import { onboardingFixture } from "./onboarding-fixture";
 import { FinanceOverviewScreen } from "./overview";
 import { paydayPicture } from "./payday";
@@ -34,6 +35,7 @@ const h = vi.hoisted(() => ({
   alert: vi.fn(),
   link: vi.fn(),
   deviceZone: null as string | null,
+  finished: null as { month: string; title: string; line: string; seen: () => void } | null,
   router: { navigate: vi.fn(), push: vi.fn() },
   api: {} as Record<string, ReturnType<typeof vi.fn>>,
   page: undefined as HeaderPage | undefined,
@@ -74,6 +76,10 @@ vi.mock("../../components/screen", () => ({
   Screen: ({ children, refreshScope }: PropsWithChildren<{ refreshScope?: string[] }>) => (
     <main data-refresh={refreshScope?.join()}>{children}</main>
   ),
+}));
+vi.mock("./months-data", async (original) => ({
+  ...(await original<typeof import("./months-data")>()),
+  useMonthFinished: () => h.finished,
 }));
 vi.mock("./setup-flow", () => ({ FinanceSetupFlow: () => null }));
 vi.mock("./plaid-link", () => ({ canLinkBank: () => true }));
@@ -260,6 +266,7 @@ it("opens on the verdict and the hill, and keeps every section below", async () 
   expect(screen.queryByRole("heading", { name: /until payday/ })).toBeNull();
   expect(h.page?.menu?.map(({ label }) => label)).toEqual([
     "Show summary",
+    "Months",
     "Bills & subscriptions",
     "Income",
     "What changed",
@@ -267,6 +274,7 @@ it("opens on the verdict and the hill, and keeps every section below", async () 
   ]);
   for (const row of h.page?.menu?.slice(1) ?? []) row.onPress();
   expect(h.router.navigate).toHaveBeenCalledTimes(4);
+  expect(h.router.push).toHaveBeenCalledWith({ pathname: "/finances/months", params: {} });
   act(() => h.page?.menu?.[0]?.onPress());
   expect(await screen.findByRole("heading", { name: /until payday/ })).toBeTruthy();
   expect(screen.queryByText(/Stack for/)).toBeNull();
@@ -660,4 +668,30 @@ it("opens the conversation to ask about a paycheck", async () => {
   fireEvent.click(await screen.findByRole("button", { name: "More decision actions" }));
   fireEvent.click(screen.getByText("Ask about this"));
   expect(h.router.navigate).toHaveBeenLastCalledWith("/finances/assistant?view=Conversation");
+});
+
+it("opens on the month that just finished, once, and keeps a usual month on the page", async () => {
+  const seen = vi.fn();
+  h.finished = {
+    month: "2026-11",
+    title: "You kept $1,643 in November.",
+    line: "Net worth is up $1,923.",
+    seen,
+  };
+  h.api.getFinanceMonths = vi.fn().mockResolvedValue(monthsFixture);
+  try {
+    open();
+    await screen.findByRole("heading", { name: "You kept $1,643 in November." });
+    fireEvent.click(screen.getByRole("button", { name: "See November" }));
+    expect(h.router.push).toHaveBeenCalledWith({
+      pathname: "/finances/months",
+      params: { month: "2026-11" },
+    });
+    expect(seen).toHaveBeenCalledOnce();
+    act(() => h.page?.close?.onPress());
+    expect(seen).toHaveBeenCalledTimes(2);
+    expect(await screen.findByText("You keep about $1,930 a month")).toBeTruthy();
+  } finally {
+    h.finished = null;
+  }
 });

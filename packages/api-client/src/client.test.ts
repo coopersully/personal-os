@@ -2020,6 +2020,12 @@ describe("Personal OS API client", () => {
         return json({ reviews: [], questions: [] });
       },
     });
+    await api.getFinanceReviewQueue(1, undefined, id);
+    await api.getFinanceReviewQueuePage({ limit: 25, offset: 50, transactionId: id });
+    expect(paths.splice(0, 2)).toEqual([
+      `/v1/finances/review?limit=1&transactionId=${id}`,
+      `/v1/finances/review?limit=25&offset=50&transactionId=${id}`,
+    ]);
     await api.getFinanceReviewQueue(1, id);
     await api.listFinanceActionReviews(1, id);
     await api.listFinanceQuestions(1, id);

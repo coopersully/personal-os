@@ -30,6 +30,7 @@ import {
   financeSpendingQuerySchema,
   financeSpendingReferenceFilterSchema,
   financeTransactionFlowSchema,
+  financeTransactionQuerySchema,
   maintenanceRunStatusSchema,
   manageFinanceGoalInputSchema,
   manageFinanceRecurringItemAgentInputSchema,
@@ -1293,12 +1294,15 @@ export function registerFinanceTools(server: McpServer, api: PersonalOsApiClient
           .optional()
           .describe("Include uncategorized rows alongside any categoryIds."),
         flow: financeTransactionFlowSchema.optional(),
+        amountCurrency: financeTransactionQuerySchema.shape.amountCurrency.describe(
+          "Restrict to a three-letter currency code such as USD. Omit to compare amounts across all source currencies without conversion.",
+        ),
         minAmount: transactionAmountSchema
           .optional()
-          .describe("Inclusive minimum magnitude in dollars before splits."),
+          .describe("Inclusive minimum magnitude in the source currency before splits."),
         maxAmount: transactionAmountSchema
           .optional()
-          .describe("Inclusive maximum magnitude in dollars before splits."),
+          .describe("Inclusive maximum magnitude in the source currency before splits."),
         hasNotes: z.boolean().optional(),
         cursor: z.string().min(1).max(600).optional(),
         from: z.iso.date().optional(),

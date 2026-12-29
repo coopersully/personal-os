@@ -177,6 +177,7 @@ describe("Finance MCP workflows", () => {
       merchantIds: [id],
       uncategorized: true,
       flow: "out",
+      amountCurrency: "USD",
       minAmount: 0,
       maxAmount: 12.34,
       hasNotes: false,

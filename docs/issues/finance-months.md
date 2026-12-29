@@ -38,7 +38,7 @@ Dec 28, 2026; mockups approved Dec 29 with one condition: no existing page is re
 - Investment accounts have no balances before nohmi first recorded them, so months before that show no net
   worth change while such an account is in the plan. History for investments is a separate Plaid product.
 - A card payment without a matching half in a linked account still counts as spending, such as one made
-  before the card's own history begins.
+  before the card's own history begins. A payment the bank sent twice is left out.
 - "Seen" and "Keep" are remembered on each device, not across them.
 
 ## Remaining

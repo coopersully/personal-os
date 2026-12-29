@@ -473,7 +473,12 @@ export function comingNotes(
   const { paychecks, bills } = expected;
   const total = (rows: readonly { cents: number }[]) =>
     rows.reduce((sum, row) => sum + row.cents, 0);
-  const names = [...new Set(bills.map((bill) => bill.name))];
+  // Bills come earliest first, so a name keeps the date it has been waiting on.
+  const due = new Map(bills.toReversed().map((bill) => [bill.name, bill.date]));
+  const names = [...new Set(bills.map((bill) => bill.name))].map((name) => {
+    const date = due.get(name) ?? today;
+    return date < today ? `${name} (due ${daysOf([date], date.slice(0, 7))})` : name;
+  });
   const shown = names.length > 3 ? [...names.slice(0, 2), `${names.length - 2} more`] : names;
   const lastDay = paychecks[0]?.date;
   return [

@@ -10,7 +10,11 @@ John Cooper Sullivan operates nohmi. Use `hello@nohmi.xyz` for general questions
 `noreply@nohmi.xyz` as the production sender and direct replies to `support@nohmi.xyz`.
 Cloudflare Email Routing forwards all three addresses to the operator’s verified inbox.
 Keep the destination private. After routing changes, send a separate test to each alias
-and confirm delivery in the inbox. Public documents are generated as complete HTML.
+and confirm delivery in the inbox.
+
+Keep Cloudflare’s [email obfuscation exception](https://developers.cloudflare.com/waf/tools/scrape-shield/email-address-obfuscation/)
+around each public contact link so the address and action work without JavaScript.
+The two public aliases are readable by automated clients too. Leave the zone settings intact.
 
 `nohmi.xyz` is the site: the landing page at `/` and the public documents. The app lives at
 `app.nohmi.xyz`, where `/` opens Today or sign-in. `deploy/nginx.conf` decides by host name and sends

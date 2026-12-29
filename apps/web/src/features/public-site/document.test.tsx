@@ -18,6 +18,9 @@ it("publishes only the monitored nohmi addresses and links each to its displayed
     );
     const page = new DOMParser().parseFromString(html, "text/html");
     const addresses = [...page.querySelectorAll('a[href^="mailto:"]')].map((link) => {
+      // Keep the address and mailto link usable without Cloudflare's decoding script.
+      expect(link.previousSibling?.nodeValue).toBe("email_off");
+      expect(link.nextSibling?.nodeValue).toBe("/email_off");
       const email = link.textContent.trim();
       expect(link.getAttribute("href")).toBe(`mailto:${email}`);
       return email;

@@ -9,6 +9,7 @@ const readTools = [
   "get_finance_attention",
   "get_finance_glance",
   "get_finance_needs_you",
+  "get_finance_months",
   "get_finance_payday",
   "get_finance_person_facts",
   "get_finance_budget_start",
@@ -137,6 +138,33 @@ describe("Finance attention MCP authority", () => {
       expect(api.answerFinancePayday).toHaveBeenCalledWith(answer);
       expect(api.markFinancePaydayMoved).toHaveBeenCalledWith(change);
       expect(api.undoFinancePaydayAnswer).toHaveBeenCalledWith(change);
+    } finally {
+      await client.close();
+      await server.close();
+    }
+  });
+  it("reads the same monthly totals as the Months page, and takes no arguments", async () => {
+    const months = { asOf: "2026-12-22", months: [], average: null, notes: [] };
+    const api = { getFinanceMonths: vi.fn(async () => months) };
+    const server = createPersonalOsMcpServer({
+      api: api as unknown as PersonalOsApiClient,
+      scopes: new Set<AccessScope>(["finances:read"]),
+      readOnly: true,
+      timeZone: "UTC",
+    });
+    const client = new Client({ name: "months-test", version: "1" });
+    const [ct, st] = InMemoryTransport.createLinkedPair();
+    await Promise.all([server.connect(st), client.connect(ct)]);
+    try {
+      const result = await client.callTool({ name: "get_finance_months", arguments: {} });
+      expect(result.isError).not.toBe(true);
+      expect(JSON.stringify(result)).toContain("2026-12-22");
+      expect(api.getFinanceMonths).toHaveBeenCalledWith();
+      const refused = await client.callTool({
+        name: "get_finance_months",
+        arguments: { month: "2026-11" },
+      });
+      expect(refused.isError).toBe(true);
     } finally {
       await client.close();
       await server.close();

@@ -49,6 +49,7 @@ import {
   financeMaintenancePayloadSchema,
   financeMonthCloseReceiptSchema,
   financeMonthCloseSchema,
+  financeMonthsResponseSchema,
   financeOpeningPositionSchema,
   financeOpeningStatementSchema,
   financePaydayResponseSchema,
@@ -454,6 +455,7 @@ export function createOpenApiDocument(apiBaseUrl: string) {
         FinanceGlance: z.toJSONSchema(financeGlanceResponseSchema, { io: "input" }),
         FinanceGlanceNeedsYou: z.toJSONSchema(financeGlanceNeedsYouSchema, { io: "input" }),
         FinanceBalanceHistory: z.toJSONSchema(financeBalanceHistoryResponseSchema, { io: "input" }),
+        FinanceMonths: z.toJSONSchema(financeMonthsResponseSchema, { io: "input" }),
         FinancePayday: z.toJSONSchema(financePaydayResponseSchema, { io: "input" }),
         AnswerFinancePayday: z.toJSONSchema(answerFinancePaydaySchema, { io: "input" }),
         ChangeFinancePayday: z.toJSONSchema(changeFinancePaydaySchema, { io: "input" }),
@@ -824,6 +826,13 @@ export function createOpenApiDocument(apiBaseUrl: string) {
         get: workspaceOperation(
           "The last balance each bank reported per account and day, up to 400 days back. Days with no change are left out and manual accounts have no history. Reading it changes nothing",
           "FinanceBalanceHistory",
+          ["finances:read"],
+        ),
+      },
+      "/v1/finances/months": {
+        get: workspaceOperation(
+          "What came in, went out and was kept in this month and up to six before it, where it went, how net worth moved, and a usual month averaged from the finished ones. Out is the Spending total for the same dates. A month that can't be reconciled has null totals and never affects the others. Reading it changes nothing",
+          "FinanceMonths",
           ["finances:read"],
         ),
       },

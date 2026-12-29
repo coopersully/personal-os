@@ -13,10 +13,13 @@ import { lookIcons } from "../appearance/record-icon";
 /** The sheet under each Finances drawing on iPhone: headings, grouped rows and quiet notes. */
 export function SheetSection({
   title,
+  note,
   action,
   children,
 }: PropsWithChildren<{
   title: string;
+  /** What the amounts under it are, opposite the title: "A month". */
+  note?: string | undefined;
   action?: { label: string; accessibilityLabel?: string; onPress: () => void } | undefined;
 }>) {
   const t = useTheme();
@@ -37,6 +40,7 @@ export function SheetSection({
         >
           {title}
         </Text>
+        {!!note && <Text style={{ color: t.secondary, fontSize: 15 }}>{note}</Text>}
         {action && (
           <Pressable
             accessibilityRole="button"
@@ -124,6 +128,7 @@ export function SheetRow({
   value,
   income = false,
   leading,
+  chart,
   progress,
   accessibilityLabel,
   accessibilityHint,
@@ -135,7 +140,9 @@ export function SheetRow({
   value?: string | undefined;
   /** Money coming in reads green, with its plus sign. */
   income?: boolean;
-  leading: ReactNode;
+  leading?: ReactNode;
+  /** A small drawing beside the amount, such as the last months. */
+  chart?: ReactNode;
   /** 0 to 1, drawn as a bar under the title. */
   progress?: number | undefined;
   accessibilityLabel?: string;
@@ -182,10 +189,13 @@ export function SheetRow({
           <Text style={{ color: t.secondary, fontSize: 13, lineHeight: 17 }}>{detail}</Text>
         )}
       </View>
+      {chart}
       {!!value && (
         <Text
           style={{
             ...tabular,
+            // Under a drawing every amount ends and starts in line with the next.
+            ...(chart ? { minWidth: 58, textAlign: "right" } : {}),
             color: income ? workspaceColor(t, "finances") : t.ink,
             fontSize: 16,
             flexShrink: 0,

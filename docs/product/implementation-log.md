@@ -1,5 +1,14 @@
 # nohmi — Implementation Log
 
+## 2026-12-29 — Months in Finances
+
+- Months shows what came in, went out and was kept in a usual month and in any of the last six, with
+  spending by category, paychecks and how net worth changed. It opens from a card on Overview.
+- A finished month is told in one sentence on Today and Overview for a week. A category that keeps passing
+  its limit asks whether to raise it.
+- Agents read the same numbers with `get_finance_months`.
+- Automatic investments, and several card payments of the same amount, no longer count as spending. See the [checklist](../issues/finance-months.md).
+
 ## 2026-12-28 — Finance stops keeping questions nobody needs to answer
 
 - When a person or an agent sorts a transaction, the question about what it was closes with it. Upkeep closes

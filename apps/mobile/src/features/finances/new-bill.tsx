@@ -6,6 +6,7 @@ import {
   type FinanceTransaction,
   financeBillMerchantKey,
   financeSetupNextDateAfter,
+  shopName,
 } from "@personal-os/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
@@ -26,7 +27,6 @@ import { confirmedRejection, rejectionReason } from "./mutations";
 import { formatLocalDate, formatMoney } from "./presentation";
 import { addBillCadences } from "./setup-add-bill";
 import { IconTile, iconTone, moneyTone, namedIcon, SheetNote, SheetRow, SheetRows } from "./sheet";
-import { shopName } from "./shops";
 
 type Charge = FinanceTransaction;
 export type BillMatch = { key: string; name: string; latest: Charge; charges: Charge[] };

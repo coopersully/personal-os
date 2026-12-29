@@ -21,6 +21,7 @@ it("opens the agents page and balances to a Finances account, and memory to neit
   expect(opens("/v1/agents/overview", "agent")).toBe(false);
   expect(opens("/v1/agents/overview/mail")).toBe(false);
   expect(opens("/v1/finances/balance-history")).toBe(true);
+  expect(opens("/v1/finances/months")).toBe(true);
   expect(opens("/v1/knowledge/overview")).toBe(false);
   expect(opens("/v1/knowledge/10000000-0000-4000-8000-000000000001/usage")).toBe(false);
   expect(opens("/v1/audit")).toBe(false);

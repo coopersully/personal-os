@@ -1,5 +1,8 @@
-import { type FinanceBudgetAllocation, suggestAppearanceIcon } from "@personal-os/domain";
-import { shopNames } from "./shops";
+import {
+  type FinanceBudgetAllocation,
+  shopNames,
+  suggestAppearanceIcon,
+} from "@personal-os/domain";
 
 /** The arithmetic behind the Spending, Plan, Accounts and Cash drawings. Amounts are in dollars. */
 

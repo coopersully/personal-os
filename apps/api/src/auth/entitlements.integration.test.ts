@@ -630,6 +630,7 @@ describe.sequential("invitation workspace authority", { timeout: 30_000 }, () =>
       "/v1/finances/transactions",
       "/v1/finances/person-facts",
       "/v1/finances/balance-history",
+      "/v1/finances/months",
       "/v1/workspaces/finances/settings",
       "/v1/workspaces/finances/search?q=rent",
       "/v1/assistant/context",

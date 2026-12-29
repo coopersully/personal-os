@@ -38,6 +38,8 @@ const h = vi.hoisted(() => ({
   hero: vi.fn(),
   measures: [] as ((width: number) => void)[],
   api: {} as Record<string, ReturnType<typeof vi.fn>>,
+  finished: null as { month: string; title: string; line: string; seen: () => void } | null,
+  openMonths: vi.fn(),
   toast: { loading: vi.fn(() => "toast-1"), success: vi.fn(), error: vi.fn(), dismiss: vi.fn() },
   sky: {} as {
     sky: {
@@ -52,6 +54,10 @@ const h = vi.hoisted(() => ({
     busy: boolean;
     requestLocation: ReturnType<typeof vi.fn>;
   },
+}));
+vi.mock("../finances/months-data", () => ({
+  openMonths: h.openMonths,
+  useMonthFinished: (enabled: boolean) => (enabled ? h.finished : null),
 }));
 vi.mock("../../components/page-bar-backdrop", () => ({ PageBarBackdrop: () => null }));
 vi.mock("react-native", async () => {
@@ -1213,6 +1219,40 @@ it("shows the money line under Coming up and names an untitled event", () => {
   );
   mount();
   expect(screen.getByRole("button", { name: "Untitled event, 12:00" })).toBeVisible();
+});
+
+it.each(["web", "ios"] as const)("says once how last month went, on %s", (platform) => {
+  Platform.OS = platform;
+  const seen = vi.fn();
+  h.finished = {
+    month: "2026-11",
+    title: "You kept $1,643 in November.",
+    line: "Net worth is up $1,923.",
+    seen,
+  };
+  const money = { text: "$420 left to spend this month", path: "/finances" };
+  try {
+    h.data = data(glance({ money }));
+    const without = mount();
+    expect(screen.queryByText("You kept $1,643 in November.")).toBeNull();
+    without.unmount();
+    h.data = data(
+      glance({
+        money,
+        sources: [
+          { workspace: "finances", coverage: "covered", checkedAt: "2026-12-07T06:10:00Z" },
+        ],
+      }),
+    );
+    mount();
+    fireEvent.click(screen.getByRole("button", { name: /^You kept \$1,643 in November\./ }));
+    expect(seen).toHaveBeenCalledOnce();
+    expect(h.openMonths).toHaveBeenCalledWith({ month: "2026-11" });
+    expect(screen.queryByText("You kept $1,643 in November.")).toBeNull();
+  } finally {
+    h.finished = null;
+    Platform.OS = "web";
+  }
 });
 
 it("keeps the iPhone briefing in one column: the checklist sits under the rest of today", () => {

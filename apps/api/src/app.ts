@@ -96,6 +96,7 @@ import { createFinanceMailAccountsService } from "./finance/mail-accounts-servic
 import { createFinanceMaintenanceExecutionService } from "./finance/maintenance-execution-service.js";
 import { createFinanceMaintenanceIntentService } from "./finance/maintenance-intent-service.js";
 import { createFinanceMaintenanceService } from "./finance/maintenance-service.js";
+import { createFinanceMonthsService } from "./finance/months-service.js";
 import {
   createFinanceNotificationDispatcher,
   runFinanceReconciliationStages,
@@ -177,6 +178,7 @@ import { registerFinanceConversationUnreadRoutes } from "./routes/finance-conver
 import { registerFinanceGlanceRoutes } from "./routes/finance-glance.js";
 import { registerFinanceMaintenanceExecutionRoutes } from "./routes/finance-maintenance-execution.js";
 import { registerFinanceMonthCloseRoutes } from "./routes/finance-month-close.js";
+import { registerFinanceMonthsRoutes } from "./routes/finance-months.js";
 import { registerFinanceOnboardingRoutes } from "./routes/finance-onboarding.js";
 import { registerFinancePaydayRoutes } from "./routes/finance-payday.js";
 import { registerFinancePersonFactRoutes } from "./routes/finance-person-facts.js";
@@ -1599,6 +1601,10 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   registerFinanceBalanceHistoryRoutes({
     app,
     balanceHistory: createFinanceBalanceHistoryService({ db: dependencies.db, now }),
+  });
+  registerFinanceMonthsRoutes({
+    app,
+    months: createFinanceMonthsService({ db: dependencies.db, now }),
   });
   registerFinancePaydayRoutes({
     app,

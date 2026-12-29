@@ -40,8 +40,9 @@ Read-only counts from production, Dec 28.
 
 ## Remaining
 
-- [ ] After deployment: the next upkeep run leaves at most 25 upkeep questions waiting.
-- [ ] Decide how old app payments without a name should be filed.
+- [x] After deployment: the next upkeep run cleared the backlog. Production fell from 631 waiting
+  questions to 29 on Dec 28, upkeep questions and those opened by an agent together.
+- [x] Old app payments without a name are filed under a category of their own, as Cooper chose.
 
 ## Evidence
 

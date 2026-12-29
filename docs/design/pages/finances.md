@@ -218,6 +218,32 @@ feedback lifecycle.
 Record counts from different checks are never added into a synthetic issue total because the
 underlying records may overlap.
 
+## Months
+
+One question: what does a usual month look like, and what did a given month do? It opens above Finances from
+the **A usual month** card and the menu on Overview, and from **By month** on Spending and Accounts. No
+other page moved or went away for it.
+
+- **It opens on the average.** The title is the answer, "You keep about $1,930 a month". Tapping a month
+  shows its exact totals and what made it different. Tapping it again, or Average, goes back.
+- **In, Out and Kept** are the only three totals. Out equals Spending for the same dates, pending charges
+  included and refunds taken off. Refunds, paybacks and moves between accounts are never income. Money
+  moved to savings or investments counts as kept.
+- **The average covers up to six finished months.** A month is finished on the 4th of the next one. This
+  month, a month before the history starts, a month with a gap and a month that doesn't add up are shown
+  and left out of it, with the reason in words.
+- **Net worth** splits each month's change into what was kept and what markets did. Older cash and card
+  balances are worked back from transactions, and the page says so. A month without a known balance for
+  every account shows no figure, never zero.
+- **One decision at most.** A category whose limit was passed again and again asks "Set Dining to $500?" in
+  the Decisions stack. Yes can be undone. Keep is remembered on the device until the numbers change.
+- **Last month is news once.** From the 4th to the 10th, Today and the Overview summary say how it went in
+  one sentence until it has been opened. It sends no notification.
+- **iPhone** draws each page as a picture on the usual sheet. **The browser and the Mac** show the same
+  bars over a table with every month beside the others. A category well above usual is marked, and a
+  number opens its charges.
+- A category's bars and numbers open Spending on the same dates and rules, so the figures match.
+
 ## Reimbursement receipt evidence
 
 Cash flow Reimbursements keeps one row per allocation-owned claim. Receipt history and evidence

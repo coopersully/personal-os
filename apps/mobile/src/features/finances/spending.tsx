@@ -31,6 +31,7 @@ import { useCategoryIcon } from "./category-look";
 import { categoryLabel } from "./category-presentation";
 import { useFinance, useFinanceRead } from "./data";
 import { useManualCreation } from "./manual-creation";
+import { openMonths } from "./months-data";
 import { financeLabel, formatLocalDate, formatMoney, recordAmount } from "./presentation";
 import {
   IconTile,
@@ -1043,6 +1044,12 @@ function SpendingVisit({ origin }: { origin: FinanceSpendingQuery | null }) {
               },
               ...addToMenu,
               changeDates,
+              {
+                id: "months",
+                label: "By month",
+                icon: "calendar",
+                onPress: () => openMonths({ view: "out" }),
+              },
               {
                 id: "trends",
                 label: "Trends",

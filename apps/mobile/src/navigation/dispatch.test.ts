@@ -79,6 +79,8 @@ describe("owns", () => {
     ["/mail/decisions", "?view=questions"],
     ["/tasks/plan", ""],
     ["/finances/payday", ""],
+    ["/finances/months", ""],
+    ["/finances/months", "?month=2026-11"],
     ["/finances/activity", ""],
     ["/mail", `?thread=${id}&account=${list}`],
     ["/mail", `?view=all&thread=${id}`],

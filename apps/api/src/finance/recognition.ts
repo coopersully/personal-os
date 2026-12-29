@@ -6,7 +6,7 @@ import {
   type ReimbursementAllocationProjection,
 } from "./allocation-projections.js";
 import { observesCardPurchases, settledCardPaymentIds } from "./card-payment.js";
-import { ownTransferDestination } from "./own-account-transfer.js";
+import { isMoneyPutAway, ownTransferDestination } from "./own-account-transfer.js";
 
 type RecognitionAccount = {
   currencyCode: string | null;
@@ -521,12 +521,15 @@ function recognize(input: RecognitionInput): {
       continue;
     const source = accountById.get(row.accountId);
     const destination = ownTransferDestination(row, source, input.ownAccounts ?? input.accounts);
-    if (!source || !destination) continue;
+    const invested = destination
+      ? destination.kind === "investment"
+      : row.providerCategoryDetailed === "TRANSFER_OUT_INVESTMENT_AND_RETIREMENT_FUNDS";
+    if (!source || (!destination && !isMoneyPutAway(row, source))) continue;
     transferTransactionIds.add(row.id);
     if (
       !row.pending &&
       source.kind === "cash" &&
-      destination.kind === "investment" &&
+      invested &&
       recognizedCurrency(row, source) &&
       inPeriod(row)
     )

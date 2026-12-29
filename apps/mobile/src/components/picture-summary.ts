@@ -16,6 +16,8 @@ export type SummaryWords = {
   /** When what it rests on was read. */
   time?: string | undefined;
   action?: { label: string; onPress: () => void } | undefined;
+  /** Also called when it is dismissed, for a summary that several pages say once. */
+  onDismiss?: (() => void) | undefined;
 };
 
 export type PictureSummary = {
@@ -46,13 +48,20 @@ export function usePictureSummary({
   const owner = useAuth().state.user?.id;
   const atTop = useRef(true);
   const [blocked, setBlocked] = useState(false);
-  const summary = usePageSummary({
+  const page = usePageSummary({
     page: workspace,
     owner,
     id: words?.id,
     ready: !blocked,
     atTop: () => atTop.current,
   });
+  const summary = {
+    ...page,
+    dismiss: () => {
+      page.dismiss();
+      words?.onDismiss?.();
+    },
+  };
   // While the page has something else to show it can be scrolled, and a page being read isn't covered
   // again when that is over. "Show summary" still opens it.
   const quiet = blocked || !words;

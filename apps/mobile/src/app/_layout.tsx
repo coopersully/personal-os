@@ -136,6 +136,7 @@ function AppRoutes() {
               name="finances/decisions"
               options={{ title: "Decisions", ...sideSwipes }}
             />
+            <Stack.Screen name="finances/months" options={pictureOptions({ title: "Months" })} />
             <Stack.Screen name="finances/payday" options={{ title: "Payday", ...sideSwipes }} />
             <Stack.Screen name="tasks/decisions" options={{ title: "Decisions", ...sideSwipes }} />
             <Stack.Screen

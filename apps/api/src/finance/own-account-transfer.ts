@@ -59,3 +59,26 @@ export function ownTransferDestination<T extends OwnAccount>(
     ? account
     : null;
 }
+
+const savedDetails = new Set([
+  "TRANSFER_OUT_INVESTMENT_AND_RETIREMENT_FUNDS",
+  "TRANSFER_OUT_SAVINGS",
+]);
+
+/**
+ * Money the bank says went into savings or investments, such as an automatic investment, when no
+ * other account shows it arriving. It is still the person's, so it was never spent. A category
+ * the person, an agent or a rule chose wins when it names something else.
+ */
+export function isMoneyPutAway(
+  row: NamedTransfer & { providerCategoryDetailed?: string | null },
+  source: { kind: string } | undefined,
+) {
+  if (source?.kind !== "cash" || !savedDetails.has(row.providerCategoryDetailed ?? ""))
+    return false;
+  const decided =
+    row.categorySource === "user" ||
+    row.categorySource === "agent" ||
+    row.categorySource === "rule";
+  return !decided || row.category == null || row.category === "Transfers";
+}

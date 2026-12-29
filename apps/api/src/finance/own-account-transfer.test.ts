@@ -1,5 +1,9 @@
 import { expect, it } from "vitest";
-import { ownTransferDestination, transferDestinationMask } from "./own-account-transfer.js";
+import {
+  isMoneyPutAway,
+  ownTransferDestination,
+  transferDestinationMask,
+} from "./own-account-transfer.js";
 import { recognizeFinanceActivity } from "./recognition.js";
 
 const savings = {
@@ -100,4 +104,51 @@ it("leaves a one-sided move to an own brokerage out of spending and counts it as
     investmentContributionsCents: 0,
   });
   expect(recognize("Withdrawal to Someone - 4444").postedSpendCents).toBe(500_000);
+});
+
+it("counts an automatic investment as money kept, whoever holds it", () => {
+  const auto = {
+    accountId: "savings",
+    amount: 10_000,
+    category: "TRANSFER_OUT",
+    categorySource: "provider",
+    currencyCode: "USD",
+    direction: "expense" as const,
+    id: "auto",
+    merchant: "Automatic investment",
+    pending: false,
+    pendingTransactionId: null,
+    providerCategory: "TRANSFER_OUT",
+    providerCategoryDetailed: "TRANSFER_OUT_INVESTMENT_AND_RETIREMENT_FUNDS",
+    providerDirection: "expense" as const,
+    providerTransactionId: "auto",
+    reconciliationStatus: "candidate" as const,
+    transactionDate: "2026-12-06",
+    transferGroupId: null,
+    userId: "owner",
+  };
+  const recognize = (change: object) =>
+    recognizeFinanceActivity({
+      accounts: [savings],
+      allocations: [],
+      matches: [],
+      relationships: [],
+      reimbursements: [],
+      userId: "owner",
+      transactions: [{ ...auto, ...change }],
+    });
+  expect(recognize({})).toMatchObject({
+    postedSpendCents: 0,
+    investmentContributionsCents: 10_000,
+  });
+  expect(recognize({ providerCategoryDetailed: "TRANSFER_OUT_SAVINGS" })).toMatchObject({
+    postedSpendCents: 0,
+    investmentContributionsCents: 0,
+  });
+  // The person knows better than the bank's label.
+  expect(recognize({ category: "Gifts", categorySource: "user" }).postedSpendCents).toBe(10_000);
+  expect(
+    recognize({ providerCategoryDetailed: "TRANSFER_OUT_ACCOUNT_TRANSFER" }).postedSpendCents,
+  ).toBe(10_000);
+  expect(isMoneyPutAway(auto, { kind: "debt" })).toBe(false);
 });

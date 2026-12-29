@@ -55,7 +55,8 @@ export type PictureProps = {
   spots?: ((height: number) => readonly PictureSpot[]) | undefined;
 };
 
-function Sky({ palette }: { palette: PicturePalette }) {
+/** The sky alone, filling whatever it is put in. */
+export function Sky({ palette }: { palette: PicturePalette }) {
   const id = useId().replace(/:/g, "");
   return (
     <View

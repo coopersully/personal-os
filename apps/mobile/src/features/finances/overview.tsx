@@ -6,6 +6,8 @@ import { hasPictures } from "../../components/picture-screen";
 import { byDisplayName } from "../../lib/display-order";
 import { balanceHint, balancesFor, balanceTotal } from "./balances";
 import { useFinanceRead, useMonthSpending, useUpcoming } from "./data";
+import { UsualMonthCard } from "./months-card";
+import { useFinanceMonths } from "./months-data";
 import { OverviewDecisions } from "./overview-decisions";
 import { OverviewMetric } from "./overview-metric";
 import { OverviewPicturePage } from "./overview-phone";
@@ -21,6 +23,7 @@ export const FinanceOverviewScreen = () =>
 
 function OverviewList() {
   const spending = useMonthSpending();
+  const months = useFinanceMonths();
   const upcoming = useUpcoming();
   const categories = useUpcomingCategories(
     !!upcoming.data?.occurrences.some((item) => item.source?.kind === "obligation"),
@@ -244,6 +247,7 @@ function OverviewList() {
       <OverviewDecisions />
       <PaydayRow />
       {metrics}
+      <UsualMonthCard view={months.data} />
       {next}
       {changed}
     </FinanceScreen>

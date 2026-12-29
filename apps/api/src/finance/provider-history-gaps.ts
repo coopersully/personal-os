@@ -18,10 +18,21 @@ export async function providerHistoryGaps(
   at: Date,
 ) {
   const blocked = new Map<string, ReturnType<typeof historyBlock>>();
-  if (!accountIds.length) return blocked;
+  for (const row of await providerGapRanges(tx, accountIds, at))
+    if (!blocked.has(row.id)) blocked.set(row.id, historyBlock(row));
+  return blocked;
+}
+
+/** The days no bank record or checked statement covers, oldest first, per account. */
+export async function providerGapRanges(
+  tx: Pick<Database, "select">,
+  accountIds: string[],
+  at: Date,
+) {
+  if (!accountIds.length) return [];
   const from = sql`least(coalesce(${gap.lastObservedAt}, ${account.createdAt}), ${gap.missingAt}) at time zone ${users.planningTimezone}`;
   const through = sql`${gap.missingAt} at time zone ${users.planningTimezone}`;
-  const rows = await tx
+  return tx
     .select({
       id: account.id,
       currency: account.currencyCode,
@@ -57,8 +68,6 @@ export async function providerHistoryGaps(
       ),
     )
     .orderBy(gap.missingAt);
-  for (const row of rows) if (!blocked.has(row.id)) blocked.set(row.id, historyBlock(row));
-  return blocked;
 }
 
 function historyBlock(row: { currency: string | null; from: string; through: string }) {

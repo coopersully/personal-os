@@ -1,4 +1,8 @@
-import { financeAccountStructures, financeGlanceDayWords } from "@personal-os/domain";
+import {
+  financeAccountStructures,
+  financeGlanceDayWords,
+  financeMonthName,
+} from "@personal-os/domain";
 import { router } from "expo-router";
 import { summaryArtHeight } from "../../components/picture";
 import { picturePalette } from "../../components/picture-palette";
@@ -12,6 +16,8 @@ import { cashflowPage } from "./cashflow-data";
 import { useFinance, useFinanceRead, useUpcoming } from "./data";
 import { droppedAccounts } from "./dropped-account";
 import { wholeMoney as wholeDollars } from "./money-pictures";
+import { UsualMonthCard } from "./months-card";
+import { openMonths, useFinanceMonths, useMonthFinished } from "./months-data";
 import { ownedBalance } from "./net-worth";
 import { OverviewDecisions } from "./overview-decisions";
 import { FogPicture, fogHeight, RunwayPicture } from "./overview-picture";
@@ -288,11 +294,32 @@ export function OverviewPicturePage() {
   const [dropped] = droppedAccounts(accounts.data?.accounts);
   const payday = usePayday().data;
   const suggested = payday?.suggestedPaycheck;
+  const months = useFinanceMonths();
+  const finished = useMonthFinished();
   const summary = usePictureSummary({
     workspace: "finances",
     // The answer rests on the paycheck and on every account, so a question about those goes first.
-    words: suggested || payday?.changedPaycheck || dropped ? null : words,
+    words:
+      suggested || payday?.changedPaycheck || dropped
+        ? null
+        : words && finished
+          ? {
+              id: `month:${finished.month}`,
+              title: finished.title,
+              line: finished.line,
+              time: words.time,
+              onDismiss: finished.seen,
+              action: {
+                label: `See ${financeMonthName(finished.month)}`,
+                onPress: () => {
+                  finished.seen();
+                  openMonths({ month: finished.month });
+                },
+              },
+            }
+          : words,
     menu: [
+      { id: "months", label: "Months", icon: "calendar", onPress: () => openMonths() },
       {
         id: "bills",
         label: "Bills & subscriptions",
@@ -348,6 +375,7 @@ export function OverviewPicturePage() {
         </SheetRows>
       )}
       <PaydayRow />
+      <UsualMonthCard view={months.data} />
       <Next today={today} tight={tight} />
       {/* The verdict lands on the sky or over the page, so nothing may move when this goes. */}
       {!words && !picture.detail && <Placeholder label="Checking your money" shape="card" />}

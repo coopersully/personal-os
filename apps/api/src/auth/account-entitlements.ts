@@ -143,7 +143,7 @@ const accountRoutes: readonly [method: string, path: RegExp][] = [
   ["PATCH", /^\/v1\/(?:me|setup)$/],
   [
     "POST",
-    /^\/v1\/(?:access-tokens|me\/delete|oauth\/approval|auth\/logout|auth\/email-verification)$/,
+    /^\/v1\/(?:access-tokens|me\/delete|oauth\/approval|auth\/logout|auth\/email-verification(?:\/code)?)$/,
   ],
   ["DELETE", /^\/v1\/(?:sessions|access-tokens|oauth\/clients)\/[^/]+$/],
 ];

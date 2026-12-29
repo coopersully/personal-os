@@ -1,5 +1,6 @@
 import type {
   ActivityVolume,
+  ConfirmEmailCodeInput,
   ConfirmEmailVerificationInput,
   ConnectICloudInput,
   ConnectImapInput,
@@ -345,6 +346,14 @@ export function createApiClient(options: ClientOptions) {
 
     async confirmEmailVerification(input: ConfirmEmailVerificationInput): Promise<User> {
       const response = await request<{ user: User }>("/v1/auth/email-verification/confirm", {
+        body: JSON.stringify(input),
+        method: "POST",
+      });
+      return response.user;
+    },
+
+    async confirmEmailCode(input: ConfirmEmailCodeInput): Promise<User> {
+      const response = await request<{ user: User }>("/v1/auth/email-verification/code", {
         body: JSON.stringify(input),
         method: "POST",
       });

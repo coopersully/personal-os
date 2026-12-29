@@ -7,7 +7,7 @@ const token = 'sample/+?&="#<tag>';
 const encoded = encodeURIComponent(token);
 const examples: Record<EmailEvent["kind"], { event: EmailEvent; path: string; detail: string }> = {
   verification: {
-    event: { kind: "verification", token },
+    event: { kind: "verification", code: "048213", token },
     path: `/?verifyEmail=${encoded}`,
     detail: "24 hours",
   },

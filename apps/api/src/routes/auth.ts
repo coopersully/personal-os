@@ -1,4 +1,5 @@
 import {
+  confirmEmailCodeInputSchema,
   confirmEmailVerificationInputSchema,
   createAccessTokenInputSchema,
   createInvitationInputSchema,
@@ -172,6 +173,12 @@ export function registerAccountRoutes({
     now: () => now().getTime(),
     windowMs: 15 * 60_000,
   });
+  // Six digits can be guessed, and a new email never buys more tries.
+  const emailCodeRateLimiter = createFixedWindowRateLimiter({
+    maxRequests: 5,
+    now: () => now().getTime(),
+    windowMs: 30 * 60_000,
+  });
   function clearSessionCookie(context: Context<AppEnv>) {
     setCookie(context, config.sessionCookieName, "", {
       httpOnly: true,
@@ -232,6 +239,16 @@ export function registerAccountRoutes({
     const user = await auth.getUser(context.get("principal").userId);
     await accountEmails.sendVerification(user.email, user.id);
     return context.body(null, 204);
+  });
+  app.post("/v1/auth/email-verification/code", async (context) => {
+    const { userId } = context.get("principal");
+    const { code } = await parseBody(context, confirmEmailCodeInputSchema);
+    const result = emailCodeRateLimiter.check(userId);
+    if (!result.allowed) {
+      context.header("retry-after", String(result.retryAfterSeconds));
+      throw new AppError("rate_limited", "Too many tries. Open the link in the email instead.");
+    }
+    return context.json({ user: await auth.verifyEmailCode(userId, code, config.encryptionKey) });
   });
 
   const requireOwner: MiddlewareHandler<AppEnv> = async (context, next) => {

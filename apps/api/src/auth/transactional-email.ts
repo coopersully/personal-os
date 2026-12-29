@@ -1,7 +1,7 @@
 import type { EmailMessage } from "../email-delivery.js";
 
 export type EmailEvent =
-  | { kind: "verification"; token: string }
+  | { kind: "verification"; code: string; token: string }
   | { kind: "password_reset"; token: string }
   | { kind: "email_changed" }
   | { kind: "waitlist"; token: string }
@@ -21,9 +21,10 @@ function content(origin: string, event: EmailEvent) {
       return {
         subject: "Confirm your nohmi email",
         heading: "Confirm your email",
-        preview: "Verify this address for your nohmi account.",
-        body: "Once you confirm this address, you can use it to reset your nohmi password.",
-        timing: "This link expires in 24 hours.",
+        preview: "Your code is inside. It works for 30 minutes.",
+        body: "Type this code in nohmi, or use the button.",
+        code: event.code,
+        timing: "The code works for 30 minutes and the button for 24 hours.",
         action: "Confirm email",
         url: `${origin}/?verifyEmail=${encodeURIComponent(event.token)}`,
         note: "If you didn’t request this, you can ignore this email.",
@@ -93,11 +94,11 @@ export function transactionalEmail(
   if (!["https:", "http:"].includes(origin.protocol) || origin.username || origin.password) {
     throw new Error("Expected an HTTP(S) app origin.");
   }
-  const { subject, heading, preview, body, timing, action, url, note } = content(
-    origin.origin,
-    event,
-  );
-  const text = [heading, body, timing, note, action, url].filter(Boolean).join("\n\n");
+  const { subject, heading, preview, body, code, timing, action, url, note } = {
+    code: "",
+    ...content(origin.origin, event),
+  };
+  const text = [heading, body, code, timing, note, action, url].filter(Boolean).join("\n\n");
 
   // The inline styles stand alone in clients that strip the head. Use a real link
   // with a thick border so the whole target remains clickable without CSS padding.
@@ -136,7 +137,12 @@ export function transactionalEmail(
 <div style="font-size:20px;font-weight:600;letter-spacing:-0.5px"><img src="https://app.nohmi.xyz/icon-192.png" width="38" height="38" style="vertical-align:middle;margin-right:12px;border:0" alt="">nohmi</div>
 <h1 style="font-size:30px;font-weight:650;letter-spacing:-0.6px;line-height:1.22;margin:32px 0 14px">${escapeHtml(heading)}</h1>
 <p class="copy" style="font-size:17px;line-height:1.55;color:#403e39;margin:0 0 22px">${escapeHtml(body)}</p>
-${event.kind === "email_changed" ? `<p class="copy" style="color:#403e39;font-size:17px;line-height:1.55;margin:0 0 22px">${escapeHtml(note)}</p>` : ""}
+${
+  code
+    ? `<p style="font-size:34px;font-weight:650;letter-spacing:6px;line-height:1.2;margin:0 0 24px">${escapeHtml(code)}</p>
+`
+    : ""
+}${event.kind === "email_changed" ? `<p class="copy" style="color:#403e39;font-size:17px;line-height:1.55;margin:0 0 22px">${escapeHtml(note)}</p>` : ""}
 <a class="action" style="display:inline-block;background-color:#1e1e22;border:solid #1e1e22;border-width:14px 22px;border-radius:12px;font-size:16px;line-height:1.35;font-weight:600;color:#ffffff;text-decoration:none;max-width:100%;box-sizing:border-box" href="${escapeHtml(url)}">${escapeHtml(action)}</a>
 ${
   event.kind !== "email_changed"

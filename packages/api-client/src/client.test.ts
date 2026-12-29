@@ -634,7 +634,7 @@ function apiFetch() {
         { sessionToken: "sess_new", user },
         url.pathname.endsWith("register") ? 201 : 200,
       );
-    if (url.pathname === "/v1/auth/email-verification/confirm") return json({ user });
+    if (/email-verification\/(confirm|code)$/.test(url.pathname)) return json({ user });
     if (
       url.pathname === "/v1/auth/recovery" ||
       url.pathname === "/v1/auth/password-reset" ||
@@ -3231,6 +3231,7 @@ describe("Personal OS API client", () => {
     await expect(api.confirmEmailVerification({ token: "verification-token" })).resolves.toEqual(
       user,
     );
+    await expect(api.confirmEmailCode({ code: "048213" })).resolves.toEqual(user);
     await api.requestPasswordReset({ email: "test@example.com" });
     await api.resetPassword({ password: "LocalTestOnly123!", token: "reset-token" });
     await api.resendEmailVerification();

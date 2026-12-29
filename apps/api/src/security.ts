@@ -2,6 +2,7 @@ import {
   createCipheriv,
   createDecipheriv,
   createHash,
+  createHmac,
   randomBytes,
   randomInt,
   scrypt as scryptCallback,
@@ -47,6 +48,12 @@ export function generateToken(prefix: string): string {
 export function generateInvitationCode(): string {
   const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
   return Array.from({ length: 8 }, () => alphabet[randomInt(alphabet.length)]).join("");
+}
+
+/** Six digits only this server can work out, so the stored hash alone does not reveal them. */
+export function emailCode(tokenHash: string, key: string): string {
+  const digest = createHmac("sha256", key).update(`email-code:${tokenHash}`).digest();
+  return String(digest.readUInt32BE(0) % 1_000_000).padStart(6, "0");
 }
 
 export function hashToken(token: string): string {

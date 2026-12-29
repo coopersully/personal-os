@@ -10,6 +10,7 @@ import {
   mailboxes,
   mailCalendarCommitmentIntakes,
   mailDrafts,
+  mailHandledActions,
   mailMessages,
   mailRules,
   mailRuleWorkItems,
@@ -653,12 +654,12 @@ describe.sequential("mail service", () => {
     await database.db
       .delete(managedMailDecisions)
       .where(eq(managedMailDecisions.threadId, threadId));
-    await service.deleteDraft(userId, owned.id);
+    await service.deleteDraft(userId, owned.id, owned.updatedAt);
     expect((await service.listDrafts(userId)).map((draft) => draft.id)).toEqual(
       expect.arrayContaining([onThread.id, elsewhere.id]),
     );
-    await service.deleteDraft(userId, onThread.id);
-    await service.deleteDraft(userId, elsewhere.id);
+    await service.deleteDraft(userId, onThread.id, onThread.updatedAt);
+    await service.deleteDraft(userId, elsewhere.id, elsewhere.updatedAt);
   });
 
   it("sends one exact saved draft revision and rejects stale or duplicate confirmation", async () => {
@@ -901,6 +902,79 @@ describe.sequential("mail service", () => {
       .where(inArray(mailDrafts.id, [noRecipient.id, noContent.id, uncertain.id, staleSending.id]));
   });
 
+  it("never revives an agent's original discard permission after a rejected send", async () => {
+    const input = {
+      accountId: enabledAccountId,
+      body: "Agent proposal",
+      cc: [],
+      subject: "Plan",
+      to: [{ address: "person@example.com", name: null }],
+    };
+    const original = await service.createDraft(userId, input, {
+      actorId: userId,
+      actorType: "agent",
+    });
+    const [recap] = await database.db
+      .select()
+      .from(mailHandledActions)
+      .where(eq(mailHandledActions.draftId, original.id));
+    if (!recap) throw new Error("Expected an agent creation receipt");
+    // Keep the service clock at creation, even as edits and send claims take new revisions.
+    const fixed = createMailService({
+      db: database.db,
+      gateway,
+      now: () => new Date(original.updatedAt),
+      reviewSigningKey: "mail-review-signing-key-for-tests",
+    });
+    const revision = (n: number) => new Date(Date.parse(original.updatedAt) + n).toISOString();
+    const edited = await fixed.updateDraft(userId, original.id, {
+      ...input,
+      body: "My edits",
+      expectedUpdatedAt: original.updatedAt,
+    });
+    expect(edited.updatedAt).toBe(revision(1));
+    const read = async () => (await fixed.listDrafts(userId)).find((row) => row.id === original.id);
+    let claim: Awaited<ReturnType<typeof read>>;
+    gateway.send.mockImplementationOnce(async () => {
+      claim = await read();
+      throw new MailProviderRejectedError("Rejected", new Error("safe canary"));
+    });
+    await expect(
+      fixed.sendDraft(
+        userId,
+        {
+          draftId: edited.id,
+          confirmedUpdatedAt: edited.updatedAt,
+        },
+        mutationContext("reject-edited"),
+      ),
+    ).rejects.toMatchObject({ details: { retrySafe: true } });
+    expect(claim).toMatchObject({
+      sendStatus: "sending",
+      sendClaimedAt: original.updatedAt,
+      updatedAt: revision(2),
+    });
+    await expect(fixed.deleteDraft(userId, original.id, original.updatedAt)).rejects.toMatchObject({
+      code: "conflict",
+    });
+    await expect(
+      fixed.undoRecapItem(
+        userId,
+        {
+          id: recap.id,
+          kind: "drafted",
+        },
+        mutationContext("undo-after-rejection"),
+      ),
+    ).rejects.toMatchObject({ code: "conflict" });
+    expect(await read()).toMatchObject({
+      body: "My edits",
+      sendStatus: "draft",
+      updatedAt: revision(3),
+    });
+    await fixed.deleteDraft(userId, original.id, revision(3));
+  });
+
   it("releases proven rejection but blocks retries after ambiguous provider acceptance", async () => {
     const prepare = async (subject: string) => {
       const created = await service.createDraft(userId, {
@@ -957,12 +1031,14 @@ describe.sequential("mail service", () => {
       reconciliationState: "sent_mail_review_required",
       sendStatus: "reconcile",
     });
+    if (!uncertainState) throw new Error("Missing draft after uncertain delivery");
+    expect(Date.parse(uncertainState.updatedAt)).toBeGreaterThan(Date.parse(uncertain.updatedAt));
     const sendCallsAfterAmbiguity = gateway.send.mock.calls.length;
     await expect(
       service.sendDraft(
         userId,
         {
-          confirmedUpdatedAt: uncertainState?.updatedAt ?? uncertain.updatedAt,
+          confirmedUpdatedAt: uncertainState.updatedAt,
           draftId: uncertain.id,
         },
         mutationContext("unsafe-retry-request"),
@@ -970,14 +1046,14 @@ describe.sequential("mail service", () => {
     ).rejects.toMatchObject({ code: "conflict" });
     expect(gateway.send).toHaveBeenCalledTimes(sendCallsAfterAmbiguity);
 
-    await expect(
-      service.reconcileDraft(
-        userId,
-        uncertain.id,
-        "not_sent",
-        mutationContext("reconcile-not-sent-request"),
-      ),
-    ).resolves.toMatchObject({ sendStatus: "draft" });
+    const reconciled = await service.reconcileDraft(
+      userId,
+      uncertain.id,
+      "not_sent",
+      mutationContext("reconcile-not-sent-request"),
+    );
+    expect(reconciled.sendStatus).toBe("draft");
+    expect(Date.parse(reconciled.updatedAt)).toBeGreaterThan(Date.parse(uncertainState.updatedAt));
     const [reconcileAudit] = await database.db
       .select()
       .from(auditEvents)

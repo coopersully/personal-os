@@ -534,7 +534,9 @@ describe.sequential("managed Mail", () => {
     await expect(service.updateDraft(owner.userId, bound.id, edit)).rejects.toMatchObject({
       code: "conflict",
     });
-    await expect(service.deleteDraft(owner.userId, bound.id)).rejects.toMatchObject({
+    await expect(
+      service.deleteDraft(owner.userId, bound.id, bound.updatedAt.toISOString()),
+    ).rejects.toMatchObject({
       code: "conflict",
     });
     await expect(sendReply("Different reply")).rejects.toMatchObject({ code: "conflict" });

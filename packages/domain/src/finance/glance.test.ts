@@ -133,6 +133,7 @@ describe("Finances glance verdict", () => {
       "A bank needs you to sign in again",
     );
     const syncing = projectFinanceGlanceVerdict({
+      syncPending: true,
       asOf,
       setUp: true,
       reconnectInstitutions: [],

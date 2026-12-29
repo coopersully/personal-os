@@ -22,6 +22,7 @@ import { FilterChip } from "../../components/filter-chip";
 import { headerSize } from "../../components/header-circle";
 import { askHeader } from "../../components/header-page";
 import { Icon, type IconName } from "../../components/icons";
+import { dragDismissMode } from "../../components/keyboard-dismiss";
 import { roundButtonTone } from "../../components/round-button";
 import { useWorkspaceAccess } from "../../navigation/access";
 import { leaveTo } from "../../navigation/leave-to";
@@ -211,7 +212,7 @@ export function SearchScreen() {
       </View>
       <ScrollView
         keyboardShouldPersistTaps="handled"
-        keyboardDismissMode="on-drag"
+        keyboardDismissMode={dragDismissMode()}
         automaticallyAdjustKeyboardInsets
         contentContainerStyle={{
           paddingHorizontal: 18,

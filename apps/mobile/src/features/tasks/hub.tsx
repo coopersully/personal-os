@@ -8,6 +8,7 @@ import { PageProblems } from "../../components/feedback-places";
 import { FilterChip } from "../../components/filter-chip";
 import { useHeaderRoom } from "../../components/header-room";
 import { Icon, type IconName } from "../../components/icons";
+import { dragDismissMode } from "../../components/keyboard-dismiss";
 import {
   PageRefreshIndicator,
   PageRefreshMark,
@@ -202,7 +203,7 @@ export function TasksHub({
         style={room.clear}
         {...room.scroll}
         keyboardShouldPersistTaps="handled"
-        keyboardDismissMode="on-drag"
+        keyboardDismissMode={dragDismissMode()}
         contentContainerStyle={{
           padding: spacing.page,
           paddingTop: headerInset + room.top + spacing.page,

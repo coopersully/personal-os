@@ -152,6 +152,8 @@ export const taskSchema = taskContentFieldsSchema.extend({
   occurrenceDate: taskWorkDaySchema.nullable().optional(),
   /** True while this occurrence was edited on its own, so later ones keep the series details. */
   occurrenceEdited: z.boolean().optional(),
+  /** An older series has a due time, but its original wall minute was never recorded. */
+  deadlineNeedsReview: z.boolean().optional(),
   /** The ID of the first Task in its repeat series; null for a one-off. */
   seriesId: idSchema.nullable().optional(),
 });

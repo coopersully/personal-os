@@ -1,0 +1,48 @@
+import type { MailSetupAccount } from "@personal-os/domain";
+import { router } from "expo-router";
+import { Text, View } from "react-native";
+import { Action } from "../../components/forms/form-rows";
+import { useTheme } from "../../theme";
+import { leavePage } from "../shell/leave-page";
+import { accountName, mailAvailability } from "./account-identity";
+
+/** Cached conversations and local drafts still work while their provider needs attention. */
+export function MailAvailability({
+  accounts,
+  sender,
+}: {
+  accounts: MailSetupAccount[];
+  sender?: MailSetupAccount;
+}) {
+  const t = useTheme();
+  const rows = sender ? [sender] : accounts;
+  const affected = rows.filter((account) => {
+    const access = mailAvailability(account);
+    return sender ? !access.send : access.stale || access.reconnect;
+  });
+  if (!affected.length) return null;
+  const reconnect = affected.some((account) => mailAvailability(account).reconnect);
+  return (
+    <View accessibilityRole="alert" style={{ gap: 4, paddingVertical: 6 }}>
+      {affected.map((account) => {
+        const access = mailAvailability(account);
+        const detail = sender
+          ? "Sending is unavailable. You can still save a draft."
+          : access.stale
+            ? "Mail may be out of date."
+            : "Reconnect to restore Mail access.";
+        return (
+          <Text key={account.accountId} style={{ fontSize: 14, color: t.ink }}>
+            {accountName(accounts, account)} · {detail}
+          </Text>
+        );
+      })}
+      {reconnect && (
+        <Action
+          label="Reconnect"
+          onPress={() => leavePage(() => router.push("/settings/connections"))}
+        />
+      )}
+    </View>
+  );
+}

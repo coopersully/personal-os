@@ -128,9 +128,11 @@ export function AutomationBinding({
   const { schedule } = status;
   const [hostId, setHostId] = useState("");
   const [next, setNext] = useState<string | null>(null);
+  const [nextValid, setNextValid] = useState(true);
   const codex = schedule.hostSurface === "codex_desktop";
   const nextAt = next ? Date.parse(next) : Number.NaN;
-  const ready = !!hostId.trim() && (!codex || Number.isFinite(nextAt));
+  const ready = !!hostId.trim() && (!codex || (nextValid && Number.isFinite(nextAt)));
+  const canSave = ready && !pending && status.connectionAvailable !== false;
   return (
     <>
       {schedule.trigger.type === "scheduled" && (
@@ -149,14 +151,22 @@ export function AutomationBinding({
           autoCorrect={false}
           placeholder="Required"
         />
-        {codex && <DateField label="Next run" value={next} onChange={setNext} />}
+        {codex && (
+          <DateField
+            label="Next run"
+            value={next}
+            onChange={setNext}
+            onValidityChange={setNextValid}
+          />
+        )}
       </Group>
       <Actions inset={false}>
         <Action label="Cancel" disabled={pending} onPress={onClose} />
         <Action
           label="Save host automation ID"
-          disabled={pending || !ready || status.connectionAvailable === false}
-          onPress={() =>
+          disabled={!canSave}
+          onPress={() => {
+            if (!canSave) return;
             void perform(
               () =>
                 api.bindAutomationHostSchedule(schedule.id, {
@@ -173,8 +183,8 @@ export function AutomationBinding({
               "Host automation ID saved.",
             ).then((outcome) => {
               if (outcome === "saved") onClose();
-            })
-          }
+            });
+          }}
         />
       </Actions>
     </>

@@ -614,3 +614,34 @@ it("finishes a connection that came back to the Mac app during setup, and nothin
   run?.({ action: "open", path });
   expect(h.navigate).toHaveBeenCalledExactlyOnceWith(path);
 });
+it("retires the verification warning when requirements change and ignores late responses", async () => {
+  const initial = person(
+    { currentStep: "google", selectedWorkspaces: ["calendar"] },
+    { emailVerified: false },
+  );
+  const ready = person(
+    { currentStep: "ready", selectedWorkspaces: ["tasks"] },
+    { emailVerified: false },
+  );
+  h.api.getMe.mockResolvedValueOnce(initial);
+  const view = render(<Harness initial={initial} />);
+  fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+  await waitFor(() => expect(h.toast.error).toHaveBeenCalled());
+  h.toast.dismiss.mockClear();
+  act(() => h.accept?.(ready));
+  expect(h.toast.dismiss).toHaveBeenCalledWith("toast-id");
+  expect(screen.getByRole("heading", { name: "Your workspace is ready." })).toBeVisible();
+  view.unmount();
+  let resolve!: (user: User) => void;
+  h.api.getMe.mockReturnValueOnce(
+    new Promise<User>((done) => {
+      resolve = done;
+    }),
+  );
+  render(<Harness initial={initial} />);
+  fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+  act(() => h.accept?.(ready));
+  await act(async () => resolve({ ...initial, emailVerified: true }));
+  expect(h.api.updateAccountSetup).not.toHaveBeenCalled();
+  expect(screen.getByRole("heading", { name: "Your workspace is ready." })).toBeVisible();
+});

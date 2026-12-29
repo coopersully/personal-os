@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { AppState, Linking, View } from "react-native";
 import { actionToast } from "../../components/action-toast";
 import { editorDismissOptions } from "../../components/editor-header";
-import { FormSave, FormSaveSpace } from "../../components/forms/form-save";
+import { FormSave } from "../../components/forms/form-save";
 import { showInvalid } from "../../components/forms/show-invalid";
 import { useKeepEdits } from "../../components/forms/use-keep-edits";
 import { useWorkspaceAccess } from "../../navigation/access";
@@ -242,8 +242,8 @@ function Profile({ initial }: { initial: User }) {
           </Section>
         )}
       </FormBody>
-      <FormSaveSpace />
       <FormSave
+        footer
         disabled={!edited || userSettings.pending}
         onPress={() => {
           const untimed = !Number.isFinite(draft.start)

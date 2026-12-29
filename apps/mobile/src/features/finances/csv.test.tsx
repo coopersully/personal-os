@@ -679,10 +679,10 @@ it("writes transactions as CSV a spreadsheet reads safely", () => {
   ] as never);
   expect(csv.startsWith(String.fromCharCode(0xfeff))).toBe(true);
   expect(csv.slice(1).split("\r\n")).toEqual([
-    '"Date","Merchant","Amount","Currency","Type","Status","Category","Notes"',
-    '"2026-11-03","Corner Shop","-12.50","USD","Expense","Posted","Groceries",""',
-    '"2026-11-03","\'=HYPERLINK(""x"")","100.00","","Income","Pending","","He said ""hi"", twice"',
-    '"2026-11-03","\'-Minus Co","7.00","USD","Transfer","Posted","Groceries",""',
+    '"Date","Merchant","Amount","Currency","Type","Status","Category","Notes","Unsigned amount"',
+    '"2026-11-03","Corner Shop","-12.50","USD","Expense","Posted","Groceries","",""',
+    '"2026-11-03","\'=HYPERLINK(""x"")","100.00","","Income","Pending","","He said ""hi"", twice",""',
+    '"2026-11-03","\'-Minus Co","","USD","Transfer","Posted","Groceries","","7.00"',
     "",
   ]);
 });

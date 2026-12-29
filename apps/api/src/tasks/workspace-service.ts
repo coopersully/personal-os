@@ -206,9 +206,12 @@ export function createTaskWorkspaceService({
             OR (${reminders.kind} = 'task' AND ${reminders.taskWhy} ILIKE ${pattern} ESCAPE '\\'))`);
           }
 
+          // Keep date for bookmarked mixed planning views. Deadline never uses a reservation.
+          const dateFor = (field: string) =>
+            field === "deadline" ? sql<Date | null>`${reminders.dueAt}` : relevantAt;
           const group = sql<string>`(${
-            query.group === "date"
-              ? sql`COALESCE(to_char(${relevantAt} AT TIME ZONE ${user.timezone}, 'YYYY-MM-DD'), 'none')`
+            query.group === "date" || query.group === "deadline"
+              ? sql`COALESCE(to_char(${dateFor(query.group)} AT TIME ZONE ${user.timezone}, 'YYYY-MM-DD'), 'none')`
               : query.group === "list"
                 ? sql`COALESCE(${reminders.taskListId}::text, 'none')`
                 : query.group === "project"
@@ -247,7 +250,7 @@ export function createTaskWorkspaceService({
                       ? dateKey(sql`${reminders.createdAt}`)
                       : query.sort === "reserved"
                         ? dateKey(scheduled)
-                        : dateKey(relevantAt);
+                        : dateKey(dateFor(query.sort));
           const missing = sql<number>`CASE WHEN ${value} IS NULL THEN 1 ELSE 0 END`;
           const orderedValue = sql<string>`COALESCE(${value}, '') COLLATE "C"`;
           const id = sql<string>`${reminders.id}::text COLLATE "C"`;

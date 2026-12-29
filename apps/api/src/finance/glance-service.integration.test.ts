@@ -26,6 +26,7 @@ import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testconta
 import { eq } from "drizzle-orm";
 import type { Principal } from "../types.js";
 import { createWorkspaceSettingsService } from "../workspace-settings/service.js";
+import { createFinanceDiagnosticsService } from "./diagnostics-service.js";
 import { createFinanceForecastScoringService } from "./forecast-scoring-service.js";
 import { createFinanceGlanceService } from "./glance-service.js";
 import {
@@ -35,8 +36,10 @@ import {
   readPaydayBasis,
 } from "./payday-read.js";
 import { createFinancePositionService } from "./position-service.js";
+import { rememberGaps } from "./provider-history-gaps.js";
 import { createFinanceService } from "./service.js";
 import { createFinanceSetupDraftService } from "./setup-draft-service.js";
+import { createFinanceSpendingService } from "./spending-service.js";
 
 // Monday, December 7, 2026 in New York; the next payday is Friday the 11th.
 const firstRead = new Date("2026-12-07T16:00:00Z");
@@ -1843,15 +1846,106 @@ describe.sequential("Finances glance", () => {
       leftToSpend: { amountCents: 220000, untilDate: "2026-12-21" },
     });
   });
-  it("can't tell, with no amount, while any spending account is still syncing", async () => {
+  it("distinguishes stale balances from a scheduled sync", async () => {
     const { person } = await ready();
-    await checking(person.id, { name: "Joint checking", syncState: "stale", balance: 40_000 });
+    const account = await checking(person.id, {
+      name: "Joint checking",
+      syncState: "stale",
+      balance: 40_000,
+    });
+    expect(await service().getFinanceGlance(person.id)).toMatchObject({
+      state: "cant_tell",
+      reasonCode: "stale_source",
+      leftToSpend: null,
+    });
+    await database.db
+      .update(financeProviderItems)
+      .set({ nextSyncAt: new Date(clock.getTime() + 60_000) })
+      .where(eq(financeProviderItems.id, required(account.providerItemRecordId ?? undefined)));
     expect(await service().getFinanceGlance(person.id)).toMatchObject({
       state: "cant_tell",
       reason: "nohmi is still syncing your accounts",
       reasonCode: "syncing",
       leftToSpend: null,
     });
+  });
+
+  it("projects blocked sibling history across Spending, Glance and diagnostics until verified", async () => {
+    const { person, account } = await ready();
+    const itemId = required(account.providerItemRecordId ?? undefined);
+    const sibling = await checking(person.id, {
+      name: "River checking",
+      providerItemRecordId: itemId,
+      providerItemId: account.providerItemId,
+      lastSyncedAt: new Date("2026-12-03T15:00:00Z"),
+    });
+    const db = database.db;
+    await rememberGaps(db, itemId, [sibling], null, lastSynced);
+    await db
+      .update(financeAccounts)
+      .set({ lastSyncedAt: lastSynced })
+      .where(eq(financeAccounts.id, sibling.id));
+    const diagnostics = createFinanceDiagnosticsService({ db, now });
+    const health = async () =>
+      (await diagnostics.connectionHealth(person.id)).connections.find(
+        (row) => row.connectionId === itemId,
+      );
+    expect(await health()).toMatchObject({
+      issue: "blocked",
+      failureCode: "plaid_account_history_gap",
+      nextAttemptAt: null,
+      nextStep: {
+        accountId: sibling.id,
+        label: expect.stringContaining("2026-12-03 through 2026-12-07"),
+      },
+    });
+    expect(await service().getFinanceGlance(person.id)).toMatchObject({
+      state: "cant_tell",
+      reasonCode: "incomplete_history",
+      leftToSpend: null,
+      reason: expect.stringContaining("Check statements for 2026-12-03 through 2026-12-07"),
+    });
+    const spending = (accountIds: string[] | null, from = "2026-12-06", through = "2026-12-12") =>
+      createFinanceSpendingService({ db, now }).readSpending(person.id, {
+        grouping: "auto",
+        includeUncategorized: true,
+        scope: {
+          from,
+          through,
+          timezone: "America/New_York",
+          accountIds,
+          categoryIds: null,
+          basis: "personal_cost",
+          includePending: true,
+          subtractRefunds: true,
+        },
+      });
+    expect((await spending(null)).source).toMatchObject({
+      freshness: "unavailable",
+      historyGaps: [
+        {
+          accountId: sibling.id,
+          from: "2026-12-03",
+          through: "2026-12-07",
+          statementSupported: true,
+        },
+      ],
+    });
+    expect((await spending([account.id])).source.historyGaps).toBeUndefined();
+    expect((await spending(null, "2026-11-28", "2026-12-02")).source.historyGaps).toBeUndefined();
+    await db.insert(financeTransactionCoverage).values({
+      userId: person.id,
+      accountId: sibling.id,
+      timezone: "America/New_York",
+      currencyCode: "USD",
+      recordedAt: lastSynced,
+      evidenceRef: "fixture",
+      fromDate: "2026-12-03",
+      throughDate: "2026-12-07",
+    });
+    expect((await spending(null)).source.historyGaps).toBeUndefined();
+    expect(await health()).toMatchObject({ issue: "healthy", failureCode: null });
+    expect((await service().getFinanceGlance(person.id)).reasonCode).toBe("okay");
   });
 
   it("gives a heads up when bills leave the person short and records each verdict change once", async () => {

@@ -31,6 +31,7 @@ export function FinanceTransactionItem({
   amount,
   currencyCode,
   direction,
+  providerDirection,
   description,
   category,
   status,
@@ -43,6 +44,7 @@ export function FinanceTransactionItem({
   amount: number;
   currencyCode: string | null;
   direction: "income" | "expense" | "transfer";
+  providerDirection?: TransactionAmount["providerDirection"];
   description: ReactNode;
   category?: string;
   status?: "pending" | "expected" | undefined;
@@ -93,7 +95,9 @@ export function FinanceTransactionItem({
             <p
               className={`break-words text-2xl font-semibold tabular-nums ${direction === "income" ? "text-success" : direction === "expense" ? "text-destructive" : "text-muted-foreground"}`}
             >
-              <TransactionAmountValue transaction={{ amount, currencyCode, direction }} />
+              <TransactionAmountValue
+                transaction={{ amount, currencyCode, direction, providerDirection }}
+              />
             </p>
           </div>
         </div>

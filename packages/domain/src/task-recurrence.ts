@@ -7,6 +7,7 @@ import {
   localDateAt,
   localDateTimeToUtc,
   localDateToIso,
+  localMinuteChoices,
   parseLocalDate,
 } from "./time.js";
 
@@ -106,11 +107,12 @@ function monthStep(start: LocalDate, months: number): LocalDate {
  * gap) resolves to the same offset after the gap, so the instant stays on the planned local day.
  */
 function occurrenceInstant(rule: TaskRecurrenceRule, date: LocalDate, minute: number): string {
-  const instant = localDateTimeToUtc(date, minute, rule.timeZone);
-  if (dateIn(rule.timeZone, instant) === localDateToIso(date)) {
-    return instant.toISOString();
-  }
-  return new Date(instant.getTime() + 60 * 60_000).toISOString();
+  const [first] = localMinuteChoices(date, minute, rule.timeZone);
+  if (first) return first;
+  // Use the pre-transition offset only when the selected minute is missing. Applying the
+  // previous day's offset also handles gaps east of UTC and changes shorter than an hour.
+  const previous = localDateTimeToUtc(addLocalDays(date, -1), minute, rule.timeZone);
+  return new Date(previous.getTime() + 86_400_000).toISOString();
 }
 
 function occurrence(rule: TaskRecurrenceRule, date: LocalDate): TaskOccurrence {
@@ -311,25 +313,39 @@ function localMinuteAt(instant: Date, timeZone: string): number {
   return (Number(value.hour) % 24) * 60 + Number(value.minute);
 }
 
-/**
- * The next occurrence's deadline: the same local time, moved by as many days as the occurrence
- * moved. A timed repeat without a deadline gets none, because a time alone is not a deadline.
- */
+/** Local to the series zone. A gap fallback applies to only one resolved occurrence. */
+export type TaskDeadlineIntent = {
+  dayOffset: number;
+  minute: number;
+  /** Taken from the last known deadline when no original intent was stored. */
+  inferred?: true;
+};
+
+export function taskDeadlineIntent(
+  dueAt: Date | null,
+  occurrenceDate: string | null,
+  timeZone: string,
+): TaskDeadlineIntent | null {
+  if (!dueAt) return null;
+  const dueDate = localDateAt(dueAt, timeZone);
+  return {
+    dayOffset: occurrenceDate ? dayNumber(dueDate) - dayNumber(parseLocalDate(occurrenceDate)) : 0,
+    minute: localMinuteAt(dueAt, timeZone),
+  };
+}
+
+/** A timed reminder never becomes a deadline. Older rows keep the deadline they currently show. */
 export function nextTaskDeadline(
   dueAt: Date | null,
   fromDate: string | null,
   toDate: string,
   input: TaskRecurrenceRuleInput,
+  stored?: TaskDeadlineIntent | null,
 ): Date | null {
   if (!dueAt) return null;
   const rule = taskRecurrenceRuleSchema.parse(input);
-  const dueDate = localDateAt(dueAt, rule.timeZone);
-  const shift = fromDate
-    ? dayNumber(parseLocalDate(toDate)) - dayNumber(parseLocalDate(fromDate))
-    : dayNumber(parseLocalDate(toDate)) - dayNumber(dueDate);
-  return localDateTimeToUtc(
-    addLocalDays(dueDate, shift),
-    localMinuteAt(dueAt, rule.timeZone),
-    rule.timeZone,
-  );
+  const intent = stored ?? taskDeadlineIntent(dueAt, fromDate, rule.timeZone);
+  if (!intent) return null;
+  const day = addLocalDays(parseLocalDate(toDate), intent.dayOffset);
+  return new Date(occurrenceInstant(rule, day, intent.minute));
 }

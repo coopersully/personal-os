@@ -12,7 +12,7 @@ import {
 import { useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { useLocalSearchParams, useNavigation } from "expo-router";
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Platform, Pressable, Text, TextInput, type TextInputInstance, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { actionToast, type ToastId } from "../../components/action-toast";
@@ -362,7 +362,7 @@ function PageView({
             <Title
               value={title}
               kind={kind}
-              autoFocus={fresh && !title}
+              autoFocus={fresh && !title && !editor.active && !readOnly}
               readOnly={readOnly}
               onChange={(next) => session.change({ title: next }, "title")}
               onReturn={() => (kind === "page" ? editor.start() : undefined)}
@@ -551,13 +551,15 @@ function Title({
   const t = useTheme();
   const field = useRef<TextInputInstance>(null);
   useFitHeight(field, value);
-  // The page this one opened over can still take the focus back while it closes.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: only a new page asks for the keyboard, once.
-  useEffect(() => {
-    if (!autoFocus) return;
+  // The closing page can take focus back on entry. Retire the retry as soon as
+  // editing begins, even if the title is later cleared or the body loses focus.
+  const pendingFocus = useRef(autoFocus);
+  useLayoutEffect(() => {
+    if (!autoFocus) pendingFocus.current = false;
+    if (!pendingFocus.current) return;
     const timer = setTimeout(() => field.current?.focus(), 60);
     return () => clearTimeout(timer);
-  }, []);
+  }, [autoFocus]);
   return (
     <View style={{ flex: 1, minWidth: 0 }}>
       <TextInput

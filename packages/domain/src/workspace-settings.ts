@@ -6,6 +6,7 @@ export type Workspace = z.infer<typeof workspaceSchema>;
 export const taskSortPreferenceSchema = z.enum([
   "default",
   "date",
+  "deadline",
   "reserved",
   "priority",
   "newest",
@@ -13,7 +14,7 @@ export const taskSortPreferenceSchema = z.enum([
   "title",
   "estimate",
 ]);
-export const taskGroupPreferenceSchema = z.enum(["none", "date", "list", "project"]);
+export const taskGroupPreferenceSchema = z.enum(["none", "date", "deadline", "list", "project"]);
 export const taskRowDetailsPreferenceSchema = z
   .array(z.enum(["estimate", "tags", "notes"]))
   .max(3)

@@ -15,6 +15,7 @@ import type { SettingsDestinationId } from "./navigation";
  */
 export type ExpoSettingsTarget =
   | { screen: ExpoSettingsScreen }
+  | { screen: "notification-help" }
   | { screen: "completed-outcomes" }
   | { screen: "ritual-editor"; kind: "morning" | "evening" }
   | { screen: "mail-rule"; id: string }
@@ -105,10 +106,12 @@ function settingsDestination(search: string | URLSearchParams) {
  */
 export function expoSettingsTarget(
   search: string | URLSearchParams = "",
+  desktop = false,
 ): ExpoSettingsTarget | undefined {
   const destination = settingsDestination(search);
   if (!destination) return undefined;
   const { section, review } = destination;
+  if (section === "notifications" && !desktop) return { screen: "notification-help" };
   if (review === undefined) return sectionTargets[section];
   const rule = section === "mail" && review.startsWith("mail-rule:") ? review.slice(10) : "";
   return idSchema.safeParse(rule).success
@@ -119,6 +122,7 @@ export function expoSettingsTarget(
 /** The Expo destination row a target belongs to, for the browser's Settings list. */
 export function settingsTargetOwner(target: ExpoSettingsTarget): SettingsDestinationId | undefined {
   switch (target.screen) {
+    case "notification-help":
     case "desktop-app":
       return undefined;
     case "agent-settings":

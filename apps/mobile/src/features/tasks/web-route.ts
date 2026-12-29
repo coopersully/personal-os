@@ -2,17 +2,15 @@ import { parseTaskDestination } from "@personal-os/client-features/tasks";
 import {
   canonicalWorkspaceParams,
   idSchema,
+  taskFilterKeys,
   taskWorkspaceQuerySchema,
-  workspaceFilterKeys,
   workspaceQuery,
   workspaceViews,
 } from "@personal-os/domain";
 
 const keys = new Set<string>([
-  ...workspaceFilterKeys,
+  ...taskFilterKeys,
   "q",
-  "sort",
-  "group",
   "details",
   "view",
   "list",
@@ -36,6 +34,16 @@ export function isExpoTaskRoute(pathname: string, search: string | URLSearchPara
   const p = canonicalWorkspaceParams(new URLSearchParams(search), pathname === "/reminders");
   if ([...p.keys()].some((k) => !keys.has(k))) return false;
   const archive = p.get("archive");
+  const when = p.get("when");
+  if (when !== null && (p.get("view") !== "all" || !["today", "upcoming", "all"].includes(when)))
+    return false;
+  if (when !== null || p.has("filterList") || p.has("filterProject")) {
+    if (!p.has("view") || p.has("archive") || p.has("list") || p.has("project")) return false;
+    if (["filterList", "filterProject", "when"].some((key) => p.getAll(key).length > 1))
+      return false;
+    if (p.get("kind") === "reminder" && (p.has("filterList") || p.has("filterProject")))
+      return false;
+  }
   if (archive === "list" || archive === "project") {
     if (pathname !== "/tasks" || !archivedContainerShape(p, archive)) return false;
   } else if (p.has("archive") && archive !== "all") return false;
@@ -49,7 +57,7 @@ export function isExpoTaskRoute(pathname: string, search: string | URLSearchPara
   // A record link follows the shared destination contract; `from` only qualifies a record.
   if ((p.has("task") || p.has("reminder") || p.has("from")) && !taskDestination(pathname, p))
     return false;
-  for (const field of ["task", "reminder", "project", "list"])
+  for (const field of ["task", "reminder", "project", "list", "filterList", "filterProject"])
     if (p.has(field) && !idSchema.safeParse(p.get(field)).success) return false;
   if (
     p.has("details") &&

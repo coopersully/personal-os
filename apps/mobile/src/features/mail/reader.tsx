@@ -41,6 +41,7 @@ import { useCalendarScope } from "../calendar/data";
 import { FoundEventSheet } from "../calendar/event-editor";
 import { mailChatDraft } from "../manager/conversation-draft";
 import { newNote } from "../notes/open";
+import { mailAvailability } from "./account-identity";
 import { listedAttachments, MessageAttachments } from "./attachments";
 import { MailEventLine, MailSummary, useSummaryFirst } from "./brief";
 import { MailComposer } from "./composer";
@@ -279,10 +280,12 @@ function ConversationReader({
   // remains effective until the person opens the conversation again.
   const viewed = useRef<string | null>(null);
   useEffect(() => {
-    if (!loaded?.length || viewed.current === thread.id) return;
+    if (!loaded?.length || viewed.current === thread.id || !accounts.data) return;
+    const account = accounts.data.find((row) => row.accountId === thread.accountId);
+    if (!account || !mailAvailability(account).markRead) return;
     viewed.current = thread.id;
     if (thread.unread) onViewed(thread);
-  }, [loaded, thread, onViewed]);
+  }, [accounts.data, loaded, thread, onViewed]);
   const own = accounts.data?.find((account) => account.accountId === thread.accountId)?.email;
   // A composer in this conversation is lost with it, so leaving the conversation asks it first.
   const composerGuard = useRef<ComposerGuard | null>(null);

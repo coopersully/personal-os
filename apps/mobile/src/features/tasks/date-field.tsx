@@ -3,6 +3,8 @@ export interface DateFieldProps {
   label: string;
   value: string | null;
   onChange: (value: string | null) => void;
+  /** A completed wall-clock entry may be missing on a clock-change day. */
+  onValidityChange?: (valid: boolean) => void;
   dateOnly?: boolean;
   due?: boolean;
   /** Starts on the calendar instead of the row that opens it. */

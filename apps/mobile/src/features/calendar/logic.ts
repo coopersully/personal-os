@@ -4,6 +4,7 @@ import {
   localDateAt,
   localDateRange,
   localDateToIso,
+  localMinuteChoices,
   parseLocalDate,
   sameLocalDate,
   startOfLocalWeek,
@@ -283,6 +284,41 @@ export function formatDay(
   ).format(new Date(Date.UTC(day.year, day.month - 1, day.day)));
 }
 
+function intervalClocks(event: Pick<CalendarEvent, "startsAt" | "endsAt">, timeZone: string) {
+  // Both endpoints can lie in the *same* pass through a repeated hour. Compare the
+  // possible instants as well as the offsets across the interval.
+  const reading = (value: string) => {
+    const at = new Date(value);
+    const day = localDateAt(at, timeZone);
+    const minute = localMinuteAt(at, timeZone);
+    return {
+      repeated: localMinuteChoices(day, minute, timeZone).length > 1,
+      offset:
+        Date.UTC(day.year, day.month - 1, day.day) / 60_000 +
+        minute -
+        Math.floor(at.getTime() / 60_000),
+    };
+  };
+  const from = reading(event.startsAt);
+  const to = reading(event.endsAt);
+  if (!from.repeated && !to.repeated && from.offset === to.offset) {
+    return {
+      start: formatClock(event.startsAt, timeZone),
+      end: formatClock(event.endsAt, timeZone),
+    };
+  }
+  const clock = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    hour: "numeric",
+    minute: "2-digit",
+    timeZoneName: "shortOffset",
+  });
+  return {
+    start: clock.format(new Date(event.startsAt)),
+    end: clock.format(new Date(event.endsAt)),
+  };
+}
+
 /** A row's time on one day, honest about events that continue from or into other days. */
 export function eventTimeLabel(event: CalendarEvent, day: LocalDate, timeZone: string) {
   if (event.allDay) return "All day";
@@ -292,8 +328,7 @@ export function eventTimeLabel(event: CalendarEvent, day: LocalDate, timeZone: s
     Math.max(new Date(event.startsAt).getTime(), new Date(event.endsAt).getTime() - 1),
   );
   const endsToday = sameLocalDate(localDateAt(lastInstant, timeZone), day);
-  const start = formatClock(event.startsAt, timeZone);
-  const end = formatClock(event.endsAt, timeZone);
+  const { start, end } = intervalClocks(event, timeZone);
   if (startsToday && endsToday) return `${start} – ${end}`;
   if (startsToday) return `From ${start}`;
   // Ending at the midnight that closes this day fills it; "Until 12:00 AM" would read as its start.
@@ -317,8 +352,7 @@ export function eventWhenLabel(
   }
   const first = localDateAt(new Date(event.startsAt), timeZone);
   const last = localDateAt(new Date(event.endsAt), timeZone);
-  const start = formatClock(event.startsAt, timeZone);
-  const end = formatClock(event.endsAt, timeZone);
+  const { start, end } = intervalClocks(event, timeZone);
   return sameLocalDate(first, last)
     ? `${formatDay(first, "long", today)} · ${start} – ${end}`
     : `${formatDay(first, "short", today)}, ${start} – ${formatDay(last, "short", today)}, ${end}`;

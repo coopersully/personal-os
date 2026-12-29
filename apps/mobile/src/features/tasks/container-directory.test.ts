@@ -4,6 +4,7 @@ import {
   containerDirectory,
   finishedProjectLabel,
   projectAcceptsNewWork,
+  projectDisplayNames,
   projectEmptyMessage,
   projectStatusCounts,
 } from "./container-directory";
@@ -45,6 +46,21 @@ const directory = (overrides: object) =>
   containerDirectory({ mode: "projects", search: "", lists, projects, ...overrides });
 
 describe("container directory", () => {
+  it("uses each owning list to distinguish duplicate project links without renaming other choices", () => {
+    const labels = projectDisplayNames(
+      [...lists, list("work", "Work")],
+      [
+        project("a", "Quarterly reset"),
+        project("b", "Quarterly reset", { listId: "work" }),
+        project("c", "Travel"),
+      ],
+    );
+    expect([...labels]).toEqual([
+      ["a", "Quarterly reset · Home"],
+      ["b", "Quarterly reset · Work"],
+      ["c", "Travel"],
+    ]);
+  });
   it("defaults Projects to open ones and reaches finished ones by status", () => {
     expect(names(directory({}))).toEqual(["Open"]);
     expect(names(directory({ status: "completed" }))).toEqual(["Done"]);

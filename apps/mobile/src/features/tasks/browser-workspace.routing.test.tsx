@@ -33,6 +33,7 @@ type HubProps = {
 const h = vi.hoisted(() => ({
   location: { pathname: "/tasks", search: "" },
   navigate: vi.fn(),
+  params: vi.fn(),
   lists: [] as Record[] | undefined,
   projects: [] as Record[] | undefined,
   pending: false,
@@ -42,6 +43,7 @@ const h = vi.hoisted(() => ({
   list: null as ListProps | null,
   hub: null as HubProps | null,
 }));
+vi.mock("expo-router", () => ({ router: { setParams: h.params } }));
 vi.mock("@personal-os/web/renderer", () => ({
   useRendererLocation: () => h.location,
   useRendererNavigate: () => h.navigate,
@@ -167,11 +169,11 @@ it("opens an active project in its list scope and writes filters and search back
   expect(h.navigate).not.toHaveBeenCalled();
 
   h.list?.browser.setFilters({ priority: "", status: "open", listId: home, projectId: move });
-  expect(h.navigate).toHaveBeenLastCalledWith(`/tasks?list=${home}&project=${move}&status=open`, {
-    replace: true,
-  });
+  expect(h.params).toHaveBeenLastCalledWith(
+    expect.objectContaining({ status: "open", filterList: undefined, filterProject: undefined }),
+  );
   h.list?.browser.setFilters({});
-  expect(lastHref()).toBe(`/tasks?list=${home}&project=${move}`);
+  expect(h.params.mock.lastCall?.[0]).not.toHaveProperty("list");
 
   h.list?.browser.open({ kind: "task", record: { id: taskId } }, 0);
   expect(h.navigate).toHaveBeenLastCalledWith(
@@ -180,15 +182,40 @@ it("opens an active project in its list scope and writes filters and search back
   );
 
   fireEvent.change(screen.getByLabelText("Search tasks"), { target: { value: "boxes" } });
-  expect(lastHref()).toBe(`/tasks?list=${home}&project=${move}&priority=high&q=boxes`);
+  expect(h.params).toHaveBeenLastCalledWith({ q: "boxes" });
 });
+
+it.each(["today", "upcoming"])(
+  "round trips When=%s and container filters without replacing All",
+  (when) => {
+    go("?view=all&q=green");
+    const first = show();
+    h.list?.browser.setFilters({ view: when, listId: home, projectId: move });
+    const written = h.params.mock.lastCall?.[0];
+    expect(written).toMatchObject({ when, filterList: home, filterProject: move });
+    expect(written).not.toHaveProperty("view");
+    first.unmount();
+    go(`?view=all&q=green&when=${when}&filterList=${home}&filterProject=${move}`);
+    show();
+    expect(h.list?.scope).toEqual({ view: "all" });
+    expect(h.list?.initialFilters).toEqual({ view: when, listId: home, projectId: move });
+    h.list?.browser.setFilters({});
+    expect(h.params.mock.lastCall?.[0]).toMatchObject({
+      when: undefined,
+      filterList: undefined,
+      filterProject: undefined,
+    });
+    expect(h.params.mock.lastCall?.[0]).not.toHaveProperty("q");
+    expect(h.navigate).not.toHaveBeenCalled();
+  },
+);
 
 it("clears an empty search from the URL", () => {
   go(`?list=${home}&q=boxes`);
   show();
   expect(screen.getByLabelText("Search tasks")).toHaveValue("boxes");
   fireEvent.change(screen.getByLabelText("Search tasks"), { target: { value: "" } });
-  expect(h.navigate).toHaveBeenLastCalledWith(`/tasks?list=${home}`, { replace: true });
+  expect(h.params).toHaveBeenLastCalledWith({ q: undefined });
 });
 
 it("derives a project's list, drops an unknown project and folds the Inbox list into the root", () => {
@@ -227,7 +254,13 @@ it("opens a finished project from the archive read-only and keeps filters off it
     replace: true,
   });
   h.list?.browser.setFilters({ status: "completed", listId: home, projectId: move });
-  expect(lastHref()).toBe(`/tasks?archive=project&project=${done}&list=${home}&status=completed`);
+  expect(h.params).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      status: "completed",
+      filterList: undefined,
+      filterProject: undefined,
+    }),
+  );
 });
 
 it("treats a project in an archived list as archived and recovers others to the archive", () => {

@@ -1,6 +1,5 @@
 import type { Goal, GoalLink, GoalLinkKind } from "@personal-os/domain";
 import { useQuery } from "@tanstack/react-query";
-import { randomUUID } from "expo-crypto";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
 import { Text, View } from "react-native";
@@ -14,19 +13,18 @@ import { spacing, touchTarget, useTheme } from "../../theme";
 import { useRecordLook } from "../appearance/data";
 import { standardColor } from "../appearance/look-colors";
 import { LookButton } from "../appearance/look-editor";
+import { GoalConflict } from "../goals/conflict";
 import { NotesAbout } from "../notes/about";
 import { useTaskApi, useTaskResources } from "./data";
 import { DateField } from "./date-field";
 import { FormSave, FormSaveSpace } from "./form-save";
 import { useGoalMenu } from "./goal-actions";
-import { useGoalActions, useGoals, useMoneyGoals } from "./goal-data";
+import { useGoalActions, useGoalEditor, useGoals, useMoneyGoals } from "./goal-data";
 import {
   type GoalDraft,
   goalDraft,
-  goalEdits,
   goalReady,
   horizonOptions,
-  newGoal,
   priorityOptions,
 } from "./goal-logic";
 import { useHabits } from "./habit-data";
@@ -60,11 +58,9 @@ export function GoalEditorScreen() {
 
 function GoalForm({ goal }: { goal?: Goal | undefined }) {
   const t = useTheme();
-  const api = useTaskApi();
   const action = useGoalActions();
-  const [newId] = useState(randomUUID);
-  // The draft is compared with what was opened, so a refresh never becomes an edit.
-  const [opened] = useState(goal);
+  const editor = useGoalEditor(goal);
+  const { opened, latest } = editor;
   const look = useRecordLook("goal", opened?.id);
   const [draft, setDraft] = useState(() => goalDraft(opened));
   const change = (patch: Partial<GoalDraft>) => setDraft((now) => ({ ...now, ...patch }));
@@ -78,13 +74,9 @@ function GoalForm({ goal }: { goal?: Goal | undefined }) {
     void action.run(
       "Saving…",
       async () => {
-        if (!opened) {
-          const created = await api.createGoal(newGoal(newId, draft));
-          await look.saveFor(created.id);
-          return created;
-        }
-        const edits = goalEdits(opened, draft);
-        return Object.keys(edits).length ? api.updateGoal(opened.id, edits) : opened;
+        const saved = await editor.save(draft);
+        if (!opened) await look.saveFor(saved.id);
+        return saved;
       },
       close,
       undefined,
@@ -92,7 +84,7 @@ function GoalForm({ goal }: { goal?: Goal | undefined }) {
     );
   const menu = useGoalMenu(opened && { ...opened, status: goal?.status ?? opened.status }, {
     action,
-    disabled: action.pending || dirty,
+    disabled: action.pending || dirty || !!latest,
     done: close,
   });
   return (
@@ -110,6 +102,12 @@ function GoalForm({ goal }: { goal?: Goal | undefined }) {
         }}
       />
       <FormBody>
+        {latest && (
+          <GoalConflict
+            latest={latest}
+            review={(saved, keep) => setDraft(editor.review(saved, keep, draft))}
+          />
+        )}
         <Section title={opened ? undefined : "What do you want?"}>
           <TitleField
             label="Goal"
@@ -210,7 +208,7 @@ function GoalForm({ goal }: { goal?: Goal | undefined }) {
       <FormSaveSpace always />
       <FormSave
         label={opened ? "Save changes" : "Add goal"}
-        disabled={!dirty || !goalReady(draft) || action.pending}
+        disabled={!dirty || !goalReady(draft) || action.pending || !!latest}
         onPress={save}
       />
       <AppToaster editor />

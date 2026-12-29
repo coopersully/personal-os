@@ -7,6 +7,7 @@ import {
   type ScrollViewProps,
   TextInput,
 } from "react-native";
+import { dragDismissMode } from "./keyboard-dismiss";
 
 /** Page sheets keep their header fixed while the form resizes above the keyboard. */
 export function KeyboardSheetBody(props: ScrollViewProps) {
@@ -107,7 +108,7 @@ export function KeyboardScrollView({
 
   return (
     <ScrollView
-      keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}
+      keyboardDismissMode={Platform.OS === "ios" ? "interactive" : dragDismissMode()}
       keyboardShouldPersistTaps="handled"
       scrollEventThrottle={16}
       {...props}

@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import { parseCalendarDestination } from "@personal-os/client-features/navigation";
 import type { Calendar, CalendarEvent } from "@personal-os/domain";
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BrowserCalendarGrid } from "./grid.web";
+import { LaneLabel } from "./lane-label.web";
 import { CalendarEventNavigation } from "./ui";
 
 vi.mock("react", async () => {
@@ -54,6 +55,7 @@ const h = vi.hoisted(() => ({
   eventsDays: 0,
   autoFollowToday: true,
   timeZone: "America/Chicago" as string | undefined,
+  epoch: 0,
   ready: true,
 }));
 
@@ -92,7 +94,7 @@ vi.mock("./ui", async () => {
   };
 });
 vi.mock("./data", () => ({
-  useCalendarScope: () => ({ timeZone: h.timeZone }),
+  useCalendarScope: () => ({ timeZone: h.timeZone, owner: "test", epoch: h.epoch }),
   useToday: () => ({ year: 2026, month: 11, day: 17 }),
   useWeekStart: () => "sunday",
   useCalendarLayoutPreferences: () => ({
@@ -144,6 +146,7 @@ class TestPointerEvent extends MouseEvent {
 if (!("PointerEvent" in window)) Object.assign(window, { PointerEvent: TestPointerEvent });
 
 beforeEach(() => {
+  h.epoch++;
   h.pending = false;
   h.readError = false;
   h.autoFollowToday = true;
@@ -180,6 +183,113 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("week grid", () => {
+  it("compacts for either pane dimension without losing the comparison, day or scroll position", () => {
+    let measure: (() => void) | undefined;
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(private readonly resize: () => void) {}
+        observe(element: Element) {
+          if (element.hasAttribute("data-calendar-grid")) measure = this.resize;
+        }
+        disconnect() {}
+      },
+    );
+    try {
+      h.timeZone = "Europe/London";
+      const { container } = grid("Week", "view=week&date=2026-11-17");
+      const pane = container.querySelector("[data-calendar-grid]") as HTMLElement;
+      const scroller = container.querySelector("[data-workspace-scroll]") as HTMLElement;
+      const resize = (width: number, height: number) => {
+        Object.defineProperties(pane, {
+          clientWidth: { value: width, configurable: true },
+          clientHeight: { value: height, configurable: true },
+        });
+        if (!measure) throw Error("The calendar pane was not observed");
+        act(measure);
+      };
+      const picker = screen.getByLabelText("Choose calendars");
+      const allDay = screen.getByLabelText("Thursday, November 19 all-day events");
+      resize(390, 844);
+      expect(picker).toHaveTextContent(/^Calendars$/);
+      expect(allDay).toHaveStyle({ maxHeight: "34px" });
+      fireEvent.click(screen.getByRole("button", { name: "Add comparison zone" }));
+      const zone = screen.getByLabelText("Comparison rail zone");
+      expect(zone).toHaveValue("America/New_York");
+      expect(screen.queryByText(/Home zone:/)).toBeNull();
+      scroller.scrollTop = 240;
+      resize(900, 768);
+      expect(picker).toHaveTextContent("Choose calendars");
+      expect(allDay).toHaveStyle({ maxHeight: "95px" });
+      expect(screen.getByText(/Home zone: Europe\/London/)).toBeVisible();
+      resize(900, 360);
+      expect(picker).toHaveTextContent(/^Calendars$/);
+      expect(scroller.scrollTop).toBe(240);
+      expect(screen.getByLabelText("Comparison rail zone")).toHaveValue("America/New_York");
+      expect(screen.getByLabelText("View Tuesday, November 17, 2026")).toHaveAttribute(
+        "aria-current",
+        "date",
+      );
+      fireEvent.click(picker);
+      expect(screen.getByText("calendar picker")).toBeVisible();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("measures the initial pane and event widths even without resize observation", () => {
+    vi.stubGlobal("ResizeObserver", undefined);
+    const width = vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(320);
+    try {
+      grid("Week", "view=week&date=2026-11-17");
+      expect(screen.getByLabelText("Choose calendars")).toHaveTextContent(/^Calendars$/);
+      const planning = screen.getByLabelText("Planning, 9:00 AM – 10:00 AM, Work");
+      // The hit target should fill the measured day column, apart from its small gutter.
+      expect(Number.parseFloat(planning.style.width)).toBeGreaterThan(300);
+      expect(Number.parseFloat(planning.style.width)).toBeLessThanOrEqual(320);
+      fireEvent.click(planning);
+      expect(open).toHaveBeenCalledWith(expect.objectContaining({ id: meeting }));
+    } finally {
+      width.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("rechecks complete time labels against measured glyphs and tolerates unavailable canvas", () => {
+    const time = "9:00 AM – 10:00 AM";
+    const start = "9:00 AM";
+    const label = (width: number) => (
+      <LaneLabel
+        title="Planning"
+        height={48}
+        width={width}
+        range={time}
+        start={start}
+        color="red"
+      />
+    );
+    vi.stubGlobal("CanvasRenderingContext2D", class {});
+    const context = vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+    try {
+      const { rerender } = render(label(160));
+      expect(screen.getByText(time)).toBeVisible();
+      context.mockReturnValue({
+        measureText: (text: string) => ({ width: text === time ? 128.4 : 55.2 }),
+      } as CanvasRenderingContext2D);
+      rerender(label(129));
+      expect(screen.getByText(time)).toBeVisible();
+      rerender(label(128));
+      expect(screen.queryByText(time)).toBeNull();
+      expect(screen.getByText(start)).toBeVisible();
+      rerender(label(55));
+      expect(screen.queryByText(start)).toBeNull();
+      expect(screen.getByText("Planning")).toBeVisible();
+    } finally {
+      context.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("reads one bounded week and draws its days, all-day row and timeline", () => {
     grid("Week", "view=week&date=2026-11-17");
     expect(screen.getByRole("heading").textContent).toBe("November 15 – 21, 2026");
@@ -274,6 +384,8 @@ describe("week grid", () => {
   it("moves a writable timed event with Alt and the arrow keys through the event write", async () => {
     grid("Week", "view=week&date=2026-11-17");
     const planning = screen.getByLabelText("Planning, 9:00 AM – 10:00 AM, Work");
+    fireEvent.keyDown(planning, { key: "ArrowDown", altKey: true, repeat: true });
+    expect(h.move).not.toHaveBeenCalled();
     await act(async () => {
       fireEvent.keyDown(planning, { key: "ArrowDown", altKey: true });
     });
@@ -294,6 +406,46 @@ describe("week grid", () => {
     fireEvent.keyDown(screen.getByLabelText(/^Planning/), { key: "ArrowDown" });
     expect(h.move).toHaveBeenCalledTimes(2);
   });
+
+  it.each([
+    ["2027-03-14", "07:00", "08:00", 1],
+    ["2027-11-07", "07:00", "08:00", 2],
+  ] as const)(
+    "requires a choice when the New York clock changes on %s",
+    async (date, from, to, n) => {
+      h.timeZone = "America/New_York";
+      h.events = [
+        event(meeting, {
+          title: "Planning",
+          startsAt: `${date}T${from}:00.000Z`,
+          endsAt: `${date}T${to}:00.000Z`,
+        }),
+      ];
+      const { container } = grid("Week", `view=week&date=${date}`);
+      const step = () =>
+        fireEvent.keyDown(screen.getByLabelText(/^Planning/), { key: "ArrowUp", altKey: true });
+      step();
+      const choices = () => Array.from(container.querySelectorAll("dialog button"));
+      expect(choices()).toHaveLength(n + 1);
+      fireEvent.keyDown(choices()[0], { key: "ArrowRight" });
+      fireEvent.keyDown(choices()[n], { key: "m" });
+      expect(navigate).not.toHaveBeenCalled();
+      expect(h.move).not.toHaveBeenCalled();
+      expect(choices().at(-1)?.textContent).toContain("15 minutes earlier");
+      fireEvent.click(choices()[0]);
+      expect(h.move).not.toHaveBeenCalled();
+      step();
+      expect(h.move).not.toHaveBeenCalled();
+      await act(async () => {
+        fireEvent.click(choices()[n]);
+      });
+      expect(h.move).toHaveBeenCalledWith(
+        expect.objectContaining({ id: meeting }),
+        { startsAt: `${date}T06:45:00.000Z`, endsAt: `${date}T07:45:00.000Z` },
+        expect.any(Function),
+      );
+    },
+  );
 
   it("never moves a repeating event or one on a read-only calendar", async () => {
     grid("Week", "view=week&date=2026-11-17");
@@ -531,7 +683,37 @@ describe("week grid", () => {
     expect(h.refetch).toHaveBeenCalled();
   });
 
-  it("caps a five-way overlap and opens the hidden events from its chip", () => {
+  it("keeps the hour rail sticky even when comparison is off", () => {
+    grid("Week", "view=week");
+    expect(screen.getByTestId("calendar-home-time-rail").style.position).toBe("sticky");
+  });
+  it("returns to the exact recurrence and scroll offsets, with a slot fallback after deletion", async () => {
+    const sameTitle = event(standup, { title: "Sync", recurrence: ["RRULE:FREQ=DAILY"] });
+    h.events = [
+      sameTitle,
+      { ...sameTitle, startsAt: "2026-11-18T15:00:00Z", endsAt: "2026-11-18T16:00:00Z" },
+    ];
+    const show = () => grid("Week", "view=week&date=2026-11-17");
+    const first = show();
+    const pane = first.container.querySelector("[data-workspace-scroll]") as HTMLElement;
+    pane.scrollLeft = 370;
+    pane.scrollTop = 698;
+    fireEvent.click(screen.getAllByLabelText(/^Sync/)[1]);
+    first.unmount();
+    const second = show();
+    await waitFor(() => expect(screen.getAllByLabelText(/^Sync/)[1]).toHaveFocus());
+    const restored = second.container.querySelector("[data-workspace-scroll]") as HTMLElement;
+    expect([restored.scrollLeft, restored.scrollTop]).toEqual([370, 698]);
+    fireEvent.click(screen.getAllByLabelText(/^Sync/)[1]);
+    second.unmount();
+    h.events = [sameTitle];
+    show();
+    await waitFor(() =>
+      expect(screen.getByLabelText("New event Wednesday, November 18 at 9 AM")).toHaveFocus(),
+    );
+  });
+
+  it("caps a five-way overlap and opens the hidden events from its chip", async () => {
     h.events = [
       ["critique", 630, 690],
       ["roadmap", 635, 680],
@@ -546,7 +728,7 @@ describe("week grid", () => {
         endsAt: new Date(Date.UTC(2026, 10, 17, 6, Number(end))).toISOString(),
       }),
     );
-    grid("Week", "view=week&date=2026-11-17");
+    const mounted = grid("Week", "view=week&date=2026-11-17");
     const tuesday = screen.getByLabelText("Tuesday, November 17 timeline");
     // jsdom has no layout, so the column reads as its 96 px minimum: one lane and the chip.
     expect(within(tuesday).getAllByTestId("calendar-timeline-event")).toHaveLength(1);
@@ -557,7 +739,10 @@ describe("week grid", () => {
     expect(within(more).getAllByRole("button")).toHaveLength(4);
     fireEvent.click(within(more).getByText("hiring"));
     expect(open).toHaveBeenCalledWith(expect.objectContaining({ title: "hiring" }));
-    fireEvent.keyDown(more, { key: "Escape" });
+    mounted.unmount();
+    grid("Week", "view=week&date=2026-11-17");
+    await waitFor(() => expect(screen.getByRole("button", { name: /^hiring/ })).toHaveFocus());
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 });
@@ -593,6 +778,7 @@ describe("month grid", () => {
     grid("Month", "view=month&date=2026-11-17");
     const cells = screen.getByLabelText("Tuesday, November 17").parentElement as HTMLElement;
     const weekdays = cells.previousElementSibling as HTMLElement;
+    expect(weekdays.style.position).toBe("sticky");
     // jsdom 31 serializes the zero length as 0px.
     for (const row of [weekdays, cells])
       expect(row.style.gridTemplateColumns).toMatch(/^repeat\(7, minmax\(0(px)?, 1fr\)\)$/);
@@ -748,6 +934,11 @@ it("closes a later day's overlap list from its chip with Escape, ignoring other 
   fireEvent.keyDown(chip, { key: "Enter" });
   expect(screen.getByRole("dialog")).toBe(more);
   fireEvent.keyDown(chip, { key: "Escape" });
+  expect(screen.queryByRole("dialog")).toBeNull();
+  fireEvent.click(chip);
+  expect(chip).toHaveAttribute("aria-expanded", "true");
+  fireEvent.click(chip);
+  expect(chip).toHaveAttribute("aria-expanded", "false");
   expect(screen.queryByRole("dialog")).toBeNull();
 });
 

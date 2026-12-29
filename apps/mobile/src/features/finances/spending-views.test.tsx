@@ -11,6 +11,7 @@ import { Conversation } from "./conversation";
 import { useAssistantBadge } from "./conversation-unread";
 import { onboardingFixture } from "./onboarding-fixture";
 import { FinanceSpendingScreen } from "./spending";
+import { SpendingChart, spendingBarGap } from "./spending-chart";
 import {
   binLabel,
   customRangeProblem,
@@ -745,6 +746,29 @@ it("asks for the account timezone instead of guessing a period", () => {
   expect(h.api.getFinanceSpending).not.toHaveBeenCalled();
 });
 
+it("fits thirteen months in a phone chart and identifies each January", () => {
+  const data = dashboard(
+    "2025-01-01",
+    "2026-01-31",
+    days("2025-01-01", 396, () => 100),
+  );
+  mount(<SpendingChart dashboard={data} />);
+  const bars = screen.getAllByTestId("spending-bar");
+  expect(bars).toHaveLength(13);
+  expect(bars[0]).toHaveAttribute(
+    "title",
+    expect.stringContaining("Jan 1, 2025 – Jan 31, 2025: $31.00"),
+  );
+  expect(bars.at(-1)).toHaveAttribute("title", expect.stringContaining("Jan 1 – Jan 31: $31.00"));
+  for (const count of [bars.length, 31, 121]) {
+    const width = 390 - 64;
+    const gap = spendingBarGap(width, count);
+    const bar = (width - gap * (count - 1)) / count;
+    expect(bar).toBeGreaterThan(1);
+    expect((count - 1) * (bar + gap) + bar).toBeCloseTo(width);
+  }
+});
+
 it("reads today, this week, this month and a custom range", async () => {
   mount(<FinanceSpendingScreen />);
   await screen.findByText("Nov 15 – Nov 21");
@@ -817,6 +841,16 @@ it("keeps listing the last usable custom range while the fields hold an unusable
     ),
   );
   expect(screen.queryByText(/until these dates are corrected/)).toBeNull();
+  fireEvent.change(screen.getByLabelText(/^From/), { target: { value: "2025-11-02" } });
+  await waitFor(() =>
+    expect(h.api.listFinanceTransactions).toHaveBeenLastCalledWith(
+      expect.objectContaining({ from: "2025-11-02", to: "2026-11-09" }),
+    ),
+  );
+  fireEvent.change(screen.getByLabelText(/^Through/), { target: { value: "" } });
+  expect(
+    screen.getByText("Showing Nov 2, 2025 – Nov 9, 2026 until these dates are corrected."),
+  ).toBeVisible();
   expect(h.error).not.toHaveBeenCalled();
 });
 
@@ -1030,7 +1064,7 @@ it("lays a week's rhythm out under its weekdays and opens the chosen day", async
   );
   press("Back to rhythm");
   // A day that has not happened can be read but has nothing to open.
-  fireEvent.click(screen.getByRole("button", { name: "Nov 20: $0.00, Future" }));
+  fireEvent.click(screen.getByRole("button", { name: "Nov 20: Unavailable, Future" }));
   expect(screen.getByText("Future")).toBeVisible();
   expect(screen.getAllByRole("button", { name: /Nov 20/ })).toHaveLength(1);
 });
@@ -1083,9 +1117,9 @@ it("shows a single day by the hour without claiming an hour selects transactions
   // The detail row for an hour is text only: an hour never selects transactions.
   expect(screen.getAllByText("$9.00 recorded · Incomplete hourly coverage")).toHaveLength(1);
   expect(screen.getAllByRole("button", { name: /8 AM/ })).toHaveLength(1);
-  expect(screen.getByRole("button", { name: "11 AM: $0.00, Future hour" })).toBeVisible();
+  expect(screen.getByRole("button", { name: "11 AM: Unavailable, Future hour" })).toBeVisible();
   expect(
-    screen.getByRole("button", { name: "9 AM: $0.00, Hourly amount unavailable" }),
+    screen.getByRole("button", { name: "9 AM: Unavailable, Hourly amount unavailable" }),
   ).toBeVisible();
   fireEvent.click(
     screen.getByRole("button", {
@@ -1137,7 +1171,7 @@ it("lays longer ranges out by week and by year, and says when a period has no sp
       ),
   );
   mount(<FinanceSpendingScreen />);
-  await screen.findByText("No spending in this period.");
+  await screen.findByText("No matching groups in this period.");
   fireEvent.change(screen.getByLabelText(/^Through/), { target: { value: "2026-10-31" } });
   fireEvent.change(screen.getByLabelText(/^From/), { target: { value: "2026-08-05" } });
   press("Rhythm");

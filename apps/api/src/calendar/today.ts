@@ -15,6 +15,7 @@ import {
   type CalendarMeal,
   calendarBreakMinimumMinutes,
   calendarBusyTitle,
+  calendarCommitment,
   calendarFreeBlockMinimumMinutes,
   calendarLongEventMinutes,
   calendarMealMinimumMinutes,
@@ -613,9 +614,7 @@ export function buildCalendarToday(input: CalendarTodayInput): CalendarToday {
   const notEnded = timed.filter((occurrence) => Date.parse(occurrence.endsAt) > current);
   const happeningNow = notEnded.filter((occurrence) => Date.parse(occurrence.startsAt) <= current);
   const countsAsNext = (occurrence: CalendarOccurrence) =>
-    isOwn(occurrence.event) &&
-    occurrence.event.status !== "cancelled" &&
-    (occurrence.event.transparency ?? "busy") === "busy";
+    calendarCommitment(occurrence.event, { own: isOwn(occurrence.event) });
   for (const occurrence of listed) occurrence.countsAsNext = countsAsNext(occurrence);
   const upcoming = notEnded.filter((occurrence) => Date.parse(occurrence.startsAt) > current);
   const next =

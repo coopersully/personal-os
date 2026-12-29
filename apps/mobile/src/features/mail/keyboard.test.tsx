@@ -1,14 +1,22 @@
 // @vitest-environment jsdom
-import { cleanup, render } from "@testing-library/react";
+import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import type { MailKeyCommand } from "./browser-state";
 import { ComposerFrame } from "./composer-frame.web";
+import { guardConversationComposer } from "./composer-guard";
 import { holdMailKeys, mailKeysHeld, useMailKeyboard } from "./keyboard";
 
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
   return createRequire(`${process.cwd()}/package.json`)("react");
 });
+
+vi.mock("react-native", () => ({ Platform: { OS: "web" } }));
+type Traversal = { data: { action: { type: string } }; repeat: () => void };
+const preventRemove = vi.hoisted(() =>
+  vi.fn<(enabled: boolean, handle: (e: Traversal) => void) => void>(),
+);
+vi.mock("expo-router", () => ({ usePreventRemove: preventRemove }));
 
 function Probe({ enabled, handle }: { enabled: boolean; handle: (c: MailKeyCommand) => boolean }) {
   useMailKeyboard(enabled, handle);
@@ -130,4 +138,83 @@ it("focuses the first field when every field is filled, and restores nothing tha
   expect(document.activeElement).toBe(view.getByLabelText("Subject"));
   view.rerender(<p>closed</p>);
   expect(document.activeElement).toBe(document.body);
+});
+
+it.each(["RESET", "GO_BACK", "POP", "REPLACE"])(
+  "resumes %s exactly once after any required Mail confirmation",
+  (type) => {
+    const repeat = vi.fn();
+    const confirm = vi.fn<() => void>();
+    const release = guardConversationComposer((proceed) => confirm.mockImplementation(proceed));
+    try {
+      render(
+        <ComposerFrame title="Reply" dismissible={false} onRequestClose={vi.fn()}>
+          <textarea aria-label="Message" defaultValue="Unsaved text" />
+        </ComposerFrame>,
+      );
+      const entry = preventRemove.mock.lastCall;
+      if (!entry) throw Error("The navigation guard was not installed");
+      const [enabled, handle] = entry;
+      expect(enabled).toBe(true);
+      act(() => handle({ data: { action: { type } }, repeat }));
+      if (type !== "REPLACE") {
+        expect(repeat).not.toHaveBeenCalled();
+        act(() => confirm());
+      }
+      expect(repeat).toHaveBeenCalledTimes(1);
+      expect(preventRemove.mock.lastCall?.[0]).toBe(false);
+    } finally {
+      release();
+    }
+  },
+);
+
+it("leaves focus and Escape with Mail search even during delayed composer focus", () => {
+  vi.useFakeTimers();
+  const close = vi.fn();
+  try {
+    const view = render(
+      <>
+        <input aria-label="Search mail" />
+        <ComposerFrame title="New" dismissible={false} onRequestClose={close}>
+          <input aria-label="To" />
+        </ComposerFrame>
+      </>,
+    );
+    const search = view.getByLabelText("Search mail");
+    const to = view.getByLabelText("To");
+    expect(to).toHaveFocus();
+    search.focus();
+    act(() => {
+      vi.runOnlyPendingTimers();
+    });
+    expect(search).toHaveFocus();
+    expect(press("Escape", search).defaultPrevented).toBe(false);
+    expect(close).not.toHaveBeenCalled();
+    to.focus();
+    expect(press("Escape", to).defaultPrevented).toBe(true);
+    expect(close).toHaveBeenCalledOnce();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("restores composer focus when a closing menu drops it on the document", () => {
+  vi.useFakeTimers();
+  try {
+    const view = render(
+      <ComposerFrame title="New" dismissible onRequestClose={vi.fn()}>
+        <textarea aria-label="Message" />
+      </ComposerFrame>,
+    );
+    const message = view.getByLabelText("Message");
+    message.blur();
+    expect(document.activeElement).toBe(document.body);
+    act(() => {
+      vi.runOnlyPendingTimers();
+    });
+    expect(message).toHaveFocus();
+  } finally {
+    vi.useRealTimers();
+  }
 });

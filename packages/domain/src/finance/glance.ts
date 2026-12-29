@@ -250,6 +250,9 @@ export interface FinanceGlanceVerdictInput {
   leftToSpend: Pick<FinanceLeftToSpend, "source" | "currencyCode" | "verdict">;
   /** Spending accounts whose posted transactions do not explain the bank's balance change. */
   unreconciledAccounts?: readonly string[];
+  /** A stale balance alone is not evidence of a running or scheduled sync. */
+  syncPending?: boolean;
+  historyBlock?: string | null;
 }
 
 /** Why a balance the ledger cannot explain withholds the amount, naming the account. */
@@ -301,8 +304,11 @@ export function projectFinanceGlanceVerdict(
           ? `${institutions.length} banks need you to sign in again`
           : "A bank needs you to sign in again",
     );
+  if (input.historyBlock) return cantTell("incomplete_history", input.historyBlock);
   if (input.leftToSpend.source === "syncing")
-    return cantTell("syncing", "nohmi is still syncing your accounts");
+    return input.syncPending
+      ? cantTell("syncing", "nohmi is still syncing your accounts")
+      : cantTell("stale_source", "Your bank balances need an update");
   const verdict = input.leftToSpend.verdict;
   if (verdict.state === "unknown")
     return cantTell(

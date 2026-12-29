@@ -1,9 +1,7 @@
 import type { PropsWithChildren } from "react";
 import { Alert, Platform, Text, View } from "react-native";
 import { keepPress } from "../../components/feedback-store";
-import { Action } from "../../components/forms/form-rows";
 import { Icon, type IconName } from "../../components/icons";
-import { Placeholder } from "../../components/placeholder";
 import { useShellTitle } from "../../components/shell-title";
 import { spacing, useTheme } from "../../theme";
 
@@ -65,30 +63,7 @@ export type Option = {
   plain?: boolean;
 };
 export { EnumChoice as Choice } from "../../components/forms/enum-choice";
-export function State({
-  loading,
-  retry,
-  empty,
-}: {
-  loading?: boolean;
-  retry?: () => void;
-  empty?: string;
-}) {
-  const t = useTheme();
-  // Where the rows will be, not inset like a message.
-  if (loading) return <Placeholder label="Loading tasks" />;
-  return (
-    <View style={{ padding: spacing.xl, alignItems: "center", gap: spacing.sm }}>
-      {retry ? (
-        <Action label="Retry loading" onPress={retry} />
-      ) : (
-        <Text style={{ color: t.secondary, textAlign: "center", fontSize: 16 }}>
-          {empty ?? "Nothing here yet."}
-        </Text>
-      )}
-    </View>
-  );
-}
+export { ResourceState as State } from "../../components/resource-state";
 export function confirm(
   title: string,
   message: string,

@@ -156,6 +156,8 @@ hidden and the API answers 403.
 `list_goals`, `create_goal`, `update_goal`, `link_goal` and `unlink_goal` (`goals:read`,
 `goals:write`) work on the same goals as the Tasks workspace.
 
+- For `update_goal`, pass the reviewed `updatedAt` from `list_goals` as `expectedUpdatedAt`.
+  If the update conflicts, compare both versions before choosing what to save.
 - A goal may have a `measure` (starting amount, current amount, target and unit). Its progress then
   follows the measure, and sending `progress` is refused. A goal without a measure is complete as is.
 - `link_goal` connects a parent goal, project, task, habit, motive or Finance goal. It needs read
@@ -476,8 +478,10 @@ The read-only `list_finance_transactions` tool accepts up to 50 UUIDs each in `a
 filters, including single account or category constraints. Set `uncategorized` to include rows
 without a category alongside `categoryIds`, or alone to select only those rows. Use `flow`
 (`in`, `out`, `transfer`) and `hasNotes` (true or false) independently. The inclusive
-`minAmount` and `maxAmount` compare unsigned dollar amounts before splits, from 0 to
-100,000,000 with at most two decimal places. Reversed bounds are rejected. Keep filters
+`minAmount` and `maxAmount` compare unsigned source amounts before splits, from 0 to
+100,000,000 with at most two decimal places. Reversed bounds are rejected. To restrict a range
+to one currency, include its uppercase three-letter `amountCurrency` code. Omitting it compares
+amounts across currencies, including unknown units, without conversion. Keep filters
 unchanged when passing the next cursor. HTTP callers use comma-separated IDs.
 
 The canonical Inbox (`get_finance_inbox`, `answer_finance_review`) and complete budget
@@ -545,7 +549,9 @@ Mail is the first executable implementation:
 - `create_mail_attention_item` derives source attribution from an owned conversation and
   serializes same-thread/kind updates so important mail uses the shared attention envelope without
   duplicate open records.
-- durable draft CRUD is available through scoped MCP tools. `send_mail_draft` and
+- For `delete_mail_draft`, pass the reviewed draft’s `updatedAt` as `expectedUpdatedAt`. Review
+  the draft again if it changed. Sent and uncertain deliveries cannot be discarded this way.
+- Durable draft CRUD is available through scoped MCP tools. `send_mail_draft` and
   `reconcile_mail_draft` additionally require `mail:execute`, `mail:write` and enabled review bypass.
   Delivery binds to the observed draft revision and sender capability; uncertain effects must be
   reconciled without blind resend. Autonomous maintenance does not compose or send messages.
@@ -1146,7 +1152,8 @@ changes, budget approvals, starting months and declines keep their owner-only or
 agent must record only what the person actually said.
 
 Capped lists report their totals. `get_finance_review_queue` and `list_attention_items` return
-`total` and `nextOffset`. `list_finance_questions` and `list_finance_action_reviews` return pending
+`total` and `nextOffset`. To find reviews of one transaction, pass its `transactionId` on each
+page of `get_finance_review_queue`. `list_finance_questions` and `list_finance_action_reviews` return pending
 items with the pending `total` and page with `after`. `get_finance_status` lists pending questions
 whose stored form no longer reads in `details.unreadableQuestions`, with the fields that failed,
 and counts them as awaiting input instead of dropping them. `get_finance_status` shows at most

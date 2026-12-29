@@ -34,7 +34,7 @@ const h = vi.hoisted(() => ({
   // Like the native header: what one page set stays until another names it.
   header: {} as Record<string, unknown>,
   dismiss: undefined as (() => void) | undefined,
-  share: { available: true, shareMemoryPage: vi.fn() },
+  share: { mode: "share" as "share" | "download" | "unavailable", shareMemoryPage: vi.fn() },
 }));
 vi.mock("../auth/context", () => ({
   useOptionalAuth: () => null,
@@ -86,7 +86,7 @@ vi.mock("react-native-svg", () => import("../../../test/svg"));
 vi.mock("expo-crypto", () => ({ randomUUID: () => crypto.randomUUID() }));
 vi.mock("sonner-native", () => ({ toast: h.toast }));
 vi.mock("./share", () => ({
-  memoryShareAvailable: () => h.share.available,
+  memoryExportMode: () => h.share.mode,
   shareMemoryPage: h.share.shareMemoryPage,
 }));
 vi.mock("../../components/screen", async () => {
@@ -310,7 +310,7 @@ beforeEach(() => {
   h.back = undefined;
   h.header = {};
   h.dismiss = undefined;
-  h.share.available = true;
+  h.share.mode = "share";
   records.clear();
   records.set(id, base);
   h.api.searchKnowledge.mockImplementation(async () => page([...records.values()]));
@@ -1632,17 +1632,67 @@ it("shares_the_export_page_by_page", async () => {
   );
 });
 
-it("reports_when_sharing_is_unavailable", async () => {
-  h.share.available = false;
+it("keeps a failed browser download on its page and resets only after the last page", async () => {
+  h.share.mode = "download";
+  h.api.exportKnowledge
+    .mockResolvedValueOnce(page([base], 1, "page-2", "partial"))
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValueOnce(page([base], 1));
+  h.share.shareMemoryPage.mockResolvedValue(true);
   setup();
-  await screen.findByText("Sharing files isn’t available on this device.");
-  press("Share memory export");
+  fireEvent.click(await screen.findByRole("button", { name: "Download memory export" }));
+  await expectToast(
+    "Preparing memory export…",
+    "success",
+    "Download requested for page 1. Download the next page to continue.",
+  );
+  press("Download next export page");
+  await waitFor(() =>
+    expect(h.toast.error).toHaveBeenCalledWith(
+      "Couldn’t export memory. Try again.",
+      expect.anything(),
+    ),
+  );
+  expect(h.share.shareMemoryPage).toHaveBeenCalledOnce();
+  press("Download next export page");
+  await waitFor(() =>
+    expect(h.toast.success).toHaveBeenLastCalledWith(
+      "Memory download requested.",
+      expect.anything(),
+    ),
+  );
+  expect(h.api.exportKnowledge.mock.calls.slice(1)).toEqual([
+    [{ cursor: "page-2" }],
+    [{ cursor: "page-2" }],
+  ]);
+  expect(h.share.shareMemoryPage).toHaveBeenLastCalledWith(
+    expect.anything(),
+    2,
+    expect.any(Function),
+  );
+  expect(button("Download memory export")).toBeEnabled();
+});
+
+it("checks capability again before reading private export data", async () => {
+  setup();
+  const share = await screen.findByRole("button", { name: "Share memory export" });
+  h.share.mode = "unavailable";
+  fireEvent.click(share);
   await waitFor(() =>
     expect(h.toast.error).toHaveBeenCalledWith(
       "Sharing files isn’t available on this device.",
       expect.anything(),
     ),
   );
+  expect(h.api.exportKnowledge).not.toHaveBeenCalled();
+  expect(h.share.shareMemoryPage).not.toHaveBeenCalled();
+});
+
+it("reports_when_sharing_is_unavailable", async () => {
+  h.share.mode = "unavailable";
+  setup();
+  await screen.findByText("Sharing files isn’t available on this device.");
+  expect(screen.queryByRole("button", { name: "Share memory export" })).toBeNull();
   expect(h.api.exportKnowledge).not.toHaveBeenCalled();
 });
 

@@ -1,5 +1,5 @@
 import type { CalendarEvent, LocalDate } from "@personal-os/domain";
-import { addLocalDays, localDateTimeToUtc, startOfLocalWeek } from "@personal-os/domain";
+import { addLocalDays, localMinuteChoices, startOfLocalWeek } from "@personal-os/domain";
 
 /*
  * Week and month grid math shared by the web compatibility grid and the Expo browser grid
@@ -79,23 +79,38 @@ export function calendarDropMinute(offset: number, hourHeight: number, snap = ca
   return Math.min(1440 - snap, Math.max(0, minute));
 }
 
-/**
- * The times of a timed event moved to start at `minute` on `day`, keeping its length (at least
- * one snap). Daylight-saving days resolve through the account timezone.
- */
+type Times = Pick<CalendarEvent, "startsAt" | "endsAt">;
+type MoveReview = {
+  review: "skipped" | "repeated" | "changed";
+  choices: Times[];
+};
+
+/** Preserve elapsed duration. A non-unique wall time or an unexpected step needs explicit review. */
 export function calendarMovedTimes(
-  event: Pick<CalendarEvent, "startsAt" | "endsAt">,
+  event: Times,
   day: LocalDate,
   minute: number,
   timeZone: string,
-): Pick<CalendarEvent, "startsAt" | "endsAt"> {
-  const startsAt = localDateTimeToUtc(day, minute, timeZone);
-  const duration = Math.max(
-    calendarSnapMinutes * 60_000,
-    new Date(event.endsAt).getTime() - new Date(event.startsAt).getTime(),
-  );
-  return {
-    startsAt: startsAt.toISOString(),
-    endsAt: new Date(startsAt.getTime() + duration).toISOString(),
-  };
+  shiftMinutes?: number,
+): Times | MoveReview {
+  const from = Date.parse(event.startsAt);
+  const duration = Date.parse(event.endsAt) - from;
+  const times = (startsAt: string) => ({
+    startsAt,
+    endsAt: new Date(Date.parse(startsAt) + duration).toISOString(),
+  });
+  const targets = localMinuteChoices(day, minute, timeZone);
+  const expected = shiftMinutes === undefined ? undefined : from + shiftMinutes * 60_000;
+  if (!targets[0]) {
+    // Offer the requested elapsed move across a gap. It has a different clock label.
+    return {
+      review: "skipped",
+      choices: expected === undefined ? [] : [times(new Date(expected).toISOString())],
+    };
+  }
+  if (targets.length > 1) return { review: "repeated", choices: targets.map(times) };
+  const target = times(targets[0]);
+  if (expected !== undefined && Date.parse(target.startsAt) !== expected)
+    return { review: "changed", choices: [target] };
+  return target;
 }

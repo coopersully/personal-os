@@ -8,6 +8,7 @@ import { FormFeedback, usePressFeedback } from "../../components/feedback-places
 import { answering } from "../../components/feedback-store";
 import { formSaveGap, useFormKeyboardOffset } from "../../components/forms/form-save";
 import { HeaderCircle, headerTone } from "../../components/header-circle";
+import { dragDismissMode } from "../../components/keyboard-dismiss";
 import { KeyboardScrollView } from "../../components/keyboard-scroll-view";
 import { useTheme } from "../../theme";
 import { pageSide } from "./page-parts";
@@ -98,7 +99,7 @@ export function CreatePage({
       <KeyboardScrollView
         automaticallyAdjustKeyboardInsets={false}
         keyboardShouldPersistTaps="handled"
-        keyboardDismissMode="on-drag"
+        keyboardDismissMode={dragDismissMode()}
         contentContainerStyle={{
           paddingHorizontal: pageSide,
           paddingTop: 8,

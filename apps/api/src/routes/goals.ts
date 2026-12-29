@@ -2,8 +2,9 @@ import {
   createGoalInputSchema,
   createMotiveInputSchema,
   goalLinkInputSchema,
+  goalWriteSchema,
   idSchema,
-  updateGoalInputSchema,
+  isoDateTimeSchema,
   updateMotiveInputSchema,
 } from "@personal-os/domain";
 import type { Context, Hono } from "hono";
@@ -45,7 +46,7 @@ export function registerGoalsRoutes({ app, goals, mutationContext }: GoalsRouteO
     context.json({
       goal: await goals.updateGoal(
         context.req.param("id"),
-        await parseBody(context, updateGoalInputSchema),
+        await parseBody(context, goalWriteSchema),
         mutationContext(context),
       ),
     }),
@@ -69,7 +70,11 @@ export function registerGoalsRoutes({ app, goals, mutationContext }: GoalsRouteO
     }),
   );
   app.delete("/v1/goals/:id", async (context) => {
-    await goals.deleteGoal(context.req.param("id"), mutationContext(context));
+    await goals.deleteGoal(
+      context.req.param("id"),
+      isoDateTimeSchema.parse(context.req.query("expectedUpdatedAt")),
+      mutationContext(context),
+    );
     return context.body(null, 204);
   });
 

@@ -1,3 +1,4 @@
+import { financeReferenceLabel } from "@personal-os/client-features/finance";
 import type { FinanceConversationMessage } from "@personal-os/domain";
 import { useEffect, useMemo, useRef } from "react";
 import { ChatMessage, ChatRecord, hasChatContent } from "@/features/agent-chat/chat-message";
@@ -100,7 +101,7 @@ export function FinanceConversationThread({
                   key={`${ref.kind}:${ref.id}${ref.kind === "budget_plan" ? `:${ref.budgetVersionId}` : ""}`}
                   to={`${route}${encodeURIComponent(ref.id)}${ref.kind === "budget_plan" ? `&versionId=${encodeURIComponent(ref.budgetVersionId)}` : ""}`}
                 >
-                  {ref.kind === "account" && ref.displayLabel ? ref.displayLabel : label}
+                  {financeReferenceLabel(ref, message.recordRefs, label)}
                 </ChatRecord>
               );
             })}

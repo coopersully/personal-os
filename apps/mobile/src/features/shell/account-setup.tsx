@@ -19,7 +19,7 @@ import {
   type TextInputInstance,
   View,
 } from "react-native";
-import { actionToast, dismissToast } from "../../components/action-toast";
+import { actionToast, dismissToast, type ToastId } from "../../components/action-toast";
 import { Icon, type IconName } from "../../components/icons";
 import { Placeholder } from "../../components/placeholder";
 import { radius, spacing, useTheme } from "../../theme";
@@ -218,16 +218,38 @@ export function AccountSetupScreen({ user, search }: { user: User; search: strin
       shellNavigate(setupExit(true, undefined, access), { replace: true });
     } else void leave();
   };
+  const verification = useRef<{ id: ToastId; scope: string } | null>(null);
+  const verificationScope = JSON.stringify([user.id, user.email, step, selected]);
+  // A verification notice belongs to one visit, even if Back returns to the same address.
+  useEffect(() => {
+    if (verification.current && verification.current.scope !== verificationScope) {
+      dismissToast(verification.current.id);
+      verification.current = null;
+      setPending(false);
+    }
+  }, [verificationScope]);
+  useEffect(
+    () => () => {
+      if (verification.current) dismissToast(verification.current.id);
+      verification.current = null;
+    },
+    [],
+  );
   const checkVerification = async () => {
     setPending(true);
     const epoch = session.epoch();
+    if (verification.current) dismissToast(verification.current.id);
     const id = actionToast("Checking your email…").loading();
+    const attempt = { id, scope: verificationScope };
+    verification.current = attempt;
+    const active = () => verification.current === attempt && session.epoch() === epoch;
     try {
       const me = await session.api().getMe();
+      if (!active()) return;
       session.acceptUserUpdate(me, epoch);
       if (me.emailVerified) {
+        verification.current = null;
         actionToast("Email verified").success({ id });
-        setPending(false);
         await progress("google");
       } else
         actionToast("Still waiting for verification").error({
@@ -235,13 +257,14 @@ export function AccountSetupScreen({ user, search }: { user: User; search: strin
           description: "Open the link in your inbox, then check again.",
         });
     } catch {
+      if (!active()) return;
       actionToast("Couldn’t check your email").error({
         id,
         description: "Check your connection and try again.",
         duration: Number.POSITIVE_INFINITY,
       });
     } finally {
-      setPending(false);
+      if (active()) setPending(false);
     }
   };
   const google = (connectors.data ?? []).filter((account) => account.provider === "google");
@@ -417,6 +440,10 @@ function SetupFrame({
           accessibilityRole="progressbar"
           accessibilityLabel="Setup progress"
           accessibilityValue={{ min: 1, max: total, now: current }}
+          aria-valuemin={1}
+          aria-valuemax={total}
+          aria-valuenow={current}
+          aria-valuetext={`Step ${current} of ${total}`}
           style={[styles.track, { backgroundColor: t.line }]}
         >
           <View
@@ -448,6 +475,12 @@ function SetupFrame({
   );
 }
 
+function focusStepHeading(node: unknown) {
+  if (typeof HTMLElement !== "undefined" && node instanceof HTMLElement) {
+    node.tabIndex = -1;
+    node.focus();
+  }
+}
 function StepHeading({
   title,
   description,
@@ -456,7 +489,11 @@ function StepHeading({
   const t = useTheme();
   return (
     <View style={styles.step}>
-      <Text accessibilityRole="header" style={[styles.title, { color: t.ink }]}>
+      <Text
+        ref={focusStepHeading}
+        accessibilityRole="header"
+        style={[styles.title, { color: t.ink }]}
+      >
         {title}
       </Text>
       <Text style={[styles.description, { color: t.secondary }]}>{description}</Text>

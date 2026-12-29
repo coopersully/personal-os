@@ -6,6 +6,7 @@ import {
   clearMailThreadSchema,
   createMailDraftInputSchema,
   createMailRuleInputSchema,
+  deleteMailDraftQuerySchema,
   keepMailInInboxSchema,
   listMailWaitingSendersQuerySchema,
   mailDraftListQuerySchema,
@@ -100,7 +101,12 @@ export function registerMailRoutes({ app, db, mail, mutationContext }: MailRoute
     }),
   );
   app.delete("/v1/mail/drafts/:id", async (context) => {
-    await mail.deleteDraft(context.get("principal").userId, context.req.param("id"));
+    const { expectedUpdatedAt } = deleteMailDraftQuerySchema.parse(context.req.query());
+    await mail.deleteDraft(
+      context.get("principal").userId,
+      context.req.param("id"),
+      expectedUpdatedAt,
+    );
     return context.body(null, 204);
   });
   app.post("/v1/mail/send", async (context) => {

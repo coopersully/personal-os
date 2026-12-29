@@ -57,23 +57,27 @@ describe.sequential("goals service", () => {
       context(),
     );
     expect(await service.listGoals(context().principal)).toEqual([goal]);
-    await expect(
-      service.updateGoal(
-        goal.id,
-        {
-          description: "Block time for meaningful work.",
-          progress: 100,
-          status: "completed",
-          targetDate: "2026-08-01",
-          title: "Protect deep focus",
-        },
-        context(),
-      ),
-    ).resolves.toMatchObject({ progress: 100, status: "completed", title: "Protect deep focus" });
-    await service.deleteGoal(goal.id, context());
-    await expect(service.updateGoal(goal.id, { progress: 10 }, context())).rejects.toThrow(
-      "goal was not found",
+    const updated = await service.updateGoal(
+      goal.id,
+      {
+        expectedUpdatedAt: goal.updatedAt,
+        description: "Block time for meaningful work.",
+        progress: 100,
+        status: "completed",
+        targetDate: "2026-08-01",
+        title: "Protect deep focus",
+      },
+      context(),
     );
+    expect(updated).toMatchObject({
+      progress: 100,
+      status: "completed",
+      title: "Protect deep focus",
+    });
+    await service.deleteGoal(goal.id, updated.updatedAt, context());
+    await expect(
+      service.updateGoal(goal.id, { expectedUpdatedAt: goal.updatedAt, progress: 10 }, context()),
+    ).rejects.toThrow("goal was not found");
     const motive = await service.createMotive({ detail: null, title: "Act with care" }, context());
     expect(await service.listMotives(userId)).toEqual([motive]);
     await expect(

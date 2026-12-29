@@ -52,10 +52,9 @@ import { skipFeedback } from "./item-actions";
 import { loadTrashedRecord } from "./logic";
 import { RecordIdentity } from "./record-identity";
 import {
+  checkRepeat,
   type RepeatDraft,
   repeatDraftFrom,
-  repeatIntervalInvalid,
-  repeatRuleFrom,
   repeatStart,
   sameRepeat,
 } from "./repeat-draft";
@@ -207,6 +206,8 @@ function TaskEditor({
   const [notes, setNotes] = useDraftField(initial?.notes ?? "", markEdited);
   const [priority, setPriority] = useDraftField(initial?.priority ?? "medium", markEdited);
   const [dueAt, setDueAt] = useDraftField(initial?.dueAt ?? params.dueAt ?? null, markEdited);
+  const [dueValid, setDueValid] = useState(true);
+  const [reservedValid, setReservedValid] = useState(true);
   const [scheduledAt, setScheduledAt, initializeScheduledAt] = useDraftField(
     task?.scheduledAt ?? null,
     markEdited,
@@ -232,10 +233,12 @@ function TaskEditor({
   );
   const [applyTo, setApplyTo] = useState<TaskEditScope>("occurrence");
   const repeatContext =
-    kind === "task" && timezone
+    kind === "task" && timezone && dueValid
       ? { dueAt, existing: task?.recurrence, now: new Date(), timeZone: timezone, workDay }
       : null;
-  const repeatRule = repeatContext && repeatRuleFrom(repeat, repeatContext);
+  const checkedRepeat = repeatContext && checkRepeat(repeat, repeatContext);
+  const repeatRule = checkedRepeat?.rule ?? null;
+  const repeatProblem = checkedRepeat?.state === "invalid" ? checkedRepeat.problem : null;
   const [listId, setListId, initializeListId] = useDraftField(
     task?.listId ?? params.listId ?? "",
     markEdited,
@@ -411,13 +414,15 @@ function TaskEditor({
   const refusal = () => {
     if (!timezone) return "Your account time zone is unavailable. Reopen nohmi to refresh it.";
     if (kind === "reminder") return null;
-    if (repeatIntervalInvalid(repeat)) return "Repeat every needs a whole number from 1 to 366.";
+    if (repeatProblem) return repeatProblem;
     return createTaskInputSchema.shape.estimateMinutes.safeParse(taskFields().estimateMinutes)
       .success
       ? null
       : "Estimate needs a whole number of minutes from 5 to 1,440.";
   };
+  const invalidTime = !dueValid || (plansThisTask && !reservedValid);
   const save = () => {
+    if (invalidTime) return;
     const refused = refusal();
     if (refused) return void actionToast(refused).error();
     void action.run(
@@ -462,6 +467,7 @@ function TaskEditor({
     );
   };
   const commitMove = () => {
+    if (invalidTime) return;
     const refused = refusal();
     if (refused) return void actionToast(refused).error();
     void action.run(
@@ -710,7 +716,13 @@ function TaskEditor({
           />
           {kind === "reminder" && (
             <Section>
-              <DateField due label="Remind me" value={dueAt} onChange={setDueAt} />
+              <DateField
+                due
+                label="Remind me"
+                value={dueAt}
+                onChange={setDueAt}
+                onValidityChange={setDueValid}
+              />
             </Section>
           )}
           {kind === "task" && (
@@ -803,7 +815,19 @@ function TaskEditor({
           >
             <Section>
               {kind === "task" && (
-                <DateField due label="Due by" value={dueAt} onChange={setDueAt} />
+                <DateField
+                  due
+                  label="Due by"
+                  value={dueAt}
+                  onChange={setDueAt}
+                  onValidityChange={setDueValid}
+                />
+              )}
+              {task?.deadlineNeedsReview && dueAt && repeatRule && !readOnly && (
+                <Text style={{ color: t.secondary }}>
+                  Check the due time for future repeats. This older series may have shifted when the
+                  clocks changed.
+                </Text>
               )}
               <Choice
                 label="Priority"
@@ -819,11 +843,17 @@ function TaskEditor({
             {kind === "task" && (
               <Section title="Time">
                 {plansThisTask && (
-                  <DateField label="Reserved time" value={scheduledAt} onChange={setScheduledAt} />
+                  <DateField
+                    label="Reserved time"
+                    value={scheduledAt}
+                    onChange={setScheduledAt}
+                    onValidityChange={setReservedValid}
+                  />
                 )}
                 <RepeatField
                   draft={repeat}
                   rule={repeatRule}
+                  problem={repeatProblem}
                   startsOn={repeatContext && repeatStart(repeatContext)}
                   onChange={setRepeat}
                   disabled={busy || readOnly}
@@ -934,7 +964,7 @@ function TaskEditor({
             </Text>
             <Action
               label={reviewingRelease ? "Move task only" : "Confirm move and save"}
-              disabled={action.pending}
+              disabled={action.pending || invalidTime}
               onPress={commitMove}
             />
             <Action label="Cancel move" disabled={action.pending} onPress={() => setMove(null)} />
@@ -947,6 +977,8 @@ function TaskEditor({
           label={persisted ? "Save changes" : `Add ${kind}`}
           disabled={
             !edited ||
+            !!repeatProblem ||
+            invalidTime ||
             reviewingRelease ||
             busy ||
             conflict ||

@@ -126,6 +126,16 @@ export const updateGoalInputSchema = goalChangesSchema.refine(
 );
 export type UpdateGoalInput = z.infer<typeof updateGoalInputSchema>;
 
+/** A write must refer to the exact version the person or agent reviewed. */
+export const reviewedGoalChangesSchema = goalChangesSchema.extend({
+  expectedUpdatedAt: isoDateTimeSchema,
+});
+export const goalWriteSchema = reviewedGoalChangesSchema.refine(
+  ({ expectedUpdatedAt: _, ...patch }) => Object.keys(patch).length > 0,
+  "Provide at least one goal change.",
+);
+export type GoalWrite = z.infer<typeof goalWriteSchema>;
+
 export const motiveSchema = z.object({
   createdAt: isoDateTimeSchema,
   detail: description,

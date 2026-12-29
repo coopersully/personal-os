@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { ApiClientError } from "@personal-os/api-client";
 import type { FinanceGoal, Goal } from "@personal-os/domain";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { PropsWithChildren, ReactNode } from "react";
@@ -304,9 +305,17 @@ it("completes a goal with Undo, and deletes one only after asking", async () => 
   menu();
   fireEvent.click(await screen.findByText("Mark complete"));
   await waitFor(() => expect(h.success).toHaveBeenCalledWith("Goal completed", expect.anything()));
-  expect(h.updateGoal).toHaveBeenLastCalledWith(id, { status: "completed" });
+  expect(h.updateGoal).toHaveBeenLastCalledWith(id, {
+    expectedUpdatedAt: goal().updatedAt,
+    status: "completed",
+  });
   undo();
-  await waitFor(() => expect(h.updateGoal).toHaveBeenLastCalledWith(id, { status: "active" }));
+  await waitFor(() =>
+    expect(h.updateGoal).toHaveBeenLastCalledWith(id, {
+      expectedUpdatedAt: goal().updatedAt,
+      status: "active",
+    }),
+  );
   view.unmount();
   const ask = vi.spyOn(globalThis, "confirm").mockReturnValueOnce(false).mockReturnValue(true);
   h.goals = [goal({ status: "paused" })];
@@ -319,7 +328,7 @@ it("completes a goal with Undo, and deletes one only after asking", async () => 
   expect(h.deleteGoal).not.toHaveBeenCalled();
   menu();
   fireEvent.click(await screen.findByText("Delete goal"));
-  await waitFor(() => expect(h.deleteGoal).toHaveBeenCalledExactlyOnceWith(id));
+  await waitFor(() => expect(h.deleteGoal).toHaveBeenCalledExactlyOnceWith(id, goal().updatedAt));
   ask.mockRestore();
 });
 
@@ -331,7 +340,10 @@ it("sends only the edited fields, and says when a goal is unavailable", async ()
   fireEvent.change(await screen.findByLabelText("Now"), { target: { value: "8" } });
   fireEvent.click(screen.getByRole("button", { name: /save/i }));
   await waitFor(() =>
-    expect(h.updateGoal).toHaveBeenCalledWith(id, { measure: { ...measure, current: 8 } }),
+    expect(h.updateGoal).toHaveBeenCalledWith(id, {
+      expectedUpdatedAt: goal().updatedAt,
+      measure: { ...measure, current: 8 },
+    }),
   );
   view.unmount();
   h.goals = [];
@@ -353,6 +365,36 @@ it("saves a direction without a target, and reports it only in a toast", async (
   );
   expect(screen.queryByText("Goal saved")).toBeNull();
   expect(h.back).toHaveBeenCalled();
+});
+
+it("recovers a changed create after a lost response without replacing later edits", async () => {
+  h.goals = [];
+  h.createGoal.mockRejectedValueOnce(new Error("Offline"));
+  show(<GoalEditorScreen />);
+  const title = screen.getByLabelText("Goal");
+  fireEvent.change(title, { target: { value: "Run" } });
+  fireEvent.click(screen.getByRole("button", { name: "Add goal" }));
+  await waitFor(() => expect(h.error).toHaveBeenCalled());
+  const created = goal({
+    id: h.createGoal.mock.calls[0]?.[0].id,
+    title: "Run",
+    description: "Saturday",
+  });
+  h.goals = [created];
+  fireEvent.change(title, { target: { value: "Run outside" } });
+  fireEvent.click(screen.getByRole("button", { name: "Add goal" }));
+  fireEvent.click(await screen.findByText("Review my edits"));
+  expect(title).toHaveValue("Run outside");
+  expect(screen.getByLabelText("Why it matters, Saturday")).toBeVisible();
+  h.updateGoal.mockResolvedValue(created);
+  fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+  await waitFor(() =>
+    expect(h.updateGoal).toHaveBeenCalledWith(created.id, {
+      title: "Run outside",
+      expectedUpdatedAt: created.updatedAt,
+    }),
+  );
+  expect(h.createGoal).toHaveBeenCalledOnce();
 });
 
 it("connects and disconnects a project, each with Undo", async () => {
@@ -478,5 +520,37 @@ it("completes, pauses and deletes a goal from the list", async () => {
   const row = screen.getAllByRole("button", { name: /Run a 10K/ })[0] as HTMLElement;
   expect(held(row)).toEqual(["Mark complete", expect.stringMatching(/Pause/), "Delete goal"]);
   fireEvent.click(screen.getByRole("button", { name: "Mark complete" }));
-  await waitFor(() => expect(h.updateGoal).toHaveBeenLastCalledWith(id, { status: "completed" }));
+  await waitFor(() =>
+    expect(h.updateGoal).toHaveBeenLastCalledWith(id, {
+      expectedUpdatedAt: goal().updatedAt,
+      status: "completed",
+    }),
+  );
+});
+
+it("keeps local goal edits for review and retries against the version explicitly chosen", async () => {
+  h.params = { id };
+  h.goals = [goal({ description: "Plan" })];
+  h.updateGoal.mockRejectedValueOnce(
+    new ApiClientError({ status: 409, message: "Changed", code: "conflict" }),
+  );
+  show(<GoalEditorScreen />);
+  const title = await screen.findByLabelText("Goal");
+  fireEvent.change(title, { target: { value: "Local plan" } });
+  const updatedAt = "2026-12-29T13:00:00.000Z";
+  h.goals = [goal({ title: "Updated name", description: "Saved plan", progress: 45, updatedAt })];
+  fireEvent.click(screen.getByRole("button", { name: /Save changes/ }));
+  expect(await screen.findByText(/Saved plan.*45%/)).toBeVisible();
+  expect(title).toHaveValue("Local plan");
+  expect(screen.getByRole("button", { name: /Save changes/ })).toBeDisabled();
+  fireEvent.click(screen.getByText("Review my edits"));
+  expect(screen.getByLabelText("Why it matters, Saved plan")).toBeVisible();
+  h.updateGoal.mockResolvedValue(goal());
+  fireEvent.click(screen.getByRole("button", { name: /Save changes/ }));
+  await waitFor(() =>
+    expect(h.updateGoal).toHaveBeenLastCalledWith(id, {
+      title: "Local plan",
+      expectedUpdatedAt: updatedAt,
+    }),
+  );
 });

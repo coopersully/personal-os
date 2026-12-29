@@ -49,10 +49,37 @@ export const noteFieldSchema = z.object({
     .optional(),
 });
 export type NoteField = z.infer<typeof noteFieldSchema>;
+/** Choices have stable IDs, but people choose by label. Never merge a legacy pair by name. */
+export function noteChoiceKey(name: string) {
+  return storable(name).trim().normalize("NFKC").toLowerCase();
+}
+
+export function noteChoiceProblem({
+  options = [],
+  type,
+}: Partial<Pick<NoteField, "type" | "options">>) {
+  // Switching a field to another type hides its options without deleting them.
+  if (type && type !== "select" && type !== "multi_select") return null;
+  const names = new Set<string>();
+  for (const { name } of options) {
+    const key = noteChoiceKey(name);
+    if (!key) continue;
+    if (names.has(key)) return "Give each choice a different name.";
+    names.add(key);
+  }
+  return null;
+}
+
 export const noteFieldsSchema = z
   .array(noteFieldSchema)
   .max(noteLimits.fields)
-  .refine(uniqueIds, "Two fields have the same id.");
+  .refine(uniqueIds, "Two fields have the same id.")
+  .superRefine((fields, ctx) => {
+    fields.forEach((field, index) => {
+      const message = noteChoiceProblem(field);
+      if (message) ctx.addIssue({ code: "custom", message, path: [index, "options"] });
+    });
+  });
 
 export const noteValueSchema = z.union([
   z.string().max(2000).overwrite(storable),
@@ -103,7 +130,7 @@ export type NoteView = z.infer<typeof noteViewSchema>;
 
 export const noteKindSchema = z.enum(["page", "collection"]);
 export type NoteKind = z.infer<typeof noteKindSchema>;
-const title = z.string().trim().max(300).overwrite(storable);
+const title = z.string().trim().max(noteLimits.title).overwrite(storable);
 const icon = z.string().trim().min(1).max(16).overwrite(storable);
 
 /** A page in a list: everything but its blocks. */
@@ -133,6 +160,11 @@ export type Note = NoteSummary & {
   /** The pages above this one, from the top. */
   path: { id: string; title: string; kind: NoteKind }[];
 };
+
+/** The query schema already bounds work to 200 characters. Every accepted word matters. */
+export function noteSearchTerms(query = "") {
+  return [...new Set(query.split(/\s+/u).filter(Boolean))];
+}
 
 export const noteListQuerySchema = z.object({
   view: z.enum(["recent", "all", "collections", "trash"]).default("recent"),

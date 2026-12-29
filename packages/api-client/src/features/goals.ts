@@ -3,8 +3,8 @@ import type {
   CreateMotiveInput,
   Goal,
   GoalLinkInput,
+  GoalWrite,
   Motive,
-  UpdateGoalInput,
   UpdateMotiveInput,
 } from "@personal-os/domain";
 
@@ -27,8 +27,11 @@ export function createGoalsApiClient(request: GoalApiRequest) {
       });
       return response.motive;
     },
-    async deleteGoal(id: string): Promise<void> {
-      await request<void>(`/v1/goals/${id}`, { method: "DELETE" });
+    async deleteGoal(id: string, expectedUpdatedAt: string): Promise<void> {
+      await request<void>(
+        `/v1/goals/${id}?expectedUpdatedAt=${encodeURIComponent(expectedUpdatedAt)}`,
+        { method: "DELETE" },
+      );
     },
     async deleteMotive(id: string): Promise<void> {
       await request<void>(`/v1/motives/${id}`, { method: "DELETE" });
@@ -54,7 +57,7 @@ export function createGoalsApiClient(request: GoalApiRequest) {
       const response = await request<{ motives: Motive[] }>("/v1/motives");
       return response.motives;
     },
-    async updateGoal(id: string, input: UpdateGoalInput): Promise<Goal> {
+    async updateGoal(id: string, input: GoalWrite): Promise<Goal> {
       const response = await request<{ goal: Goal }>(`/v1/goals/${id}`, {
         body: JSON.stringify(input),
         method: "PATCH",

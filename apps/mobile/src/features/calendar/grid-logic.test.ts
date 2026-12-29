@@ -81,6 +81,7 @@ it("overlaps the lanes it shows with an offset and never draws one under the min
   const [first, second] = placed;
   // Each lane but the last reaches under the next.
   expect((first?.left ?? 0) + (first?.width ?? 0)).toBeGreaterThan(second?.left ?? 0);
+  expect(first?.labelWidth).toBe(second?.left);
   expect(chips[0]?.events).toHaveLength(2);
 });
 

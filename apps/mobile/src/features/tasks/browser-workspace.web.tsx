@@ -2,13 +2,18 @@ import {
   getDefaultWorkspacePreferences,
   type TaskWorkspaceQuery,
   taskDirectoryRecordPath,
+  taskFilterKeys,
   taskRowDetailsPreferenceSchema,
-  workspaceFilterKeys,
+  taskViewFilters,
+  withTaskViewFilters,
   workspacePath,
+  workspaceViews,
 } from "@personal-os/domain";
 import { useRendererLocation, useRendererNavigate } from "@personal-os/web/renderer";
+import { router } from "expo-router";
 import { useCallback, useEffect, useRef } from "react";
 import { View } from "react-native";
+import { queryParams } from "../../navigation/query-params";
 import { TaskSearchProvider, useTaskResources } from "./data";
 import { TasksHub } from "./hub";
 import { itemKey } from "./logic";
@@ -90,10 +95,7 @@ export function BrowserTaskWorkspace() {
     if (destination !== pathname + search) navigate(destination, { replace: true });
   }, [destination, pathname, search, navigate]);
   const defaults = resources.settings.data?.preferences ?? getDefaultWorkspacePreferences("tasks");
-  const filters: Partial<TaskWorkspaceQuery> = {};
-  for (const k of [...workspaceFilterKeys, "sort", "group"] as const) {
-    if (params.has(k) && query[k] !== undefined) Object.assign(filters, { [k]: query[k] });
-  }
+  const filters = taskViewFilters(params);
   const detail = params.get("details");
   const details =
     detail === null
@@ -102,7 +104,9 @@ export function BrowserTaskWorkspace() {
   const directoryParams = new URLSearchParams(params);
   if (!directoryParams.has("containerSort"))
     directoryParams.set("containerSort", defaults.taskContainerSort);
-  const scope: Partial<TaskWorkspaceQuery> = { view: query.view ?? "all" };
+  const scope: Partial<TaskWorkspaceQuery> = {
+    view: workspaceViews.find((v) => v === view) ?? "all",
+  };
   if (query.kind === "reminder") scope.kind = "reminder";
   if (archivedRecord) {
     // Every lifecycle, as the archive page listed it; rows arrive read-only from the server.
@@ -110,10 +114,10 @@ export function BrowserTaskWorkspace() {
     scope.status = "all";
     if ("listId" in archivedRecord) scope.projectId = archivedRecord.id;
     else scope.listId = archivedRecord.id;
-  } else if (listRecord || projectRecord || query.projectId || query.listId) {
+  } else if (listRecord || projectRecord || list || project) {
     scope.kind = "task";
-    scope.listId = projectRecord?.listId ?? listRecord?.id ?? query.listId;
-    scope.projectId = projectRecord?.id ?? query.projectId;
+    scope.listId = projectRecord?.listId ?? listRecord?.id ?? list ?? undefined;
+    scope.projectId = projectRecord?.id ?? project ?? undefined;
   }
   const container = !view || (view === "all" && !!(list || project));
   const visible = selected ? (
@@ -191,17 +195,10 @@ export function BrowserTaskWorkspace() {
             p.set(item.kind, item.record.id);
           });
         },
-        setFilters: (next) =>
-          url((p) => {
-            for (const k of [...workspaceFilterKeys, "sort", "group"] as const) {
-              if (next[k] !== undefined && next[k] !== "") p.set(k, String(next[k]));
-              else p.delete(k);
-            }
-            // An archived container's scope is the URL's own; filters never move it.
-            if (archived) return;
-            if (next.listId) p.set("list", next.listId);
-            if (next.projectId) p.set("project", next.projectId);
-          }, true),
+        setFilters: (next) => {
+          const updated = withTaskViewFilters(params, next);
+          router.setParams(queryParams(workspacePath(updated), taskFilterKeys));
+        },
       }}
     />
   );
@@ -209,11 +206,7 @@ export function BrowserTaskWorkspace() {
     <TaskSearchProvider
       value={{
         search: params.get("q") ?? "",
-        setSearch: (value) =>
-          url((p) => {
-            if (value) p.set("q", value);
-            else p.delete("q");
-          }, true),
+        setSearch: (value) => router.setParams({ q: value || undefined }),
       }}
     >
       <View style={{ flex: 1, minHeight: 0 }}>{visible}</View>

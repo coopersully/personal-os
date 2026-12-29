@@ -36,7 +36,7 @@ vi.mock("react-native", () => ({
   Share: { share: h.share, sharedAction: "sharedAction", dismissedAction: "dismissedAction" },
 }));
 
-const { memoryShareAvailable, shareMemoryPage } = await import("./share");
+const { memoryExportMode, shareMemoryPage } = await import("./share");
 const data: KnowledgePage = {
   schemaVersion: 1,
   items: [],
@@ -53,7 +53,7 @@ beforeEach(() => {
 });
 
 it("shares_one_export_page_as_a_file_and_removes_it", async () => {
-  expect(memoryShareAvailable()).toBe(true);
+  expect(memoryExportMode()).toBe("share");
   h.share.mockResolvedValue({ action: "sharedAction" });
   await expect(shareMemoryPage(data, 2, () => true)).resolves.toBe(true);
   expect(h.share).toHaveBeenCalledWith({
@@ -75,7 +75,7 @@ it("a_dismissed_or_abandoned_share_reports_nothing_shared", async () => {
 
 it("sharing_is_unavailable_off_ios", () => {
   h.platform.OS = "android";
-  expect(memoryShareAvailable()).toBe(false);
+  expect(memoryExportMode()).toBe("unavailable");
 });
 
 it("shares_only_after_the_file_is_written", async () => {
@@ -96,4 +96,33 @@ it("a_failed_write_rejects_without_opening_the_share_sheet", async () => {
   await expect(shareMemoryPage(data, 1, () => true)).rejects.toThrow("disk full");
   expect(h.share).not.toHaveBeenCalled();
   expect(h.files[0]?.exists).toBe(false);
+});
+it("requests a JSON download only for the current authorized page on a capable browser", async () => {
+  h.platform.OS = "web";
+  const link = { href: "", download: "", click: vi.fn() };
+  const files: Blob[] = [];
+  vi.stubGlobal("document", { createElement: () => link });
+  const timer = vi.useFakeTimers();
+  const url = vi.spyOn(URL, "createObjectURL").mockImplementation((file) => {
+    files.push(file as Blob);
+    return "blob:download";
+  });
+  const revoke = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+  try {
+    expect(memoryExportMode()).toBe("download");
+    expect(await shareMemoryPage(data, 2, () => false)).toBe(false);
+    expect(link.click).not.toHaveBeenCalled();
+    expect(await shareMemoryPage(data, 2, () => true)).toBe(true);
+    expect(link.download).toBe("nohmi-memory-2.json");
+    expect(JSON.parse((await files[0]?.text()) ?? "")).toEqual(data);
+    expect(link.click).toHaveBeenCalledOnce();
+    timer.advanceTimersByTime(60000);
+    expect(revoke).toHaveBeenCalledWith("blob:download");
+    expect(h.share).not.toHaveBeenCalled();
+  } finally {
+    url.mockRestore();
+    revoke.mockRestore();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  }
 });

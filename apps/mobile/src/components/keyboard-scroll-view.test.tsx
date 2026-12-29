@@ -181,3 +181,20 @@ it("goes to its top and stays there while something lies over it", () => {
   rerender(<KeyboardScrollView />);
   expect(h.props.scrollEnabled).toBeUndefined();
 });
+
+it.each([
+  ["ios", "interactive"],
+  ["android", "on-drag"],
+  ["web", "none"],
+])(
+  "preserves browser input focus during automatic scroll and native dismissal on %s",
+  (platform, mode) => {
+    h.platform.OS = platform;
+    render(
+      <KeyboardScrollView>
+        <span />
+      </KeyboardScrollView>,
+    );
+    expect(h.props.keyboardDismissMode).toBe(mode);
+  },
+);

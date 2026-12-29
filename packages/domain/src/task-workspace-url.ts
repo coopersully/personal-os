@@ -38,6 +38,50 @@ export function canonicalWorkspaceParams(current: URLSearchParams, reminders = f
   return params;
 }
 
+// Sidebar destinations own view/list/project. Editable filters have separate URL keys so Reset
+// and direct links preserve the destination, including an explicitly chosen project or archive.
+export const taskFilterKeys = [
+  ...workspaceFilterKeys,
+  "sort",
+  "group",
+  "when",
+  "filterList",
+  "filterProject",
+] as const;
+function filterField(key: (typeof taskFilterKeys)[number]) {
+  if (key === "when") return "view";
+  if (key === "filterList") return "listId";
+  if (key === "filterProject") return "projectId";
+  return key;
+}
+
+export function taskViewFilters(params: URLSearchParams): Partial<TaskWorkspaceQuery> {
+  const values: Partial<TaskWorkspaceQuery> = {};
+  for (const key of taskFilterKeys) {
+    const value = params.get(key);
+    if (value) Object.assign(values, { [filterField(key)]: value });
+  }
+  return values;
+}
+
+export function withTaskViewFilters(
+  current: URLSearchParams,
+  filters: Partial<TaskWorkspaceQuery>,
+) {
+  const next = new URLSearchParams(current);
+  const inDestination =
+    !next.has("view") || next.has("list") || next.has("project") || next.has("archive");
+  for (const key of taskFilterKeys) {
+    const value = filters[filterField(key)];
+    const scoped =
+      (key === "when" && next.get("view") !== "all") ||
+      (inDestination && (key === "when" || key === "filterList" || key === "filterProject"));
+    if (scoped || !value || (key === "when" && value === "all")) next.delete(key);
+    else next.set(key, value);
+  }
+  return next;
+}
+
 export function workspaceQuery(
   params: URLSearchParams,
   inboxId?: string,
@@ -45,17 +89,13 @@ export function workspaceQuery(
   const view = workspaceViews.find((value) => value === params.get("view"));
   const projectId = params.get("project");
   const listId = params.get("list") ?? (!view && !projectId ? inboxId : undefined);
-  const values: Record<string, unknown> = { view: view ?? "all" };
-  for (const key of [...workspaceFilterKeys, "sort", "group"] as const) {
-    const value = params.get(key);
-    if (value) values[key] = value;
-  }
+  const values: Partial<TaskWorkspaceQuery> = { view: view ?? "all", ...taskViewFilters(params) };
   if (params.get("q")?.trim()) values.query = params.get("q")?.trim();
   if (listId) values.listId = listId;
   if (projectId) values.projectId = projectId;
   // Lists and projects only own tasks. Changing presentation never converts reminders.
-  if (listId || projectId) values.kind = "task";
-  return values as Partial<TaskWorkspaceQuery>;
+  if (values.listId || values.projectId) values.kind = "task";
+  return values;
 }
 
 export function workspacePath(params: URLSearchParams) {

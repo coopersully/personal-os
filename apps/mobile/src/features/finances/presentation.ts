@@ -1,4 +1,10 @@
-import { dateIn } from "@personal-os/domain";
+import {
+  dateIn,
+  type FinanceReviewCase,
+  type FinanceTransaction,
+  financeMovementDirection,
+  financeStoredAmountPrecision,
+} from "@personal-os/domain";
 
 export function formatMoney(
   value: number | null | undefined,
@@ -7,6 +13,7 @@ export function formatMoney(
   if (value == null || !Number.isFinite(value)) return "Unavailable";
   currency ||= "USD";
   return new Intl.NumberFormat(currency === "USD" ? "en-US" : undefined, {
+    ...financeStoredAmountPrecision,
     style: "currency",
     currency,
     currencyDisplay: currency === "USD" ? "symbol" : "code",
@@ -35,11 +42,12 @@ export function expectedAmount(item: {
   return `${item.source.kind === "income" ? "+" : "−"}${formatMoney(item.remainingExpectedCents / 100, item.currencyCode)}`;
 }
 
-export function formatLocalDate(date: string) {
+export function formatLocalDate(date: string, withYear = false) {
   return new Date(`${date}T12:00:00Z`).toLocaleDateString(undefined, {
     month: "short",
     day: "numeric",
     timeZone: "UTC",
+    ...(withYear ? { year: "numeric" } : {}),
   });
 }
 
@@ -80,5 +88,43 @@ export function financeLabel(value: string) {
   };
   return (
     labels[value] ?? value.replaceAll("_", " ").replace(/^./, (letter) => letter.toUpperCase())
+  );
+}
+
+/** Display the movement at this account without turning transfers into spending. */
+export function transactionAmount(
+  item: Pick<FinanceTransaction, "amount" | "direction" | "providerDirection" | "currencyCode">,
+) {
+  const direction = financeMovementDirection(item);
+  const amount = recordAmount(Math.abs(item.amount), item.currencyCode);
+  return direction
+    ? (direction === "expense" ? "−" : "+") + amount
+    : `${amount} · Direction unknown`;
+}
+
+/** Format civil dates without converting them to the viewer's local midnight. */
+export function dateRangeLabel(
+  from?: string,
+  through?: string,
+  currentYear = String(new Date().getFullYear()),
+  separator = " to ",
+) {
+  const withYear = [from, through].some((date) => date && date.slice(0, 4) !== currentYear);
+  const local = (date: string) => formatLocalDate(date, withYear);
+  if (from && through)
+    return from === through ? local(from) : `${local(from)}${separator}${local(through)}`;
+  if (from) return `From ${local(from)}`;
+  return through ? `Through ${local(through)}` : "";
+}
+
+export function reviewStatus(item: Pick<FinanceTransaction, "needsReview" | "hasOpenReview">) {
+  if (item.hasOpenReview) return item.needsReview ? "Flagged · Open review" : "Open review";
+  if (item.needsReview) return item.hasOpenReview === false ? "Flagged for review" : "Needs review";
+  return null;
+}
+
+export function reviewEditsCategory(review: FinanceReviewCase) {
+  return ["low_confidence", "unknown_merchant", "one_time", "possible_transfer"].includes(
+    review.reason,
   );
 }

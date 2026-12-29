@@ -221,6 +221,24 @@ const a = 1;
     expect(blocksToMarkdown([])).toBe("");
   });
 
+  it.each([299, 300, 301, 345])(
+    "preserves every character of a %i-character imported title",
+    (length) => {
+      const text = `${"a".repeat(length - 2)}🪴`;
+      for (const input of [
+        markdownToBlocks(`# **${text}**\n\nBring lunch`),
+        htmlToBlocks(`<h1><strong>${text}</strong></h1><p>Bring lunch</p>`),
+      ]) {
+        const { title, blocks } = takeTitle(input);
+        expect(title.length).toBeLessThanOrEqual(300);
+        expect(title).toBe(length === 301 ? "a".repeat(299) : text.slice(0, 300));
+        expect(blocks).toEqual(length > 300 ? input : input.slice(1));
+        expect(blocksToMarkdown(blocks)).toContain("Bring lunch");
+        if (length > 300) expect(blocksToMarkdown(blocks)).toContain(text);
+      }
+    },
+  );
+
   it("takes a title from a leading heading only", () => {
     expect(takeTitle(markdownToBlocks("# My *plan*\n\nwords"))).toMatchObject({
       title: "My plan",

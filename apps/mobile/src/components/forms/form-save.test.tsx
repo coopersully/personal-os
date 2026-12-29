@@ -200,3 +200,11 @@ it("keeps the browser's glass", () => {
   expect(screen.getAllByTestId("save-position")[0]).toHaveStyle({ right: "20px" });
   expect(screen.getByTestId("save-surface").tagName).toBe("DIV");
 });
+it("lays the footer and its feedback out after the viewport with keyboard clearance", () => {
+  render(<FormSave footer disabled={false} onPress={vi.fn()} />);
+  const footer = screen.getAllByTestId("save-position")[0];
+  expect(footer).toHaveStyle({ flexShrink: "0", paddingBottom: "0px" });
+  expect(footer).not.toHaveStyle({ position: "absolute" });
+  frame(510);
+  expect(footer).toHaveStyle({ paddingBottom: "334px" });
+});

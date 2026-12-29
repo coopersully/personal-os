@@ -35,6 +35,20 @@ describe("a task typed in one line", () => {
       dueAt: "2026-12-25T19:00:00.000Z",
     });
   });
+  it("attaches the clock to the deadline without moving the work day", () => {
+    const text = "Pay invoice today due tomorrow at 9am";
+    const result = read(text);
+    expect(result).toMatchObject({
+      title: "Pay invoice",
+      workDay: "2026-12-24",
+      dueAt: "2026-12-25T14:00:00.000Z",
+    });
+    expect(read(text, [result.keys.deadline as string])).toMatchObject({
+      title: "Pay invoice due tomorrow",
+      dueAt: "2026-12-24T14:00:00.000Z",
+    });
+    expect(read(text, [result.keys.day as string]).dueAt).toBe(result.dueAt);
+  });
   it("puts a time alone today, or tomorrow once it has passed", () => {
     expect(read("Call home 3pm")).toMatchObject({
       title: "Call home",
@@ -94,5 +108,42 @@ describe("a task typed in one line", () => {
     expect(due.title).toBe("Send form");
     expect(due.dueAt).toBe("2026-12-25T19:00:00.000Z");
     expect(due.workDay).toBeUndefined();
+  });
+});
+
+it("does not invent a deadline for a skipped hour or silently move it into the repeat", () => {
+  const readBerlin = (text: string) =>
+    readQuickTask(text, {
+      now: new Date("2027-03-27T12:00:00Z"),
+      timeZone: "Europe/Berlin",
+      lists,
+      ignored: new Set(),
+    });
+  expect(readBerlin("Call today due tomorrow at 2:30am")).toMatchObject({
+    workDay: "2027-03-27",
+    dueAt: undefined,
+    skippedTime: true,
+  });
+  expect(readBerlin("Call today due tomorrow at 3:30am")).toMatchObject({
+    workDay: "2027-03-27",
+    dueAt: "2027-03-28T01:30:00.000Z",
+  });
+  expect(readBerlin("Call at 2:30am").skippedTime).toBe(true);
+});
+
+it("finds the next real occurrence when the clock repeats", () => {
+  expect(read("Call at 1:30am", [], "2027-11-07T05:45:00Z").dueAt).toBe("2027-11-07T06:30:00.000Z");
+});
+
+it("flags a missing clock time before the spring jump and uses tomorrow after it", () => {
+  // New York skips from 01:59 to 03:00. Before the jump, a bare 02:30 still needs a choice.
+  expect(read("Call at 2:30am", [], "2027-03-14T06:59:00Z")).toMatchObject({
+    skippedTime: true,
+    dueAt: undefined,
+    workDay: undefined,
+  });
+  expect(read("Call at 2:30am", [], "2027-03-14T07:00:00Z")).toMatchObject({
+    workDay: "2027-03-15",
+    dueAt: "2027-03-15T06:30:00.000Z",
   });
 });

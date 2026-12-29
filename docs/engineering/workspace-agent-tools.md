@@ -7212,7 +7212,7 @@ Delete an owned financial account through its domain lifecycle. Inspect account 
 
 ## delete_mail_draft
 
-Delete an editable draft. Sent or uncertain deliveries cannot be deleted through this operation. Requires mail:write.
+Delete only the reviewed editable revision. Pass its updatedAt as expectedUpdatedAt. If the draft changed, review it again before discarding. Requires mail:write.
 
 - Domain: mail; stage: commit; policy: approved_rule.
 - Grants (all): mail:write.
@@ -7223,6 +7223,19 @@ Delete an editable draft. Sent or uncertain deliveries cannot be deleted through
 {
   "type": "object",
   "properties": {
+    "expectedUpdatedAt": {
+      "anyOf": [
+        {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+        },
+        {
+          "type": "string",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+        }
+      ]
+    },
     "draftId": {
       "type": "string",
       "format": "uuid",
@@ -7230,6 +7243,7 @@ Delete an editable draft. Sent or uncertain deliveries cannot be deleted through
     }
   },
   "required": [
+    "expectedUpdatedAt",
     "draftId"
   ],
   "$schema": "https://json-schema.org/draft/2020-12/schema"
@@ -10198,7 +10212,7 @@ Read a retained Finance review, provenance, and availability of its related tran
 
 ## get_finance_review_queue
 
-Read transactions deliberately held for review, including the reason, candidate category, merchant evidence, and current status. Returns total and nextOffset; pass nextOffset back until it is null to see every held transaction.
+Read transactions deliberately held for review, including the reason, candidate category, merchant evidence, and current status. Returns total and nextOffset; pass nextOffset back until it is null. Keep transactionId unchanged when paging reviews for a specific transaction.
 
 - Domain: finances; stage: inspect; policy: read_only.
 - Grants (all): finances:read.
@@ -10220,6 +10234,12 @@ Read transactions deliberately held for review, including the reason, candidate 
       "type": "integer",
       "minimum": 0,
       "maximum": 9007199254740991
+    },
+    "transactionId": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+      "description": "nohmi object identifier"
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema"
@@ -12637,15 +12657,20 @@ List ledger transactions for investigation, accounting, or audit. Treat cursor a
         "transfer"
       ]
     },
+    "amountCurrency": {
+      "description": "Restrict to a three-letter currency code such as USD. Omit to compare amounts across all source currencies without conversion.",
+      "type": "string",
+      "pattern": "^[A-Z]{3}$"
+    },
     "minAmount": {
-      "description": "Inclusive minimum magnitude in dollars before splits.",
+      "description": "Inclusive minimum magnitude in the source currency before splits.",
       "type": "number",
       "minimum": 0,
       "maximum": 100000000,
       "multipleOf": 0.01
     },
     "maxAmount": {
-      "description": "Inclusive maximum magnitude in dollars before splits.",
+      "description": "Inclusive maximum magnitude in the source currency before splits.",
       "type": "number",
       "minimum": 0,
       "maximum": 100000000,
@@ -13537,6 +13562,7 @@ Read a globally filtered, sorted and grouped page of nohmi Tasks and Reminders, 
         "auto",
         "default",
         "date",
+        "deadline",
         "reserved",
         "priority",
         "newest",
@@ -13551,6 +13577,7 @@ Read a globally filtered, sorted and grouped page of nohmi Tasks and Reminders, 
       "enum": [
         "none",
         "date",
+        "deadline",
         "list",
         "project"
       ]
@@ -28223,7 +28250,7 @@ Persist one confirmed profile answer immediately before asking the next question
 
 ## update_goal
 
-Update a goal. A measured goal's progress follows its measure, so send the whole measure with a new current amount instead of progress. Never change a target the person did not ask to change.
+Update a goal using expectedUpdatedAt from the reviewed list_goals result. A measured goal's progress follows its measure, so send the whole measure with a new current amount instead of progress. Never change a target the person did not ask to change.
 
 - Domain: goals; stage: commit; policy: approve_each.
 - Grants (all): goals:write.
@@ -28373,6 +28400,19 @@ Update a goal. A measured goal's progress follows its measure, so send the whole
       "minLength": 1,
       "maxLength": 240
     },
+    "expectedUpdatedAt": {
+      "anyOf": [
+        {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+        },
+        {
+          "type": "string",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+        }
+      ]
+    },
     "id": {
       "type": "string",
       "format": "uuid",
@@ -28381,6 +28421,7 @@ Update a goal. A measured goal's progress follows its measure, so send the whole
     }
   },
   "required": [
+    "expectedUpdatedAt",
     "id"
   ],
   "$schema": "https://json-schema.org/draft/2020-12/schema"
@@ -30928,6 +30969,7 @@ Patch only supplied tasks preferences using the observed expectedRevision. Omitt
           "enum": [
             "default",
             "date",
+            "deadline",
             "reserved",
             "priority",
             "newest",
@@ -30941,6 +30983,7 @@ Patch only supplied tasks preferences using the observed expectedRevision. Omitt
           "enum": [
             "none",
             "date",
+            "deadline",
             "list",
             "project"
           ]

@@ -171,6 +171,17 @@ export function reconcileFinanceAccountBalance(input: {
       };
 }
 
+/** Direction at this account, before interpreting a liability balance. Classification stays separate. */
+export function financeMovementDirection(item: {
+  direction: string;
+  providerDirection?: "expense" | "income" | null | undefined;
+}) {
+  return (
+    item.providerDirection ??
+    (item.direction === "income" || item.direction === "expense" ? item.direction : null)
+  );
+}
+
 /**
  * How a stored transaction moves its account's reported balance. A card's balance is what is
  * owed, so spending raises it; a cash balance is what is held, so spending lowers it. A transfer
@@ -184,9 +195,7 @@ export function financeBalanceMovementEffect(
     providerDirection: "expense" | "income" | null;
   },
 ): number | null {
-  const direction =
-    item.providerDirection ??
-    (item.direction === "income" || item.direction === "expense" ? item.direction : null);
+  const direction = financeMovementDirection(item);
   if (!direction) return null;
   const raises = accountKind === "debt" ? direction === "expense" : direction === "income";
   const size = Math.abs(item.amountCents);

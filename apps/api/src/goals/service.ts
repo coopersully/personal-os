@@ -1,15 +1,17 @@
+import { isDeepStrictEqual } from "node:util";
 import { auditEvents, type Database, goals, motives } from "@personal-os/database";
 import {
   type CreateGoalInput,
   type CreateMotiveInput,
   type Goal,
   type GoalLinkInput,
+  type GoalWrite,
   goalMeasureProgress,
   type Motive,
   type UpdateGoalInput,
   type UpdateMotiveInput,
 } from "@personal-os/domain";
-import { and, asc, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { auditValues } from "../audit.js";
 import { requireDatabaseRecord } from "../database.js";
 import { AppError } from "../errors.js";
@@ -36,6 +38,46 @@ export function createGoalsService({ db, now }: Options) {
     const [goal] = await (lock ? query.for("update") : query);
     if (!goal) throw new AppError("not_found", "The goal was not found.");
     return goal;
+  }
+  function receipt(userId: string, id: string, action: string) {
+    return and(
+      eq(auditEvents.userId, userId),
+      eq(auditEvents.entityType, "goal"),
+      eq(auditEvents.entityId, id),
+      eq(auditEvents.action, action),
+    );
+  }
+  const changed = () =>
+    new AppError(
+      "conflict",
+      "This goal changed. Review the latest version before saving or deleting it.",
+    );
+  // The caller's snapshot must be provable. Progress, measure and status are a single decision.
+  async function checkPatch(
+    tx: Transaction,
+    current: GoalRow,
+    expected: string,
+    patch: UpdateGoalInput,
+  ) {
+    if (current.updatedAt.toISOString() === expected) return;
+    const history = await tx
+      .select({ previous: auditEvents.before })
+      .from(auditEvents)
+      .where(
+        and(
+          receipt(current.userId, current.id, "goal.updated"),
+          sql`${auditEvents.before} ->> 'updatedAt' = ${expected}`,
+        ),
+      )
+      .limit(2);
+    const old = history[0]?.previous;
+    if (!old || history.length !== 1) throw changed();
+    const keys = new Set(Object.keys(patch));
+    const progressKeys = ["progress", "measure", "status"];
+    if (progressKeys.some((k) => keys.has(k))) for (const key of progressKeys) keys.add(key);
+    const latest = serializeGoal(current);
+    for (const key of keys)
+      if (!isDeepStrictEqual(old[key], latest[key as keyof Goal])) throw changed();
   }
   async function view(row: GoalRow, principal: Principal): Promise<Goal> {
     const links = await readGoalLinks(db, principal, row.id);
@@ -95,13 +137,43 @@ export function createGoalsService({ db, now }: Options) {
           })
           .onConflictDoNothing({ target: goals.id })
           .returning();
+        // Audit snapshots are immutable, owner-scoped and indexed by entity. Reusing them avoids
+        // a second store of private goal content. A deleted ID cannot resurrect a goal on retry.
+        if (created && input.id) {
+          const [deleted] = await tx
+            .select({ id: auditEvents.id })
+            .from(auditEvents)
+            .where(receipt(userId, input.id, "goal.deleted"))
+            .limit(1);
+          if (deleted) throw changed();
+        }
         if (!created) {
           // A retry finds its own goal; anyone else's id stays unknown to the caller.
           const [existing] = await tx
             .select()
             .from(goals)
             .where(and(eq(goals.id, input.id ?? ""), eq(goals.userId, userId)));
-          if (existing?.title !== input.title)
+          const [event] = await tx
+            .select({ original: auditEvents.after })
+            .from(auditEvents)
+            .where(receipt(userId, input.id ?? "", "goal.created"))
+            .limit(1);
+          const original = event?.original;
+          const intent = {
+            title: input.title,
+            description: input.description,
+            targetDate: input.targetDate,
+            horizon: input.horizon ?? null,
+            reviewCadence: input.reviewCadence ?? null,
+            priority: input.priority ?? "medium",
+            measure: input.measure ?? null,
+            progress: input.measure ? goalMeasureProgress(input.measure) : input.progress,
+          };
+          if (
+            !existing ||
+            !original ||
+            Object.entries(intent).some(([key, value]) => !isDeepStrictEqual(original[key], value))
+          )
             throw new AppError("conflict", "That goal could not be created. Try again.");
           return existing;
         }
@@ -119,9 +191,14 @@ export function createGoalsService({ db, now }: Options) {
       });
       return view(row, context.principal);
     },
-    async updateGoal(id: string, input: UpdateGoalInput, context: MutationContext): Promise<Goal> {
+    async updateGoal(
+      id: string,
+      { expectedUpdatedAt, ...input }: GoalWrite,
+      context: MutationContext,
+    ): Promise<Goal> {
       const row = await db.transaction(async (tx) => {
         const before = await findGoal(id, context.principal.userId, tx, true);
+        await checkPatch(tx, before, expectedUpdatedAt, input);
         const measure = input.measure === undefined ? before.measure : input.measure;
         // The measure is the one source of a measured goal's progress.
         if (measure && input.progress !== undefined)
@@ -136,9 +213,9 @@ export function createGoalsService({ db, now }: Options) {
               .set({
                 ...input,
                 ...(input.measure ? { progress: goalMeasureProgress(input.measure) } : {}),
-                updatedAt: now(),
+                updatedAt: new Date(Math.max(now().getTime(), before.updatedAt.getTime() + 1)),
               })
-              .where(eq(goals.id, before.id))
+              .where(and(eq(goals.userId, before.userId), eq(goals.id, before.id)))
               .returning()
           )[0],
           "The goal could not be updated.",
@@ -175,10 +252,15 @@ export function createGoalsService({ db, now }: Options) {
       });
       return view(row, context.principal);
     },
-    async deleteGoal(id: string, context: MutationContext): Promise<void> {
-      const before = await findGoal(id, context.principal.userId);
+    async deleteGoal(
+      id: string,
+      expectedUpdatedAt: string,
+      context: MutationContext,
+    ): Promise<void> {
       await db.transaction(async (tx) => {
-        await tx.delete(goals).where(eq(goals.id, before.id));
+        const before = await findGoal(id, context.principal.userId, tx, true);
+        if (before.updatedAt.toISOString() !== expectedUpdatedAt) throw changed();
+        await tx.delete(goals).where(and(eq(goals.userId, before.userId), eq(goals.id, before.id)));
         await tx.insert(auditEvents).values(
           auditValues({
             action: "goal.deleted",

@@ -50,6 +50,7 @@ const h = vi.hoisted(() => ({
     setAppearance: vi.fn(),
     createHabit: vi.fn(),
     createGoal: vi.fn(),
+    updateGoal: vi.fn(),
     linkGoal: vi.fn(),
     listGoals: vi.fn(),
     listHabits: vi.fn(),
@@ -529,6 +530,77 @@ it("sets a money goal that starts from what is really saved", async () => {
   expect(h.api.linkGoal).toHaveBeenCalledWith("car", { kind: "finance_goal", targetId: fund });
 });
 
+it("retries just the connection when the fund changes after the goal was saved", async () => {
+  const account = { id: fund, name: "Car fund", status: "active" };
+  h.api.listFinanceGoals
+    .mockResolvedValueOnce({ data: [{ ...account, confirmed: 4200 }] })
+    .mockResolvedValue({ data: [{ ...account, confirmed: 4500 }] });
+  h.api.createGoal.mockResolvedValue({ id: "car" });
+  h.api.linkGoal.mockRejectedValueOnce(new Error("Offline")).mockResolvedValue({ id: "car" });
+  show(<GoalEditorScreen />);
+  type("Goal", "A car by December");
+  type("Reach", "10,000");
+  await ready("Counts from");
+  press("Counts from");
+  press("Car fund");
+  press("Set goal");
+  await ready("Retry connection");
+  expect(screen.getByText("Goal saved")).toBeVisible();
+  expect(screen.getByText(/connection to Car fund/)).toBeVisible();
+  expect(h.back).not.toHaveBeenCalled();
+  expect(h.api.listFinanceGoals).toHaveBeenCalledTimes(2);
+  expect(h.api.createGoal.mock.calls[0]?.[0].measure.current).toBe(4200);
+  press("Retry connection");
+  await waitFor(() => expect(h.back).toHaveBeenCalledOnce());
+  expect(h.api.createGoal).toHaveBeenCalledOnce();
+  expect(h.api.linkGoal).toHaveBeenCalledTimes(2);
+  expect(h.api.linkGoal.mock.calls[1]).toEqual(["car", { kind: "finance_goal", targetId: fund }]);
+});
+
+const savedMeasure = { name: null, unit: null, baseline: 0, current: 3, target: 12 };
+it.each([
+  { method: "An amount", measure: { ...savedMeasure, unit: "$" }, targetDate: null },
+  { method: "A count", measure: savedMeasure, targetDate: null },
+  { method: "A date", measure: null, targetDate: "2027-12-01" },
+  { method: "I’ll just know", measure: null, targetDate: null },
+])(
+  "restores the saved goal as $method without posting a second write",
+  async ({ method, measure, targetDate }) => {
+    const saved = {
+      id: "11111111-1111-4111-8111-111111111111",
+      title: "Saved plan",
+      status: "active",
+      description: null,
+      measure,
+      targetDate,
+      progress: measure ? 25 : 0,
+      horizon: null,
+      priority: "medium",
+    };
+    h.api.listGoals.mockResolvedValue([saved]);
+    h.api.createGoal.mockRejectedValueOnce(
+      new ApiClientError({ status: 409, message: "Changed", code: "conflict" }),
+    );
+    show(<GoalEditorScreen />);
+    type("Goal", "Local plan");
+    type("Reach", "500");
+    press("Set goal");
+    await screen.findByText("Use saved version");
+    expect(screen.getByLabelText("Goal")).toHaveValue("Local plan");
+    expect(screen.getByRole("button", { name: "Set goal" })).toBeDisabled();
+    if (measure) expect(screen.getByText(/3 of 12/)).toBeVisible();
+    fireEvent.click(screen.getByText("Use saved version"));
+    expect(screen.getByLabelText("Goal")).toHaveValue(saved.title);
+    expect(screen.getByRole("button", { name: method, pressed: true })).toBeVisible();
+    if (measure) expect(screen.getByLabelText("Reach")).toHaveValue("12");
+    else expect(screen.queryByLabelText("Reach")).toBeNull();
+    press("Save changes");
+    await waitFor(() => expect(h.back).toHaveBeenCalledOnce());
+    expect(h.api.createGoal).toHaveBeenCalledOnce();
+    expect(h.api.updateGoal).not.toHaveBeenCalled();
+  },
+);
+
 it("takes a count, a date or nothing as a way to know", async () => {
   h.api.createGoal.mockResolvedValue({ id: "books" });
   show(<GoalEditorScreen />);
@@ -583,4 +655,26 @@ it("keeps a new record clear of the clock only when no sheet holds it", () => {
   h.sheet = false;
   show(<ContainerEditorScreen />);
   expect(h.headerTop).toBe(59);
+});
+
+it("requires a real deadline before adding a quick task or opening its full editor", async () => {
+  vi.setSystemTime(new Date("2027-03-13T17:00:00Z"));
+  h.api.createTask.mockResolvedValue({ id: "new", revision: 1 });
+  show(<TaskNew />);
+  type("Task", "Call today due tomorrow at 2:30am");
+  expect(screen.getByText(/The clock skips that time/)).toBeVisible();
+  expect(screen.getByRole("button", { name: "More" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Add task" })).toBeDisabled();
+  expect(h.api.createTask).not.toHaveBeenCalled();
+  type("Task", "Call today due tomorrow at 2:30am.");
+  expect(screen.getByText(/The clock skips that time/)).toBeVisible();
+  type("Task", "Call today due tomorrow at 3:30am");
+  expect(screen.queryByText(/The clock skips that time/)).toBeNull();
+  await ready("Add task");
+  press("Add task");
+  await waitFor(() =>
+    expect(h.api.createTask).toHaveBeenCalledWith(
+      expect.objectContaining({ workDay: "2027-03-13", dueAt: "2027-03-14T07:30:00.000Z" }),
+    ),
+  );
 });

@@ -3,6 +3,7 @@ import {
   type NoteFieldType,
   type NoteProperties,
   type NoteValue,
+  noteChoiceProblem,
   noteFieldTypes,
   noteValueProblem,
 } from "@personal-os/domain";
@@ -21,7 +22,7 @@ import { SheetHeader } from "../../components/sheet-header";
 import { spacing, touchTarget, useTheme, withAlpha } from "../../theme";
 import { DateField } from "../tasks/date-field";
 import { confirm } from "../tasks/ui";
-import { fieldTypes, newFieldId, valueWords } from "./field-logic";
+import { fieldTypes, labeledChoices, newFieldId, valueWords } from "./field-logic";
 
 type Change = (value: NoteValue | null) => Promise<boolean>;
 
@@ -134,7 +135,7 @@ function FieldValue({
       const choices = (from: NoteValue | undefined) =>
         Array.isArray(from) ? from : from ? [String(from)] : [];
       const chosen = choices(value);
-      const options = field.options ?? [];
+      const options = labeledChoices(field);
       return (
         <Dropdown
           label={`${field.name}, ${words || "empty"}`}
@@ -303,7 +304,9 @@ export function FieldsSheet({
     if (JSON.stringify(draft) === JSON.stringify(fields)) return onClose();
     confirm("Leave without keeping your changes?", "The fields stay as they were.", onClose, true);
   };
+  const invalid = draft.some((field) => !!noteChoiceProblem(field));
   const save = async () => {
+    if (invalid) return;
     const work = actionToast("Saving fields…").loading();
     setSaving(true);
     // A field nobody named is called what it holds, and a choice nobody named is not one.
@@ -377,7 +380,12 @@ export function FieldsSheet({
           </FormBody>
         </SettingsAccentProvider>
         <FormSaveSpace />
-        <FormSave label="Done" workspace="notes" disabled={saving} onPress={() => void save()} />
+        <FormSave
+          label="Done"
+          workspace="notes"
+          disabled={saving || invalid}
+          onPress={() => void save()}
+        />
       </SafeAreaView>
     </Modal>
   );
@@ -432,9 +440,11 @@ function Choices({
   onChange: (options: { id: string; name: string }[]) => void;
 }) {
   const t = useTheme();
+  const problem = noteChoiceProblem({ options });
+  const labels = labeledChoices({ options });
   return (
     <View style={{ paddingHorizontal: spacing.lg, paddingBottom: spacing.sm }}>
-      {options.map((option) => (
+      {options.map((option, index) => (
         <View key={option.id} style={{ flexDirection: "row", alignItems: "center" }}>
           <TextInput
             accessibilityLabel="Choice"
@@ -450,7 +460,7 @@ function Choices({
           />
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={`Remove ${option.name || "choice"}`}
+            accessibilityLabel={`Remove ${labels[index]?.name || "choice"}`}
             onPress={() => onChange(options.filter(({ id }) => id !== option.id))}
             style={{
               width: touchTarget,
@@ -463,6 +473,11 @@ function Choices({
           </Pressable>
         </View>
       ))}
+      {problem && (
+        <Text accessibilityRole="alert" style={{ color: t.destructive, fontSize: 13 }}>
+          {problem}
+        </Text>
+      )}
       <RowPressable
         accessibilityRole="button"
         onPress={() => onChange([...options, { id: newFieldId(), name: "" }])}

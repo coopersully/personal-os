@@ -1,5 +1,6 @@
 import type {
   TaskContainerAvailability,
+  TaskDeadlineIntent,
   TaskLifecycle,
   TaskListIcon,
   TaskListKind,
@@ -292,6 +293,8 @@ export const reminders = pgTable(
     /** The planner's chosen work day (YYYY-MM-DD). Never a deadline, alert or reservation. */
     taskWorkDay: date("task_work_day", { mode: "string" }),
     /** How a Task repeats (TaskRecurrenceRule); null for a one-off. */
+    /** Independent of a one-off dueAt override, reminder time or daylight-saving adjustment. */
+    taskDeadlineIntent: jsonb("task_deadline_intent").$type<TaskDeadlineIntent>(),
     taskRecurrence: jsonb("task_recurrence").$type<TaskRecurrenceRule>(),
     /** The first Task of a repeat series. Null on that first Task and on one-offs. */
     taskSeriesId: uuid("task_series_id"),

@@ -851,6 +851,7 @@ export type UpdateFinanceRecurringObligationInput = z.infer<
 export const financeTransactionSchema = z.object({
   manualEntry: z.boolean().optional(),
   matchingCategoryAmount: moneySchema.optional(),
+  hasOpenReview: z.boolean().optional(),
   editRevision: z
     .string()
     .regex(/^[0-9a-f]{64}$/u)
@@ -891,6 +892,7 @@ export const financeTransactionSchema = z.object({
           allocationOrder: z.number().int().nonnegative(),
           amount: moneySchema.positive(),
           categoryId: idSchema,
+          categoryName: categorySchema.optional(),
           id: idSchema,
           invalidatedAt: isoDateTimeSchema.nullable(),
           rationale: z.string().max(1_000).nullable(),
@@ -1411,7 +1413,12 @@ export const financeTransactionQuerySchema = z.object({
   /** Only transactions without a category; combines with `categoryIds` as either. */
   uncategorized: queryFlagSchema.optional(),
   flow: financeTransactionFlowSchema.optional(),
-  /** Inclusive bounds on what was paid or received, in dollars, before splits. */
+  /** Without a unit, legacy queries compare magnitudes across all source currencies. */
+  amountCurrency: z
+    .string()
+    .regex(/^[A-Z]{3}$/u)
+    .optional(),
+  /** Inclusive bounds on the full transaction before splits. */
   minAmount: queryAmountSchema.optional(),
   maxAmount: queryAmountSchema.optional(),
   hasNotes: queryFlagSchema.optional(),

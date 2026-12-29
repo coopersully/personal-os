@@ -13,7 +13,12 @@ import { useSettingsAccent } from "../../components/settings-accent";
 import { byDisplayName } from "../../lib/display-order";
 import { spacing, useTheme } from "../../theme";
 import { useMacCompose } from "../shell/mac-window";
-import { canRestoreMailView, inboxName } from "./account-identity";
+import {
+  canRestoreMailView,
+  defaultMailSender,
+  inboxName,
+  mailAvailability,
+} from "./account-identity";
 import {
   browserMailScope,
   browserMailSearchScope,
@@ -63,11 +68,25 @@ export function BrowserMailWorkspace() {
   const navigate = useRendererNavigate();
   const location = readMailLocation(search);
   // The guard only routes readable addresses here; anything else goes to the default list.
-  const replacement = !location ? "/mail" : location.canonical ? null : location.href;
+  // setParams appends a new query key. Reordering the same parameters with a route
+  // replacement would remount a live editor and focus its recipient instead of Search.
+  const replacement = !location
+    ? "/mail"
+    : location.canonical || sameParameters(location.href, search)
+      ? null
+      : location.href;
   useEffect(() => {
     if (replacement) navigate(replacement, { replace: true });
   }, [replacement, navigate]);
   return location ? <Workspace destination={location.destination} /> : null;
+}
+
+function sameParameters(href: string, search: string) {
+  const canonical = new URLSearchParams(href.split("?")[1]);
+  const current = new URLSearchParams(search);
+  canonical.sort();
+  current.sort();
+  return canonical.toString() === current.toString();
 }
 
 function Workspace({ destination }: { destination: MailDestination }) {
@@ -102,7 +121,9 @@ function Workspace({ destination }: { destination: MailDestination }) {
     // Leaving the open conversation would discard a reply written in it: ask that reply first.
     // A new message takes the reader's place, except beside Drafts, so it asks first too.
     const replaces = change.compose === "new" && !!threadId && scope !== "drafts";
-    if (replaces || (change.thread !== undefined && change.thread !== threadId))
+    const changesList =
+      change.accounts !== undefined || change.scope !== undefined || change.mailbox !== undefined;
+    if (changesList || replaces || (change.thread !== undefined && change.thread !== threadId))
       leaveConversation(move);
     else move();
   };
@@ -155,13 +176,7 @@ function Workspace({ destination }: { destination: MailDestination }) {
     });
   }, [staleHref, staleNotice, navigate]);
   const listScope = browserMailScope(destination, folder);
-  const sender =
-    folder?.accountId ??
-    (folderId
-      ? undefined
-      : accounts.data?.find(
-          (account) => !accountIds.length || accountIds.includes(account.accountId),
-        )?.accountId);
+  const sender = folder?.accountId ?? (folderId ? undefined : defaultMailSender(chosen));
   // The address can ask for the split view; otherwise a wide window follows the account's
   // conversation layout, which defaults to the reader beside the list, as the web reader does.
   const split =
@@ -238,7 +253,9 @@ function Workspace({ destination }: { destination: MailDestination }) {
               return {
                 id: account.accountId,
                 icon: "profile" as const,
-                name: inboxName(allAccounts, account),
+                name:
+                  inboxName(allAccounts, account) +
+                  (mailAvailability(account).reconnect ? " · Reconnect" : ""),
                 checked,
                 // The address cannot name no inbox, so the last chosen one stays.
                 toggle: () =>
@@ -253,15 +270,16 @@ function Workspace({ destination }: { destination: MailDestination }) {
       </View>
     </View>
   );
-  // The shell publishes where floating actions clear its phone tab bar.
+  // A separate action row keeps even a partially scrolled Star target clear of Compose.
   const composeAction = (
     <div
       style={{
-        position: "absolute",
-        right: 20,
-        bottom: "var(--floating-action-bottom, 16px)",
-        // Over the inbox summary's blur, as on the iPhone.
+        display: "flex",
+        position: "relative",
         zIndex: 3,
+        justifyContent: "flex-end",
+        flexShrink: 0,
+        padding: "4px 20px var(--floating-action-bottom, 16px)",
       }}
     >
       <GlassButton
@@ -275,7 +293,7 @@ function Workspace({ destination }: { destination: MailDestination }) {
   );
   // The Mac File menu's New Message opens the same composer as the floating button.
   useMacCompose(
-    !blocked && !wrongThread && sender && destination.compose !== "new"
+    !blocked && !wrongThread && sender && destination.compose !== "new" && !draftOpen
       ? () => go({ compose: "new" })
       : null,
   );

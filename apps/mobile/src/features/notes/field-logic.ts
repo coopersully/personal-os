@@ -6,6 +6,8 @@ import {
   type NoteValue,
   type NoteView,
   newBlockId,
+  noteChoiceKey,
+  noteChoiceProblem,
 } from "@personal-os/domain";
 import type { IconName } from "../../components/icons";
 
@@ -20,10 +22,36 @@ export const fieldTypes: Record<NoteFieldType, { label: string; icon: IconName }
 };
 export const newFieldId = newBlockId;
 
+/** Give legacy name collisions distinct, stable choices until the person renames them. */
+export function labeledChoices(field: Pick<NoteField, "options">) {
+  const options = field.options ?? [];
+  if (!noteChoiceProblem(field)) return options;
+  const counts = new Map<string, number>();
+  for (const option of options) {
+    const key = noteChoiceKey(option.name);
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  const used = new Set(counts.keys());
+  const next = new Map<string, number>();
+  return options.map((option) => {
+    const key = noteChoiceKey(option.name);
+    if (counts.get(key) === 1) return option;
+    let index = next.get(key) ?? 1;
+    let name = "";
+    do {
+      name = `${option.name} (${index++})`;
+    } while (used.has(noteChoiceKey(name)));
+    next.set(key, index);
+    used.add(noteChoiceKey(name));
+    return { ...option, name };
+  });
+}
+
 /** A value as it is read in a list. */
 export function valueWords(field: NoteField, value: NoteValue | undefined): string {
   if (value === undefined || value === "") return "";
-  const nameOf = (id: string) => field.options?.find((option) => option.id === id)?.name;
+  const options = labeledChoices(field);
+  const nameOf = (id: string) => options.find((option) => option.id === id)?.name;
   switch (field.type) {
     case "checkbox":
       return value === true ? "Yes" : "No";
@@ -82,7 +110,7 @@ export function sortPages(
 export type BoardColumn = { id: string | null; name: string; pages: NoteSummary[] };
 /** The columns of a board: one for each choice, and one for pages without any. */
 export function boardColumns(pages: readonly NoteSummary[], field: NoteField): BoardColumn[] {
-  const columns: BoardColumn[] = (field.options ?? []).map(({ id, name }) => ({
+  const columns: BoardColumn[] = labeledChoices(field).map(({ id, name }) => ({
     id,
     name,
     pages: pages.filter((page) => page.properties[field.id] === id),

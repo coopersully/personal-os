@@ -23,6 +23,7 @@ import { Action } from "../../components/forms/form-rows";
 import { GlassSurface } from "../../components/glass-surface";
 import { type HeaderPage, useWorkspaceHeader } from "../../components/header-page";
 import { Icon } from "../../components/icons";
+import { dragDismissMode } from "../../components/keyboard-dismiss";
 import { Arrive } from "../../components/motion";
 import {
   PageRefreshIndicator,
@@ -40,7 +41,8 @@ import { useWorkspaceListPadding } from "../../components/workspace-clearance";
 import { useWorkspaceHeaderInset } from "../../components/workspace-header-inset";
 import { spacing, useTheme } from "../../theme";
 import { confirm } from "../tasks/ui";
-import { accountName, canRestoreMailView } from "./account-identity";
+import { accountName, canRestoreMailView, defaultMailSender } from "./account-identity";
+import { MailAvailability } from "./availability";
 import { adjacentThread } from "./browser-state";
 import { MailComposer } from "./composer";
 import { type ComposerGuard, guardConversationComposer } from "./composer-guard";
@@ -219,7 +221,10 @@ export function MailThreadList({
     (!!pinned && (accounts.isError || !canRestoreMailView(selectedAccounts, pinned, inScope))) ||
     (!onBack && !grouped && controls?.unavailable) ||
     accountIds?.some((id) => !accounts.data?.some((account) => account.accountId === id));
-  const emptyFilter = expired || noInboxes || unavailable || !!missingInbox;
+  // A mistyped account: filter suppresses the list query and its rows. It does not
+  // change which inbox owns a conversation or a message already being written.
+  const unavailableScope = expired || noInboxes || !!missingInbox;
+  const emptyFilter = unavailableScope || unavailable;
   const { threads, query, searching } = useMailThreads(
     scope,
     searchText,
@@ -334,13 +339,11 @@ export function MailThreadList({
   // What a snooze sheet is choosing a time for: one conversation, or the selection.
   const [snoozing, setSnoozing] = useState<MailThreadSummary | "selection" | null>(null);
   const [later, setLater] = useState(false);
-  const sender = emptyFilter
+  const sender = unavailableScope
     ? undefined
     : browser
       ? browser.sender
-      : accounts.data?.find(
-          (account) => !accountIds?.length || accountIds.includes(account.accountId),
-        )?.accountId;
+      : defaultMailSender(inScope);
   const inSelectedInbox = (thread: MailThreadSummary) =>
     !accountIds?.length || accountIds.includes(thread.accountId);
   const current = browser ? browser.thread : nativeOpened;
@@ -368,7 +371,7 @@ export function MailThreadList({
       ).filter(inSelectedInbox);
   // The reader follows the listed conversation, so its actions act on the current state.
   const open =
-    emptyFilter || !opened ? null : (rows.find((thread) => thread.id === opened.id) ?? opened);
+    unavailableScope || !opened ? null : (rows.find((thread) => thread.id === opened.id) ?? opened);
   // Reading a conversation can take it off the list it was opened from, such as Unread. Its place
   // is kept, so next and previous still mean the conversations that were beside it.
   const listing = rows.map((thread) => thread.id);
@@ -961,7 +964,7 @@ export function MailThreadList({
               paddingBottom: bottom,
               flexGrow: 1,
             }}
-            keyboardDismissMode="on-drag"
+            keyboardDismissMode={dragDismissMode()}
             keyboardShouldPersistTaps="handled"
             refreshControl={<PageRefreshIndicator refresh={refresh} offset={topInset} />}
             ListHeaderComponent={
@@ -1009,6 +1012,7 @@ export function MailThreadList({
                 {/* In the browser the workspace header names the mailbox and holds search. */}
                 {!showLists && !browser && heading}
                 {!phone && counts}
+                <MailAvailability accounts={inScope} />
                 {!emptyFilter && !list && localDrafts}
                 {scope.kind === "mailbox" && (
                   <Text style={{ color: t.secondary, fontSize: 13, marginTop: spacing.xs }}>
@@ -1321,7 +1325,7 @@ export function MailThreadList({
             />
           </View>
         )}
-        {/* The browser composes from a floating action over its list, as the iPhone docks it. */}
+        {/* Compose occupies its own row outside the scrolling message list. */}
         {sender && !writing && (!open || split) && browser?.composeAction}
       </View>
       {historyOpen && written && (

@@ -5,6 +5,7 @@ import {
   automationHostSchedules,
   type Database,
   financeAccounts,
+  financeActiveTransactions,
   financeChatMessages,
   financeContextRevisions,
   financeConversationBatches,
@@ -23,6 +24,8 @@ import {
   type FinanceConversationSendInput,
   financeConversationSendInputSchema,
   financeConversationSequenceSchema,
+  financeMovementDirection,
+  financeStoredAmountPrecision,
   idSchema,
   isExpiredFinanceChallenge,
   observeAutomationHostScheduleHealth,
@@ -110,6 +113,53 @@ async function messageValues(
       ),
     ),
   ];
+  // Hydrate display-only fields at read time. Never accept a label from an agent or use it
+  // as durable reference identity. One owner-scoped read covers the entire message page.
+  const transactionIds = [
+    ...new Set(
+      rows.flatMap((row) =>
+        row.recordRefs.filter((ref) => ref.kind === "transaction").map((ref) => ref.id),
+      ),
+    ),
+  ];
+  const tx = financeActiveTransactions;
+  const transfers =
+    owner && transactionIds.length
+      ? await db
+          .select({
+            id: tx.id,
+            account: financeAccounts.name,
+            amount: tx.amount,
+            currencyCode: tx.currencyCode,
+            direction: tx.direction,
+            providerDirection: tx.providerDirection,
+          })
+          .from(tx)
+          .innerJoin(
+            financeAccounts,
+            and(eq(tx.accountId, financeAccounts.id), eq(tx.userId, financeAccounts.userId)),
+          )
+          .where(and(eq(tx.userId, owner), inArray(tx.id, transactionIds)))
+      : [];
+  const transactions = new Map(
+    transfers.map((item) => {
+      const direction = financeMovementDirection(item);
+      const movement =
+        direction === "income" ? "In" : direction === "expense" ? "Out" : "Direction unknown";
+      const value = Math.abs(item.amount) / 100;
+      const amount =
+        item.currencyCode && /^[A-Z]{3}$/.test(item.currencyCode)
+          ? new Intl.NumberFormat("en-US", {
+              ...financeStoredAmountPrecision,
+              style: "currency",
+              currency: item.currencyCode,
+              currencyDisplay: item.currencyCode === "USD" ? "symbol" : "code",
+            }).format(value)
+          : `${value.toFixed(2)} (currency unavailable)`;
+      const account = item.account.replace(/(?:\d[ -]*){4,}/g, "••").trim();
+      return [item.id, `${movement} · ${amount} · ${account}`.slice(0, 240)] as const;
+    }),
+  );
   const accounts =
     owner && accountIds.length
       ? await db
@@ -133,7 +183,13 @@ async function messageValues(
       ...value,
       recordRefs: value.recordRefs.map((ref) => {
         const displayLabel =
-          ref.kind === "account" && row.userId === owner ? labels.get(ref.id) : undefined;
+          row.userId !== owner
+            ? undefined
+            : ref.kind === "account"
+              ? labels.get(ref.id)
+              : ref.kind === "transaction"
+                ? transactions.get(ref.id)
+                : undefined;
         return displayLabel ? { ...ref, displayLabel } : ref;
       }),
     };

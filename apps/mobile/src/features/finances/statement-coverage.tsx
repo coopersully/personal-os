@@ -17,7 +17,8 @@ import { formatMoney } from "./presentation";
 import { CustomRange } from "./spending-views";
 import { Card, Copy, FinanceRow, ReadState } from "./ui";
 
-export function StatementCoverage() {
+type StatementGap = { accountId: string; from: string; through: string };
+export function StatementCoverage({ gap }: { gap?: StatementGap | undefined }) {
   const { owner, timezone } = useFinance();
   const [open, setOpen] = useState(false);
   const [selection, select] = useState<string | null>(null);
@@ -35,7 +36,7 @@ export function StatementCoverage() {
         }
         onPress={() => {
           setOpen(!open);
-          select(null);
+          select(open ? null : (gap?.accountId ?? null));
         }}
       />
       {open && (
@@ -59,6 +60,7 @@ export function StatementCoverage() {
                   key={JSON.stringify([owner, timezone, chosen.id])}
                   accountId={chosen.id}
                   timezone={timezone}
+                  gap={gap?.accountId === chosen.id ? gap : undefined}
                 />
               )}
             </>
@@ -78,13 +80,21 @@ export function StatementCoverage() {
   );
 }
 
-function StatementForm({ accountId, timezone }: { accountId: string; timezone: string }) {
+function StatementForm({
+  accountId,
+  timezone,
+  gap,
+}: {
+  accountId: string;
+  timezone: string;
+  gap: StatementGap | undefined;
+}) {
   const theme = useTheme();
   const { api, owner } = useFinance();
   const client = useQueryClient();
   const today = dateIn(timezone);
-  const [from, setFrom] = useState(`${today.slice(0, 8)}01`);
-  const [through, setThrough] = useState(today);
+  const [from, setFrom] = useState(gap?.from ?? `${today.slice(0, 8)}01`);
+  const [through, setThrough] = useState(gap?.through ?? today);
   const [ref, setRef] = useState("");
   const [before, setBefore] = useState<string>();
   const [busy, setBusy] = useState(false);

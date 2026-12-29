@@ -75,7 +75,10 @@ export function TodayAnswer({
   const caveats = freeTimeCaveats(today);
   const availabilityComplete = hasCompleteAvailability(today);
   const notes = availabilityComplete ? dayNotes(today.checks, today.timeZone, now) : [];
-  // Now and Next name their own events above, so the timeline holds what comes after them.
+  // Shared and transparent events can precede the personal commitment or be all that remains.
+  const earlier = today.later.some(
+    (item) => !next || Date.parse(item.startsAt) < Date.parse(next.startsAt),
+  );
   const { allDay, rows } = agendaDay({
     events: [...today.allDay, ...today.later].map(occurrenceEvent),
     day,
@@ -127,7 +130,9 @@ export function TodayAnswer({
         </View>
       )}
       <View style={{ gap: spacing.sm }}>
-        <SectionTitle>{tomorrow ? "After midnight" : "Next"}</SectionTitle>
+        <SectionTitle>
+          {tomorrow ? "Your next commitment after midnight" : "Your next commitment"}
+        </SectionTitle>
         {next ? (
           <Card rows>
             <EventRecordRow
@@ -147,13 +152,17 @@ export function TodayAnswer({
           </Card>
         ) : (
           <Card>
-            <Copy>Nothing more today on shown calendars.</Copy>
+            <Copy>
+              {earlier
+                ? "No more personal commitments today."
+                : "Nothing more today on shown calendars."}
+            </Copy>
           </Card>
         )}
       </View>
       {hasRest && (
         <View style={{ gap: spacing.sm }}>
-          <SectionTitle>Rest of today</SectionTitle>
+          <SectionTitle>{earlier ? "Also on today’s calendar" : "Rest of today"}</SectionTitle>
           {freeTotal}
           <AgendaTimeline rows={rows} day={day} timeZone={today.timeZone} calendars={calendars} />
           {caveats.map((caveat) => (

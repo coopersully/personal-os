@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { readSkyLocation } from "./sky-location";
 
+vi.mock("react-native", () => ({ Platform: { OS: "ios" } }));
 const h = vi.hoisted(() => ({ get: vi.fn(), request: vi.fn(), watch: vi.fn(), remove: vi.fn() }));
 vi.mock("expo-location", () => ({
   Accuracy: { Low: 2 },

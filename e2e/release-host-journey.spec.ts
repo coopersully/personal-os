@@ -172,7 +172,13 @@ test.describe("exported Mail recovery", () => {
       expect(await listDrafts()).toEqual(expect.arrayContaining([retired, other]));
       expect(sends).toBe(0);
     } finally {
-      expect((await page.request.delete(path)).ok()).toBe(true);
+      const latest = (await listDrafts()).find((row) => row.id === draft.id);
+      if (latest)
+        expect(
+          (
+            await page.request.delete(path, { params: { expectedUpdatedAt: latest.updatedAt } })
+          ).ok(),
+        ).toBe(true);
     }
   });
 });

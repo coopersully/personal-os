@@ -64,6 +64,102 @@ describe.sequential("repeating tasks", { timeout: 30_000 }, () => {
     await container?.stop();
   });
 
+  it("keeps deadline intent after a spring gap, a skipped occurrence and a one-off edit", async () => {
+    clock = new Date("2027-03-13T08:00:00Z");
+    const task = await tasks.create(
+      createTaskInputSchema.parse({
+        title: "Open greenhouse",
+        dueAt: "2027-03-13T07:30:00Z",
+        timezone: NY,
+        recurrence: {
+          basis: "calendar",
+          frequency: "daily",
+          interval: 1,
+          minuteOfDay: 570,
+          startsOn: "2027-03-13",
+          timeZone: NY,
+        },
+      }),
+      as(),
+    );
+    await tasks.complete(task.id, {}, as());
+    const [gap] = await series(task.id);
+    if (!gap) throw new Error("Missing gap occurrence");
+    expect(gap?.dueAt?.toISOString()).toBe("2027-03-14T07:30:00.000Z");
+    expect(gap?.taskDeadlineIntent).toEqual({ dayOffset: 0, minute: 150 });
+    clock = new Date("2027-03-14T08:00:00Z");
+    await tasks.skip(gap.id, {}, as());
+    const [, restored] = await series(task.id);
+    if (!restored) throw new Error("Missing restored occurrence");
+    expect(restored.dueAt?.toISOString()).toBe("2027-03-15T06:30:00.000Z");
+    await tasks.update(
+      restored.id,
+      updateTaskInputSchema.parse({
+        dueAt: "2027-03-15T12:00:00Z",
+        timezone: NY,
+        applyTo: "occurrence",
+      }),
+      as(),
+    );
+    await tasks.complete(restored.id, {}, as());
+    const [, , later] = await series(task.id);
+    if (!later) throw new Error("Missing later occurrence");
+    expect(later.dueAt?.toISOString()).toBe("2027-03-16T06:30:00.000Z");
+    await tasks.update(
+      later.id,
+      updateTaskInputSchema.parse({
+        dueAt: "2027-03-17T13:00:00Z",
+        timezone: NY,
+        applyTo: "series",
+      }),
+      as(),
+    );
+    await tasks.complete(later.id, {}, as());
+    const [, , , changed] = await series(task.id);
+    if (!changed) throw new Error("Missing changed occurrence");
+    expect(changed.dueAt?.toISOString()).toBe("2027-03-18T13:00:00.000Z");
+  });
+
+  it("preserves an older series and asks to check the deadline until an explicit series edit", async () => {
+    clock = new Date("2027-03-14T10:00:00Z");
+    const task = await tasks.create(
+      createTaskInputSchema.parse({
+        title: "Legacy deadline",
+        dueAt: "2027-03-14T07:30:00Z",
+        timezone: NY,
+        recurrence: {
+          basis: "calendar",
+          frequency: "daily",
+          interval: 1,
+          startsOn: "2027-03-14",
+          timeZone: NY,
+        },
+      }),
+      as(),
+    );
+    // Simulate a pre-migration row whose original deadline may already have shifted.
+    await database.db
+      .update(reminders)
+      .set({ taskDeadlineIntent: null })
+      .where(eq(reminders.id, task.id));
+    expect((await tasks.get(task.id, owner)).deadlineNeedsReview).toBe(true);
+    await tasks.complete(task.id, {}, as());
+    const [next] = await series(task.id);
+    if (!next) throw new Error("Missing legacy successor");
+    expect(next.dueAt?.toISOString()).toBe("2027-03-15T07:30:00.000Z");
+    expect((await tasks.get(next.id, owner)).deadlineNeedsReview).toBe(true);
+    await tasks.update(
+      next.id,
+      updateTaskInputSchema.parse({
+        dueAt: "2027-03-15T06:30:00Z",
+        timezone: NY,
+        applyTo: "series",
+      }),
+      as(),
+    );
+    expect((await tasks.get(next.id, owner)).deadlineNeedsReview).toBeUndefined();
+  });
+
   it("stores the rule, adds the next Monday once and keeps the deadline's local time", async () => {
     clock = new Date("2026-12-21T15:00:00.000Z");
     const task = await tasks.create(

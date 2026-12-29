@@ -43,8 +43,10 @@ it.each([
 });
 
 it("names the Mail view that is open instead of always saying Inbox", () => {
-  expect(shellPageTitle("/mail", false, "starred")).toBe("Starred");
-  expect(shellPageTitle("/mail", false, "drafts")).toBe("Drafts");
-  expect(shellPageTitle("/mail", false, "unknown")).toBe("Inbox");
+  expect(shellPageTitle("/mail", false, new URLSearchParams("view=starred"))).toBe("Starred");
+  expect(shellPageTitle("/mail", false, new URLSearchParams("view=drafts"))).toBe("Drafts");
+  expect(shellPageTitle("/mail", false, new URLSearchParams("view=unknown"))).toBe("Inbox");
+  expect(shellPageTitle("/mail", false, new URLSearchParams("unread=1"))).toBe("Unread");
+  expect(shellPageTitle("/mail", false, new URLSearchParams("unread=1&view=sent"))).toBe("Sent");
   expect(shellPageTitle("/mail", false)).toBe("Inbox");
 });

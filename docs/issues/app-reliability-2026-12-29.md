@@ -45,7 +45,8 @@ the IDs in that row. The detailed observations further down describe **the origi
 - [x] Recheck original triggers on main and separate the 12 passing controls.
 - [x] Implement all 16 groups and add a regression check for every outstanding finding.
 - [x] Run the focused checks together and record the result.
-- [ ] Complete a clean full-repository verification before release.
+- [x] Add a [Messages regression](../../e2e/messages-reliability.spec.ts) for the WebKit finding from the recheck.
+- [ ] Complete full verification on the final commit. The PR checks track that result.
 
 ### Verification on December 29
 
@@ -81,13 +82,26 @@ fixtures. No external mail, connected bank or production migration was involved.
   search sizing and fast typing (31, 49), Profile dismissal and invalid times (33, 57), email
   validation (37) and Desktop App navigation (58). All 64 header checks retained the query and focus
   at 320, 360, 375 and 390 px across Chromium and WebKit. Minimum field width was 70 px.
-  WebKit still reports 28 px of document overflow on Messages at those four widths, also present
-  in the baseline. That is separate from the zero-width search failure.
+  That run also identified a separate 28 px WebKit overflow on Messages at all four widths.
+  The new regression reproduced a 418 px document at 390 px. The shared header now sizes its
+  dismissal layer to the window instead of extending 40 px beyond the header’s 12 px inset.
+  The test checks document width, layer bounds, query and focus retention, and outside dismissal.
+  Both standard Chromium projects exercise it. With Playwright WebKit installed, run
+  `PERSONAL_OS_E2E_WEBKIT=1 pnpm exec playwright test --project=mobile-webkit e2e/messages-reliability.spec.ts`.
 - The full `pnpm verify` attempt passed repository checks and lint, then stopped on the optional
   bank-direction type in two web callers. Corrected the shared type and added an explicit
   `undefined` regression. Web, mobile and API package typechecks passed independently.
-  Full coverage, the all-package build and the unfiltered Playwright suite did not complete.
+  That initial attempt ended before coverage, the all-package build and unfiltered Playwright.
   Installed iOS and macOS clients, real providers and native sharing still require release validation.
+
+### Follow-up review
+
+- Keep local Mail text available to copy when the saved revision is already sending. A lost
+  goal response or an unfinished Finance link must not duplicate a goal or overwrite newer edits.
+- Use the same Finance currency and transaction filters in the typed client and agent tools.
+  Preserve fractional stored amounts in conversation labels, filters and ledger rows.
+- Reject a skipped local minute before binding an automation. A rejected live date filter reverts
+  on blur so the displayed filter tracks the active query, including after Reset.
 
 ### Deployment notes
 
@@ -95,9 +109,11 @@ fixtures. No external mail, connected bank or production migration was involved.
   [0300](../../packages/database/migrations/0300_task_deadline_view.sql) in order before deploying
   task readers and writers. Older series keep their known schedule until the owner confirms a deadline.
   Keep the existing mixed date order for saved views. The new deadline order is separate.
+  After a deadline preference is saved, older readers reject it. Prefer a compatible forward
+  repair and preserve preferences, revision checks and migration history.
 - Release the typed client, API and MCP changes together. Mail draft discard and goal updates and
   deletion require the reviewed `expectedUpdatedAt`. A missing version fails validation. A conflict
-  preserves the current data. Older Undo records without a provable revision leave the draft alone.
+  preserves the current data. Refresh older clients before retrying. Older Undo records without a provable revision leave the draft alone.
 - Goal creation and disjoint edits reuse owner-scoped audit snapshots in the write transaction.
   This avoids duplicating goal content in a second receipt store. The deleted-ID check uses the
   deletion event. Its protection lasts as long as those events are retained. Before changing retention,

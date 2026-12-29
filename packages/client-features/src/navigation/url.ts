@@ -58,13 +58,6 @@ export const isId = (value: string) => idSchema.safeParse(value).success;
 const token = /^(?!\.+$)[\w.:-]{1,200}$/;
 export const isToken = (value: string) => token.test(value);
 
-/** A real calendar day written as `YYYY-MM-DD`. */
-export function isLocalDate(value: string): boolean {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
-  const parsed = new Date(`${value}T12:00:00Z`);
-  return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
-}
-
 export function resolveUrl(input: string | URL, origin: string): URL | null {
   if (typeof input !== "string") return new URL(input.href);
   // A backslash or control character can turn a path into another host in some URL parsers.

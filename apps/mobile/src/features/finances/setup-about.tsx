@@ -5,6 +5,7 @@ import {
   type FinanceProfile,
   type FinanceProfileVersion,
   financeSetupHistoryMonths,
+  isLocalDate,
   updateFinanceProfileInputSchema,
   updateFinancialProfileInputSchema,
 } from "@personal-os/domain";
@@ -102,6 +103,9 @@ export function HistoryProgress({ months, syncing }: { months: number; syncing: 
 function useKeys() {
   const keys = useRef(new Map<string, string>());
   return {
+    has(slot: string) {
+      return keys.current.has(slot);
+    },
     keyFor(slot: string) {
       const key = keys.current.get(slot) ?? randomUUID();
       keys.current.set(slot, key);
@@ -227,9 +231,9 @@ async function writeHome(
 /** A write the server answered and refused, with the reason to show. */
 class Rejected extends Error {}
 
-function failure(error: unknown, what: string) {
+function failure(error: unknown, what: string, retrying = false) {
   if (error instanceof Rejected) return `${what} not saved. ${error.message}`;
-  return confirmedRejection(error)
+  return confirmedRejection(error, retrying)
     ? `${what} not saved.${rejectionReason(error)}`
     : `Couldn’t confirm ${what.toLowerCase()} was saved. Try again; it won’t be saved twice.`;
 }
@@ -431,8 +435,6 @@ const goalPresets = [
   "A wedding",
 ];
 type GoalDraft = { name: string; amount: string; deadline: string };
-const validDate = (value: string) =>
-  /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(`${value}T00:00:00Z`));
 
 export function GoalsStep({
   common,
@@ -474,7 +476,7 @@ export function GoalsStep({
   const invalid = picked.some(
     (goal) =>
       !(amountCents(goal.amount) ?? 0) ||
-      (goal.deadline.trim() !== "" && !validDate(goal.deadline.trim())),
+      (goal.deadline.trim() !== "" && !isLocalDate(goal.deadline.trim())),
   );
   const refresh = () => void client.invalidateQueries({ queryKey: ["finances", owner] });
 
@@ -484,6 +486,7 @@ export function GoalsStep({
     const id = actionToast(
       picked.length === 1 ? "Adding your goal…" : "Adding your goals…",
     ).loading();
+    let retrying = false;
     try {
       for (const goal of picked) {
         if (added.current.has(goal.name)) continue;
@@ -494,6 +497,7 @@ export function GoalsStep({
           priority: "medium" as const,
         };
         const slot = `${owner}:goal:${JSON.stringify(input)}`;
+        retrying = keys.has(slot);
         let result: Awaited<ReturnType<typeof api.manageFinanceGoal>>;
         try {
           result = await api.manageFinanceGoal({
@@ -502,7 +506,7 @@ export function GoalsStep({
             idempotencyKey: keys.keyFor(slot),
           });
         } catch (error) {
-          if (confirmedRejection(error)) keys.clear(slot);
+          if (confirmedRejection(error, retrying)) keys.clear(slot);
           throw error;
         }
         keys.clear(slot);
@@ -536,7 +540,7 @@ export function GoalsStep({
       if (added.current.size) refresh();
       const done = added.current.size;
       actionToast(
-        `${failure(error, "Goal")}${done ? ` ${done} ${done === 1 ? "was" : "were"} added; saving again adds only the rest.` : ""}`,
+        `${failure(error, "Goal", retrying)}${done ? ` ${done} ${done === 1 ? "was" : "were"} added; saving again adds only the rest.` : ""}`,
       ).error({ id });
     } finally {
       if (current()) setSaving(false);

@@ -1,9 +1,9 @@
+import { isLocalDate } from "@personal-os/domain";
 import {
   type FamilyParse,
   href,
   invalid,
   isId,
-  isLocalDate,
   isToken,
   parseLegacyReview,
   readKeys,

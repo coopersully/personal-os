@@ -4,7 +4,7 @@ import type {
   FinanceSpendingDrillDown,
   FinanceSpendingScope,
 } from "@personal-os/domain";
-import { addDays, dateIn, daysInRange } from "@personal-os/domain";
+import { addDays, dateIn, daysInRange, isLocalDate } from "@personal-os/domain";
 import { dateRangeLabel, formatMoney } from "./presentation";
 
 /**
@@ -16,10 +16,6 @@ export type WeekStart = "sunday" | "monday";
 
 const date = (value: string) => new Date(`${value}T12:00:00Z`);
 const iso = (value: Date) => value.toISOString().slice(0, 10);
-
-export function isCalendarDay(value: string) {
-  return /^\d{4}-\d{2}-\d{2}$/.test(value) && iso(date(value)) === value;
-}
 
 /** The account's current calendar month as the API's `YYYY-MM` value. */
 export const spendingMonth = (timezone: string, now = new Date()) =>
@@ -46,7 +42,7 @@ export function spendingRange(
 
 /** A custom range the API accepts: real days, in order, within its 3660-day limit. */
 export function customRangeProblem(from: string, through: string) {
-  if (!isCalendarDay(from) || !isCalendarDay(through)) return "Choose a start and an end date.";
+  if (!isLocalDate(from) || !isLocalDate(through)) return "Choose a start and an end date.";
   if (from > through) return "The start date must be on or before the end date.";
   if (daysInRange(from, through) > 3660) return "Choose a range of ten years or less.";
   return null;

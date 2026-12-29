@@ -6,6 +6,7 @@ import {
   daysInRange,
   finalDayOfMonth,
   formatDateWithOrdinal,
+  isLocalDate,
   localDateToIso,
   parseLocalDate,
   sameLocalDate,
@@ -30,6 +31,13 @@ describe("formatDateWithOrdinal", () => {
 });
 
 describe("local calendar date helpers", () => {
+  it("accepts only real ISO calendar days without shifting early years", () => {
+    expect(isLocalDate("0099-01-01")).toBe(true);
+    expect(isLocalDate("2028-02-29")).toBe(true);
+    for (const value of ["2027-02-29", "2026-13-01", "2026-03-00", "2026-3-1", " 2026-03-01"])
+      expect(isLocalDate(value)).toBe(false);
+  });
+
   it("preserves calendar date keys without applying a viewer timezone", () => {
     const date = { day: 6, month: 7, year: 2026 };
     expect(localDateToIso(date)).toBe("2026-07-06");

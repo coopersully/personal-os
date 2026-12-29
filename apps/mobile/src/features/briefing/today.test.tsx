@@ -17,6 +17,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Platform } from "../../../test/native";
 import TodayHome from "../../app/(workspaces)/index";
 import type { HeaderPage } from "../../components/header-page";
+import * as locationSupport from "./location-support";
 import { scheduleQuestion, untilStart } from "./today";
 
 vi.mock("../../components/dropdown", () => import("../../../test/dropdown"));
@@ -1291,14 +1292,27 @@ it("greets the person over the shape of the page while the first glance loads", 
   expect(screen.queryByText("Today couldn’t load")).toBeNull();
 });
 
-it("names the iPhone day and offers local weather only for a time-based sky", async () => {
-  const view = mount();
+it("opens the saved city when the browser cannot offer location", () => {
+  mount();
   expect(screen.queryByText(/Monday, December 7/)).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "Use current location for the Today sky" }));
-  expect(h.sky.requestLocation).toHaveBeenCalledOnce();
-  expect(screen.getByText("Use local weather")).toBeVisible();
-  view.unmount();
+  fireEvent.click(screen.getByRole("button", { name: "Edit saved city for weather" }));
+  expect(h.push).toHaveBeenCalledWith("/settings/profile");
+  expect(h.sky.requestLocation).not.toHaveBeenCalled();
+});
 
+it("offers local weather for a time-based sky on a supported browser", () => {
+  const supported = vi.spyOn(locationSupport, "supportsLocalWeather").mockReturnValue(true);
+  try {
+    mount();
+    fireEvent.click(screen.getByRole("button", { name: "Use current location for the Today sky" }));
+    expect(h.sky.requestLocation).toHaveBeenCalledOnce();
+    expect(screen.getByText("Use local weather")).toBeVisible();
+  } finally {
+    supported.mockRestore();
+  }
+});
+
+it("names the iPhone day and shows the current weather instead of a location action", async () => {
   Platform.OS = "ios";
   try {
     h.sky = {

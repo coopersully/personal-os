@@ -316,9 +316,16 @@ export function createMailService({
       .returning({ id: mailDrafts.id });
     if (deleted) return;
     const [draft] = await tx
-      .select({ id: mailDrafts.id })
+      .select({ sendStatus: mailDrafts.sendStatus })
       .from(mailDrafts)
       .where(and(eq(mailDrafts.id, id), eq(mailDrafts.userId, userId)));
+    if (draft?.sendStatus === "sent")
+      throw new AppError("conflict", "This draft was already sent and can’t be discarded.");
+    if (draft && draft.sendStatus !== "draft")
+      throw new AppError(
+        "conflict",
+        "Delivery is unconfirmed. Check Sent mail before discarding this draft.",
+      );
     if (draft)
       throw new AppError(
         "conflict",

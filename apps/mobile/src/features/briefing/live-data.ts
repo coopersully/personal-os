@@ -28,7 +28,7 @@ import { forgetToday, readSavedToday, saveToday } from "./saved-today";
 
 export const glanceKey = (owner: string | undefined) => ["today", owner, "glance"] as const;
 
-const denied = (error: unknown) =>
+export const denied = (error: unknown) =>
   error instanceof ApiClientError && (error.status === 401 || error.status === 403);
 
 /** Where a source that is not connected gets set up. */
@@ -125,11 +125,7 @@ export function useTodayData() {
       denied(client.getQueryState(glanceKey(owner))?.error)
         ? undefined
         : readSavedToday(owner)?.glance,
-    initialDataUpdatedAt: () => {
-      // A clock change must not make an old copy newer than a denial received now.
-      const saved = readSavedToday(owner);
-      return saved ? Math.min(saved.savedAt, Date.now()) : undefined;
-    },
+    initialDataUpdatedAt: () => readSavedToday(owner)?.savedAt,
   });
   const { data: read, dataUpdatedAt, error } = glance;
   useEffect(() => {
@@ -444,7 +440,6 @@ export function useTodayData() {
   return {
     owner,
     glance: glance.data as TodayGlance | undefined,
-    updatedAt: dataUpdatedAt,
     accessDenied: denied(error),
     loading: glance.isPending && !!owner,
     loadFailed: glance.isError && !glance.data,

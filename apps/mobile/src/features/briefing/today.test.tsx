@@ -1528,12 +1528,48 @@ describe("on iPhone", () => {
     }
   });
 
-  it.each(["sources", "events", "offline", "glance", "interrupted"])(
+  it("ignores denials from a different account, session or Calendar read", async () => {
+    const { useTodayData } = await vi.importActual<typeof import("./live-data")>("./live-data");
+    h.useGlance.mockImplementation(useTodayData);
+    h.api.getTodayGlance.mockResolvedValue(withCalendar());
+    h.api.listCalendars = vi.fn(async () => [work]);
+    h.api.getCalendarToday = vi.fn(async () => calendarToday());
+    const client = createMobileQueryClient();
+    const forget = vi.spyOn(savedToday, "forgetToday");
+    try {
+      mount(client);
+      expect(await screen.findByRole("button", { name: "Design review" })).toBeVisible();
+      const denied = new ApiClientError({ status: 403, code: "DENIED", message: "Denied" });
+      for (const queryKey of [
+        ["calendar", "other", 1, "today", "work:true"],
+        ["settings", "owner", 0, "calendar-sources"],
+        ["calendar", "owner", 1, "event", "other-event"],
+      ]) {
+        await expect(
+          client.fetchQuery({
+            queryKey,
+            queryFn: async () => {
+              throw denied;
+            },
+            meta: { scopedReadFeedback: true },
+          }),
+        ).rejects.toBe(denied);
+      }
+      expect(forget).not.toHaveBeenCalled();
+      expect(client.getQueryData(["today", "owner", "glance"])).toEqual(withCalendar());
+    } finally {
+      forget.mockRestore();
+    }
+  });
+
+  it.each(["sources", "events", "offline", "glance", "interrupted", "cold"])(
     "keeps the saved schedule through an outage but clears it on denial (%s)",
     async (failure) => {
       const saved = savedDay();
       if (failure === "interrupted") saved.savedAt = Date.now() + 60_000;
-      const read = vi.spyOn(savedToday, "readSavedToday").mockReturnValue(saved);
+      const read = vi
+        .spyOn(savedToday, "readSavedToday")
+        .mockReturnValue(failure === "cold" ? null : saved);
       const forget = vi.spyOn(savedToday, "forgetToday").mockImplementation(() => {
         read.mockReturnValue(null);
       });
@@ -1545,7 +1581,8 @@ describe("on iPhone", () => {
         throw failure === "glance" ? denied : new TypeError("offline");
       });
       let finish!: () => void;
-      if (failure === "interrupted")
+      const interrupted = failure === "interrupted" || failure === "cold";
+      if (interrupted)
         h.api.getTodayGlance.mockImplementationOnce(
           () =>
             new Promise((resolve) => {
@@ -1553,7 +1590,7 @@ describe("on iPhone", () => {
             }),
         );
       h.api.listCalendars = vi.fn(async () => {
-        if (failure === "sources" || failure === "interrupted") throw denied;
+        if (failure === "sources" || interrupted) throw denied;
         if (failure === "offline") throw new TypeError("offline");
         return [work];
       });
@@ -1562,8 +1599,16 @@ describe("on iPhone", () => {
       });
       try {
         const view = mount(createMobileQueryClient());
-        expect(screen.getByRole("button", { name: "Design review" })).toBeVisible();
-        expect(drawing.mock.calls.at(-1)?.[0].events).toHaveLength(2);
+        if (failure === "cold") {
+          await waitFor(() =>
+            expect(
+              clients.at(-1)?.getQueryState(["settings", "owner", 1, "calendar-sources"])?.error,
+            ).toBe(denied),
+          );
+        } else {
+          expect(screen.getByRole("button", { name: "Design review" })).toBeVisible();
+          expect(drawing.mock.calls.at(-1)?.[0].events).toHaveLength(2);
+        }
         if (failure === "offline") {
           await waitFor(() => expect(clients.at(-1)?.isFetching()).toBe(0));
           expect(screen.getByRole("button", { name: "Design review" })).toBeVisible();
@@ -1573,15 +1618,16 @@ describe("on iPhone", () => {
           await waitFor(() => expect(drawing.mock.calls.at(-1)?.[0].events).toHaveLength(0));
           expect(screen.queryByRole("button", { name: "Design review" })).toBeNull();
           expect(document.body).not.toHaveTextContent(/Lunch with Maya|Olmsted/);
-          expect(forget).toHaveBeenCalled();
           expect(clients.at(-1)?.getQueryData(["today", "owner", "glance"])).toBeUndefined();
-          if (failure === "interrupted") {
+          if (interrupted) {
+            vi.setSystemTime(Date.now() + 1_000);
             await act(async () => finish());
             expect(clients.at(-1)?.getQueryData(["today", "owner", "glance"])).toBeUndefined();
           } else {
             view.unmount();
             mount(createMobileQueryClient());
           }
+          expect(forget).toHaveBeenCalled();
           expect(await screen.findByText("Today couldn’t load")).toBeVisible();
           expect(document.body).not.toHaveTextContent(/Lunch with Maya|Olmsted/);
           h.api.getTodayGlance.mockResolvedValue(withCalendar());

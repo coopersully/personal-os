@@ -412,11 +412,6 @@ export function useCalendarToday(
   // Once in doubt, an answer stays so until a newer one replaces it.
   if (read.isRefetchError || read.fetchStatus === "paused" || invalidated)
     doubted.current = read.dataUpdatedAt;
-  // A saved schedule must respect either denial, even while the other read is pending.
-  const denial = [sources, read].find(
-    ({ error }) =>
-      error instanceof ApiClientError && (error.status === 401 || error.status === 403),
-  );
   return {
     ...read,
     /** The routine check of a recent answer, which nothing has put in doubt. */
@@ -425,7 +420,10 @@ export function useCalendarToday(
       doubted.current !== read.dataUpdatedAt &&
       Date.now() - read.dataUpdatedAt < 2 * todayPoll,
     calendars: sources.data,
-    denial: denial && { error: denial.error, at: denial.errorUpdatedAt },
+    // A saved schedule must respect either denial, even when the other read is still pending.
+    accessDenied: [sources.error, read.error].some(
+      (error) => error instanceof ApiClientError && (error.status === 401 || error.status === 403),
+    ),
     data: sources.isError ? undefined : read.data,
     isPending: read.isPending && !sources.isError,
     isError: read.isError || sources.isError,

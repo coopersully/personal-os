@@ -19,6 +19,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Platform } from "../../../test/native";
 import TodayHome from "../../app/(workspaces)/index";
 import type { HeaderPage } from "../../components/header-page";
+import * as calendarZone from "../calendar/away";
 import { createMobileQueryClient } from "../tasks/data";
 import * as locationSupport from "./location-support";
 import * as savedToday from "./saved-today";
@@ -1562,11 +1563,14 @@ describe("on iPhone", () => {
     }
   });
 
-  it.each(["sources", "events", "offline", "glance", "interrupted", "cold"])(
+  it.each(["sources", "events", "offline", "glance", "interrupted", "cold", "clock"])(
     "keeps the saved schedule through an outage but clears it on denial (%s)",
     async (failure) => {
       const saved = savedDay();
-      if (failure === "interrupted") saved.savedAt = Date.now() + 60_000;
+      // A future copy is still fresh. Use a stale copy for the interrupted opening
+      // read, and keep the device at home so a zone change can't start it instead.
+      if (failure === "clock") saved.savedAt = Date.now() + 60_000;
+      const zone = vi.spyOn(calendarZone, "deviceTimeZone").mockReturnValue(null);
       const read = vi
         .spyOn(savedToday, "readSavedToday")
         .mockReturnValue(failure === "cold" ? null : saved);
@@ -1590,7 +1594,7 @@ describe("on iPhone", () => {
             }),
         );
       h.api.listCalendars = vi.fn(async () => {
-        if (failure === "sources" || interrupted) throw denied;
+        if (failure === "sources" || failure === "clock" || interrupted) throw denied;
         if (failure === "offline") throw new TypeError("offline");
         return [work];
       });
@@ -1599,6 +1603,8 @@ describe("on iPhone", () => {
       });
       try {
         const view = mount(createMobileQueryClient());
+        if (interrupted) expect(h.api.getTodayGlance).toHaveBeenCalledOnce();
+        if (failure === "clock") expect(h.api.getTodayGlance).not.toHaveBeenCalled();
         if (failure === "cold") {
           await waitFor(() =>
             expect(
@@ -1639,6 +1645,7 @@ describe("on iPhone", () => {
         }
       } finally {
         drawing.mockRestore();
+        zone.mockRestore();
         read.mockRestore();
         forget.mockRestore();
       }

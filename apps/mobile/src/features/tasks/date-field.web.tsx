@@ -59,7 +59,12 @@ export function DateField({
           if (!missing) onChange(next);
         }}
         onBlur={(event) => {
-          if (!skipped) setTyping(undefined);
+          // Live filters have no submit step. Revert a rejected time to the active filter
+          // on blur so a shortcut or Reset cannot leave invalid text over a new value.
+          if (!skipped || !onValidityChange) {
+            setTyping(undefined);
+            setSkipped(false);
+          }
           // A date left without its time counts as empty, though the browser keeps showing it.
           if (event.currentTarget.validity.badInput) setAttempt((count) => count + 1);
         }}

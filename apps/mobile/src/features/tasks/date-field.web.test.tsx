@@ -99,3 +99,21 @@ it("keeps a skipped Berlin time editable without submitting the previous deadlin
   expect(screen.queryByText(/The clock skips that time/)).toBeNull();
   expect(change).toHaveBeenCalledExactlyOnceWith("2027-03-28T01:30:00.000Z");
 });
+
+it("reverts a skipped live filter on blur and reflects Reset", () => {
+  const onChange = vi.fn();
+  const filter = (value: string | null) => (
+    <DateField label="Due after" value={value} onChange={onChange} />
+  );
+  const { rerender } = render(filter("2027-03-14T06:30:00Z"));
+  pick("Due after", "2027-03-14T02:30");
+  const field = screen.getByLabelText("Due after");
+  expect(field).toHaveAttribute("aria-invalid", "true");
+  expect(onChange).not.toHaveBeenCalled();
+  fireEvent.blur(field);
+  expect(field).toHaveValue("2027-03-14T01:30");
+  expect(field).not.toHaveAttribute("aria-invalid");
+  rerender(filter(null));
+  expect(field).toHaveValue("");
+  expect(screen.queryByText(/The clock skips that time/)).toBeNull();
+});

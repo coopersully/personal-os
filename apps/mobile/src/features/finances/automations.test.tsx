@@ -43,6 +43,7 @@ const h = vi.hoisted(() => ({
     revokeAutomationHostSchedule: vi.fn(),
   },
 }));
+vi.mock("../tasks/date-field", () => import("../tasks/date-field.web"));
 vi.mock("../../components/dropdown", () => import("../../../test/dropdown"));
 vi.mock("react-native", () => {
   const Box = ({
@@ -464,6 +465,30 @@ it.each(["active", "paused"] as const)(
 
 // Bind
 
+it("blocks the previous host time until a skipped local minute is corrected", async () => {
+  await list(status("setup_pending"));
+  press("Enter host automation ID for Morning check");
+  type("Host automation ID", "codex-42");
+  const save = "Save host automation ID";
+  type("Next run", "2027-03-14T01:30");
+  expect(button(save)).toBeEnabled();
+  type("Next run", "2027-03-14T02:30");
+  expect(button(save)).toBeDisabled();
+  press(save);
+  expect(h.api.bindAutomationHostSchedule).not.toHaveBeenCalled();
+  type("Next run", "2027-03-14T03:30");
+  expect(button(save)).toBeEnabled();
+  h.api.bindAutomationHostSchedule.mockResolvedValue(status("active"));
+  h.api.listAutomationHostSchedules.mockResolvedValue([status("active")]);
+  press(save);
+  await waitFor(() =>
+    expect(h.api.bindAutomationHostSchedule).toHaveBeenCalledExactlyOnceWith(
+      SCHEDULE,
+      expect.objectContaining({ nextExpectedAt: "2027-03-14T07:30:00.000Z" }),
+    ),
+  );
+});
+
 it("binds a Codex registration to its host automation ID and next run", async () => {
   await list(status("setup_pending"));
   press("Enter host automation ID for Morning check");
@@ -471,7 +496,7 @@ it("binds a Codex registration to its host automation ID and next run", async ()
   type("Host automation ID", " codex-42 ");
   // A Codex job also reports when it next runs.
   expect(button("Save host automation ID").disabled).toBe(true);
-  type("Next run (ISO date/time)", "2026-11-19T08:00:00-05:00");
+  type("Next run", "2026-11-19T08:00");
   h.api.bindAutomationHostSchedule.mockResolvedValue(status("active"));
   h.api.listAutomationHostSchedules.mockResolvedValue([
     status("active", {
@@ -498,7 +523,7 @@ it("binds a Codex registration to its host automation ID and next run", async ()
 it("binds a Claude routine by its identifier alone", async () => {
   await list(status("setup_pending", { schedule: claudeScheduled }));
   press("Enter host automation ID for Morning check");
-  expect(screen.queryByLabelText("Next run (ISO date/time)")).toBeNull();
+  expect(screen.queryByLabelText("Next run")).toBeNull();
   type("Host automation ID", "routine-7");
   h.api.bindAutomationHostSchedule.mockResolvedValue(status("active"));
   press("Save host automation ID");
@@ -566,7 +591,7 @@ it.each([
     () => {
       press("Enter host automation ID for Morning check");
       type("Host automation ID", "codex-42");
-      type("Next run (ISO date/time)", "2026-11-19T08:00:00-05:00");
+      type("Next run", "2026-11-19T08:00");
       press("Save host automation ID");
     },
     "bindAutomationHostSchedule",

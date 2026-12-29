@@ -493,7 +493,12 @@ function recognize(input: RecognitionInput): {
       item.transactionIds.some((id) => {
         const row = transactionById.get(id);
         const account = row && accountById.get(row.accountId);
-        return !row || (account?.kind === "debt" && !account.includeInPlanning);
+        return (
+          !row ||
+          (account?.kind === "debt" &&
+            account.providerType === "credit" &&
+            !account.includeInPlanning)
+        );
       })
         ? item.transactionIds
         : [],

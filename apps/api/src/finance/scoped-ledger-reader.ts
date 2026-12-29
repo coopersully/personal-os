@@ -23,6 +23,8 @@ export type ScopedFinanceLedger = {
   scope: Scope;
   timezone: string | null;
   revision: string;
+  /** A link names a transaction that is gone, and the caller chose to read past it. */
+  missingLinks?: boolean;
   accounts: (typeof financeAccounts.$inferSelect)[];
   transactions: (typeof financeTransactions.$inferSelect)[];
   allocations: (typeof financeTransactionAllocations.$inferSelect)[];
@@ -419,6 +421,7 @@ export async function readScopedFinanceLedger(
         nextEvents.some((id) => !ledger.events.some((row) => row.id === id))
       )
         return unavailable("ledger_evidence_incomplete");
+      if (gone.length) ledger.missingLinks = true;
       const accountIds = [
         ...new Set([...scope.accountIds, ...ledger.transactions.map((row) => row.accountId)]),
       ];

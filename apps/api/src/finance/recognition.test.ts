@@ -1310,7 +1310,12 @@ describe("card payments a bank or an old connection muddles", () => {
     relationships: ReturnType<typeof link>[] = [],
   ) =>
     recognizeFinanceActivity({
-      accounts: [...accounts, card, { ...card, id: "old-card", includeInPlanning: false }],
+      accounts: [
+        ...accounts,
+        card,
+        { ...card, id: "old-card", includeInPlanning: false },
+        { ...card, id: "loan", includeInPlanning: false, providerType: "loan" },
+      ],
       allocations: [],
       matches: [],
       relationships,
@@ -1340,6 +1345,11 @@ describe("card payments a bank or an old connection muddles", () => {
     const live = receipt("live", "2026-09-01");
     expect(spent([paid, old, live], [link(["paid", "old"])])).toBe(0);
     expect(spent([paid, live], [link(["paid", "gone"])])).toBe(0);
+    // A purchase someone filed stays one, and a loan is not a card.
+    const dinner = { ...paid, category: "DINING" };
+    expect(spent([dinner, old, live], [link(["paid", "old"])])).toBe(1_000);
+    const loan = receipt("old", "2026-09-01", "loan");
+    expect(spent([paid, loan, live], [link(["paid", "old"])])).toBe(1_000);
     // Without a live card that received it, the payment is the only sign of the spending.
     expect(spent([paid, old], [link(["paid", "old"])])).toBe(1_000);
   });

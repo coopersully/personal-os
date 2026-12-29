@@ -642,6 +642,18 @@ describe.sequential("Months", () => {
 
   it("goes by the next expected date for pay and bills nobody confirmed a calendar for", async () => {
     const me = await person();
+    // Left out of the plan by choice, and left behind by a reconnection.
+    const apart = await me.account({ name: "Apart", includeInPlanning: false });
+    const old = await me.account({
+      name: "Old checking",
+      includeInPlanning: false,
+      syncState: "blocked",
+      syncError: "This account is disconnected.",
+      syncErrorCode: "finance_account_disconnected",
+      syncErrorCategory: "authorization",
+      syncRecovery: "reconnect",
+      syncFailureCount: 1,
+    });
     const plan = {
       userId: me.userId,
       accountId: me.checking,
@@ -658,6 +670,15 @@ describe.sequential("Months", () => {
         cadence: "biweekly",
         expectedAmount: 400_000,
         nextExpectedDate: "2026-12-18",
+      },
+      {
+        ...plan,
+        accountId: apart,
+        payer: "side job",
+        displayName: "Side job",
+        cadence: "monthly",
+        expectedAmount: 90_000,
+        nextExpectedDate: "2026-12-30",
       },
       {
         ...plan,
@@ -685,6 +706,8 @@ describe.sequential("Months", () => {
         bill("Rent", "2027-01-01"),
         bill("Old gym", "2026-12-02"),
         bill("Water", null),
+        bill("Storage", "2026-12-29", { accountId: apart }),
+        bill("Phone", "2026-12-31", { accountId: old }),
         bill("Paris flat", "2026-12-28", { sourceCurrencyCode: "EUR" }),
         bill("Rainy day", "2026-12-30", { kind: "savings" }),
       ]);
@@ -708,6 +731,7 @@ describe.sequential("Months", () => {
       bills: [
         { name: "Cleaner", date: "2026-12-23", cents: 6_000 },
         { name: "Cleaner", date: "2026-12-30", cents: 6_000 },
+        { name: "Phone", date: "2026-12-31", cents: 6_000 },
       ],
     });
     expect(month?.notes[0]).toMatchObject({ detail: "$4,000 was due on December 18" });

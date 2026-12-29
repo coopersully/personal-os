@@ -80,6 +80,7 @@ export async function loadFinanceSpendingEvidence(
     matches,
     coverageIntervals,
     coverage: "unknown",
+    missingLinks: result.ledger.missingLinks,
     relationships: relationships.flatMap((row) => {
       const event = eventById.get(row.economicEventId);
       const provenance = financeProvenanceSchema.safeParse(row.provenance);

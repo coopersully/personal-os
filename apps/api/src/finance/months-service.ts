@@ -132,7 +132,7 @@ async function readComing(
   month: { from: string; through: string; today: string },
   streams: readonly (typeof financeIncomeStreams.$inferSelect)[],
   obligations: readonly (typeof financeRecurringObligations.$inferSelect)[],
-  currencyOf: (accountId: string | null) => string | null,
+  accounts: ReadonlyMap<string, typeof financeAccounts.$inferSelect>,
   at: Date,
 ) {
   const { listFinanceRecurringOccurrences } = createFinanceRecurringOccurrenceService({
@@ -149,11 +149,22 @@ async function readComing(
     },
   );
   if (!page) return null;
+  // An account left out of the plan takes its pay and bills with it. A copy left behind by a
+  // reconnection doesn't: that money moves through the new one.
+  const counts = (accountId: string | null) => {
+    const account = accountId ? accounts.get(accountId) : undefined;
+    return (
+      !account || account.includeInPlanning || !!account.syncErrorCode?.endsWith("_disconnected")
+    );
+  };
   // Interest is counted when it arrives, and money set aside is not a bill.
   const pay = streams.filter(
-    (row) => row.status === "active" && !isBankInterestDeposit(row.displayName),
+    (row) =>
+      row.status === "active" && counts(row.accountId) && !isBankInterestDeposit(row.displayName),
   );
-  const bills = obligations.filter((row) => row.status === "active" && row.kind !== "savings");
+  const bills = obligations.filter(
+    (row) => row.status === "active" && counts(row.accountId) && row.kind !== "savings",
+  );
   const dated = new Map([...pay, ...bills].map((row) => [row.id, row]));
   // A date before the next expected one has been paid.
   const stillDue = (id: string, date: string) =>
@@ -187,7 +198,8 @@ async function readComing(
     const cents = row.expectedAmount;
     const next = row.nextExpectedDate;
     if (!open.has(row.id) || !cents || !next || next < from || next > month.through) return [];
-    if ((row.sourceCurrencyCode ?? currencyOf(row.accountId)) !== "USD") return [];
+    if ((row.sourceCurrencyCode ?? accounts.get(row.accountId ?? "")?.currencyCode) !== "USD")
+      return [];
     return (datesOf(next) ?? [next]).map((date) => ({ name: row.displayName, date, cents }));
   };
   const byDate = (a: { date: string }, b: { date: string }) => a.date.localeCompare(b.date);
@@ -411,7 +423,7 @@ export function createFinanceMonthsService({
         { from: month.from, through: month.through, today },
         streams,
         obligations,
-        (id) => all.find((account) => account.id === id)?.currencyCode ?? null,
+        new Map(all.map((account) => [account.id, account])),
         at,
       );
       if (!coming) continue;

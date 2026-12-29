@@ -24,7 +24,8 @@ Dec 28, 2026; mockups approved Dec 29 with one condition: no existing page is re
 ## Found in production on Dec 29
 
 - [x] One month could not be read, on Months or Spending, because a refund was linked to a transaction that
-  no longer exists. Pages that show figures now read past such a link. Budgets and approvals still stop.
+  no longer exists. Pages that show figures now read past such a link. Budgets and approvals still stop,
+  and that month is not compared with a budget.
 - [x] A card payment the bank sent twice, a day apart, counted as spending. The repeat is left out.
 - [x] A payment linked to an old copy of a reconnected card counted as spending. The live card settles it.
 - [x] Transfers out filed under Investments or Savings counted as spending. They count as kept.

@@ -63,7 +63,8 @@ export function projectFinanceSpendingMonthlyBudget(
   );
   if (qualifications.some((row) => row.code === "unsupported_currency"))
     return unavailable("unsupported_currency", false);
-  if (qualifications.length) return unavailable("recognition_unresolved", false);
+  if (qualifications.length || evidence.missingLinks)
+    return unavailable("recognition_unresolved", false);
   const allGroups = groups.flatMap((row) => [row, ...row.categories]);
   return financeSpendingMonthlyBudgetSchema.parse({
     state: "qualified",

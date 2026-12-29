@@ -23,12 +23,18 @@ export function isCreditCardPaymentMovement(
   },
   settled: boolean,
 ) {
-  if (!settled || row.providerCategoryDetailed !== creditCardPaymentCategory) return false;
-  const decided =
-    row.categorySource === "user" ||
-    row.categorySource === "agent" ||
-    row.categorySource === "rule";
-  return !decided || row.category == null || paymentCategories.has(row.category);
+  return (
+    settled && row.providerCategoryDetailed === creditCardPaymentCategory && !decidedPurchase(row)
+  );
+}
+
+/** Someone, an agent or a rule filed it as something other than a payment or transfer. */
+function decidedPurchase(row: { category?: string | null; categorySource?: string | null }) {
+  return (
+    ["user", "agent", "rule"].includes(row.categorySource ?? "") &&
+    row.category != null &&
+    !paymentCategories.has(row.category)
+  );
 }
 
 /**
@@ -88,7 +94,8 @@ export function settleCardPayments(
   const funding: CardPaymentRow[] = [];
   for (const row of rows) {
     if (row.pending || !row.currencyCode) continue;
-    const labelled = row.linkedPayment || isCreditCardPaymentMovement(row, true);
+    const labelled =
+      isCreditCardPaymentMovement(row, true) || (row.linkedPayment && !decidedPurchase(row));
     if (cardAccountIds.has(row.accountId)) {
       if (row.direction === "expense") continue;
       if (labelled) settled.add(row.id);

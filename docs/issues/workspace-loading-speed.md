@@ -85,8 +85,10 @@ Keep the first useful answer visible while a slow read finishes. Use the
   workspace fade. Keep an explicit refresh independent. Discard a saved day on an access denial
   and ignore an unreadable time zone. Skip the opening write of an unchanged copy, but retry
   after a failed write.
-- [x] Calendar · Remove saved events from the list and drawing when either Calendar read is
-  denied. During an outage keep the events visible without claiming the saved free time is current.
+- [x] Calendar · Clear the saved day, including the headline, Next, list and drawing, when either
+  Calendar read is denied. Discard an interrupted refresh and test a retry and a cold reopen.
+  During an outage keep the events visible. Wait for both events and the calendar list before
+  showing free time.
 - [x] API · Use Mail's existing grant, health and reply rules without building setup and widget
   queues for Today. Rank and count all due items before formatting dates on the visible rows.
 - [x] Web · Share concurrent requests for a public file. Return its stream while the worker

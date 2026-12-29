@@ -455,19 +455,20 @@ export default function TodayHome() {
   const wide = Platform.OS === "web" && pageWidth >= wideTodayWidth;
   const client = useQueryClient();
   const data = useTodayData();
-  const glance = data.glance;
   const computers = useComputers();
   const computer = computers.data?.question ?? null;
   const storage = useCloudStorage();
   const cloud = storage.data?.questions ?? [];
-  const calendar = glance?.sources.find((source) => source.workspace === "calendar")?.coverage;
+  const calendar = data.glance?.sources.find((source) => source.workspace === "calendar")?.coverage;
   // Only the phone draws the day and lists Calendar's rows, so only there is Calendar read.
   const schedule = useTodaySchedule(
     Platform.OS !== "web" &&
       !data.accessDenied &&
       calendar !== "not_connected" &&
       calendar !== "no_access",
+    data.updatedAt,
   );
+  const glance = schedule.glanceDenied ? undefined : data.glance;
   const setupFlow = useTodaySetupFlow(glance ?? null);
   const sourceAlert = useSourceAlert(glance, data.owner);
   const setupDecisions = useSetupDecisions(glance ?? null, {
@@ -758,7 +759,13 @@ export default function TodayHome() {
             <TodayAlert
               title="Today couldn’t load"
               detail="Check your connection. This doesn’t mean you’re clear."
-              primary={{ label: "Try again", onPress: () => void data.retryLoad() }}
+              primary={{
+                label: "Try again",
+                onPress: () => {
+                  void data.retryLoad();
+                  if (schedule.glanceDenied) void schedule.refetch();
+                },
+              }}
             />
           )}
           {glance && (

@@ -2,6 +2,8 @@
 
 import { ApiClientError } from "@personal-os/api-client";
 import {
+  calendarSchema,
+  calendarTodaySchema,
   defaultTodayComposition,
   type RitualOccurrence,
   type RitualState,
@@ -17,6 +19,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Platform } from "../../../test/native";
 import TodayHome from "../../app/(workspaces)/index";
 import type { HeaderPage } from "../../components/header-page";
+import { createMobileQueryClient } from "../tasks/data";
 import * as locationSupport from "./location-support";
 import * as savedToday from "./saved-today";
 import { scheduleQuestion, untilStart } from "./today";
@@ -32,6 +35,7 @@ vi.mock("@tanstack/react-query", async () => {
   return createRequire(`${process.cwd()}/apps/web/package.json`)("@tanstack/react-query");
 });
 const h = vi.hoisted(() => ({
+  useGlance: vi.fn(),
   data: {} as Record<string, unknown>,
   header: undefined as HeaderPage | undefined,
   timezone: "UTC" as string | undefined,
@@ -190,11 +194,14 @@ vi.mock("../mail/recap-sheet", () => ({
 }));
 vi.mock("./today-hero", () => ({ TodayHeroBackdrop: () => null }));
 vi.mock("./sky-context", () => ({ useTodaySky: () => h.sky }));
-vi.mock("./live-data", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("./live-data")>()),
-  useTodayData: () => h.data,
-  openGlancePath: h.open,
-}));
+vi.mock("./live-data", async (importOriginal) => {
+  const original = await importOriginal<typeof import("./live-data")>();
+  return {
+    ...original,
+    useTodayData: h.useGlance,
+    openGlancePath: h.open,
+  };
+});
 
 const item = (index: number, overrides: Partial<TodayGlanceItem> = {}): TodayGlanceItem => ({
   id: `task:${index}`,
@@ -292,8 +299,8 @@ const ritual = (current: RitualOccurrence | null): RitualState => ({
 
 const noMail = { filed: 0, archived: 0, snoozed: 0, drafted: 0 };
 const clients: QueryClient[] = [];
-function mount() {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+function mount(client = new QueryClient()) {
+  client.setDefaultOptions({ queries: { retry: false } });
   clients.push(client);
   return render(
     <QueryClientProvider client={client}>
@@ -303,6 +310,7 @@ function mount() {
 }
 beforeEach(() => {
   vi.clearAllMocks();
+  h.useGlance.mockImplementation(() => h.data);
   h.measures = [];
   // The verdict names the day relative to now; only Date is faked so waitFor keeps real timers.
   vi.useFakeTimers({ toFake: ["Date"] });
@@ -1404,16 +1412,33 @@ describe("on iPhone", () => {
     leaveBy: "2026-12-07T12:05:00Z",
     path: "/calendar?event=event",
   };
-  const work = { id: "work", name: "Work", color: "#005be6", isSelected: true, source: {} };
+  const work = calendarSchema.parse({
+    id: "00000000-0000-4000-8000-000000000001",
+    accountId: "00000000-0000-4000-8000-000000000002",
+    name: "Work",
+    provider: "google",
+    timezone: "UTC",
+    color: "#005be6",
+    isSelected: true,
+    isWritable: true,
+    isPrimary: true,
+    lastSyncedAt: null,
+  });
   const occurrenceOf = (title: string, startsAt: string, endsAt: string, extra = {}) => ({
     event: {
-      id: `id-${title}`,
+      id:
+        startsAt === nextEvent.startsAt
+          ? "00000000-0000-4000-8000-000000000003"
+          : "00000000-0000-4000-8000-000000000004",
       title,
       startsAt,
       endsAt,
       allDay: false,
       provider: "google",
-      calendarId: "work",
+      calendarId: work.id,
+      remoteEventId: null,
+      createdAt: "2026-12-07T07:00:00Z",
+      updatedAt: "2026-12-07T07:00:00Z",
       timezone: "UTC",
       status: "confirmed",
       recurrence: [],
@@ -1424,56 +1449,111 @@ describe("on iPhone", () => {
     endsAt,
     repeating: false,
   });
-  const calendarToday = () => ({
-    generatedAt: "2026-12-07T08:00:00Z",
-    timeZone: "UTC",
-    date: "2026-12-07",
-    next: {
-      occurrence: occurrenceOf("Lunch with Maya", nextEvent.startsAt, nextEvent.endsAt, {
-        location: "Olmsted",
-      }),
-      startsInMinutes: 270,
-      joinUrl: null,
-    },
-    happeningNow: [],
-    later: [occurrenceOf("Design review", "2026-12-07T15:00:00Z", "2026-12-07T16:00:00Z")],
-    allDay: [],
-    nothingLeft: false,
-    ahead: { from: "2026-12-08", through: "2026-12-12", tasksIncluded: true, items: [] },
-    freeTime: {
-      coverage: { complete: true, reasons: [] },
-      window: null,
-      blocks: [],
-      totalMinutes: 180,
-      othersCalendars: [],
-    },
-    checks: {
-      meals: [],
-      overload: null,
-      mustDos: { included: true, tasks: [], estimatedMinutes: 0, unestimated: 0, freeMinutes: 180 },
-    },
-  });
+  const calendarToday = () =>
+    calendarTodaySchema.parse({
+      generatedAt: "2026-12-07T08:00:00Z",
+      timeZone: "UTC",
+      date: "2026-12-07",
+      next: {
+        occurrence: occurrenceOf("Lunch with Maya", nextEvent.startsAt, nextEvent.endsAt, {
+          location: "Olmsted",
+        }),
+        startsInMinutes: 270,
+        joinUrl: null,
+      },
+      happeningNow: [],
+      later: [occurrenceOf("Design review", "2026-12-07T15:00:00Z", "2026-12-07T16:00:00Z")],
+      allDay: [],
+      nothingLeft: false,
+      ahead: { from: "2026-12-08", through: "2026-12-12", tasksIncluded: true, items: [] },
+      freeTime: {
+        coverage: { complete: true, reasons: [] },
+        window: { startsAt: "2026-12-07T11:30:00Z", endsAt: "2026-12-07T16:00:00Z" },
+        minimumBlockMinutes: 15,
+        countedCalendarIds: [work.id],
+        unexpandedRepeatingEvents: 0,
+        blocks: [],
+        totalMinutes: 180,
+        othersCalendars: [],
+      },
+      checks: {
+        meals: [],
+        overload: null,
+        mustDos: {
+          included: true,
+          tasks: [],
+          estimatedMinutes: 0,
+          unestimated: 0,
+          freeMinutes: 180,
+        },
+      },
+    });
   const withCalendar = () =>
     glance({
       nextEvent,
       sources: [{ workspace: "calendar", coverage: "covered", checkedAt: "2026-12-07T06:10:00Z" }],
     });
 
-  it.each(["sources", "events", "offline", "glance"])(
+  const savedDay = (): savedToday.SavedToday => ({
+    glance: withCalendar(),
+    savedAt: Date.now() - 45_000,
+    calendar: { today: calendarToday(), calendars: [work] },
+  });
+
+  it("waits for the list of calendars before showing free time on a pull", async () => {
+    const read = vi.spyOn(savedToday, "readSavedToday").mockReturnValue(savedDay());
+    let finish!: () => void;
+    h.api.listCalendars = vi.fn(
+      () =>
+        new Promise((resolve) => {
+          finish = () => resolve([work]);
+        }),
+    );
+    h.api.getCalendarToday = vi.fn(async () => calendarToday());
+    h.data = data(withCalendar());
+    try {
+      mount();
+      fireEvent.click(screen.getByText("Pull to refresh"));
+      await waitFor(() =>
+        expect(
+          clients.at(-1)?.getQueryData(["calendar", "owner", 1, "today", "unknown"]),
+        ).toBeDefined(),
+      );
+      expect(screen.getByRole("button", { name: "Design review" })).toBeVisible();
+      expect(screen.queryByText("3 hr free")).toBeNull();
+      await act(async () => finish());
+      expect(await screen.findByText("3 hr free")).toBeVisible();
+    } finally {
+      read.mockRestore();
+    }
+  });
+
+  it.each(["sources", "events", "offline", "glance", "interrupted"])(
     "keeps the saved schedule through an outage but clears it on denial (%s)",
     async (failure) => {
-      const saved = {
-        glance: glance(),
-        savedAt: Date.now() - 45_000,
-        calendar: { today: calendarToday(), calendars: [work] },
-      } as savedToday.SavedToday;
+      const saved = savedDay();
+      if (failure === "interrupted") saved.savedAt = Date.now() + 60_000;
       const read = vi.spyOn(savedToday, "readSavedToday").mockReturnValue(saved);
-      const save = vi.spyOn(savedToday, "saveToday");
+      const forget = vi.spyOn(savedToday, "forgetToday").mockImplementation(() => {
+        read.mockReturnValue(null);
+      });
       const drawing = vi.spyOn(arc, "TodayArc");
       const denied = new ApiClientError({ status: 403, code: "DENIED", message: "Denied" });
-      h.data = data(saved.glance);
+      const { useTodayData } = await vi.importActual<typeof import("./live-data")>("./live-data");
+      h.useGlance.mockImplementation(useTodayData);
+      h.api.getTodayGlance = vi.fn(async () => {
+        throw failure === "glance" ? denied : new TypeError("offline");
+      });
+      let finish!: () => void;
+      if (failure === "interrupted")
+        h.api.getTodayGlance.mockImplementationOnce(
+          () =>
+            new Promise((resolve) => {
+              finish = () => resolve(withCalendar());
+            }),
+        );
       h.api.listCalendars = vi.fn(async () => {
-        if (failure === "sources") throw denied;
+        if (failure === "sources" || failure === "interrupted") throw denied;
         if (failure === "offline") throw new TypeError("offline");
         return [work];
       });
@@ -1481,31 +1561,40 @@ describe("on iPhone", () => {
         throw failure === "events" ? denied : new TypeError("offline");
       });
       try {
-        const view = mount();
+        const view = mount(createMobileQueryClient());
         expect(screen.getByRole("button", { name: "Design review" })).toBeVisible();
         expect(drawing.mock.calls.at(-1)?.[0].events).toHaveLength(2);
-        if (failure === "glance") {
-          h.data = { ...data(), accessDenied: true, loadFailed: true };
-          view.rerender(
-            <QueryClientProvider client={clients.at(-1) as QueryClient}>
-              <TodayHome />
-            </QueryClientProvider>,
-          );
-        }
         if (failure === "offline") {
           await waitFor(() => expect(clients.at(-1)?.isFetching()).toBe(0));
           expect(screen.getByRole("button", { name: "Design review" })).toBeVisible();
           expect(screen.queryByText("3 hr free")).toBeNull();
-          expect(save).not.toHaveBeenCalled();
+          expect(forget).not.toHaveBeenCalled();
         } else {
           await waitFor(() => expect(drawing.mock.calls.at(-1)?.[0].events).toHaveLength(0));
           expect(screen.queryByRole("button", { name: "Design review" })).toBeNull();
-          expect(save).toHaveBeenCalledWith("owner", { calendar: undefined });
+          expect(document.body).not.toHaveTextContent(/Lunch with Maya|Olmsted/);
+          expect(forget).toHaveBeenCalled();
+          expect(clients.at(-1)?.getQueryData(["today", "owner", "glance"])).toBeUndefined();
+          if (failure === "interrupted") {
+            await act(async () => finish());
+            expect(clients.at(-1)?.getQueryData(["today", "owner", "glance"])).toBeUndefined();
+          } else {
+            view.unmount();
+            mount(createMobileQueryClient());
+          }
+          expect(await screen.findByText("Today couldn’t load")).toBeVisible();
+          expect(document.body).not.toHaveTextContent(/Lunch with Maya|Olmsted/);
+          h.api.getTodayGlance.mockResolvedValue(withCalendar());
+          h.api.listCalendars.mockResolvedValue([work]);
+          h.api.getCalendarToday.mockResolvedValue(calendarToday());
+          vi.setSystemTime(Date.now() + 1_000);
+          fireEvent.click(screen.getByText("Try again"));
+          expect(await screen.findByRole("button", { name: "Design review" })).toBeVisible();
         }
       } finally {
         drawing.mockRestore();
         read.mockRestore();
-        save.mockRestore();
+        forget.mockRestore();
       }
     },
   );

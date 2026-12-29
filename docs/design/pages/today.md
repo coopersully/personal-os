@@ -54,8 +54,8 @@ the day's events and loading on December 25 ([mockups](https://claude.ai/artifac
   shapes the size of the letters, tasks and events to come. An iPhone that already showed today
   opens on that copy and reads it again behind it. The copy is for one account and one day, sits in
   the app's cache, and is deleted on sign-out. Saved events can stand in during an outage, but
-  free time waits for Calendar to confirm it. An access denial clears the affected copy. A browser
-  keeps none.
+  free time waits for Calendar to confirm it. If Today or Calendar denies access, the app drops
+  the saved day, including events in the headline and Next. A browser keeps no copy.
 - **Handled for you:** real rows. Mail's work opens its recap; a task an agent closed or an event it
   added can be undone in place.
 - **No check times at the bottom.** Workspaces that are not connected are offered only during

@@ -4,6 +4,7 @@ import { Keyboard, Pressable, StyleSheet, TextInput, View } from "react-native";
 import { NoteSearchResults } from "../features/notes/search-results";
 import { searchWorkspaces } from "../features/search/data";
 import { WorkspaceSearchResults } from "../features/search/results";
+import { shellPageTitle } from "../features/shell/page-title";
 import { useWorkspaceAccess } from "../navigation/access";
 import { useWorkspaceMotion } from "../navigation/workspace-motion";
 import { useTheme, workspaceColor } from "../theme";
@@ -51,7 +52,10 @@ export function WorkspaceHeader({ compact = everything }: { compact?: CompactHea
   const menuWorkspaces = useMenuWorkspaces();
   const current = workspaceAt(path, menuWorkspaces);
   const isSettings = path === "/settings" || path.startsWith("/settings/");
-  const search = usePageSearch(path, current, isSettings);
+  // Page identity, highlighted workspace and search destination are distinct on global pages.
+  const globalPage = path === "/messages" || path === "/reviews";
+  const globalIcon = path === "/messages" ? "agent" : "check";
+  const search = usePageSearch(path, globalPage ? undefined : current, isSettings);
   const inPage = search.text !== undefined;
   const [switching, setSwitching] = useState(false);
   const [query, setQuery] = useState("");
@@ -62,7 +66,7 @@ export function WorkspaceHeader({ compact = everything }: { compact?: CompactHea
         ? "agents"
         : path === "/settings"
           ? "settings"
-          : isSettings
+          : isSettings || globalPage
             ? null
             : current.id;
   const places = useWorkspaceMenu({
@@ -87,7 +91,8 @@ export function WorkspaceHeader({ compact = everything }: { compact?: CompactHea
   const searchLabel = `Search ${search.noun}`;
   const searchScope = searchWorkspaces.filter(
     (workspace) =>
-      access.includes(workspace) && (current.id === "index" || workspace === current.id),
+      access.includes(workspace) &&
+      (globalPage || current.id === "index" || workspace === current.id),
   );
   const searchGroup = useRef<ComponentRef<typeof View>>(null);
   const refocusSearch = useRef(false);
@@ -118,7 +123,7 @@ export function WorkspaceHeader({ compact = everything }: { compact?: CompactHea
   }, [overlay]);
   const switcher = (
     <Dropdown
-      label={`Switch workspace, ${isSettings ? "Settings" : current.label}`}
+      label={`Switch workspace, ${isSettings ? "Settings" : globalPage ? shellPageTitle(path, false) : current.label}`}
       menuLabel="Go to"
       groups={places}
       onOpen={() => setSwitching(true)}
@@ -126,10 +131,10 @@ export function WorkspaceHeader({ compact = everything }: { compact?: CompactHea
       style={styles.workspaceButton}
     >
       <Icon
-        name={isSettings ? "settings" : current.icon}
+        name={isSettings ? "settings" : globalPage ? globalIcon : current.icon}
         size={23}
         filled
-        color={isSettings ? t.secondary : workspaceColor(t, current.id)}
+        color={isSettings || globalPage ? t.secondary : workspaceColor(t, current.id)}
       />
       <Chevron direction="down" size="text" />
     </Dropdown>
@@ -224,7 +229,7 @@ export function WorkspaceHeader({ compact = everything }: { compact?: CompactHea
       </View>
       {!inPage &&
         overlay &&
-        (current.id === "notes" ? (
+        (!globalPage && current.id === "notes" ? (
           <NoteSearchResults query={query} onOpen={closeResults} />
         ) : (
           <WorkspaceSearchResults scope={searchScope} query={query} onOpen={closeResults} />

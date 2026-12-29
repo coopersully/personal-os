@@ -77,6 +77,7 @@ const transactionFilterKeys = [
   "accountId",
   "categoryId",
   "flow",
+  "amountCurrency",
   "minAmount",
   "maxAmount",
   "hasNotes",
@@ -123,6 +124,7 @@ export function FinanceTransactionControls({
     transactionFilterKeys.filter(
       (key) =>
         key !== "reviewState" &&
+        key !== "amountCurrency" &&
         applied[key] !== undefined &&
         !(key === "uncategorized" && !applied.uncategorized),
     ).length + (reviewState && reviewState !== "all" ? 1 : 0);
@@ -328,6 +330,7 @@ export function FinanceTransactionControls({
                 }
                 if (["all", "resolved", "needs_review"].includes(next.get("review") ?? ""))
                   next.delete("review");
+                if (!low && !high) next.delete("amountCurrency");
                 next.delete("transactionId");
                 setParams(next);
                 setFiltersOpen(false);
@@ -409,6 +412,32 @@ export function FinanceTransactionControls({
                       <NativeSelectOption value="out">Money out</NativeSelectOption>
                       <NativeSelectOption value="in">Money in</NativeSelectOption>
                       <NativeSelectOption value="transfer">Transfers</NativeSelectOption>
+                    </NativeSelect>
+                  </Field>
+                  <Field>
+                    <FieldLabel htmlFor="transaction-currency">Amount currency</FieldLabel>
+                    <NativeSelect
+                      id="transaction-currency"
+                      name="amountCurrency"
+                      defaultValue={
+                        params.get("amountCurrency") ??
+                        (params.has("minAmount") || params.has("maxAmount") ? "" : "USD")
+                      }
+                    >
+                      <NativeSelectOption value="">All currencies</NativeSelectOption>
+                      {[
+                        ...new Set([
+                          "USD",
+                          ...accounts.map((account) => account.currencyCode),
+                          params.get("amountCurrency"),
+                        ]),
+                      ].map((unit) =>
+                        unit ? (
+                          <NativeSelectOption key={unit} value={unit}>
+                            {unit}
+                          </NativeSelectOption>
+                        ) : null,
+                      )}
                     </NativeSelect>
                   </Field>
                   <Field>

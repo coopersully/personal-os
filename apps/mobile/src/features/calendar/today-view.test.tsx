@@ -258,7 +258,7 @@ it("answers what's next, then the rest of today with free blocks, then later thi
     "10:30 AM · In 30 min · Work",
   );
   const headings = screen.getAllByRole("heading").map((node) => node.textContent);
-  expect(headings).toEqual(["Today", "Next", "Rest of today", "Later this week"]);
+  expect(headings).toEqual(["Today", "Your next commitment", "Rest of today", "Later this week"]);
   expect(screen.getByText("5 hr free")).toBeVisible();
   const rows = screen.getAllByText(/^(\d hr free|Design review)$/).map((node) => node.textContent);
   expect(rows).toEqual(["5 hr free", "2 hr free", "Design review", "3 hr free"]);
@@ -273,6 +273,21 @@ it("answers what's next, then the rest of today with free blocks, then later thi
   });
 });
 
+it("calls out a personal next event without calling an earlier shared event later", async () => {
+  const shared = occurrence(
+    "Sam's check-in",
+    "2026-12-09T15:20:00.000Z",
+    "2026-12-09T15:25:00.000Z",
+    { calendarId: "sam" },
+  );
+  h.api.getCalendarToday.mockResolvedValue(answer({ later: [{ ...shared, countsAsNext: false }] }));
+  mount(<CalendarRoute />);
+  expect(await screen.findByText("Your next commitment")).toBeVisible();
+  expect(screen.getByText("Weekly 1:1")).toBeVisible();
+  expect(screen.getByText("Also on today’s calendar")).toBeVisible();
+  expect(screen.getByText("Sam's check-in")).toBeVisible();
+});
+
 it("keeps a later read-only event visible when no commitment is next", async () => {
   const later = occurrence(
     "Sam's check-in",
@@ -284,7 +299,7 @@ it("keeps a later read-only event visible when no commitment is next", async () 
     answer({ next: null, later: [{ ...later, countsAsNext: false }] }),
   );
   mount(<CalendarRoute />);
-  expect(await screen.findByText("Nothing more today on shown calendars.")).toBeVisible();
+  expect(await screen.findByText("No more personal commitments today.")).toBeVisible();
   expect(screen.getByText("Sam's check-in")).toBeVisible();
   expect(screen.queryByText("No upcoming events on shown calendars.")).toBeNull();
 });
@@ -844,7 +859,7 @@ it("shows what is happening now first, with its own way to join", async () => {
   expect(screen.getAllByRole("heading").map((node) => node.textContent)).toEqual([
     "Today",
     "Now",
-    "Next",
+    "Your next commitment",
     "Rest of today",
     "Later this week",
   ]);

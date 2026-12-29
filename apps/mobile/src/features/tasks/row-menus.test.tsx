@@ -219,13 +219,13 @@ it("finishes, pauses, resumes and deletes a goal", async () => {
   const done = vi.fn();
   const menu = (goal?: object) => read(() => useGoalMenu(goal as Goal, { action, done }));
   expect(menu()).toEqual([]);
-  const active = menu({ id: "g", status: "active" });
+  const active = menu({ id: "g", updatedAt: "v1", status: "active" });
   await press(active, "Mark complete");
   await press(active, "Pause goal");
   await press(menu({ id: "g", status: "paused" }), "Make active");
   await press(active, "Delete goal");
   expect(h.confirm).toHaveBeenCalledOnce();
-  expect(h.api.deleteGoal).toHaveBeenCalledWith("g");
+  expect(h.api.deleteGoal).toHaveBeenCalledWith("g", "v1");
   expect(done).toHaveBeenCalledTimes(4);
   expect(h.said).toEqual(["Goal completed", "Goal paused", "Goal active again", "Goal deleted"]);
 });

@@ -1,4 +1,5 @@
 import { ApiClientError } from "@personal-os/api-client";
+import { financeReferenceLabel } from "@personal-os/client-features/finance";
 import type { FinanceConversationMessage } from "@personal-os/domain";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { router, useFocusEffect } from "expo-router";
@@ -27,10 +28,8 @@ const referenceLabels = {
 type RecordRef = NonNullable<FinanceConversationMessage["recordRefs"]>[number];
 const refKey = (ref: RecordRef) =>
   `${ref.kind}:${ref.id}${ref.kind === "budget_plan" ? `:${ref.budgetVersionId}` : ""}`;
-const refLabel = (ref: RecordRef) =>
-  ref.kind === "account" && ref.displayLabel
-    ? ref.displayLabel
-    : referenceLabels[ref.kind as keyof typeof referenceLabels];
+const refLabel = (ref: RecordRef, refs: RecordRef[]) =>
+  financeReferenceLabel(ref, refs, referenceLabels[ref.kind as keyof typeof referenceLabels]);
 /** Reference kinds this client cannot open yet are omitted. */
 const openable = (refs: FinanceConversationMessage["recordRefs"] | undefined) =>
   refs?.filter((ref) => ref.kind in referenceLabels) ?? [];
@@ -386,7 +385,7 @@ function Transcript({
                               {refs.map((ref) => (
                                 <RefPill
                                   key={refKey(ref)}
-                                  label={refLabel(ref)}
+                                  label={refLabel(ref, refs)}
                                   color={t.canvas}
                                   onPress={() => openRef(ref)}
                                 />
@@ -396,7 +395,7 @@ function Transcript({
                         : refs.map((ref) => (
                             <FinanceRow
                               key={refKey(ref)}
-                              title={refLabel(ref)}
+                              title={refLabel(ref, refs)}
                               onPress={() => openRef(ref)}
                             />
                           ))}
@@ -428,7 +427,7 @@ function Transcript({
               {replies.map((ref) => (
                 <RefPill
                   key={refKey(ref)}
-                  label={refLabel(ref)}
+                  label={refLabel(ref, replies)}
                   color={t.surface}
                   onPress={() => openRef(ref)}
                 />

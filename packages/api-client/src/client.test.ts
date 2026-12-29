@@ -2274,8 +2274,12 @@ describe("Personal OS API client", () => {
         });
         if (path === "/v1/mail/send") return new Response(null, { status: 204 });
         if (path.endsWith("/reconcile")) return json({ draft });
-        if (path === `/v1/mail/drafts/${id}` && init?.method === "DELETE")
+        if (path === `/v1/mail/drafts/${id}` && init?.method === "DELETE") {
+          expect(new URL(String(input)).searchParams.get("expectedUpdatedAt")).toBe(
+            draft.updatedAt,
+          );
           return new Response(null, { status: 204 });
+        }
         if (path === "/v1/mail/drafts" && !init?.method) return json({ drafts: [draft] });
         return json({ draft }, init?.method === "POST" ? 201 : 200);
       },
@@ -2291,7 +2295,7 @@ describe("Personal OS API client", () => {
       api.sendMailDraft({ confirmedUpdatedAt: now, draftId: id }),
     ).resolves.toBeUndefined();
     await expect(api.reconcileMailDraft(id, { outcome: "sent" })).resolves.toEqual(draft);
-    await expect(api.deleteMailDraft(id)).resolves.toBeUndefined();
+    await expect(api.deleteMailDraft(id, draft.updatedAt)).resolves.toBeUndefined();
 
     expect(requests).toEqual([
       { body: JSON.stringify(input), method: "POST", path: "/v1/mail/drafts" },
@@ -2432,8 +2436,10 @@ describe("Personal OS API client", () => {
     await expect(
       api.createGoal({ description: null, progress: 0, targetDate: null, title: "Protect focus" }),
     ).resolves.toEqual(goal);
-    await expect(api.updateGoal(id, { progress: 10 })).resolves.toEqual(goal);
-    await api.deleteGoal(id);
+    await expect(
+      api.updateGoal(id, { expectedUpdatedAt: "2026-12-20T00:00:00.000Z", progress: 10 }),
+    ).resolves.toEqual(goal);
+    await api.deleteGoal(id, "2026-12-20T00:00:00.000Z");
     await expect(api.listMotives()).resolves.toEqual([motive]);
     await expect(api.createMotive({ detail: null, title: "Act with care" })).resolves.toEqual(
       motive,

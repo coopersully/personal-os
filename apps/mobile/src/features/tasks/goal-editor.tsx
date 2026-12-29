@@ -14,6 +14,7 @@ import { spacing, touchTarget, useTheme } from "../../theme";
 import { useRecordLook } from "../appearance/data";
 import { standardColor } from "../appearance/look-colors";
 import { LookButton } from "../appearance/look-editor";
+import { conflictingGoal, GoalConflict } from "../goals/conflict";
 import { NotesAbout } from "../notes/about";
 import { useTaskApi, useTaskResources } from "./data";
 import { DateField } from "./date-field";
@@ -64,7 +65,8 @@ function GoalForm({ goal }: { goal?: Goal | undefined }) {
   const action = useGoalActions();
   const [newId] = useState(randomUUID);
   // The draft is compared with what was opened, so a refresh never becomes an edit.
-  const [opened] = useState(goal);
+  const [opened, setOpened] = useState(goal);
+  const [latest, setLatest] = useState<Goal>();
   const look = useRecordLook("goal", opened?.id);
   const [draft, setDraft] = useState(() => goalDraft(opened));
   const change = (patch: Partial<GoalDraft>) => setDraft((now) => ({ ...now, ...patch }));
@@ -84,7 +86,14 @@ function GoalForm({ goal }: { goal?: Goal | undefined }) {
           return created;
         }
         const edits = goalEdits(opened, draft);
-        return Object.keys(edits).length ? api.updateGoal(opened.id, edits) : opened;
+        if (!Object.keys(edits).length) return opened;
+        try {
+          return await api.updateGoal(opened.id, { ...edits, expectedUpdatedAt: opened.updatedAt });
+        } catch (error) {
+          const saved = await conflictingGoal(error, opened.id, () => api.listGoals());
+          if (saved) setLatest(saved);
+          throw error;
+        }
       },
       close,
       undefined,
@@ -92,7 +101,7 @@ function GoalForm({ goal }: { goal?: Goal | undefined }) {
     );
   const menu = useGoalMenu(opened && { ...opened, status: goal?.status ?? opened.status }, {
     action,
-    disabled: action.pending || dirty,
+    disabled: action.pending || dirty || !!latest,
     done: close,
   });
   return (
@@ -110,6 +119,16 @@ function GoalForm({ goal }: { goal?: Goal | undefined }) {
         }}
       />
       <FormBody>
+        {latest && opened && (
+          <GoalConflict
+            latest={latest}
+            review={(saved, keep) => {
+              setDraft(goalDraft(keep ? { ...saved, ...goalEdits(opened, draft) } : saved));
+              setOpened(saved);
+              setLatest(undefined);
+            }}
+          />
+        )}
         <Section title={opened ? undefined : "What do you want?"}>
           <TitleField
             label="Goal"
@@ -210,7 +229,7 @@ function GoalForm({ goal }: { goal?: Goal | undefined }) {
       <FormSaveSpace always />
       <FormSave
         label={opened ? "Save changes" : "Add goal"}
-        disabled={!dirty || !goalReady(draft) || action.pending}
+        disabled={!dirty || !goalReady(draft) || action.pending || !!latest}
         onPress={save}
       />
       <AppToaster editor />

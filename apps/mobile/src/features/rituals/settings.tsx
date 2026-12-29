@@ -8,10 +8,9 @@ import {
 } from "@personal-os/domain";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
-import { File, Paths } from "expo-file-system";
 import { router, Stack, useLocalSearchParams, usePreventRemove } from "expo-router";
 import { useEffect, useRef, useState } from "react";
-import { Platform, Share, Text, View } from "react-native";
+import { Platform, Text, View } from "react-native";
 import { actionToast, dismissToast } from "../../components/action-toast";
 import { editorDismissOptions } from "../../components/editor-header";
 import { EnumChoice } from "../../components/forms/enum-choice";
@@ -23,7 +22,7 @@ import { useDirtyDismiss } from "../../components/forms/use-dirty-dismiss";
 import { Icon } from "../../components/icons";
 import { RecordRow } from "../../components/record-row";
 import { Screen } from "../../components/screen";
-import { downloadText } from "../../lib/download";
+import { exportJsonFile, jsonExportMode } from "../../lib/json-export";
 import { plainReason } from "../../lib/plain-reason";
 import { leaveTo } from "../../navigation/leave-to";
 import { useTheme } from "../../theme";
@@ -105,20 +104,18 @@ function RitualHome() {
         void refresh();
         actionToast("Ritual data deleted").success({ id });
       } else {
+        const epoch = session.epoch();
         const data = await api.exportRitualData();
-        if (Platform.OS === "web") {
-          downloadText("nohmi-rituals.json", JSON.stringify(data, null, 2));
-          actionToast("Export downloaded").success({ id });
-          return;
-        }
-        const file = new File(Paths.cache, `nohmi-rituals-${randomUUID()}.json`);
-        file.write(JSON.stringify(data, null, 2));
-        try {
-          const result = await Share.share({ title: "nohmi ritual data", url: file.uri });
-          dismissToast(id);
-          if (result.action === Share.sharedAction) actionToast("Export shared").unseen();
-        } finally {
-          file.delete();
+        const exported = await exportJsonFile(
+          data,
+          "nohmi-rituals",
+          "nohmi ritual data",
+          () => epoch === session.epoch(),
+        );
+        dismissToast(id);
+        if (exported) {
+          if (Platform.OS === "web") actionToast("Download requested").success();
+          else actionToast("Export shared").unseen();
         }
       }
     } catch (error) {
@@ -179,7 +176,7 @@ function RitualHome() {
         <SettingsActionRow
           icon="send"
           label="Export ritual data"
-          disabled={pending}
+          disabled={pending || jsonExportMode() === "unavailable"}
           onPress={() => void action()}
         />
       </Section>
@@ -330,11 +327,24 @@ function RitualEditor({
       return { ...current, steps };
     });
   };
+  const [validateTime, setValidateTime] = useState(false);
+  const timeError = ritualDefinitionInputSchema.shape.time.safeParse(draft.time).success
+    ? undefined
+    : "Time is required. Choose a time such as 08:15.";
+  const reminderError = ritualDefinitionInputSchema.shape.reminderTime.safeParse(
+    draft.reminderTime || undefined,
+  ).success
+    ? undefined
+    : "Enter a reminder time such as 08:15 or leave it blank.";
   const [openStep, setOpenStep] = useState<string | null>(null);
   const openIndex = draft.steps.findIndex((step) => step.id === openStep);
   const opened = draft.steps[openIndex];
   const save = async () => {
     if (lock.current) return;
+    if (!conflict && (timeError || reminderError)) {
+      setValidateTime(true);
+      return;
+    }
     lock.current = true;
     setPending(true);
     const id = actionToast(conflict ? "Loading latest revision…" : "Saving ritual…").loading();
@@ -421,6 +431,7 @@ function RitualEditor({
         mode="time"
         optional
         timeZone={state.user?.planningTimezone ?? "UTC"}
+        error={validateTime && !timeError ? reminderError : undefined}
         label="Reminder time (optional)"
         value={draft.reminderTime}
         onChange={(reminderTime) => change({ reminderTime })}
@@ -501,6 +512,7 @@ function RitualEditor({
               disabled={pending}
               mode="time"
               timeZone={state.user?.planningTimezone ?? "UTC"}
+              error={validateTime ? timeError : undefined}
               label="Time"
               value={draft.time}
               onChange={(time) => change({ time })}
@@ -536,7 +548,6 @@ function RitualEditor({
             />
             {recover}
           </Section>
-          <View style={{ height: 90 }} />
         </Screen>
       )}
       {opened && (
@@ -556,8 +567,11 @@ function RitualEditor({
           onClose={() => setOpenStep(null)}
         />
       )}
-      <FormSaveSpace />
-      {!phone && <FormSave disabled={saveDisabled} onPress={() => void save()} />}
+      {phone ? (
+        <FormSaveSpace />
+      ) : (
+        <FormSave footer disabled={saveDisabled} onPress={() => void save()} />
+      )}
     </View>
   );
 }

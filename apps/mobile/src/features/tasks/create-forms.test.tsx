@@ -584,3 +584,25 @@ it("keeps a new record clear of the clock only when no sheet holds it", () => {
   show(<ContainerEditorScreen />);
   expect(h.headerTop).toBe(59);
 });
+
+it("requires a real deadline before adding a quick task or opening its full editor", async () => {
+  vi.setSystemTime(new Date("2027-03-13T17:00:00Z"));
+  h.api.createTask.mockResolvedValue({ id: "new", revision: 1 });
+  show(<TaskNew />);
+  type("Task", "Call today due tomorrow at 2:30am");
+  expect(screen.getByText(/The clock skips that time/)).toBeVisible();
+  expect(screen.getByRole("button", { name: "More" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Add task" })).toBeDisabled();
+  expect(h.api.createTask).not.toHaveBeenCalled();
+  type("Task", "Call today due tomorrow at 2:30am.");
+  expect(screen.getByText(/The clock skips that time/)).toBeVisible();
+  type("Task", "Call today due tomorrow at 3:30am");
+  expect(screen.queryByText(/The clock skips that time/)).toBeNull();
+  await ready("Add task");
+  press("Add task");
+  await waitFor(() =>
+    expect(h.api.createTask).toHaveBeenCalledWith(
+      expect.objectContaining({ workDay: "2027-03-13", dueAt: "2027-03-14T07:30:00.000Z" }),
+    ),
+  );
+});

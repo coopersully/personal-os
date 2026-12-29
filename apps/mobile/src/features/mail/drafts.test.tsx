@@ -382,6 +382,8 @@ it("keeps what was typed when the draft changed on another device, and saves it 
     ),
   );
   expect(field("Message").value).toBe("Edited here");
+  expect(screen.getByText("Edited on the iPhone")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Discard draft" })).toBeDisabled();
   expect(h.update).toHaveBeenCalledTimes(1);
   noInlineResult();
 
@@ -597,7 +599,7 @@ it("discards a draft only after the person confirms", async () => {
   await waitFor(() =>
     expect(h.toast.success).toHaveBeenCalledExactlyOnceWith("Draft discarded", { id: "toast-1" }),
   );
-  expect(h.remove).toHaveBeenCalledExactlyOnceWith("draft-1");
+  expect(h.remove).toHaveBeenCalledExactlyOnceWith("draft-1", draft().updatedAt);
   expect(h.toast.loading).toHaveBeenCalledExactlyOnceWith("Discarding draft…");
   await waitFor(() => expect(composer()).toBeNull());
   noInlineResult();
@@ -605,6 +607,11 @@ it("discards a draft only after the person confirms", async () => {
 
 it.each([
   ["refused", () => fault(404), "This draft can no longer be discarded."],
+  [
+    "stale",
+    () => fault(409),
+    "This draft changed or can no longer be discarded. Review the latest version in Drafts.",
+  ],
   [
     "interrupted",
     offline,
@@ -619,6 +626,54 @@ it.each([
   );
   expect(composer()).toBeTruthy();
   expect(screen.getAllByText(text)).toHaveLength(1);
+});
+
+it("shows both versions after a stale discard and waits for a choice before deleting anything", async () => {
+  const newer = draft({ body: "Saved elsewhere", updatedAt: "2026-11-16T10:07:00.000Z" });
+  h.remove.mockRejectedValueOnce(fault(409));
+  await openDraft();
+  h.drafts.mockResolvedValue([newer]);
+  type("Message", "Edited here");
+  press("Discard draft");
+  expect(await screen.findByText("Saved elsewhere")).toBeVisible();
+  expect(field("Message").value).toBe("Edited here");
+  expect(screen.getByRole("button", { name: "Review and send" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Discard draft" })).toBeDisabled();
+  press("Use saved version");
+  expect(field("Message").value).toBe("Saved elsewhere");
+  expect(h.remove).toHaveBeenCalledExactlyOnceWith("draft-1", draft().updatedAt);
+  expect(h.update).not.toHaveBeenCalled();
+  press("Discard draft");
+  await waitFor(() => expect(h.remove).toHaveBeenLastCalledWith("draft-1", newer.updatedAt));
+});
+
+it("prefers a connected sender without hiding a drafts-only inbox", async () => {
+  h.accounts.mockResolvedValue({
+    accounts: [
+      { ...account("personal", "me@example.test"), sendCapability: "reconnect" },
+      { ...account("work", "work@example.test"), sendCapability: "available" },
+    ],
+  });
+  render(wrap(<InboxRoute />));
+  fireEvent.click(await screen.findByRole("button", { name: "New message" }));
+  expect(screen.getByRole("button", { name: "Review and send" })).toBeEnabled();
+  press("From, work@example.test");
+  fireEvent.click(screen.getByRole("radio", { name: "me@example.test · Drafts only" }));
+  expect(screen.getByRole("button", { name: "Review and send" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Save draft" })).toBeEnabled();
+});
+
+it("keeps a disconnected draft editable without offering delivery", async () => {
+  h.accounts.mockResolvedValue({
+    accounts: [{ ...account("personal", "me@example.test"), sendCapability: "reconnect" }],
+  });
+  await openDraft();
+  expect(await screen.findByText(/Sending is unavailable/)).toBeVisible();
+  expect(screen.getByRole("button", { name: "Reconnect" })).toBeVisible();
+  expect(screen.getByRole("button", { name: "Review and send" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Save draft" })).toBeEnabled();
+  type("Message", "Keep this");
+  expect(h.send).not.toHaveBeenCalled();
 });
 
 it("asks before closing over unsaved text, and closes a clean draft at once", async () => {
@@ -1386,7 +1441,7 @@ it("lets a locked draft be discarded when its revision cannot be retired", async
   await waitFor(() =>
     expect(h.toast.success).toHaveBeenCalledExactlyOnceWith("Draft discarded", { id: "toast-1" }),
   );
-  expect(h.remove).toHaveBeenCalledExactlyOnceWith("draft-1");
+  expect(h.remove).toHaveBeenCalledExactlyOnceWith("draft-1", draft().updatedAt);
   await waitFor(() => expect(screen.queryByRole("button", { name: "Check again" })).toBeNull());
   await waitFor(() => expect(marks()).toEqual([]));
   expect(h.send).toHaveBeenCalledTimes(1);

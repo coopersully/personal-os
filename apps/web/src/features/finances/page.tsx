@@ -3333,6 +3333,7 @@ function FinanceTransactionsTable({
                       amount={transaction.amount}
                       currencyCode={transaction.currencyCode}
                       direction={transaction.direction}
+                      providerDirection={transaction.providerDirection}
                       description={
                         transaction.matchingCategoryAmount === undefined
                           ? formatTransactionDate(transaction.date)

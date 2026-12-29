@@ -5,7 +5,7 @@ import type {
   FinanceSpendingScope,
 } from "@personal-os/domain";
 import { addDays, dateIn, daysInRange } from "@personal-os/domain";
-import { formatMoney } from "./presentation";
+import { dateRangeLabel, formatMoney } from "./presentation";
 
 /**
  * Period, comparison and bin arithmetic for Spending. These mirror the web rules so the same
@@ -320,16 +320,5 @@ export function weekdayOffset(day: string, weekStartsOn: WeekStart) {
 }
 
 export function binLabel(bin: { date: string; through: string }) {
-  // A range that leaves the current year names it, so two Januaries are never confused.
-  const year = bin.date.slice(0, 4) !== bin.through.slice(0, 4);
-  const format = (value: string) =>
-    date(value).toLocaleDateString("en-US", {
-      month: "short",
-      day: "numeric",
-      ...(year ? { year: "numeric" } : {}),
-      timeZone: "UTC",
-    });
-  return bin.date === bin.through
-    ? format(bin.date)
-    : `${format(bin.date)} – ${format(bin.through)}`;
+  return dateRangeLabel(bin.date, bin.through, undefined, " – ");
 }

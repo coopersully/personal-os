@@ -367,7 +367,7 @@ describe.sequential("durable Finance conversation intake", () => {
       recordRefs[0],
       recordRefs[1],
       { ...recordRefs[2], displayLabel: "Cash" },
-      recordRefs[3],
+      { ...recordRefs[3], displayLabel: "Out · 12.00 (currency unavailable) · Cash" },
     ]);
   });
 

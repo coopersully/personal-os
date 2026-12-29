@@ -29,7 +29,10 @@ export function FormSave({
   label = "Save changes",
   icon,
   workspace = "",
+  footer = false,
 }: {
+  /** In a flex column, let the scroll viewport end before the action and its feedback. */
+  footer?: boolean;
   label?: string;
   icon?: IconName;
   disabled: boolean;
@@ -46,15 +49,22 @@ export function FormSave({
   // The home indicator is under an open keyboard, so the button sits just above the keys.
   const marginBottom = defaultKeyboardOffset ? formSaveGap : Math.max(insets.bottom, 16);
   const button = { label, icon, disabled, onPress };
+  const bottom =
+    (keyboardOffset ?? defaultKeyboardOffset) + (Platform.OS === "web" ? clearance : 0);
+  const side = solid ? 18 : 20;
   return (
     <View
       pointerEvents="box-none"
       style={{
-        position: "absolute",
-        // The browser paints the dock's fade over the page, so the button rests above it.
-        bottom: (keyboardOffset ?? defaultKeyboardOffset) + (Platform.OS === "web" ? clearance : 0),
-        left: solid ? 18 : 20,
-        right: solid ? 18 : 20,
+        ...(footer
+          ? {
+              flexShrink: 0,
+              paddingHorizontal: side,
+              paddingTop: formSaveGap,
+              paddingBottom: bottom,
+              backgroundColor: t.canvas,
+            }
+          : { position: "absolute" as const, bottom, left: side, right: side }),
         alignItems: "flex-end",
       }}
     >

@@ -212,6 +212,16 @@ export const financeSpendingDashboardSchema = z.object({
     freshness: z.enum(["current", "stale", "unavailable", "unknown"]),
     lastSyncedAt: z.iso.datetime().nullable(),
     reasons: z.array(reference),
+    historyGaps: z
+      .array(
+        z.object({
+          accountId: reference,
+          from: z.iso.date(),
+          through: z.iso.date(),
+          statementSupported: z.boolean(),
+        }),
+      )
+      .optional(),
   }),
   currency: z.object({
     supported: z.literal("USD"),

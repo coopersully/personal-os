@@ -5,6 +5,7 @@ import {
   type Database,
   executionPolicySettings,
   financeAccounts,
+  financeActiveTransactions,
   financeChatMessages,
   financeContextRevisions,
   financeContextualQuestions,
@@ -955,6 +956,37 @@ describe("Finance conversation turn and presentation boundaries", () => {
     ]);
     expect((await f.service.history(owner)).messages[0]?.recordRefs).toEqual([
       { kind: "account", id: accountId, displayLabel: "Cash" },
+    ]);
+  });
+  it("presents signed movement and account context for each authorized transfer link", async () => {
+    const f = fixture();
+    const a = randomUUID(),
+      b = randomUUID(),
+      c = randomUUID();
+    const recordRefs = [a, b, c].map((id) => ({ kind: "transaction", id }));
+    f.rows.set(financeChatMessages, [message(1n, { recordRefs })]);
+    f.rows.set(financeActiveTransactions, [
+      {
+        id: a,
+        account: "Checking 77889900",
+        amount: 37500,
+        currencyCode: "USD",
+        direction: "transfer",
+        providerDirection: "expense",
+      },
+      {
+        id: b,
+        account: "Savings",
+        amount: 37500,
+        currencyCode: "USD",
+        direction: "transfer",
+        providerDirection: "income",
+      },
+    ]);
+    expect((await f.service.history(owner)).messages[0]?.recordRefs).toEqual([
+      { ...recordRefs[0], displayLabel: "Out · $375.00 · Checking ••" },
+      { ...recordRefs[1], displayLabel: "In · $375.00 · Savings" },
+      recordRefs[2],
     ]);
   });
   it("asks for a protocol upgrade when only an older-protocol capability exists", async () => {

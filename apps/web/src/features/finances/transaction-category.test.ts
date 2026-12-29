@@ -66,3 +66,27 @@ it("groups canonical IDs consistently and keeps native source records unchanged"
   expect(first.category).toBeNull();
   expect(second.category).toBe("GENERAL_MERCHANDISE");
 });
+
+it("keeps the whole split category when displaying a single matching share", () => {
+  const row = {
+    amount: 20,
+    categoryId: "food",
+    category: "Groceries",
+    allocations: [
+      { amount: 10, categoryId: "food", state: "active" },
+      { amount: 10, categoryId: "books", state: "active" },
+    ],
+    matchingCategoryAmount: 10,
+  } as FinanceTransaction;
+  expect(financeTransactionCategoryLabel(row, categories, "ready")).toBe("Mixed categories");
+  expect(financeTransactionCategoryLabel({ ...row, amount: 30 }, categories, "ready")).toBe(
+    "Incomplete split",
+  );
+  expect(
+    financeTransactionCategoryLabel(
+      { ...row, allocations: row.allocations?.map((part) => ({ ...part, categoryId: "food" })) },
+      categories,
+      "ready",
+    ),
+  ).toBe("Meals & groceries");
+});

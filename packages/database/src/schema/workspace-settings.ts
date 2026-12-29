@@ -74,11 +74,11 @@ export const tasksWorkspaceSettings = pgTable(
     check("tasks_workspace_settings_revision_check", sql`${table.revision} > 0`),
     check(
       "tasks_workspace_settings_sort_check",
-      sql`${table.taskSort} IN ('default', 'date', 'reserved', 'priority', 'newest', 'oldest', 'title', 'estimate')`,
+      sql`${table.taskSort} IN ('default', 'date', 'deadline', 'reserved', 'priority', 'newest', 'oldest', 'title', 'estimate')`,
     ),
     check(
       "tasks_workspace_settings_group_check",
-      sql`${table.taskGroup} IN ('none', 'date', 'list', 'project')`,
+      sql`${table.taskGroup} IN ('none', 'date', 'deadline', 'list', 'project')`,
     ),
     check(
       "tasks_workspace_settings_details_check",

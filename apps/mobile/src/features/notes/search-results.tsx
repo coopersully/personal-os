@@ -1,5 +1,6 @@
 import { ScrollView, StyleSheet, Text } from "react-native";
 import { DropdownSurface } from "../../components/dropdown";
+import { dragDismissMode } from "../../components/keyboard-dismiss";
 import { Placeholder } from "../../components/placeholder";
 import { useTheme } from "../../theme";
 import { Action } from "../tasks/ui";
@@ -17,7 +18,7 @@ export function NoteSearchResults({ query, onOpen }: { query: string; onOpen: ()
     <DropdownSurface style={styles.results}>
       <ScrollView
         keyboardShouldPersistTaps="handled"
-        keyboardDismissMode="on-drag"
+        keyboardDismissMode={dragDismissMode()}
         contentContainerStyle={styles.content}
       >
         {found.isPending ? (

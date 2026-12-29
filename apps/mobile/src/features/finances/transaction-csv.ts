@@ -1,5 +1,5 @@
-import type { FinanceTransaction } from "@personal-os/domain";
-import { categoryLabel } from "./category-presentation";
+import { type FinanceTransaction, financeMovementDirection } from "@personal-os/domain";
+import { transactionCategory } from "./category-presentation";
 
 /** An export stops here and says so, instead of reading a ledger without end. */
 export const exportLimit = 5000;
@@ -11,6 +11,8 @@ type Row = Pick<
   | "amount"
   | "matchingCategoryAmount"
   | "direction"
+  | "providerDirection"
+  | "allocations"
   | "currencyCode"
   | "category"
   | "notes"
@@ -24,8 +26,11 @@ type Row = Pick<
 const cell = (value: string) =>
   `"${(/^[=+\-@\t\r]/.test(value) && !/^-?\d+(\.\d+)?$/.test(value) ? `'${value}` : value).replaceAll('"', '""')}"`;
 
-/** Income is positive and an expense negative; a transfer keeps its recorded amount. */
-const signed = (row: Row) => (row.direction === "expense" ? -row.amount : row.amount).toFixed(2);
+/** Unknown direction is never safe to sum. Retain magnitude outside the signed columns. */
+function signed(row: Row) {
+  const direction = financeMovementDirection(row);
+  return direction ? ((direction === "expense" ? -1 : 1) * Math.abs(row.amount)).toFixed(2) : "";
+}
 
 /**
  * The transactions as CSV: every cell quoted, CRLF lines and a byte-order mark so a
@@ -33,6 +38,7 @@ const signed = (row: Row) => (row.direction === "expense" ? -row.amount : row.am
  */
 export function transactionsCsv(rows: readonly Row[]): string {
   const filtered = rows.some((row) => row.matchingCategoryAmount !== undefined);
+  const unsigned = rows.some((row) => !financeMovementDirection(row));
   const lines = [
     [
       "Date",
@@ -43,6 +49,9 @@ export function transactionsCsv(rows: readonly Row[]): string {
       "Status",
       "Category",
       "Notes",
+      ...(unsigned
+        ? ["Unsigned amount", ...(filtered ? ["Unsigned matching category amount"] : [])]
+        : []),
     ],
     ...rows.map((row) => [
       row.date,
@@ -58,8 +67,20 @@ export function transactionsCsv(rows: readonly Row[]): string {
       row.currencyCode ?? "",
       row.direction === "income" ? "Income" : row.direction === "expense" ? "Expense" : "Transfer",
       row.pending ? "Pending" : "Posted",
-      row.category ? categoryLabel(row.category) : "",
+      transactionCategory(row) ?? "",
       row.notes ?? "",
+      ...(unsigned
+        ? [
+            financeMovementDirection(row) ? "" : Math.abs(row.amount).toFixed(2),
+            ...(filtered
+              ? [
+                  financeMovementDirection(row) || row.matchingCategoryAmount === undefined
+                    ? ""
+                    : Math.abs(row.matchingCategoryAmount).toFixed(2),
+                ]
+              : []),
+          ]
+        : []),
     ]),
   ];
   return `${byteOrderMark}${lines.map((line) => line.map(cell).join(",")).join("\r\n")}\r\n`;

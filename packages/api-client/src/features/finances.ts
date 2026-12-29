@@ -1110,9 +1110,13 @@ export function createFinanceApi(request: FinanceRequest) {
       );
       return response.budgets;
     },
-    async getFinanceReviewQueue(limit = 50, id?: string): Promise<FinanceReviewCase[]> {
+    async getFinanceReviewQueue(
+      limit = 50,
+      id?: string,
+      transactionId?: string,
+    ): Promise<FinanceReviewCase[]> {
       const response = await request<{ reviews: FinanceReviewCase[] }>(
-        `/v1/finances/review?limit=${encodeURIComponent(limit)}${id === undefined ? "" : `&id=${encodeURIComponent(id)}`}`,
+        `/v1/finances/review?limit=${encodeURIComponent(limit)}${id === undefined ? "" : `&id=${encodeURIComponent(id)}`}${transactionId === undefined ? "" : `&transactionId=${encodeURIComponent(transactionId)}`}`,
       );
       return response.reviews;
     },

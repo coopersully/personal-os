@@ -30,6 +30,7 @@ import {
   searchSettings,
   settingsGroups,
 } from "./navigation";
+import { canManageNotifications } from "./notification-support";
 import { ProfileSettingsScreen } from "./profile";
 import { SecurityInvitationsScreen, SecuritySettingsScreen } from "./security";
 import { SettingsRow } from "./settings-row";
@@ -78,7 +79,7 @@ const browserHrefs: Readonly<Partial<Record<SettingsDestinationId, string>>> = {
 /** The Mac app's own Settings pages, which the web host draws inside this frame. */
 function desktopAppPages(): readonly { label: string; page: string; icon: IconName }[] {
   // A browser has only the download page; the others lead to it.
-  return isDesktopHost()
+  return canManageNotifications()
     ? [
         { label: "Desktop App", page: "desktop", icon: "home" },
         { label: "Desktop Notifications", page: "notifications", icon: "notification" },
@@ -236,6 +237,19 @@ export function SettingsWebFrame({
   );
 }
 
+function NotificationHelp() {
+  const t = useTheme();
+  return (
+    <View style={{ padding: 20, gap: 12 }}>
+      <Text accessibilityRole="header" style={{ color: t.ink, fontSize: 20, fontWeight: "600" }}>
+        Notifications
+      </Text>
+      <Text style={{ color: t.secondary, fontSize: 16 }}>
+        Open Settings in the iPhone or Mac app to manage notifications on that device.
+      </Text>
+    </View>
+  );
+}
 function TargetScreen({ target }: { target: ExpoSettingsTarget }) {
   const { state } = useAuth();
   switch (target.screen) {
@@ -282,6 +296,8 @@ function TargetScreen({ target }: { target: ExpoSettingsTarget }) {
       return <FinanceSettingsScreen />;
     case "texting":
       return <TextingSettingsScreen />;
+    case "notification-help":
+      return <NotificationHelp />;
     case "desktop-app":
       return state.user ? <WebPage user={state.user} /> : null;
     case "redirect":
@@ -298,7 +314,7 @@ export function SettingsWebPage() {
   const params = useLocalSearchParams<Record<string, string | string[]>>();
   const { width } = useWindowDimensions();
   const search = new URL(expoLocation("/settings", params), "https://nohmi.invalid").search;
-  const target = expoSettingsTarget(search);
+  const target = expoSettingsTarget(search, isDesktopHost());
   if (!search && width < wideSettingsWidth) return <SettingsHome />;
   if (!target) return <SettingsHome />;
   // Agents is a page of its own, as wide as the window, with no Settings list beside it.

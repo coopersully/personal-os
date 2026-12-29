@@ -1,5 +1,6 @@
 import type { TaskEditScope, TaskRecurrenceRule } from "@personal-os/domain";
 import { View } from "react-native";
+import { actionToast } from "../../components/action-toast";
 import { formRow } from "../../components/forms/form-rows";
 import { SettingDetail } from "../../components/settings-row-content";
 import {
@@ -42,12 +43,14 @@ export function RepeatScopeField({
 export function RepeatField({
   draft,
   rule,
+  problem,
   startsOn,
   onChange,
   disabled,
 }: {
   draft: RepeatDraft;
   rule: TaskRecurrenceRule | null;
+  problem: string | null;
   /** The day it would first repeat from. */
   startsOn: string | null;
   onChange: (draft: RepeatDraft) => void;
@@ -72,6 +75,9 @@ export function RepeatField({
           label="Repeat every"
           value={draft.interval}
           onChangeText={(interval) => onChange({ ...draft, interval })}
+          onBlur={() => {
+            if (problem) actionToast(problem).field("Repeat every");
+          }}
           keyboardType="number-pad"
           placeholder="1"
           editable={!disabled}

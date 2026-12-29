@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 import { ApiClientError } from "@personal-os/api-client";
-import type {
-  CreateMailDraftInput,
-  MailMessage,
-  MailSetupAccount,
-  MailThreadSummary,
+import {
+  type CreateMailDraftInput,
+  type MailMessage,
+  type MailSetupAccount,
+  type MailThreadSummary,
+  mailAccountCapabilities,
 } from "@personal-os/domain";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
@@ -107,6 +108,7 @@ vi.mock("@personal-os/web/renderer", () => ({
   useRendererNavigate: () => go,
 }));
 vi.mock("expo-router", () => ({
+  usePreventRemove: () => () => {},
   usePathname: () => "/mail",
   router: { setParams: vi.fn(), push: vi.fn(), navigate: h.navigate },
   useLocalSearchParams: () => h.params,
@@ -296,6 +298,35 @@ it("follows each change to a conversation that is open but not in the loaded lis
     api.listMailThreadSummaries = listed;
   }
 });
+
+it.each(["new", "reply"])(
+  "keeps a dirty %s message when an account search is unmatched",
+  async (kind) => {
+    const editor = kind === "new" ? "compose=new" : `thread=${id(1)}&compose=reply`;
+    const route = `/mail?layout=desktop&${editor}`;
+    h.href = route;
+    const query = vi.spyOn(api, "listMailThreadSummaries");
+    try {
+      render(wrap(<BrowserMailWorkspace />));
+      const message = await screen.findByRole("textbox", { name: "Message" });
+      fireEvent.change(message, { target: { value: "My edits" } });
+      expect(await screen.findByRole("button", { name: /Sender 2/ })).toBeVisible();
+      query.mockClear();
+      await act(async () => go(`${route}&q=account%3Aunmatchedzz`));
+      expect(await screen.findByText(/The search account is unavailable/)).toBeVisible();
+      expect(screen.queryByRole("button", { name: /Sender 2/ })).toBeNull();
+      expect(query).not.toHaveBeenCalled();
+      expect(field("Message")).toBe(message);
+      expect(field("Message").value).toBe("My edits");
+      await act(async () => go(`${route}&q=board`));
+      expect(screen.queryByText(/The search account is unavailable/)).toBeNull();
+      expect(field("Message")).toBe(message);
+      expect(field("Message").value).toBe("My edits");
+    } finally {
+      query.mockRestore();
+    }
+  },
+);
 
 it("starts each kind of reply with its own recipients and asks before replacing what is typed", async () => {
   h.others = [{ name: "Ada", address: "ada@example.test" }];
@@ -493,6 +524,66 @@ it("says when what was handled today could not be read, and reads it again", asy
   await act(async () => fireEvent.click(screen.getByRole("button", { name: "Try again" })));
   expect(await screen.findByText("1 handled today")).toBeVisible();
   expect(screen.queryByText("Today’s list isn’t available")).toBeNull();
+});
+
+it("keeps an existing reader open when marking it read returns 404", async () => {
+  h.href = `/mail?thread=${id(1)}`;
+  h.update.mockRejectedValueOnce(
+    new ApiClientError({ code: "not_found", status: 404, message: "Read unavailable" }),
+  );
+  render(wrap(<BrowserMailWorkspace />));
+  await waitFor(() =>
+    expect(h.toast.error).toHaveBeenCalledWith("Couldn’t mark this conversation as read."),
+  );
+  expect(screen.getByText("Text of Subject 1")).toBeVisible();
+  expect(h.threads.get(id(1))).toMatchObject({ unread: true });
+});
+
+it("does not mark a readable conversation when its account cannot change read flags", async () => {
+  const original = await api.getMailSetupContext();
+  const setup = vi.spyOn(api, "getMailSetupContext").mockResolvedValue({
+    accounts: original.accounts.map((row) => ({
+      ...row,
+      capabilities: mailAccountCapabilities("google", [], {
+        read: "available",
+        manage: "unavailable",
+        send: "available",
+        attachments: "available",
+      }),
+    })),
+  });
+  try {
+    h.href = `/mail?thread=${id(1)}`;
+    render(wrap(<BrowserMailWorkspace />));
+    expect(await screen.findByText("Text of Subject 1")).toBeVisible();
+    expect(h.update).not.toHaveBeenCalled();
+    expect(h.threads.get(id(1))).toMatchObject({ unread: true });
+    expect(h.toast.error).not.toHaveBeenCalled();
+  } finally {
+    setup.mockRestore();
+  }
+});
+
+it("discloses stale Mail and offers reconnect without trying a blocked read", async () => {
+  const original = await api.getMailSetupContext();
+  const setup = vi.spyOn(api, "getMailSetupContext").mockResolvedValue({
+    accounts: original.accounts.map((row) => ({
+      ...row,
+      historyCoverage: "stale",
+      sendCapability: "reconnect",
+      health: { state: "reconnect", message: null, nextSyncAt: null, recovery: "reconnect" },
+    })),
+  });
+  try {
+    render(wrap(<BrowserMailWorkspace />));
+    expect(await screen.findByText(/Mail may be out of date/)).toBeVisible();
+    expect(screen.getByRole("button", { name: "Reconnect" })).toBeVisible();
+    fireEvent.click(await screen.findByRole("button", { name: /Sender 1/ }));
+    expect(await screen.findByText("Text of Subject 1")).toBeVisible();
+    expect(h.update).not.toHaveBeenCalled();
+  } finally {
+    setup.mockRestore();
+  }
 });
 
 it("marks a conversation read when it changed after the list was loaded", async () => {

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { parseCalendarDestination } from "@personal-os/client-features/navigation";
 import type { Calendar, CalendarEvent } from "@personal-os/domain";
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BrowserCalendarGrid } from "./grid.web";
 import { CalendarEventNavigation } from "./ui";
@@ -54,6 +54,7 @@ const h = vi.hoisted(() => ({
   eventsDays: 0,
   autoFollowToday: true,
   timeZone: "America/Chicago" as string | undefined,
+  epoch: 0,
   ready: true,
 }));
 
@@ -92,7 +93,7 @@ vi.mock("./ui", async () => {
   };
 });
 vi.mock("./data", () => ({
-  useCalendarScope: () => ({ timeZone: h.timeZone }),
+  useCalendarScope: () => ({ timeZone: h.timeZone, owner: "test", epoch: h.epoch }),
   useToday: () => ({ year: 2026, month: 11, day: 17 }),
   useWeekStart: () => "sunday",
   useCalendarLayoutPreferences: () => ({
@@ -144,6 +145,7 @@ class TestPointerEvent extends MouseEvent {
 if (!("PointerEvent" in window)) Object.assign(window, { PointerEvent: TestPointerEvent });
 
 beforeEach(() => {
+  h.epoch++;
   h.pending = false;
   h.readError = false;
   h.autoFollowToday = true;
@@ -294,6 +296,46 @@ describe("week grid", () => {
     fireEvent.keyDown(screen.getByLabelText(/^Planning/), { key: "ArrowDown" });
     expect(h.move).toHaveBeenCalledTimes(2);
   });
+
+  it.each([
+    ["2027-03-14", "07:00", "08:00", 1],
+    ["2027-11-07", "07:00", "08:00", 2],
+  ] as const)(
+    "requires a choice when the New York clock changes on %s",
+    async (date, from, to, n) => {
+      h.timeZone = "America/New_York";
+      h.events = [
+        event(meeting, {
+          title: "Planning",
+          startsAt: `${date}T${from}:00.000Z`,
+          endsAt: `${date}T${to}:00.000Z`,
+        }),
+      ];
+      const { container } = grid("Week", `view=week&date=${date}`);
+      const step = () =>
+        fireEvent.keyDown(screen.getByLabelText(/^Planning/), { key: "ArrowUp", altKey: true });
+      step();
+      const choices = () => Array.from(container.querySelectorAll("dialog button"));
+      expect(choices()).toHaveLength(n + 1);
+      fireEvent.keyDown(choices()[0], { key: "ArrowRight" });
+      fireEvent.keyDown(choices()[n], { key: "m" });
+      expect(navigate).not.toHaveBeenCalled();
+      expect(h.move).not.toHaveBeenCalled();
+      expect(choices().at(-1)?.textContent).toContain("15 minutes earlier");
+      fireEvent.click(choices()[0]);
+      expect(h.move).not.toHaveBeenCalled();
+      step();
+      expect(h.move).not.toHaveBeenCalled();
+      await act(async () => {
+        fireEvent.click(choices()[n]);
+      });
+      expect(h.move).toHaveBeenCalledWith(
+        expect.objectContaining({ id: meeting }),
+        { startsAt: `${date}T06:45:00.000Z`, endsAt: `${date}T07:45:00.000Z` },
+        expect.any(Function),
+      );
+    },
+  );
 
   it("never moves a repeating event or one on a read-only calendar", async () => {
     grid("Week", "view=week&date=2026-11-17");
@@ -531,7 +573,37 @@ describe("week grid", () => {
     expect(h.refetch).toHaveBeenCalled();
   });
 
-  it("caps a five-way overlap and opens the hidden events from its chip", () => {
+  it("keeps the hour rail sticky even when comparison is off", () => {
+    grid("Week", "view=week");
+    expect(screen.getByTestId("calendar-home-time-rail").style.position).toBe("sticky");
+  });
+  it("returns to the exact recurrence and scroll offsets, with a slot fallback after deletion", async () => {
+    const sameTitle = event(standup, { title: "Sync", recurrence: ["RRULE:FREQ=DAILY"] });
+    h.events = [
+      sameTitle,
+      { ...sameTitle, startsAt: "2026-11-18T15:00:00Z", endsAt: "2026-11-18T16:00:00Z" },
+    ];
+    const show = () => grid("Week", "view=week&date=2026-11-17");
+    const first = show();
+    const pane = first.container.querySelector("[data-workspace-scroll]") as HTMLElement;
+    pane.scrollLeft = 370;
+    pane.scrollTop = 698;
+    fireEvent.click(screen.getAllByLabelText(/^Sync/)[1]);
+    first.unmount();
+    const second = show();
+    await waitFor(() => expect(screen.getAllByLabelText(/^Sync/)[1]).toHaveFocus());
+    const restored = second.container.querySelector("[data-workspace-scroll]") as HTMLElement;
+    expect([restored.scrollLeft, restored.scrollTop]).toEqual([370, 698]);
+    fireEvent.click(screen.getAllByLabelText(/^Sync/)[1]);
+    second.unmount();
+    h.events = [sameTitle];
+    show();
+    await waitFor(() =>
+      expect(screen.getByLabelText("New event Wednesday, November 18 at 9 AM")).toHaveFocus(),
+    );
+  });
+
+  it("caps a five-way overlap and opens the hidden events from its chip", async () => {
     h.events = [
       ["critique", 630, 690],
       ["roadmap", 635, 680],
@@ -546,7 +618,7 @@ describe("week grid", () => {
         endsAt: new Date(Date.UTC(2026, 10, 17, 6, Number(end))).toISOString(),
       }),
     );
-    grid("Week", "view=week&date=2026-11-17");
+    const mounted = grid("Week", "view=week&date=2026-11-17");
     const tuesday = screen.getByLabelText("Tuesday, November 17 timeline");
     // jsdom has no layout, so the column reads as its 96 px minimum: one lane and the chip.
     expect(within(tuesday).getAllByTestId("calendar-timeline-event")).toHaveLength(1);
@@ -557,7 +629,10 @@ describe("week grid", () => {
     expect(within(more).getAllByRole("button")).toHaveLength(4);
     fireEvent.click(within(more).getByText("hiring"));
     expect(open).toHaveBeenCalledWith(expect.objectContaining({ title: "hiring" }));
-    fireEvent.keyDown(more, { key: "Escape" });
+    mounted.unmount();
+    grid("Week", "view=week&date=2026-11-17");
+    await waitFor(() => expect(screen.getByRole("button", { name: /^hiring/ })).toHaveFocus());
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 });
@@ -593,6 +668,7 @@ describe("month grid", () => {
     grid("Month", "view=month&date=2026-11-17");
     const cells = screen.getByLabelText("Tuesday, November 17").parentElement as HTMLElement;
     const weekdays = cells.previousElementSibling as HTMLElement;
+    expect(weekdays.style.position).toBe("sticky");
     // jsdom 31 serializes the zero length as 0px.
     for (const row of [weekdays, cells])
       expect(row.style.gridTemplateColumns).toMatch(/^repeat\(7, minmax\(0(px)?, 1fr\)\)$/);

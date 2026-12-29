@@ -239,16 +239,16 @@ export function RecurringCostLadder({
                     : `${item.expectedAmount} · currency unavailable`;
                   return (
                     <Item key={item.id} role="listitem" aria-label={item.displayName}>
-                      <ItemContent className="min-w-0">
-                        <ItemTitle className="flex-wrap">
+                      <ItemContent className="min-w-0 basis-64 [overflow-wrap:anywhere]">
+                        <ItemTitle className="line-clamp-none flex-wrap">
                           {item.displayName}
                           <Badge variant="secondary">{item.status.replace("_", " ")}</Badge>
                         </ItemTitle>
-                        <ItemDescription>
+                        <ItemDescription className="line-clamp-none">
                           {item.source === "user" ? "User supplied" : "Inferred pattern"} ·{" "}
                           {cadenceLabels[item.cadence]} · {account?.name ?? "Account unavailable"}
                         </ItemDescription>
-                        <dl className="grid gap-3 text-sm sm:grid-cols-2">
+                        <dl className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,10rem),1fr))] gap-3 text-sm">
                           <div>
                             <dt className="text-muted-foreground">Expected payment</dt>
                             <dd className="tabular-nums">{expected}</dd>
@@ -323,7 +323,7 @@ export function RecurringCostLadder({
                         ) : null}
                       </ItemContent>
                       {renderActions || renderConfirmation ? (
-                        <ItemActions>
+                        <ItemActions className="min-w-0 max-w-full flex-wrap [&_button]:h-auto [&_button]:max-w-full [&_button]:whitespace-normal [&_button]:[overflow-wrap:anywhere]">
                           {renderConfirmation?.(item, qualification?.state === "applicable")}
                           {renderActions?.(item)}
                         </ItemActions>

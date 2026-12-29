@@ -20,6 +20,7 @@ import { privateSearchId } from "./private-search-id";
 
 const actions = {
   read: "Read",
+  markRead: "Mark read",
   archive: "Archive",
   labels: "Labels",
   move: "Move",

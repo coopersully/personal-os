@@ -475,7 +475,21 @@ export function useMailTriage(onChanged?: (after: MailThreadSummary) => void) {
       }
       if (!current() || result.state === "skipped") return;
       if (result.state === "failed") {
-        actionToast(failure("read", result.error)).error();
+        if (mailWriteRejected(result.error) && (result.error as ApiClientError).status === 404) {
+          // The provider action and the cached conversation have independent lifetimes.
+          // Only a failed read can tell us that the conversation itself disappeared.
+          const gone = await api.getMailThread(thread.id).then(
+            () => false,
+            (error: unknown) =>
+              mailWriteRejected(error) && (error as ApiClientError).status === 404,
+          );
+          if (!current()) return;
+          actionToast(
+            gone
+              ? "This conversation is no longer available."
+              : "Couldn’t mark this conversation as read.",
+          ).error();
+        } else actionToast(failure("read", result.error)).error();
         if (!mailWriteRejected(result.error)) recheck(current);
       }
       refresh();

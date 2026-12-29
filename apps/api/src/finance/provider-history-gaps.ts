@@ -70,6 +70,25 @@ export async function providerGapRanges(
     .orderBy(gap.missingAt);
 }
 
+/** Apply the same account-level evidence even when the parent connection is current. */
+export async function accountsWithHistoryBlocks(
+  tx: Pick<Database, "select">,
+  accounts: Array<typeof account.$inferSelect>,
+  at: Date,
+) {
+  const gaps = await providerHistoryGaps(
+    tx,
+    accounts
+      .filter((row) => row.providerItemRecordId && row.status === "connected")
+      .map((row) => row.id),
+    at,
+  );
+  return accounts.map((row) => {
+    const block = gaps.get(row.id);
+    return block ? { ...row, ...block } : row;
+  });
+}
+
 function historyBlock(row: { currency: string | null; from: string; through: string }) {
   const dates = row.from === row.through ? row.from : `${row.from} through ${row.through}`;
   return {

@@ -277,6 +277,15 @@ describe("the browser Settings page", () => {
     expect(selected()).toBe("Profile");
   });
 
+  it("explains device notifications on a browser and renders the real panel on the Mac", () => {
+    h.params = { page: "notifications" };
+    const view = render(<SettingsWebPage />);
+    expect(screen.getByText(/manage notifications on that device/)).toBeVisible();
+    expect(screen.queryByText("web page for u")).toBeNull();
+    h.desktop = true;
+    view.rerender(<SettingsWebPage />);
+    expect(screen.getByText("web page for u")).toBeTruthy();
+  });
   it("draws the Mac app's own pages beside the list", () => {
     h.params = { page: "desktop" };
     render(<SettingsWebPage />);

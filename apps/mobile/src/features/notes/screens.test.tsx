@@ -675,6 +675,18 @@ describe("a collection", () => {
     await press("Add choice");
     await type("Choice", "Booked");
     await press("Add choice");
+    const nextChoice = screen.getAllByLabelText("Choice")[1] as HTMLInputElement;
+    fireEvent.change(nextChoice, { target: { value: " booked " } });
+    expect(screen.getByText("Give each choice a different name.")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Done" })).toBeDisabled();
+    await choose("Type, One choice", "Words", "radio");
+    expect(screen.getByRole("button", { name: "Done" })).toBeEnabled();
+    await choose("Type, Words", "One choice", "radio");
+    expect(screen.getByRole("button", { name: "Done" })).toBeDisabled();
+    fireEvent.change(screen.getAllByLabelText("Choice")[1] as HTMLInputElement, {
+      target: { value: "" },
+    });
+    expect(screen.queryByText("Give each choice a different name.")).toBeNull();
     await act(async () => {
       fireEvent.click(screen.getAllByRole("button", { name: "Remove choice" })[0] as HTMLElement);
     });

@@ -22,6 +22,23 @@ const view = (sortBy: string, descending = false): NoteView => ({
 });
 const titles = (pages: { title: string }[]) => pages.map(({ title }) => title);
 
+it("labels legacy choices consistently without changing their assignments", () => {
+  const owner = {
+    ...field("select"),
+    options: [
+      { id: "a", name: "Maria" },
+      { id: "b", name: "Maria" },
+      { id: "c", name: "Maria (1)" },
+    ],
+  };
+  const page = notePage(1, { properties: { f: "b" } });
+  const columns = boardColumns([page], owner);
+  expect(columns.map((c) => c.name)).toEqual(["Maria (2)", "Maria (3)", "Maria (1)"]);
+  expect(columns[1]?.pages).toEqual([page]);
+  expect(valueWords(owner, "b")).toBe("Maria (3)");
+  expect(owner.options[1]?.name).toBe("Maria");
+});
+
 describe("a field's value", () => {
   it.each([
     ["text", "Hello", "Hello"],

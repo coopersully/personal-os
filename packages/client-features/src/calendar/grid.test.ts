@@ -71,13 +71,13 @@ describe("calendarMovedTimes", () => {
     });
   });
 
-  it("gives a zero-length event one snap", () => {
+  it("preserves a five-minute event instead of rounding it to one snap", () => {
     const moved = calendarMovedTimes(
-      { startsAt: "2026-11-02T16:00:00.000Z", endsAt: "2026-11-02T16:00:00.000Z" },
+      { startsAt: "2026-11-02T16:00:00.000Z", endsAt: "2026-11-02T16:05:00.000Z" },
       d(2026, 11, 3),
       0,
       "UTC",
     );
-    expect(moved.endsAt).toBe("2026-11-03T00:15:00.000Z");
+    expect(moved).toMatchObject({ endsAt: "2026-11-03T00:05:00.000Z" });
   });
 });

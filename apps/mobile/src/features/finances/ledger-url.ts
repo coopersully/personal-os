@@ -4,6 +4,7 @@ import {
   idSchema,
   transactionSelectionLimit,
 } from "@personal-os/domain";
+import { queryParams } from "../../navigation/query-params";
 // Type only: the guard runs inside navigation dispatch, which must not load screen modules.
 import type { TransactionView } from "./transaction-filters";
 
@@ -51,6 +52,7 @@ const singleKeys = new Set([
   "categoryIds",
   "uncategorized",
   "flow",
+  "amountCurrency",
   "minAmount",
   "maxAmount",
   "hasNotes",
@@ -99,6 +101,7 @@ export function readLedger(search: string | URLSearchParams): LedgerState | null
   const categoryIds = ids(params, "categoryId", "categoryIds");
   const uncategorized = parsed("uncategorized", params.get("uncategorized"));
   const flow = parsed("flow", params.get("flow"));
+  const amountCurrency = parsed("amountCurrency", params.get("amountCurrency"));
   const minAmount = parsed("minAmount", params.get("minAmount"));
   const maxAmount = parsed("maxAmount", params.get("maxAmount"));
   const hasNotes = parsed("hasNotes", params.get("hasNotes"));
@@ -118,6 +121,8 @@ export function readLedger(search: string | URLSearchParams): LedgerState | null
     [uncategorized, flow, minAmount, maxAmount, hasNotes, from, to, sortBy, sortDirection].some(
       (value) => value === null,
     ) ||
+    amountCurrency === null ||
+    (!!amountCurrency && minAmount == null && maxAmount == null) ||
     review === null ||
     searched === null ||
     searched === undefined ||
@@ -133,6 +138,7 @@ export function readLedger(search: string | URLSearchParams): LedgerState | null
       categoryIds,
       uncategorized: uncategorized === true,
       flow: flow ?? "all",
+      ...(amountCurrency ? { amountCurrency } : {}),
       minAmount: minAmount ?? null,
       maxAmount: maxAmount ?? null,
       notes: hasNotes === undefined ? "any" : hasNotes ? "with" : "without",
@@ -170,6 +176,7 @@ export function ledgerHref(ledger: LedgerState) {
   set("categoryIds", view.categoryIds.join(","));
   set("uncategorized", view.uncategorized && "true");
   set("flow", view.flow !== "all" && view.flow);
+  set("amountCurrency", view.amountCurrency);
   set("minAmount", view.minAmount);
   set("maxAmount", view.maxAmount);
   set("hasNotes", view.notes !== "any" && String(view.notes === "with"));
@@ -184,4 +191,9 @@ export function ledgerHref(ledger: LedgerState) {
   set("transactionId", ledger.transactionId);
   const query = params.toString();
   return `/finances/transactions${query ? `?${query}` : ""}`;
+}
+
+/** Expo merges query keys. Explicitly remove omitted fields and the older repeatable aliases. */
+export function ledgerParams(ledger: LedgerState) {
+  return queryParams(ledgerHref(ledger), [...singleKeys, ...repeatable]);
 }

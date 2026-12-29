@@ -10,6 +10,9 @@ vi.mock("react", async () => {
   return createRequire(`${process.cwd()}/package.json`)("react");
 });
 
+vi.mock("react-native", () => ({ Platform: { OS: "web" } }));
+vi.mock("expo-router", () => ({ usePreventRemove: () => () => {} }));
+
 function Probe({ enabled, handle }: { enabled: boolean; handle: (c: MailKeyCommand) => boolean }) {
   useMailKeyboard(enabled, handle);
   return <input aria-label="Search mail" />;

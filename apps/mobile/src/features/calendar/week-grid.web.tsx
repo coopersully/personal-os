@@ -4,7 +4,6 @@ import { localDateAt, localDateToIso, sameLocalDate } from "@personal-os/domain"
 import {
   type KeyboardEvent,
   type PointerEvent,
-  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -13,6 +12,7 @@ import {
 } from "react";
 import { actionToast } from "../../components/action-toast";
 import { comparisonRail, comparisonZones } from "./comparison-rail";
+import { GridScroll, useGridReturn } from "./grid-frame.web";
 import {
   canMoveOnGrid,
   canResizeOnGrid,
@@ -23,8 +23,10 @@ import {
   shiftedEventTimes,
 } from "./grid-logic";
 import { type GridTheme, reset } from "./grid-style.web";
+import { LaneLabel } from "./lane-label.web";
 import { dayEvents, eventTimeLabel, formatDay, formatHour, occurrenceKey } from "./logic";
-import { CalendarEventNavigation, type CalendarsById, eventColor } from "./ui";
+import { MoveReviewDialog } from "./move-review.web";
+import { type CalendarsById, eventColor } from "./ui";
 
 export const hourHeight = 48;
 const gutter = 56;
@@ -74,6 +76,8 @@ function minuteNow(timeZone: string, now: Date) {
  * at that time.
  */
 export function WeekGrid({
+  scope,
+  compact,
   t,
   days,
   today,
@@ -86,6 +90,8 @@ export function WeekGrid({
   create,
   move,
 }: {
+  scope: string;
+  compact: boolean;
   t: GridTheme;
   days: LocalDate[];
   today: LocalDate;
@@ -99,7 +105,8 @@ export function WeekGrid({
   create: (day: LocalDate, minute?: number) => void;
   move: Move;
 }) {
-  const [comparisonZone, setComparisonZone] = useState<string | null>(null);
+  const { openEvent, scroller, saved, restoring } = useGridReturn(scope, timeZone, loading);
+  const [comparisonZone, setComparisonZone] = useState<string | null>(saved?.comparison ?? null);
   const comparisons = useMemo(
     () => (comparisonZone ? days.map((day) => comparisonRail(day, timeZone, comparisonZone)) : []),
     [days, timeZone, comparisonZone],
@@ -107,16 +114,23 @@ export function WeekGrid({
   const comparisonWidth = comparisonZone ? 150 : 0;
   // Two separately named half-hour targets retain a 48px hit area while comparison is shown.
   const rowHeight = comparisonZone ? hourHeight * 2 : hourHeight;
-  const openEvent = useContext(CalendarEventNavigation);
-  const scroller = useRef<HTMLDivElement>(null);
   const columns = useRef<(HTMLElement | null)[]>([]);
   const dragging = useRef<Drag | null>(null);
   const suppressClick = useRef(false);
+  const [review, setReview] = useState<{
+    event: CalendarEvent;
+    move: Extract<ReturnType<typeof shiftedEventTimes>, { review: string }>;
+  } | null>(null);
+  const requestMove = (event: CalendarEvent, days: number, minutes: number) => {
+    const result = shiftedEventTimes(event, timeZone, days, minutes);
+    if ("review" in result) setReview({ event, move: result });
+    else move(event, result);
+  };
   const [preview, setPreview] = useState<Drag | null>(null);
   // The drawn width of one day column; lanes narrower than minLaneWidth are capped.
   const [columnWidth, setColumnWidth] = useState(96);
   const [focusedEventId, setFocusedEventId] = useState<string | null>(null);
-  const [openChip, setOpenChip] = useState<string | null>(null);
+  const [openChip, setOpenChip] = useState<string | null>(saved?.overflow ?? null);
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
     const timer = setInterval(() => setNow(new Date()), 60_000);
@@ -127,7 +141,7 @@ export function WeekGrid({
   const firstDay = days[0] ? localDateToIso(days[0]) : "";
   // Paging replaces the day columns, so the observer follows the week's current first column.
   // biome-ignore lint/correctness/useExhaustiveDependencies: re-run when the drawn columns change
-  useEffect(() => {
+  useLayoutEffect(() => {
     const first = columns.current[0];
     if (!first) return;
     const measure = () => {
@@ -155,10 +169,10 @@ export function WeekGrid({
     const container = scroller.current;
     if (!container || !firstDay) return;
     const minute = scrollDay.current !== firstDay ? openingMinute.current : scrollMinute.current;
-    if (minute !== null) container.scrollTop = (minute / 60) * rowHeight;
+    if (!restoring.current && minute !== null) container.scrollTop = (minute / 60) * rowHeight;
     scrollDay.current = firstDay;
     scrollMinute.current = null;
-  }, [firstDay, rowHeight]);
+  }, [firstDay, rowHeight, restoring, scroller]);
   const perDay = useMemo(
     () => days.map((day) => dayEvents(events, day, timeZone)),
     [days, events, timeZone],
@@ -224,15 +238,7 @@ export function WeekGrid({
     const day = drag.target && days[drag.target.dayIndex];
     if (!drag.target || !day) return;
     // The segment moved by this much; the event moves by the same from its real start.
-    move(
-      drag.event,
-      shiftedEventTimes(
-        drag.event,
-        timeZone,
-        localDaysBetween(drag.day, day),
-        drag.target.minute - drag.start,
-      ),
-    );
+    requestMove(drag.event, localDaysBetween(drag.day, day), drag.target.minute - drag.start);
   };
   const keyMove = (event: CalendarEvent, day: LocalDate, e: KeyboardEvent) => {
     if (!e.altKey || e.ctrlKey || e.metaKey) return;
@@ -266,11 +272,23 @@ export function WeekGrid({
     e.preventDefault();
     e.stopPropagation();
     const [days, minutes] = shift as [number, number];
-    move(event, shiftedEventTimes(event, timeZone, days, minutes));
+    if (!e.repeat) requestMove(event, days, minutes);
   };
 
   return (
     <>
+      {review && (
+        <MoveReviewDialog
+          t={t}
+          timeZone={timeZone}
+          review={review.move}
+          event={review.event}
+          close={(times) => {
+            setReview(null);
+            if (times) move(review.event, times);
+          }}
+        />
+      )}
       <fieldset
         aria-label="Comparison time rail"
         style={{
@@ -281,18 +299,26 @@ export function WeekGrid({
           flexWrap: "wrap",
           gap: 8,
           alignItems: "center",
-          padding: "4px 0",
+          padding: compact ? "0" : "4px 0",
           color: t.ink,
         }}
       >
         {comparisonZone ? (
           <>
-            <label style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
-              Comparison zone
+            <label
+              style={{
+                display: "flex",
+                minWidth: 0,
+                flex: compact ? "1 1 110px" : undefined,
+                alignItems: "center",
+                gap: 8,
+              }}
+            >
+              {!compact && "Comparison zone"}
               <select
                 aria-label="Comparison rail zone"
                 value={comparisonZone}
-                style={{ minHeight: 44, maxWidth: "100%", font: "inherit" }}
+                style={{ minWidth: 0, minHeight: 44, maxWidth: "100%", font: "inherit" }}
                 onChange={(event) => changeComparison(event.target.value)}
               >
                 {comparisonZones.map((zone) => (
@@ -322,21 +348,18 @@ export function WeekGrid({
             Add comparison zone
           </button>
         )}
-        {comparisonZone && (
+        {comparisonZone && !compact && (
           <span
             style={{ fontSize: 12 }}
           >{`Home zone: ${timeZone}. Event times stay in the home zone.`}</span>
         )}
       </fieldset>
-      <div
-        ref={scroller}
-        data-workspace-scroll=""
-        aria-busy={loading || undefined}
+      <GridScroll
+        scroller={scroller}
+        loading={loading}
         style={{
-          flex: 1,
-          minHeight: 360,
-          maxHeight: "calc(100vh - 200px)",
-          overflow: "auto",
+          scrollPaddingLeft: gutter,
+          scrollPaddingTop: compact ? 66 : 90,
           borderRadius: 12,
           backgroundColor: t.canvas,
         }}
@@ -352,7 +375,7 @@ export function WeekGrid({
             style={{
               position: "sticky",
               top: 0,
-              zIndex: 3,
+              zIndex: 8,
               gridColumn: "1 / -1",
               display: "grid",
               gridTemplateColumns: template,
@@ -360,7 +383,10 @@ export function WeekGrid({
               borderBottom: `1px solid ${t.line}`,
             }}
           >
-            <div aria-hidden="true" />
+            <div
+              aria-hidden="true"
+              style={{ position: "sticky", left: 0, zIndex: 1, backgroundColor: t.canvas }}
+            />
             {days.map((day, index) => {
               const isToday = index === todayIndex;
               return (
@@ -368,10 +394,11 @@ export function WeekGrid({
                   key={`head-${localDateToIso(day)}`}
                   style={{
                     display: "flex",
-                    flexDirection: "column",
+                    flexDirection: compact ? "row" : "column",
+                    justifyContent: "center",
                     alignItems: "center",
                     gap: 2,
-                    padding: "6px 0",
+                    padding: compact ? "2px 0" : "6px 0",
                   }}
                 >
                   <span style={{ color: t.secondary, fontSize: 12 }}>
@@ -399,13 +426,27 @@ export function WeekGrid({
                 </div>
               );
             })}
-            <div style={{ color: t.secondary, fontSize: 11, padding: "4px 6px" }}>All day</div>
+            <div
+              style={{
+                position: "sticky",
+                left: 0,
+                zIndex: 1,
+                backgroundColor: t.canvas,
+                color: t.secondary,
+                fontSize: 11,
+                padding: "4px 6px",
+              }}
+            >
+              All day
+            </div>
             {days.map((day, index) => (
               <ul
                 key={`all-${localDateToIso(day)}`}
                 aria-label={`${formatDay(day)} all-day events`}
                 style={{
                   listStyle: "none",
+                  maxHeight: compact ? 34 : 95,
+                  overflowY: "auto",
                   margin: 0,
                   padding: "2px 2px 6px",
                   display: "flex",
@@ -421,7 +462,7 @@ export function WeekGrid({
                       day={day}
                       timeZone={timeZone}
                       calendars={calendars}
-                      open={() => openEvent(event)}
+                      open={() => openEvent(event, day, comparisonZone)}
                     />
                   </li>
                 ))}
@@ -432,9 +473,9 @@ export function WeekGrid({
             data-testid="calendar-home-time-rail"
             aria-hidden="true"
             style={{
-              position: comparisonZone ? "sticky" : "relative",
-              left: comparisonZone ? 0 : undefined,
-              zIndex: comparisonZone ? 2 : undefined,
+              position: "sticky",
+              left: 0,
+              zIndex: 7,
               backgroundColor: t.canvas,
               height: 24 * rowHeight,
             }}
@@ -460,7 +501,7 @@ export function WeekGrid({
                       key={hour}
                       style={{
                         position: "absolute",
-                        top: hour * rowHeight - 7,
+                        top: hour * rowHeight,
                         right: 8,
                         color: t.secondary,
                         fontSize: 11,
@@ -545,6 +586,8 @@ export function WeekGrid({
                     (comparisonZone ? [0, 30] : [0]).map((half) => (
                       <button
                         key={`${hour}/${half}`}
+                        data-grid-slot={hour * 60 + half}
+                        data-day={localDateToIso(day)}
                         type="button"
                         aria-label={`New event ${formatDay(day)} at ${half ? formatClock(hour * 60 + half) : formatHour(hour)}${comparisonZone ? `. ${comparisons[dayIndex]?.[hour]?.halves[half ? 1 : 0]?.label ?? ""}` : ""}`}
                         onClick={(e) =>
@@ -571,7 +614,16 @@ export function WeekGrid({
                     )),
                   )}
                   {placed.map(
-                    ({ event, startMinute, endMinute, column, columns: across, left, width }) => {
+                    ({
+                      event,
+                      startMinute,
+                      endMinute,
+                      column,
+                      columns: across,
+                      left,
+                      width,
+                      labelWidth,
+                    }) => {
                       const color = eventColor(event, calendars);
                       const height = Math.max(20, ((endMinute - startMinute) / 60) * rowHeight - 2);
                       const time = eventTimeLabel(event, day, timeZone);
@@ -585,6 +637,8 @@ export function WeekGrid({
                           key={occurrenceKey(event)}
                           type="button"
                           data-testid="calendar-timeline-event"
+                          data-grid-event={occurrenceKey(event)}
+                          data-day={localDateToIso(day)}
                           aria-label={[
                             event.title,
                             time,
@@ -608,7 +662,7 @@ export function WeekGrid({
                               suppressClick.current = false;
                               return;
                             }
-                            openEvent(event);
+                            openEvent(event, day, comparisonZone);
                           }}
                           onFocus={() => setFocusedEventId(event.id)}
                           onKeyDown={(e) => keyMove(event, day, e)}
@@ -640,34 +694,14 @@ export function WeekGrid({
                             touchAction: movable ? "none" : undefined,
                           }}
                         >
-                          {/* Whole lines only: the time has its own when there is room for it. */}
-                          <strong
-                            style={{
-                              display: "-webkit-box",
-                              WebkitBoxOrient: "vertical",
-                              WebkitLineClamp: Math.max(
-                                1,
-                                Math.floor((height - 4) / 16) - (height >= 36 ? 1 : 0),
-                              ),
-                              overflow: "hidden",
-                              fontWeight: 600,
-                            }}
-                          >
-                            {event.title}
-                          </strong>
-                          {height >= 36 && (
-                            <span
-                              style={{
-                                display: "block",
-                                overflow: "hidden",
-                                whiteSpace: "nowrap",
-                                textOverflow: "ellipsis",
-                                color: t.secondary,
-                              }}
-                            >
-                              {time}
-                            </span>
-                          )}
+                          <LaneLabel
+                            title={event.title}
+                            range={time}
+                            start={time.includes(" – ") ? time.split(" – ")[0] : ""}
+                            width={Math.max(0, labelWidth - 15)}
+                            height={height}
+                            color={t.secondary}
+                          />
                         </button>
                       );
                     },
@@ -740,7 +774,7 @@ export function WeekGrid({
                                 day={day}
                                 timeZone={timeZone}
                                 calendars={calendars}
-                                open={() => openEvent(event)}
+                                open={() => openEvent(event, day, comparisonZone, key)}
                               />
                             ))}
                           </div>
@@ -792,7 +826,7 @@ export function WeekGrid({
             );
           })}
         </div>
-      </div>
+      </GridScroll>
     </>
   );
 }
@@ -828,6 +862,8 @@ export function EventChip({
         .filter(Boolean)
         .join(", ")}
       onClick={open}
+      data-grid-event={occurrenceKey(event)}
+      data-day={localDateToIso(day)}
       style={{
         ...reset,
         display: "block",

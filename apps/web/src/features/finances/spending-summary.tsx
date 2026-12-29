@@ -1,3 +1,4 @@
+import { spendingBinAmount, spendingCoverage } from "@personal-os/client-features/finance";
 import type { FinanceSpendingDashboard, FinanceSpendingGroup } from "@personal-os/domain";
 import { formatDateOnly } from "@personal-os/domain";
 import { ResponsiveDialogTrigger as DialogTrigger } from "@/components/responsive-dialog";
@@ -55,6 +56,7 @@ export function SpendingSummary({
   onSelect: (group: FinanceSpendingGroup) => void;
 }) {
   const budget = spendingSummaryBudget(result);
+  const coverage = spendingCoverage(result);
   const groupBudget = budget?.rows.find((row) => row.groupId === largestGroup?.id);
   const progress =
     budget && budget.limit > 0
@@ -81,11 +83,18 @@ export function SpendingSummary({
             </CardHeader>
             <CardContent className="flex flex-col gap-2 pt-0">
               <p className="text-2xl font-semibold tracking-tight tabular-nums lg:text-3xl">
-                <RollingNumber
-                  value={result.snapshot.netCents}
-                  formatted={formatMoney(result.snapshot.netCents / 100)}
-                />
+                {coverage.amountCents === null ? (
+                  "Unavailable"
+                ) : (
+                  <RollingNumber
+                    value={coverage.amountCents}
+                    formatted={formatMoney(coverage.amountCents / 100)}
+                  />
+                )}
               </p>
+              {!coverage.complete && coverage.amountCents !== null && (
+                <p className="text-xs text-muted-foreground">Partial total</p>
+              )}
               <p
                 className="truncate text-xs text-muted-foreground"
                 title={
@@ -115,12 +124,15 @@ export function SpendingSummary({
         </CardHeader>
         <CardContent className="relative flex flex-col gap-2">
           <p className="text-2xl font-semibold tracking-tight tabular-nums lg:text-3xl">
-            {days ? (
+            {days && coverage.amountCents !== null ? (
               <RollingNumber value={averageCents} formatted={formatMoney(averageCents / 100)} />
             ) : (
               "—"
             )}
           </p>
+          {days > 0 && !coverage.complete && coverage.amountCents !== null && (
+            <p className="text-xs text-muted-foreground">Partial average</p>
+          )}
           <p className="truncate text-xs text-muted-foreground">
             {days
               ? `${days} ${days === 1 ? "day" : "days"}${throughToday ? " · through today" : " elapsed"}`
@@ -162,7 +174,7 @@ export function SpendingSummary({
                 : ""}
             </button>
           ) : (
-            <p className="text-xs text-muted-foreground">No spending yet</p>
+            <p className="text-xs text-muted-foreground">No group to show</p>
           )}
         </CardContent>
       </Card>
@@ -171,6 +183,7 @@ export function SpendingSummary({
 }
 
 export function SpendingSummaryBreakdown({ result }: { result: FinanceSpendingDashboard }) {
+  const coverage = spendingCoverage(result);
   const hasNegative = result.snapshot.bins.some((bin) => bin.netCents < 0);
   const maximum = Math.max(1, ...result.snapshot.bins.map((bin) => Math.abs(bin.netCents)));
   const pending = result.snapshot.contributions
@@ -181,8 +194,11 @@ export function SpendingSummaryBreakdown({ result }: { result: FinanceSpendingDa
       <div>
         <p className="text-xs text-muted-foreground">Recorded spending</p>
         <p className="mt-1 text-3xl font-semibold tracking-tight tabular-nums">
-          {formatMoney(result.snapshot.netCents / 100)}
+          {coverage.amountCents === null ? "Unavailable" : formatMoney(coverage.amountCents / 100)}
         </p>
+        {coverage.messages.map((message) => (
+          <p key={message}>{message}</p>
+        ))}
       </div>
       <figure className="flex flex-col gap-3 rounded-lg bg-secondary p-4">
         <figcaption className="text-sm font-medium">Daily spending</figcaption>
@@ -207,7 +223,7 @@ export function SpendingSummaryBreakdown({ result }: { result: FinanceSpendingDa
             <div
               key={bin.date}
               className="relative min-w-0 flex-1"
-              title={`${formatDateOnly(bin.date, { month: "short", day: "numeric", year: "numeric" })}: ${formatMoney(bin.netCents / 100)}${bin.future ? " · Future date" : ""}`}
+              title={`${formatDateOnly(bin.date, { month: "short", day: "numeric", year: "numeric" })}: ${spendingBinAmount(bin) === null ? "Unavailable" : formatMoney(bin.netCents / 100)}${bin.future ? " · Future date" : ""}`}
             >
               <div
                 className={

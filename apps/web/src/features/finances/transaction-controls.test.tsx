@@ -68,6 +68,7 @@ it("applies transaction filters from the header and clears only filter parameter
   expect(screen.getByLabelText("Location")).not.toHaveTextContent("transactionId");
   expect(screen.getByLabelText("Location")).toHaveTextContent("flow=out");
   expect(screen.getByLabelText("Location")).toHaveTextContent("minAmount=20");
+  expect(screen.getByLabelText("Location")).toHaveTextContent("amountCurrency=USD");
   expect(screen.getByLabelText("Location")).toHaveTextContent("hasNotes=true");
   expect(screen.getByRole("button", { name: "Filters (6 active)" })).toHaveTextContent("6");
   await user.click(screen.getByRole("button", { name: "Filters (6 active)" }));

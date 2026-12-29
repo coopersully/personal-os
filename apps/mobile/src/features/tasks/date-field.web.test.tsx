@@ -3,6 +3,9 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { DateField } from "./date-field.web";
 
+const toastError = vi.hoisted(() => vi.fn());
+vi.unmock("../../components/action-toast");
+vi.mock("sonner-native", () => ({ toast: { error: toastError } }));
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
   return createRequire(`${process.cwd()}/package.json`)("react");
@@ -68,4 +71,31 @@ it("waits for the planning time zone", () => {
   h.user = null;
   render(<DateField label="Due by" value={null} onChange={vi.fn()} />);
   expect(screen.queryByLabelText("Due by")).toBeNull();
+});
+
+it("keeps a skipped Berlin time editable without submitting the previous deadline", () => {
+  h.user = { planningTimezone: "Europe/Berlin" };
+  const change = vi.fn(),
+    validity = vi.fn();
+  render(
+    <DateField
+      label="Due by"
+      value="2027-03-27T01:30:00Z"
+      onChange={change}
+      onValidityChange={validity}
+    />,
+  );
+  const field = screen.getByLabelText("Due by");
+  pick("Due by", "2027-03-28T02:30");
+  fireEvent.blur(field);
+  expect(field).toHaveValue("2027-03-28T02:30");
+  expect(field).toHaveAttribute("aria-invalid", "true");
+  expect(screen.getByText(/The clock skips that time/)).toBeVisible();
+  expect(toastError).not.toHaveBeenCalled();
+  expect(change).not.toHaveBeenCalled();
+  expect(validity).toHaveBeenLastCalledWith(false);
+  pick("Due by", "2027-03-28T03:30");
+  expect(validity).toHaveBeenLastCalledWith(true);
+  expect(screen.queryByText(/The clock skips that time/)).toBeNull();
+  expect(change).toHaveBeenCalledExactlyOnceWith("2027-03-28T01:30:00.000Z");
 });

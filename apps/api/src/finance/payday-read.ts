@@ -39,6 +39,7 @@ import { protectedCashFloor, readBalanceReservations } from "./balance-reservati
 import { forecastCashflow } from "./cashflow.js";
 import { readPaydayHolds } from "./payday-holds.js";
 import { ownerPostingDay, readFinancePlanningDate } from "./posting-day.js";
+import { accountsWithHistoryBlocks } from "./provider-history-gaps.js";
 import { createFinanceRecurringOccurrenceService } from "./recurring-occurrence-service.js";
 
 type Reader = Pick<Database, "select">;
@@ -71,10 +72,11 @@ export async function readFinanceLeftToSpendRows(
       ),
     )
     .where(eq(financeRecurringObligations.userId, userId));
-  const accounts = await tx
-    .select()
-    .from(financeAccounts)
-    .where(eq(financeAccounts.userId, userId));
+  const accounts = await accountsWithHistoryBlocks(
+    tx,
+    await tx.select().from(financeAccounts).where(eq(financeAccounts.userId, userId)),
+    at,
+  );
   const items = await tx
     .select()
     .from(financeProviderItems)

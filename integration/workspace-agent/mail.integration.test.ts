@@ -36,25 +36,34 @@ describe("Mail MCP execution", () => {
       expect(response.isError, JSON.stringify(response)).not.toBe(true);
       return (response.structuredContent as { result: unknown }).result;
     }
+    if (!account) throw Error("Missing account fixture");
     const input = {
-      accountId: account!.id,
+      accountId: account.id,
       subject: "Draft",
       body: "Test",
       to: [{ address: "recipient@example.com", name: "Recipient" }],
     };
     const draft = (await call("create_mail_draft", input)) as { id: string; updatedAt: string };
-    await call("update_mail_draft", {
+    const edited = (await call("update_mail_draft", {
       ...input,
       cc: [],
       threadId: null,
       draftId: draft.id,
       expectedUpdatedAt: draft.updatedAt,
       subject: "Edited",
-    });
+    })) as { updatedAt: string };
     expect(await call("list_mail_drafts")).toEqual(
       expect.arrayContaining([expect.objectContaining({ id: draft.id, subject: "Edited" })]),
     );
-    await call("delete_mail_draft", { draftId: draft.id });
+    for (const args of [
+      { draftId: draft.id },
+      { draftId: draft.id, expectedUpdatedAt: draft.updatedAt },
+    ]) {
+      const result = await client.callTool({ name: "delete_mail_draft", arguments: args });
+      expect(result.isError).toBe(true);
+    }
+    expect(await call("list_mail_drafts")).toMatchObject([{ id: draft.id, subject: "Edited" }]);
+    await call("delete_mail_draft", { draftId: draft.id, expectedUpdatedAt: edited.updatedAt });
     expect(await call("list_mail_drafts")).toEqual([]);
   });
 });

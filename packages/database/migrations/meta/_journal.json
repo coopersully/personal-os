@@ -582,6 +582,20 @@
       "when": 1798291079311,
       "tag": "0298_friendship_blocks_by_each_person",
       "breakpoints": true
+    },
+    {
+      "idx": 83,
+      "version": "7",
+      "when": 1798558866362,
+      "tag": "0299_task_deadline_intent",
+      "breakpoints": true
+    },
+    {
+      "idx": 84,
+      "version": "7",
+      "when": 1798558989397,
+      "tag": "0300_task_deadline_view",
+      "breakpoints": true
     }
   ]
 }

@@ -4,6 +4,10 @@ import { detailScope, isExpoTaskRoute } from "./web-route";
 const id = "10000000-0000-4000-8000-000000000001";
 it.each([
   ["/tasks", ""],
+  [
+    "/tasks",
+    `?view=all&when=today&filterList=${id}&filterProject=${id}&sort=deadline&group=deadline`,
+  ],
   ["/reminders", "?q=weekly"],
   ["/tasks", "?view=completed&priority=high"],
   ["/tasks", `?list=${id}&task=${id}`],
@@ -27,6 +31,9 @@ it.each([
 );
 it.each([
   ["/tasks", "?archive=list"],
+  ["/tasks", "?view=all&when=history"],
+  ["/tasks", "?view=all&filterList=unknown"],
+  ["/tasks", `?list=${id}&filterProject=${id}`],
   ["/tasks", "?archive=project"],
   ["/tasks", "?archive=other"],
   ["/tasks", `?archive=list&project=${id}`],

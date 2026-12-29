@@ -7327,12 +7327,20 @@ describe.sequential("Personal OS API", () => {
     expect(
       (
         await request(`/v1/goals/${goal.id}`, {
-          body: { progress: 100, status: "completed" },
+          body: { expectedUpdatedAt: goal.updatedAt, progress: 100, status: "completed" },
           method: "PATCH",
         })
       ).status,
     ).toBe(200);
-    expect((await request(`/v1/goals/${goal.id}`, { method: "DELETE" })).status).toBe(204);
+    const savedGoal = (await payload(await request("/v1/goals"))).goals[0];
+    expect(
+      (
+        await request(
+          `/v1/goals/${goal.id}?expectedUpdatedAt=${encodeURIComponent(savedGoal.updatedAt)}`,
+          { method: "DELETE" },
+        )
+      ).status,
+    ).toBe(204);
     expect((await request(`/v1/goals/${goal.id}`, { method: "PATCH", body: {} })).status).toBe(400);
 
     const motive = (

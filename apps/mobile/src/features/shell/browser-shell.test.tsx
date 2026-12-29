@@ -898,6 +898,43 @@ it("shows the workspace's own conversation in Mail and Finances, and nohmi elsew
   expect(screen.getByLabelText("Message Finances")).toHaveAttribute("data-hidden", "true");
 });
 
+it("names same-title project links by their parent and keeps their distinct destinations", async () => {
+  h.me = () => json(200, { user: account() });
+  const record = {
+    availability: "active",
+    deletedAt: null,
+    lifecycle: "open",
+    position: 0,
+    updatedAt: "2026-12-01T00:00:00.000Z",
+  };
+  const owners = [
+    {
+      name: "Personal",
+      listId: "10000000-0000-4000-8000-000000000001",
+      projectId: "10000000-0000-4000-8000-000000000002",
+    },
+    {
+      name: "Work",
+      listId: "10000000-0000-4000-8000-000000000003",
+      projectId: "10000000-0000-4000-8000-000000000004",
+    },
+  ];
+  h.lists = owners.map(({ listId, name }) => ({ ...record, id: listId, name }));
+  h.projects = owners.map(({ projectId, listId }) => ({
+    ...record,
+    id: projectId,
+    listId,
+    name: "Quarterly reset",
+  }));
+  shell();
+  for (const { listId, projectId, name } of owners) {
+    const link = await screen.findByRole("link", { name: `Quarterly reset · ${name}` });
+    expect(link).toHaveTextContent(`Quarterly reset · ${name}`);
+    fireEvent.click(link);
+    expect(h.push).toHaveBeenLastCalledWith(`/tasks?list=${listId}&project=${projectId}`);
+  }
+});
+
 it("lists open projects and lists in the sidebar and keeps a folded group folded", async () => {
   h.me = () => json(200, { user: account() });
   const record = {

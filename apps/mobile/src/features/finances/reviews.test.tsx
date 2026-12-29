@@ -43,6 +43,7 @@ const h = vi.hoisted(() => ({
     getFinanceTransaction: vi.fn(),
     getFinanceCategories: vi.fn(),
     getFinanceReviewQueue: vi.fn(),
+    getFinanceReviewQueuePage: vi.fn(),
     resolveFinanceReview: vi.fn(),
     updateFinanceTransaction: vi.fn(),
     getFinanceStatus: vi.fn(),
@@ -494,6 +495,7 @@ beforeEach(() => {
   });
   h.api.getFinanceCategories.mockResolvedValue(categories);
   h.api.getFinanceReviewQueue.mockResolvedValue([]);
+  h.api.getFinanceReviewQueuePage.mockResolvedValue({ reviews: [], nextOffset: null, total: 0 });
   h.api.getFinanceTransaction.mockResolvedValue({ data: transaction });
   h.api.getFinanceStatus.mockResolvedValue(
     status({ id: "pr-1", status: "completed", completedAt: "2026-11-02T12:00:00.000Z" }),

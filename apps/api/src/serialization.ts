@@ -146,6 +146,11 @@ export function serializeTask(row: ReminderRow, viewerId: string): Task {
     notes: row.notes,
     occurrenceDate: row.taskOccurrenceDate,
     occurrenceEdited: row.taskSeriesContent !== null,
+    ...(row.taskRecurrence &&
+    row.dueAt &&
+    (!row.taskDeadlineIntent || row.taskDeadlineIntent.inferred)
+      ? { deadlineNeedsReview: true }
+      : {}),
     priority: row.priority,
     projectId: row.taskProjectId,
     recurrence: row.taskRecurrence ?? null,

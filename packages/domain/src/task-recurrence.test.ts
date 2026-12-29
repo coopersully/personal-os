@@ -144,6 +144,32 @@ describe("task recurrence rules", () => {
     expect(fall[2]?.startsAt).toBe("2027-11-08T06:30:00.000Z");
   });
 
+  it("applies the actual gap once in zones east of UTC, including a half-hour jump", () => {
+    const [berlin] = calendarTaskOccurrences(
+      rule({
+        frequency: "daily",
+        minuteOfDay: 150,
+        startsOn: "2027-03-28",
+        timeZone: "Europe/Berlin",
+      }),
+      "2027-03-28",
+      1,
+    );
+    expect(berlin?.startsAt).toBe("2027-03-28T01:30:00.000Z");
+    const [shifted, restored] = calendarTaskOccurrences(
+      rule({
+        frequency: "daily",
+        minuteOfDay: 135,
+        startsOn: "2027-10-03",
+        timeZone: "Australia/Lord_Howe",
+      }),
+      "2027-10-03",
+      2,
+    );
+    expect(shifted?.startsAt).toBe("2027-10-02T15:45:00.000Z");
+    expect(restored?.startsAt).toBe("2027-10-03T15:15:00.000Z");
+  });
+
   it("keeps a time inside a midnight spring gap on its planned day", () => {
     // Beirut skips from midnight to 1 AM on March 28th, 2027.
     const [gap] = calendarTaskOccurrences(

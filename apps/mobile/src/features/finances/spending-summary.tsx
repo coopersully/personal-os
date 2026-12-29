@@ -1,3 +1,4 @@
+import { spendingCoverage } from "@personal-os/client-features/finance";
 import type {
   FinanceSpendingDashboard,
   FinanceSpendingReferenceFilter,
@@ -50,8 +51,7 @@ const readyBudget = (dashboard: FinanceSpendingDashboard) => {
   return budget?.coverage === "complete" ? budget : null;
 };
 
-const counted = (dashboard: FinanceSpendingDashboard) =>
-  dashboard.snapshot.coverage === "complete" && !dashboard.currency.unsupported.length;
+const counted = (dashboard: FinanceSpendingDashboard) => spendingCoverage(dashboard).complete;
 
 export const findGroup = (dashboard: FinanceSpendingDashboard, id: string | null) =>
   id === null
@@ -125,7 +125,16 @@ export function spendingPicture({
   const daysToCome = bins.filter((bin) => bin.future).length;
   const soFar = today !== null && scope.from <= today && today <= scope.through;
   const month = monthName(scope.from);
-  const complete = counted(dashboard);
+  const coverage = spendingCoverage(dashboard);
+  if (coverage.amountCents === null)
+    return {
+      palette: picturePalette.fog,
+      title: "Spending unavailable",
+      detail: coverage.emptyLabel,
+      art: null,
+      artHeight: spendingArtHeight,
+    };
+  const complete = coverage.complete;
   const gaps = [
     complete ? null : "Some spending is still missing, so this may be low.",
     dashboard.source.freshness === "stale" || dashboard.source.freshness === "unavailable"
@@ -187,11 +196,15 @@ export function spendingPicture({
           ? `in ${month}`
           : "on these dates";
   const total =
-    Math.round(spent) === 0
-      ? `Nothing spent ${name ? `on ${name} ` : ""}${when}${soFar ? " yet" : ""}`
-      : spent < 0
-        ? `${wholeMoney(-spent)} came back ${when}`
-        : `${wholeMoney(spent)} spent ${name ? `on ${name}` : when}`;
+    spentCents === 0 && !complete
+      ? "Partial total · $0.00 recorded"
+      : spentCents === 0 && !group && dashboard.snapshot.contributions?.length
+        ? "Spending and adjustments balance out"
+        : spentCents === 0
+          ? `Nothing spent ${name ? `on ${name} ` : ""}${when}${soFar ? " yet" : ""}`
+          : spent < 0
+            ? `${wholeMoney(-spent)} came back ${when}`
+            : `${wholeMoney(spent)} spent ${name ? `on ${name}` : when}`;
   const change = usual === null ? null : Math.round(spent - usual);
   const compare =
     change === null || !words
@@ -280,7 +293,6 @@ const preview = 6;
 const notes = {
   leftOut: (amount: string) => `Uncategorized spending left out: ${amount}`,
   moves: "Moves between your own accounts never count as spending.",
-  none: "No spending in this period.",
   partial: "Some spending is still missing, so I can’t say how much room each one has.",
 };
 
@@ -349,7 +361,7 @@ export function SpendingBuckets({
           </View>
         </SheetSection>
       ) : (
-        <SheetNote>{notes.none}</SheetNote>
+        <SheetNote>{spendingCoverage(dashboard).emptyLabel}</SheetNote>
       )}
       {hidden > 0 && (
         <SheetRows>
@@ -402,7 +414,7 @@ export function SpendingShops({
   );
   // One small shop is not worth hiding.
   const rest = all || shops.length <= listed + 1 ? [] : shops.slice(listed);
-  if (!shops.length) return <SheetNote>{notes.none}</SheetNote>;
+  if (!shops.length) return <SheetNote>{spendingCoverage(dashboard).emptyLabel}</SheetNote>;
   const tile = <IconTile icon={icon} tone={iconTone(icon)} />;
   return (
     <SheetSection title="Where it went">

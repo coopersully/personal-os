@@ -1,4 +1,5 @@
 import { financeMonthSpendingBasis } from "@personal-os/api-client";
+import { spendingCoverage } from "@personal-os/client-features/finance";
 import { router } from "expo-router";
 import { View } from "react-native";
 import { AgentPortrait } from "../../components/agent-portrait";
@@ -24,6 +25,7 @@ export const FinanceOverviewScreen = () =>
 function OverviewList() {
   const spending = useMonthSpending();
   const months = useFinanceMonths();
+  const coverage = spending.data && spendingCoverage(spending.data);
   const upcoming = useUpcoming();
   const categories = useUpcomingCategories(
     !!upcoming.data?.occurrences.some((item) => item.source?.kind === "obligation"),
@@ -89,14 +91,19 @@ function OverviewList() {
           <OverviewMetric
             label="Spent this month"
             basis={financeMonthSpendingBasis}
-            value={formatMoney(spending.data.snapshot.netCents / 100, "USD")}
+            value={
+              coverage?.amountCents == null
+                ? "Unavailable"
+                : formatMoney(coverage.amountCents / 100, "USD")
+            }
             status={
-              spending.data.snapshot.coverage !== "complete" ||
-              spending.data.currency.unsupported.length
-                ? "Partial total"
-                : spending.data.source.freshness !== "current"
-                  ? "Needs update"
-                  : undefined
+              coverage?.amountCents == null
+                ? undefined
+                : !coverage.complete
+                  ? "Partial total"
+                  : spending.data.source.freshness !== "current"
+                    ? "Needs update"
+                    : undefined
             }
             details={
               <>
@@ -105,6 +112,9 @@ function OverviewList() {
                   refunds.
                 </Copy>
                 <Section title="Coverage">
+                  {coverage?.messages.map((message) => (
+                    <Copy key={message}>{message}</Copy>
+                  ))}
                   <Copy>
                     {spending.data.snapshot.coverage === "complete"
                       ? "All spending in this scope is covered."

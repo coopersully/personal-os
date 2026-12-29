@@ -17,6 +17,7 @@ import {
   localDateTimeToUtc,
   localDateToIso,
   parseLocalDate,
+  wallTimeChoices,
 } from "@personal-os/domain";
 import { allDaySpan } from "./logic";
 
@@ -53,54 +54,8 @@ export type EventDraft = {
 const minuteOf = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
 const instantOf = (date: string, time: string, timeZone: string) =>
   localDateTimeToUtc(parseLocalDate(date), minuteOf(time), timeZone);
-const wallTimeCache = new Map<string, readonly string[]>();
 
-/** Exact instants for a wall minute, ordered earliest first; a skipped minute has none. */
-export function wallTimeChoices(date: string, time: string, timeZone: string): readonly string[] {
-  const key = `${timeZone}/${date}/${time}`;
-  const cached = wallTimeCache.get(key);
-  if (cached) return cached;
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) return [];
-  const day = parseLocalDate(date);
-  if (localDateToIso(addLocalDays(day, 0)) !== date) return [];
-  const wanted = Date.UTC(day.year, day.month - 1, day.day) + minuteOf(time) * 60_000;
-  const formatter = new Intl.DateTimeFormat("en-CA", {
-    timeZone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-  });
-  const wallMinute = (instant: number) => {
-    const parts = Object.fromEntries(
-      formatter.formatToParts(instant).map((part) => [part.type, part.value]),
-    );
-    return Date.UTC(
-      Number(parts.year),
-      Number(parts.month) - 1,
-      Number(parts.day),
-      Number(parts.hour),
-      Number(parts.minute),
-    );
-  };
-  const offsets = new Set<number>();
-  // Sample both sides of a transition, including half-hour changes and a skipped date.
-  for (let hours = -36; hours <= 36; hours += 6) {
-    const probe = wanted + hours * 3_600_000;
-    offsets.add(wallMinute(probe) - probe);
-  }
-  const choices = [...offsets]
-    .map((offset) => new Date(wanted - offset).toISOString())
-    .filter((instant) => {
-      return wallMinute(Date.parse(instant)) === wanted;
-    })
-    .sort();
-  if (wallTimeCache.size >= 128) wallTimeCache.clear();
-  wallTimeCache.set(key, choices);
-  return choices;
-}
+export { wallTimeChoices };
 
 function draftInstant(draft: EventDraft, edge: "start" | "end", timeZone: string): Date {
   timeZone = draft.timeZone ?? timeZone;

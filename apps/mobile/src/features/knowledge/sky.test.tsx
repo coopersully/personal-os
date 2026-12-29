@@ -82,7 +82,7 @@ vi.mock("react-native-safe-area-context", () => ({
 vi.mock("react-native-svg", () => import("../../../test/svg"));
 vi.mock("expo-crypto", () => ({ randomUUID: () => crypto.randomUUID() }));
 vi.mock("sonner-native", () => ({ toast: h.toast }));
-vi.mock("./share", () => ({ memoryShareAvailable: () => true, shareMemoryPage: vi.fn() }));
+vi.mock("./share", () => ({ memoryExportMode: () => "share", shareMemoryPage: vi.fn() }));
 vi.mock("../../components/screen", () => ({
   Screen: ({
     children,

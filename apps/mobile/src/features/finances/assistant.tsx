@@ -2,7 +2,7 @@ import { financeActionTarget } from "@personal-os/client-features/navigation";
 import type { FinanceActivityEntry } from "@personal-os/domain";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { router, useLocalSearchParams } from "expo-router";
-import { useEffect, useState } from "react";
+import { type PropsWithChildren, useEffect, useState } from "react";
 import { View } from "react-native";
 import { AgentPortrait } from "../../components/agent-portrait";
 import { useWorkspaceHeader } from "../../components/header-page";
@@ -13,12 +13,21 @@ import { useCategoryIcon } from "./category-look";
 import { categoryLabel } from "./category-presentation";
 import { Conversation } from "./conversation";
 import { unreadMessages, useConversationUnread } from "./conversation-unread";
-import { useFinance, useFinanceRead } from "./data";
+import { useFinance } from "./data";
 import { financeLabel, recordAmount } from "./presentation";
 import { ActionReviews } from "./review-approvals";
 import { ReviewDestinations } from "./reviews";
 import { SheetPage } from "./sheet";
-import { Card, Copy, FinanceRow, FinanceScreen, ReadState, Section, Segments } from "./ui";
+import {
+  Card,
+  Copy,
+  FinanceRow,
+  FinanceScreen,
+  ReadState,
+  Section,
+  Segments,
+  useFinancePageRefresh,
+} from "./ui";
 
 function Activity({ onConversation }: { onConversation: () => void }) {
   const { api, owner } = useFinance();
@@ -107,25 +116,44 @@ function Activity({ onConversation }: { onConversation: () => void }) {
 }
 function Attention() {
   const categoryIcon = useCategoryIcon();
-  const query = useFinanceRead(["reviews"], (api) => api.getFinanceReviewQueue());
+  const { owner, api } = useFinance();
+  const queryKey = ["finances", owner, "reviews", "pages"];
+  const query = useInfiniteQuery({
+    meta: { scopedReadFeedback: true },
+    queryKey,
+    enabled: !!owner,
+    initialPageParam: 0,
+    queryFn: ({ pageParam }) => api.getFinanceReviewQueuePage({ limit: 50, offset: pageParam }),
+    getNextPageParam: (page) => page.nextOffset ?? undefined,
+  });
+  const reviews = [
+    ...new Map(
+      query.data?.pages.flatMap((page) =>
+        page.reviews.map((review) => [review.id, review] as const),
+      ),
+    ).values(),
+  ];
   return (
     <Section title="Needs your input">
-      <ReadState query={query}>
+      <ReadState query={{ ...query, feedbackKey: JSON.stringify(queryKey) }}>
         <View style={{ gap: 12 }}>
-          {query.data?.length ? (
-            query.data.map((review) => (
+          {reviews.length ? (
+            reviews.map((review) => (
               <Card key={review.id}>
                 <View style={{ flex: 1 }}>
                   <FinanceRow
                     title={review.transaction.merchant}
                     value={recordAmount(review.transaction.amount, review.transaction.currencyCode)}
-                    subtitle={
+                    subtitle={[
+                      financeLabel(review.reason),
                       review.transaction.category || review.suggestedCategory?.name
                         ? categoryLabel(
                             review.transaction.category ?? review.suggestedCategory?.name,
                           )
-                        : "Choose a category"
-                    }
+                        : null,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
                     icon={categoryIcon(
                       review.transaction.category ??
                         review.suggestedCategory?.name ??
@@ -133,8 +161,8 @@ function Attention() {
                     )}
                     onPress={() =>
                       router.push({
-                        pathname: "/finance-transaction",
-                        params: { id: review.transaction.id },
+                        pathname: "/finance-chat-reference",
+                        params: { kind: "review_case", id: review.id },
                       })
                     }
                   />
@@ -143,6 +171,12 @@ function Attention() {
             ))
           ) : (
             <Copy secondary>No transaction reviews waiting.</Copy>
+          )}
+          {query.hasNextPage && (
+            <FinanceRow
+              title={query.isFetchingNextPage ? "Loading…" : "Load more reviews"}
+              onPress={query.isFetchingNextPage ? undefined : () => void query.fetchNextPage()}
+            />
           )}
         </View>
       </ReadState>
@@ -155,6 +189,11 @@ const pageNames = {
   Activity: "What changed",
 } as const;
 type AssistantMode = keyof typeof pageNames;
+
+function AssistantSheet({ children }: PropsWithChildren) {
+  useFinancePageRefresh("Assistant");
+  return <SheetPage>{children}</SheetPage>;
+}
 
 /** `message` opens the conversation at a referenced source message. */
 export function FinanceAssistantScreen({ message }: { message?: string | undefined } = {}) {
@@ -239,7 +278,7 @@ export function FinanceAssistantScreen({ message }: { message?: string | undefin
         )}
       </>
     );
-  if (hasPictures && mode !== "Conversation") return <SheetPage>{page}</SheetPage>;
+  if (hasPictures && mode !== "Conversation") return <AssistantSheet>{page}</AssistantSheet>;
   if (hasPictures)
     return (
       <Screen chrome edgeToEdge scroll={false}>

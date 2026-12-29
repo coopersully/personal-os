@@ -30,6 +30,7 @@ import {
   isFinanceAccountSourceIdentified,
 } from "./account-source-current.js";
 import type { FinanceTransaction } from "./context.js";
+import { providerGapRanges } from "./provider-history-gaps.js";
 import { requireScopedLedgerScope, type ScopedFinanceLedger } from "./scoped-ledger-reader.js";
 import { projectFinanceSpendingMonthlyBudget } from "./spending-budget.js";
 import { projectFinanceSpending, type SpendingEvidenceInput } from "./spending-contributions.js";
@@ -380,23 +381,54 @@ export function createFinanceSpendingService(input: {
                 intervals: evidence.coverageIntervals,
               }) !== null,
           );
-          const selectedSources = selected
+          const selectedBanks = selected
             .filter((row) => row.includeInPlanning && row.provider === "plaid")
             // An investment account the bank stopped sharing holds no spending to wait for.
             .filter(
               (row) =>
                 row.syncErrorCode !== financeAccountDroppedCode || financeAccountFeedsSpending(row),
-            )
-            .map((row) =>
-              effectiveFinanceAccountSync(
-                row,
-                row.providerItemRecordId ? itemById.get(row.providerItemRecordId) : undefined,
-                at,
-              ),
             );
-          const unavailable = selectedSources.some(
-            ({ state }) => state === "blocked" || state === "retrying",
+          const historyGaps = (
+            await providerGapRanges(
+              tx,
+              selectedBanks.map((row) => row.id),
+              at,
+            )
+          ).flatMap((row) => {
+            const from = row.from < query.scope.from ? query.scope.from : row.from;
+            const through = row.through > query.scope.through ? query.scope.through : row.through;
+            if (
+              from > through ||
+              spendingPeriodVerification({
+                account: { id: row.id, currencyCode: row.currency },
+                userId,
+                from,
+                through,
+                timezone: query.scope.timezone,
+                asOf,
+                intervals: evidence.coverageIntervals ?? [],
+              })
+            )
+              return [];
+            return [
+              {
+                accountId: row.id,
+                from: row.from,
+                through: row.through,
+                statementSupported: row.currency === "USD",
+              },
+            ];
+          });
+          const selectedSources = selectedBanks.map((row) =>
+            effectiveFinanceAccountSync(
+              row,
+              row.providerItemRecordId ? itemById.get(row.providerItemRecordId) : undefined,
+              at,
+            ),
           );
+          const unavailable =
+            historyGaps.length > 0 ||
+            selectedSources.some(({ state }) => state === "blocked" || state === "retrying");
           const stale = selectedSources.some(({ state }) => state !== "current");
           const syncDates = selectedSources.flatMap(({ lastSuccessAt }) =>
             lastSuccessAt && lastSuccessAt <= asOf ? [Date.parse(lastSuccessAt)] : [],
@@ -432,6 +464,7 @@ export function createFinanceSpendingService(input: {
                 pending: row.pending,
               })),
               source: {
+                ...(historyGaps.length ? { historyGaps } : {}),
                 freshness: unavailable
                   ? "unavailable"
                   : stale

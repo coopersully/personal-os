@@ -20,6 +20,8 @@ import { byDisplayName } from "../../lib/display-order";
 import { spacing, useTheme } from "../../theme";
 import { useAuth } from "../auth/context";
 import { confirm } from "../tasks/ui";
+import { mailAvailability, senderLabel } from "./account-identity";
+import { MailAvailability } from "./availability";
 import { CompactComposer } from "./composer-fields";
 import { ComposerFrame } from "./composer-frame";
 import type { ComposerGuard } from "./composer-guard";
@@ -79,6 +81,7 @@ export function MailComposer({
   const [draft, setDraft] = useState<MailDraft | null>(start.draft ?? null);
   // What the API last confirmed, so Close knows whether anything typed would be lost.
   const [saved, setSaved] = useState(start.draft ? start.form : null);
+  const [conflict, setConflict] = useState(false);
   const [reviewing, setReviewing] = useState(!!start.review);
   // Delivery is not known: set by an unconfirmed send, cleared only by a check or a record.
   // It starts from what this device remembers, so reopening a draft cannot skip the check.
@@ -132,6 +135,8 @@ export function MailComposer({
 
   const adopt = (record: MailDraft) => {
     const next = formFromDraft(record);
+    setConflict(false);
+    unconfirmed.current = undefined;
     setDraft(record);
     setForm(next);
     setSelection(null);
@@ -143,6 +148,7 @@ export function MailComposer({
    */
   const rebase = (record: MailDraft) => {
     if (draftStage(record) !== "editable") return adopt(record);
+    setConflict(true);
     setDraft(record);
     setSaved(formFromDraft(record));
   };
@@ -181,7 +187,8 @@ export function MailComposer({
   const unsaved = useRef(false);
   /** On iPhone closing keeps what was typed as a draft; anything it cannot keep is asked about. */
   const leave = () => {
-    const kept = phone && dirty && !unsaved.current && !writes.pending && !saveProblem(form);
+    const kept =
+      phone && dirty && !conflict && !unsaved.current && !writes.pending && !saveProblem(form);
     if (!kept) return guard(close);
     void save().then((record) => {
       unsaved.current = !record;
@@ -198,13 +205,14 @@ export function MailComposer({
   }, []);
 
   const discardDraft = () => {
+    if (conflict) return;
     // Nothing saved yet: there is only the text here to drop.
     if (!draft) return guard(close);
     confirm(
       "Discard this draft?",
       "The draft is deleted. This can’t be undone.",
       () =>
-        void writes.discard(draft).then((gone) => {
+        void writes.discard(draft, rebase).then((gone) => {
           if (gone) close();
         }),
       true,
@@ -223,14 +231,14 @@ export function MailComposer({
     close();
   };
   const sendReviewed = () => {
-    if (!owner || !draft || session.epoch() !== epoch) return;
+    if (!owner || !draft || !canSend || session.epoch() !== epoch) return;
     if (unfinishedSnippet(draft.body) && draft.body !== literalBody.current)
       return void actionToast("Check the saved snippet fields.").error();
     if (phone) return sendWritten(draft);
     void writes.send(draft).then(settle);
   };
   const reviewDraft = () => {
-    if (!owner || session.epoch() !== epoch) return;
+    if (!owner || !canSend || session.epoch() !== epoch) return;
     const problem = sendProblem(form);
     if (problem) return void actionToast(problem).error();
     const review = () => {
@@ -268,7 +276,8 @@ export function MailComposer({
   // A review or a locked message shows the saved record, sender included, not the form.
   const shown = draft && (reviewing || locked) ? formFromDraft(draft) : form;
   const account = accounts.find((candidate) => candidate.accountId === shown.accountId);
-  const from = account ? (account.email ?? account.label) : "This account is not connected";
+  const canSend = !conflict && !!account && mailAvailability(account).send;
+  const from = account ? senderLabel(account) : "This account is not connected";
   const store = useComposerSnippets(owner, epoch, accounts, form.accountId);
   if (owner && (openedBy.owner !== owner || openedBy.epoch !== epoch)) return null;
   const snippets =
@@ -304,6 +313,18 @@ export function MailComposer({
       </Text>
     </View>
   );
+  const preview = (version: DraftForm) => {
+    const sender = accounts.find((candidate) => candidate.accountId === version.accountId);
+    return (
+      <Section>
+        {line("From", sender ? senderLabel(sender) : "This account is not connected")}
+        {line("To", version.to || "No recipients")}
+        {!!version.cc && line("Cc", version.cc)}
+        {line("Subject", version.subject || "No subject")}
+        {line("Message", version.body || "No message text")}
+      </Section>
+    );
+  };
   return (
     <ComposerFrame
       title={reviewing ? "Review message" : start.title}
@@ -312,7 +333,7 @@ export function MailComposer({
     >
       <SettingsAccentProvider workspace="mail">
         <SafeAreaView style={{ flex: 1, backgroundColor: t.canvas }}>
-          {Platform.OS === "ios" && !reviewing && !locked ? (
+          {phone && !reviewing && !locked && !conflict ? (
             <CompactComposer
               title={start.title}
               form={form}
@@ -335,15 +356,10 @@ export function MailComposer({
                 onClose={leave}
               />
               <FormBody>
+                {!locked && account && <MailAvailability accounts={accounts} sender={account} />}
                 {reviewing || locked ? (
                   <>
-                    <Section>
-                      {line("From", from)}
-                      {line("To", shown.to || "No recipients")}
-                      {!!shown.cc && line("Cc", shown.cc)}
-                      {line("Subject", shown.subject || "No subject")}
-                      {line("Message", shown.body || "No message text")}
-                    </Section>
+                    {preview(shown)}
                     {locked ? (
                       <>
                         <Section>
@@ -409,6 +425,22 @@ export function MailComposer({
                   </>
                 ) : (
                   <>
+                    {conflict && draft && saved && (
+                      <>
+                        <SectionNote warning>
+                          Saved on another device. Keep this version or save your edits below to
+                          replace it.
+                        </SectionNote>
+                        {preview(saved)}
+                        <Actions>
+                          <Action
+                            label="Use saved version"
+                            disabled={writes.pending}
+                            onPress={() => guard(() => adopt(draft))}
+                          />
+                        </Actions>
+                      </>
+                    )}
                     <Section>
                       {accounts.length > 1 && !form.threadId ? (
                         <EnumChoice
@@ -420,7 +452,7 @@ export function MailComposer({
                             (account) => account.email ?? account.label,
                           ).map((candidate) => ({
                             value: candidate.accountId,
-                            label: candidate.email ?? candidate.label,
+                            label: senderLabel(candidate),
                           }))}
                           disabled={writes.pending}
                           onChange={(accountId) => edit({ accountId })}
@@ -477,14 +509,14 @@ export function MailComposer({
                         <Action
                           label="Discard draft"
                           destructive
-                          disabled={writes.pending}
+                          disabled={writes.pending || conflict}
                           onPress={discardDraft}
                         />
                       )}
                       <Action label="Save draft" disabled={writes.pending} onPress={saveDraft} />
                       <Action
                         label="Review and send"
-                        disabled={writes.pending}
+                        disabled={writes.pending || !canSend}
                         onPress={reviewDraft}
                       />
                     </Actions>
@@ -496,7 +528,7 @@ export function MailComposer({
               {reviewing && !locked && (
                 <FormSave
                   label="Send message"
-                  disabled={writes.pending || !draft}
+                  disabled={writes.pending || !draft || !canSend}
                   onPress={sendReviewed}
                 />
               )}

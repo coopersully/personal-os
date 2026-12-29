@@ -514,3 +514,19 @@ it("links a checkbox step to a yes/no tracker and offers no archived or private 
     trackerId: "33333333-3333-4333-8333-333333333333",
   });
 });
+it("identifies missing Time and clears it on correction while the reminder stays optional", async () => {
+  render(<RitualEditorScreen />);
+  const field = screen.getByLabelText("Time");
+  fireEvent.change(field, { target: { value: "" } });
+  fireEvent.click(screen.getByText("Save changes"));
+  expect(screen.getByText(/Time is required/)).toBeVisible();
+  expect(field).toHaveFocus();
+  expect(h.save).not.toHaveBeenCalled();
+  fireEvent.change(field, { target: { value: "08:15" } });
+  expect(screen.queryByText(/Time is required/)).toBeNull();
+  fireEvent.change(screen.getByLabelText("Reminder time (optional)"), { target: { value: "" } });
+  fireEvent.click(screen.getByText("Save changes"));
+  await waitFor(() =>
+    expect(h.save).toHaveBeenCalledWith(ritualId, expect.objectContaining({ time: "08:15" })),
+  );
+});

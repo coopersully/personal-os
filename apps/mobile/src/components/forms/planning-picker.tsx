@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 import { Text, TextInput, View } from "react-native";
 import { spacing, useTheme } from "../../theme";
 export type PlanningPickerProps = {
@@ -9,6 +9,7 @@ export type PlanningPickerProps = {
   timeZone: string;
   optional?: boolean;
   disabled?: boolean;
+  error?: string | undefined;
 };
 /** Web fallback; iOS resolves the native implementation. */
 export function PlanningPicker({
@@ -17,14 +18,20 @@ export function PlanningPicker({
   onChange,
   mode,
   disabled = false,
+  error,
 }: PlanningPickerProps) {
   const disabledRef = useRef(disabled);
   disabledRef.current = disabled;
   const t = useTheme();
+  const field = useRef<React.ComponentRef<typeof TextInput>>(null);
+  useEffect(() => {
+    if (error) field.current?.focus();
+  }, [error]);
   return (
     <View style={{ paddingHorizontal: spacing.lg, paddingVertical: spacing.md }}>
       <Text style={{ color: t.secondary }}>{label}</Text>
       <TextInput
+        ref={field}
         accessibilityLabel={label}
         value={value}
         editable={!disabled}
@@ -34,6 +41,11 @@ export function PlanningPicker({
         placeholder={mode === "date" ? "YYYY-MM-DD" : "HH:mm"}
         style={{ minHeight: 44, color: t.ink }}
       />
+      {error && (
+        <Text accessibilityRole="alert" style={{ color: t.destructive }}>
+          {error}
+        </Text>
+      )}
     </View>
   );
 }

@@ -5,6 +5,7 @@ import type { PropsWithChildren, ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import FinanceTransactionsRoute from "../../app/(workspaces)/finances/transactions.web";
 import { HeaderRoom, useHeaderRoom } from "../../components/header-room";
+import { ledgerColumns } from "./ledger";
 import { onboardingFixture } from "./onboarding-fixture";
 
 vi.mock("react-native-svg", () => import("../../../test/svg"));
@@ -271,9 +272,13 @@ it("writes the search after a pause, replacing the entry", async () => {
   });
   expect(h.navigate).not.toHaveBeenCalled();
   act(() => vi.advanceTimersByTime(300));
-  expect(h.navigate).toHaveBeenLastCalledWith("/finances/transactions?search=rent", {
-    replace: true,
-  });
+  expect(h.setParams).toHaveBeenLastCalledWith(expect.objectContaining({ search: "rent" }));
+  expect(h.navigate).not.toHaveBeenCalled();
+  const input = screen.getByRole("textbox", { name: "Search transactions" });
+  fireEvent.change(input, { target: { value: "rental" } });
+  act(() => vi.advanceTimersByTime(1250));
+  expect(h.setParams).toHaveBeenLastCalledWith(expect.objectContaining({ search: "rental" }));
+  expect(screen.getByRole("textbox", { name: "Search transactions" })).toBe(input);
 });
 
 it("keeps the search field while a returning person empties it", async () => {
@@ -294,10 +299,10 @@ it("applies filter sheet changes to the address and removes the date range chip"
   await screen.findByText("Corner market");
   fireEvent.click(screen.getByRole("button", { name: /^Filters and sort, 1 filter active/ }));
   fireEvent.click(await screen.findByRole("button", { name: "In" }));
-  expect(h.navigate).toHaveBeenLastCalledWith(
-    "/finances/transactions?flow=in&from=2026-11-01&to=2026-11-30",
-    { replace: true },
+  expect(h.setParams).toHaveBeenLastCalledWith(
+    expect.objectContaining({ flow: "in", from: "2026-11-01", to: "2026-11-30" }),
   );
+  expect(h.navigate).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: /to Nov 30/ }));
   expect(lastHref()).toBe("/finances/transactions");
 });
@@ -425,4 +430,48 @@ it("holds the next page command while a page is loading", async () => {
   fireEvent.click(await screen.findByRole("button", { name: "Load more transactions" }));
   fireEvent.click(await screen.findByText("Loading…"));
   expect(h.api.listFinanceTransactions).toHaveBeenCalledTimes(2);
+});
+
+it("selects ledger columns using the remaining space after navigation, chat and card padding", () => {
+  const item = { ...transaction, direction: "income" as const };
+  for (const width of [400, 452, 532, 316, 392, 452, 492])
+    expect(ledgerColumns(width, [item])).toBeNull();
+  expect(ledgerColumns(572, [item])).not.toBeNull();
+  expect(ledgerColumns(572, [{ ...item, amount: 123456789.12, currencyCode: "EUR" }])).toBeNull();
+  expect(
+    ledgerColumns(960, [{ ...item, amount: 123456789.12, currencyCode: "EUR" }])?.amount.minWidth,
+  ).toBeGreaterThan(96);
+});
+
+it("keeps decimal input mounted while applying dollar bounds, and labels legacy unitless ranges", async () => {
+  const view = mount();
+  await screen.findByText("Corner market");
+  fireEvent.click(screen.getByRole("button", { name: /^Filters and sort/ }));
+  const input = screen.getByLabelText("At least");
+  for (const value of ["5", "50", "50.", "50.25"]) {
+    fireEvent.change(input, { target: { value } });
+    expect(screen.getByLabelText("At least")).toBe(input);
+    expect(input).toHaveValue(value);
+  }
+  expect(h.setParams).toHaveBeenLastCalledWith(
+    expect.objectContaining({ amountCurrency: "USD", minAmount: "50.25" }),
+  );
+  expect(h.navigate).not.toHaveBeenCalled();
+  view.unmount();
+  h.search = "?minAmount=50&maxAmount=50";
+  mount();
+  expect(
+    await screen.findByRole("button", { name: "50.00 to 50.00 · All currencies" }),
+  ).toBeInTheDocument();
+});
+
+it("sends one selected currency to the API and clears it with the bound", async () => {
+  h.search = "?amountCurrency=EUR&maxAmount=50";
+  mount();
+  await screen.findByText("Corner market");
+  expect(h.api.listFinanceTransactions).toHaveBeenCalledWith(
+    expect.objectContaining({ maxAmount: 50, amountCurrency: "EUR" }),
+  );
+  fireEvent.click(screen.getByRole("button", { name: /EUR.*50.00 or less/ }));
+  expect(lastHref()).toBe("/finances/transactions");
 });

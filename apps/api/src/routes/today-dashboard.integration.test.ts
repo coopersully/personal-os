@@ -637,10 +637,14 @@ it("withholds erased goal sources on reopen while retaining paused and completed
       .where(eq(financeGoals.id, finance.id));
     expect(await (await app.request(path)).json()).toEqual(historical);
   }
-  await createGoalsService({ db: database.db, now: () => clock }).deleteGoal(goal.id, {
-    principal,
-    requestId: crypto.randomUUID(),
-  });
+  await createGoalsService({ db: database.db, now: () => clock }).deleteGoal(
+    goal.id,
+    goal.updatedAt.toISOString(),
+    {
+      principal,
+      requestId: crypto.randomUUID(),
+    },
+  );
   await database.db
     .update(financeGoals)
     .set({ status: "removed" })

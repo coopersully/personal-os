@@ -78,6 +78,7 @@ const h = vi.hoisted(() => ({
   scrollToEnd: vi.fn(),
   keyboardListeners: new Map<string, (event?: { endCoordinates: { screenY: number } }) => void>(),
   focus: undefined as undefined | (() => (() => void) | undefined),
+  focusCallbacks: new Set<() => (() => void) | undefined>(),
   foreground: undefined as undefined | ((state: string) => void),
   removeListener: vi.fn(),
   epoch: 1,
@@ -135,6 +136,7 @@ const h = vi.hoisted(() => ({
     listFinanceRecurringItems: vi.fn(),
     listFinanceRecurringObligations: vi.fn().mockResolvedValue([]),
     getFinanceReviewQueue: vi.fn(),
+    getFinanceReviewQueuePage: vi.fn(),
     listFinanceQuestions: vi.fn(),
     listFinanceActionReviews: vi.fn(),
     updateFinanceAccount: vi.fn(),
@@ -337,6 +339,7 @@ vi.mock("expo-router", () => ({
   useLocalSearchParams: () => h.params,
   useFocusEffect: (callback: () => (() => void) | undefined) => {
     h.focus = callback;
+    h.focusCallbacks.add(callback);
   },
   Stack: {
     Screen: ({
@@ -474,6 +477,10 @@ beforeEach(() => {
     unavailableSources: [],
   });
   h.api.getFinanceReviewQueue.mockResolvedValue([]);
+  h.api.getFinanceReviewQueuePage.mockImplementation(async () => ({
+    reviews: await h.api.getFinanceReviewQueue(),
+    nextOffset: null,
+  }));
   h.api.listFinanceQuestions.mockResolvedValue([]);
   h.api.listFinanceActionReviews.mockResolvedValue([]);
   h.api.getFinanceConversationHistory.mockResolvedValue({ messages: [], nextCursor: null });
@@ -485,7 +492,10 @@ beforeEach(() => {
   h.api.updateFinanceTransaction.mockReset().mockResolvedValue(transaction);
   h.api.resolveFinanceReview.mockResolvedValue({ applied: true, transaction });
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  h.focusCallbacks.clear();
+});
 // Only the five Finances tab pages ask the shared screen to clear the native tab bar.
 const tabBar = () => screen.getByRole("main").getAttribute("data-tab-bar");
 it("shows real amounts and source qualifications without a duplicate review read", async () => {
@@ -953,15 +963,15 @@ it("shows goals and suppresses untrustworthy wealth aggregates", async () => {
   expect(screen.getAllByText("$2,400.00").length).toBeGreaterThan(0);
   expect(screen.queryByText(/999,999/)).toBeNull();
 });
-it("opens canonical transaction details from a review", async () => {
+it("opens the exact case from a review", async () => {
   h.api.getFinanceReviewQueue.mockResolvedValue([
     { id: "review", rationale: null, reason: "unknown_merchant", transaction },
   ]);
   mount(<FinanceAssistantScreen />);
   fireEvent.click(await screen.findByRole("button", { name: /^Corner market/ }));
   expect(h.push).toHaveBeenCalledWith({
-    pathname: "/finance-transaction",
-    params: { id: transaction.id },
+    pathname: "/finance-chat-reference",
+    params: { id: "review", kind: "review_case" },
   });
 });
 it("names provider-coded categories as words on review cards and budget rows", async () => {
@@ -2865,6 +2875,10 @@ it("recategorizes directly and clears attention only after a confirmed review re
   h.api.resolveFinanceReview.mockImplementation(async () => {
     h.api.getFinanceTransaction.mockResolvedValue({ data: saved });
     h.api.getFinanceReviewQueue.mockResolvedValue([]);
+    h.api.getFinanceReviewQueuePage.mockImplementation(async () => ({
+      reviews: await h.api.getFinanceReviewQueue(),
+      nextOffset: null,
+    }));
     return { applied: true, transaction: saved };
   });
   mount(<FinanceTransactionScreen />);
@@ -3980,6 +3994,36 @@ it("explains when no accounts contribute to cash without turning the absence int
   expect(screen.queryByRole("button", { name: "Cash, $0.00" })).toBeNull();
 });
 
+it("does not turn a blocked spending week into zero and offers statement repair", async () => {
+  h.api.getFinanceSpending.mockResolvedValue({
+    ...spending,
+    accounts: [{ id: account.id, label: "River checking" }],
+    source: {
+      freshness: "unavailable",
+      historyGaps: [
+        {
+          accountId: account.id,
+          from: "2026-12-24",
+          through: "2026-12-28",
+          statementSupported: true,
+        },
+      ],
+    },
+    snapshot: { ...spending.snapshot, coverage: "unknown", netCents: 0, contributions: [] },
+    groups: [],
+    excludedUncategorizedCents: 0,
+  });
+  mount(<FinanceSpendingScreen />);
+  expect(await screen.findByText("Spending history is incomplete.")).toBeTruthy();
+  expect(screen.getByText("Unavailable")).toBeVisible();
+  expect(
+    screen.getByText("River checking · Check statements for 2026-12-24 through 2026-12-28."),
+  ).toBeVisible();
+  expect(screen.queryByText("No spending in this period.")).toBeNull();
+  expect(screen.queryByText("$0.00")).toBeNull();
+  expect(screen.getByRole("button", { name: /Check a statement/ })).toBeVisible();
+});
+
 it("shows unknown source coverage and empty spending without a misleading category drill-down", async () => {
   h.api.getFinanceSpending.mockResolvedValue({
     ...spending,
@@ -3988,7 +4032,7 @@ it("shows unknown source coverage and empty spending without a misleading catego
     groups: [],
   });
   mount(<FinanceSpendingScreen />);
-  expect(await screen.findByText("No spending in this period.")).toBeTruthy();
+  expect(await screen.findByText("Spending history is incomplete.")).toBeTruthy();
   expect(screen.getByText(/freshness not confirmed.*other currencies excluded/)).toBeTruthy();
   expect(h.api.listFinanceSpendingTransactions).not.toHaveBeenCalled();
 });
@@ -4541,4 +4585,96 @@ it("qualifies an empty partial activity page and restarts the cursor when includ
     cursor: undefined,
     includeNotificationDeliveries: true,
   });
+});
+
+it("refreshes a mounted Assistant on return after another session resolved a review", async () => {
+  const row = { transaction: { ...transaction, category: null }, rationale: null };
+  h.api.getFinanceReviewQueuePage
+    .mockResolvedValueOnce({
+      reviews: [{ ...row, id: "old", reason: "unknown_merchant" }],
+      nextOffset: null,
+    })
+    .mockResolvedValueOnce({
+      reviews: [{ ...row, id: "new", reason: "amount_changed" }],
+      nextOffset: null,
+    });
+  mount(<FinanceAssistantScreen />);
+  await screen.findByText("Unknown merchant");
+  // Both the workspace header and Assistant register for focus.
+  const cleanups: Array<(() => void) | undefined> = [];
+  await act(async () => {
+    for (const focus of [...h.focusCallbacks]) cleanups.push(focus());
+  });
+  fireEvent.click(await screen.findByRole("button", { name: /Amount changed/ }));
+  expect(h.api.getFinanceReviewQueuePage).toHaveBeenCalledTimes(2);
+  expect(screen.queryByText("Unknown merchant")).toBeNull();
+  expect(h.push).toHaveBeenLastCalledWith({
+    pathname: "/finance-chat-reference",
+    params: { kind: "review_case", id: "new" },
+  });
+  for (const stop of cleanups) stop?.();
+});
+
+it("keeps multiple reasons for a transaction distinguishable across review pages", async () => {
+  const row = { transaction: { ...transaction, category: null }, rationale: null };
+  h.api.getFinanceReviewQueuePage
+    .mockResolvedValueOnce({
+      reviews: [{ ...row, id: "food", reason: "unknown_merchant" }],
+      nextOffset: 1,
+    })
+    .mockResolvedValueOnce({
+      reviews: [
+        { ...row, id: "refund", reason: "refund_or_reversal" },
+        { ...row, id: "change", reason: "amount_changed" },
+        { ...row, id: "reimburse", reason: "possible_reimbursement" },
+      ],
+      nextOffset: null,
+    });
+  mount(<FinanceAssistantScreen />);
+  fireEvent.click(await screen.findByRole("button", { name: "Load more reviews" }));
+  await screen.findByText("Refund or reversal");
+  for (const [name, id] of [
+    ["Unknown merchant", "food"],
+    ["Refund or reversal", "refund"],
+    ["Amount changed", "change"],
+    ["Possible reimbursement", "reimburse"],
+  ] as const) {
+    fireEvent.click(screen.getByRole("button", { name: new RegExp(name) }));
+    expect(h.push).toHaveBeenLastCalledWith({
+      pathname: "/finance-chat-reference",
+      params: { id, kind: "review_case" },
+    });
+  }
+  expect(screen.queryByText("Choose a category")).toBeNull();
+  expect(h.api.getFinanceReviewQueuePage).toHaveBeenLastCalledWith({ limit: 50, offset: 1 });
+});
+it("names opposite transfer references and keeps missing targets distinct", async () => {
+  h.params = { view: "Conversation" };
+  h.api.getFinanceConversationHistory.mockResolvedValue({
+    messages: [
+      {
+        id: "transfers",
+        authorKind: "agent",
+        text: "Check the transfers.",
+        createdAt: "2026-11-09T12:00:00Z",
+        recordRefs: [
+          { kind: "transaction", id: "a", displayLabel: "Out · $375.00 · Checking" },
+          { kind: "transaction", id: "b", displayLabel: "In · $375.00 · Savings" },
+          { kind: "transaction", id: "c" },
+          { kind: "transaction", id: "d" },
+        ],
+      },
+    ],
+    nextCursor: null,
+  });
+  mount(<FinanceAssistantScreen />);
+  for (const [name, id] of [
+    ["Out · $375.00 · Checking", "a"],
+    ["In · $375.00 · Savings", "b"],
+    ["Attached transaction (1 of 2)", "c"],
+    ["Attached transaction (2 of 2)", "d"],
+  ] as const) {
+    fireEvent.click(await screen.findByRole("button", { name }));
+    expect(h.push).toHaveBeenLastCalledWith({ pathname: "/finance-transaction", params: { id } });
+  }
 });

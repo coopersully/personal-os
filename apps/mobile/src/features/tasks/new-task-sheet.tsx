@@ -26,6 +26,7 @@ import { DateField } from "./date-field";
 import { chipWrap, PageChip } from "./page-parts";
 import { formatEstimate } from "./presentation";
 import { readQuickTask } from "./quick-task";
+import { SkippedTimeProblem } from "./skipped-time-problem";
 import { endsItsDay } from "./today-items";
 
 /**
@@ -73,6 +74,7 @@ export function NewTaskSheet() {
   const usual = params.projectId || params.listId || read.dueAt ? null : near.today;
   const workDay = day === undefined ? (read.workDay ?? usual) : day;
   const reminder = dueAt === undefined ? (read.dueAt ?? null) : dueAt;
+  const skippedTime = dueAt === undefined && !!read.skippedTime;
   const preferred = settings.data?.preferences.defaultCaptureListId;
   const list =
     active.find((row) => row.id === (listId ?? read.listId)) ??
@@ -123,6 +125,7 @@ export function NewTaskSheet() {
       idempotencyKey,
     });
   const save = () => {
+    if (skippedTime) return;
     let input: CreateTaskInput;
     void action.run(
       "Adding…",
@@ -198,6 +201,7 @@ export function NewTaskSheet() {
                 returnKeyType="done"
               />
             </View>
+            {skippedTime && <SkippedTimeProblem label="Task" />}
             <View style={chipWrap}>
               <PageChip
                 label="Today"
@@ -242,7 +246,7 @@ export function NewTaskSheet() {
                   setOpen(null);
                 }}
               />
-              <PageChip label="More" icon="more" onPress={more} />
+              <PageChip label="More" icon="more" onPress={more} disabled={skippedTime} />
             </View>
             {open && (
               <View key={open} onLayout={reveal}>
@@ -290,7 +294,9 @@ export function NewTaskSheet() {
       <View style={{ paddingHorizontal: 18 }}>
         <CreateButton
           label={unsure ? "Try again" : "Add task"}
-          disabled={!typed.trim() || !(targetList || params.projectId) || action.pending}
+          disabled={
+            skippedTime || !typed.trim() || !(targetList || params.projectId) || action.pending
+          }
           onPress={save}
         />
       </View>

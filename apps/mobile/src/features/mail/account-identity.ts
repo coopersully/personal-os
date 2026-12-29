@@ -61,3 +61,31 @@ export function canRestoreMailView(
     )
   );
 }
+
+/** Treat each capability independently. A blocked sender need not block a healthy inbox. */
+export function mailAvailability(account: MailSetupAccount) {
+  const { capabilities, health, historyCoverage, sendCapability } = account;
+  const read = capabilities?.read;
+  const send = capabilities?.send ?? sendCapability;
+  const reconnect = health?.state === "reconnect";
+  const readable = !reconnect && (!read || read === "available");
+  const markRead = capabilities?.markRead;
+  return {
+    read: readable,
+    markRead: readable && (!markRead || markRead === "available"),
+    send: !reconnect && (!send || send === "available"),
+    reconnect:
+      reconnect || read === "reconnect" || send === "reconnect" || markRead === "reconnect",
+    stale: historyCoverage === "stale" || !readable,
+  };
+}
+
+/** Prefer a sender that can deliver. A drafts-only account is still useful if it's the only one. */
+export function defaultMailSender(accounts: MailSetupAccount[]) {
+  return (accounts.find((account) => mailAvailability(account).send) ?? accounts[0])?.accountId;
+}
+
+export function senderLabel(account: MailSetupAccount) {
+  const name = account.email ?? account.label;
+  return mailAvailability(account).send ? name : `${name} · Drafts only`;
+}

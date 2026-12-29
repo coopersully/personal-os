@@ -1,6 +1,9 @@
-import type { FinanceTransaction } from "@personal-os/domain";
+import { type FinanceTransaction, financeMovementDirection } from "@personal-os/domain";
 
-export type TransactionAmount = Pick<FinanceTransaction, "amount" | "currencyCode" | "direction">;
+export type TransactionAmount = Pick<
+  FinanceTransaction,
+  "amount" | "currencyCode" | "direction" | "providerDirection"
+>;
 
 /** Balances and postings are stored to cents even for currencies whose default precision differs. */
 function accountMoneyParts(
@@ -23,14 +26,19 @@ export function formatAccountMoney(value: number, currencyCode: string | null): 
 }
 
 /** The number and its optional caption can wrap independently in narrow columns. */
-export function transactionAmountParts({ amount, currencyCode, direction }: TransactionAmount) {
-  const sign = direction === "income" ? "+" : direction === "transfer" ? "↔ " : "−";
-  const [value, ...caption] = accountMoneyParts(amount, currencyCode);
-  return [`${sign}${value}`, ...caption] as const;
+export function transactionAmountParts(transaction: TransactionAmount) {
+  const direction = financeMovementDirection(transaction);
+  const [value, caption] = accountMoneyParts(
+    Math.abs(transaction.amount),
+    transaction.currencyCode,
+  );
+  const sign = direction === "income" ? "+" : direction === "expense" ? "−" : "";
+  const detail = [caption, !direction && "Direction unknown"].filter(Boolean).join(" · ");
+  return [`${sign}${value}`, detail] as const;
 }
 
 export function formatTransactionAmount(transaction: TransactionAmount) {
-  return transactionAmountParts(transaction).join(" · ");
+  return transactionAmountParts(transaction).filter(Boolean).join(" · ");
 }
 
 /** USD-denominated planning metrics and budgets. */

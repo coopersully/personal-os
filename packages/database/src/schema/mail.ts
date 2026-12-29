@@ -447,9 +447,9 @@ export const mailHandledActions = pgTable(
     draftId: uuid("draft_id").references(() => mailDrafts.id, { onDelete: "set null" }),
     kind: text("kind").$type<"archived" | "snoozed" | "drafted">().notNull(),
     actorId: text("actor_id"),
-    /** Archive: the mailboxes before. Snooze: the snooze end the agent set, to undo only its own. */
+    /** Undo proof for the original mailboxes, snooze end or agent-created draft revision. */
     before: jsonb("before")
-      .$type<{ mailboxIds?: string[]; snoozedUntil?: string }>()
+      .$type<{ mailboxIds?: string[]; snoozedUntil?: string; draftUpdatedAt?: string }>()
       .notNull()
       .default({}),
     handledAt: timestamp("handled_at", { withTimezone: true }).notNull(),

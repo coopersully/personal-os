@@ -18,6 +18,7 @@ export function financeTransactionFilters(
     "merchantIds",
     "uncategorized",
     "flow",
+    "amountCurrency",
     "minAmount",
     "maxAmount",
     "hasNotes",

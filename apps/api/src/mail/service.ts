@@ -108,6 +108,7 @@ import {
   inArray,
   isNull,
   lt,
+  notExists,
   or,
   type SQL,
   sql,
@@ -284,6 +285,48 @@ export function createMailService({
       .where(and(eq(managedMailDecisions.userId, userId), eq(managedMailDecisions.draftId, id)));
     return !!record;
   }
+  /** The same reviewed revision protects an edit, discard and Undo, including concurrent writes. */
+  function editableDraft(userId: string, id: string, expectedUpdatedAt: string) {
+    return and(
+      eq(mailDrafts.id, id),
+      eq(mailDrafts.userId, userId),
+      eq(mailDrafts.sendStatus, "draft"),
+      isNull(mailDrafts.sentAt),
+      sql`date_trunc('milliseconds', ${mailDrafts.updatedAt}) = ${new Date(expectedUpdatedAt)}`,
+      notExists(
+        db
+          .select({ id: managedMailDecisions.draftId })
+          .from(managedMailDecisions)
+          .where(
+            and(eq(managedMailDecisions.userId, userId), eq(managedMailDecisions.draftId, id)),
+          ),
+      ),
+    );
+  }
+  async function discardRevision(
+    tx: Pick<Database, "select" | "delete">,
+    userId: string,
+    id: string,
+    expectedUpdatedAt: string,
+    undo = false,
+  ) {
+    const [deleted] = await tx
+      .delete(mailDrafts)
+      .where(editableDraft(userId, id, expectedUpdatedAt))
+      .returning({ id: mailDrafts.id });
+    if (deleted) return;
+    const [draft] = await tx
+      .select({ id: mailDrafts.id })
+      .from(mailDrafts)
+      .where(and(eq(mailDrafts.id, id), eq(mailDrafts.userId, userId)));
+    if (draft)
+      throw new AppError(
+        "conflict",
+        "This draft changed or can no longer be discarded. Review the latest draft first.",
+      );
+    if (!undo) throw new AppError("not_found", "The editable Mail draft was not found.");
+  }
+
   function previewFingerprint(
     preview: Omit<MailRulePreview, "fingerprint">,
     reviewedAt = preview.previewedAt,
@@ -1615,14 +1658,27 @@ export function createMailService({
           return { id: action.id, kind: action.kind, undone: true };
         }
         if (action.kind === "drafted" && action.draftId) {
-          const [draft] = await db
-            .select({ sendStatus: mailDrafts.sendStatus })
-            .from(mailDrafts)
-            .where(and(eq(mailDrafts.id, action.draftId), eq(mailDrafts.userId, userId)))
-            .limit(1);
-          if (draft && draft.sendStatus !== "draft")
-            throw new AppError("conflict", "That draft was already sent, so it can’t be undone.");
-          if (draft) await this.deleteDraft(userId, action.draftId);
+          const revision = action.before.draftUpdatedAt;
+          const draftId = action.draftId;
+          if (!revision)
+            throw new AppError(
+              "conflict",
+              "Open Drafts to review this draft before discarding it.",
+            );
+          await db.transaction(async (tx) => {
+            await discardRevision(tx, userId, draftId, revision, true);
+            await tx
+              .update(mailHandledActions)
+              .set({ undoneAt: now() })
+              .where(
+                and(
+                  eq(mailHandledActions.id, action.id),
+                  eq(mailHandledActions.userId, userId),
+                  isNull(mailHandledActions.undoneAt),
+                ),
+              );
+          });
+          return { id: action.id, kind: action.kind, undone: true };
         }
         if (action.kind === "archived" && action.threadId)
           await restoreArchivedInbox(
@@ -1941,10 +1997,27 @@ export function createMailService({
         }
         const { clientRequestId, ...fields } = input;
         const values = { ...fields, threadId: fields.threadId ?? null, userId };
+        // Only a new insert owns Undo. A replay may return a later edit by the person.
+        async function recordCreated(draft: typeof mailDrafts.$inferSelect) {
+          if (actor?.actorType === "agent") {
+            await transaction.insert(mailHandledActions).values({
+              actorId: actor.actorId,
+              before: { draftUpdatedAt: draft.updatedAt.toISOString() },
+              draftId: draft.id,
+              handledAt: now(),
+              kind: "drafted",
+              threadId: draft.threadId,
+              userId,
+            });
+          }
+          return draft;
+        }
         if (!clientRequestId) {
-          return requireDatabaseRecord(
-            (await transaction.insert(mailDrafts).values(values).returning())[0],
-            "The Mail draft could not be created.",
+          return recordCreated(
+            requireDatabaseRecord(
+              (await transaction.insert(mailDrafts).values(values).returning())[0],
+              "The Mail draft could not be created.",
+            ),
           );
         }
         // A retried create carries the same identity. The partial unique index
@@ -1959,7 +2032,7 @@ export function createMailService({
           })
           .onConflictDoNothing()
           .returning();
-        if (inserted) return inserted;
+        if (inserted) return recordCreated(inserted);
         const [original] = await transaction
           .select()
           .from(mailDrafts)
@@ -1982,19 +2055,6 @@ export function createMailService({
         }
         return settled;
       });
-      // A retried create returns the same draft; the unique draft index records it only once.
-      if (actor?.actorType === "agent")
-        await db
-          .insert(mailHandledActions)
-          .values({
-            actorId: actor.actorId,
-            draftId: created.id,
-            handledAt: now(),
-            kind: "drafted",
-            threadId: created.threadId,
-            userId,
-          })
-          .onConflictDoNothing();
       return serializeMailDraft(created, now());
     },
 
@@ -2054,7 +2114,6 @@ export function createMailService({
           );
         }
       }
-      const updatedAt = new Date(Math.max(now().getTime(), before.updatedAt.getTime() + 1));
       const [updated] = await db
         .update(mailDrafts)
         .set({
@@ -2064,17 +2123,9 @@ export function createMailService({
           subject: input.subject,
           threadId: input.threadId ?? null,
           to: input.to,
-          updatedAt,
+          updatedAt: nextDraftRevision(now()),
         })
-        .where(
-          and(
-            eq(mailDrafts.id, id),
-            eq(mailDrafts.userId, userId),
-            eq(mailDrafts.sendStatus, "draft"),
-            sql`date_trunc('milliseconds', ${mailDrafts.updatedAt}) = ${before.updatedAt}`,
-            isNull(mailDrafts.sentAt),
-          ),
-        )
+        .where(editableDraft(userId, id, input.expectedUpdatedAt))
         .returning();
       if (!updated) {
         throw new AppError(
@@ -2111,20 +2162,8 @@ export function createMailService({
       }));
     },
 
-    async deleteDraft(userId: string, id: string): Promise<void> {
-      if (await managedDraft(userId, id))
-        throw new AppError("conflict", "Dismiss this reply from its Mail decision.");
-      const [deleted] = await db
-        .delete(mailDrafts)
-        .where(
-          and(
-            eq(mailDrafts.id, id),
-            eq(mailDrafts.userId, userId),
-            eq(mailDrafts.sendStatus, "draft"),
-          ),
-        )
-        .returning({ id: mailDrafts.id });
-      if (!deleted) throw new AppError("not_found", "The editable Mail draft was not found.");
+    async deleteDraft(userId: string, id: string, expectedUpdatedAt: string): Promise<void> {
+      await discardRevision(db, userId, id, expectedUpdatedAt);
     },
 
     async sendDraft(
@@ -2228,7 +2267,7 @@ export function createMailService({
             sendClaimedAt: claimedAt,
             sendClaimId: claimId,
             sendStatus: "sending",
-            updatedAt: claimedAt,
+            updatedAt: nextDraftRevision(claimedAt),
           })
           .where(
             and(
@@ -2323,14 +2362,15 @@ export function createMailService({
       }
       try {
         await db.transaction(async (transaction) => {
+          const sentAt = now();
           const sentValues = {
             sendClaimedAt: null,
             sendClaimId: null,
             sendReleasedClaimedAt: null,
             sendReleasedClaimId: null,
             sendStatus: "sent" as const,
-            sentAt: now(),
-            updatedAt: now(),
+            sentAt,
+            updatedAt: nextDraftRevision(sentAt),
           };
           const [sent] = await transaction
             .update(mailDrafts)
@@ -2453,7 +2493,7 @@ export function createMailService({
             sendReleasedClaimId: outcome === "sent" ? null : draft.sendClaimId,
             sendStatus: outcome === "sent" ? "sent" : "draft",
             sentAt: outcome === "sent" ? reconciledAt : null,
-            updatedAt: reconciledAt,
+            updatedAt: nextDraftRevision(reconciledAt),
           })
           .where(eq(mailDrafts.id, id))
           .returning();
@@ -3937,12 +3977,18 @@ function draftCreateFingerprint(values: {
     .digest("base64url");
 }
 
+/** Revisions never repeat, even if the clock stands still or a released claim arrives late.
+ * Use the row at write time. Delivery and timeout timestamps keep the real event time. */
+function nextDraftRevision(at: Date) {
+  return sql<Date>`greatest(date_trunc('milliseconds', ${mailDrafts.updatedAt}) + interval '1 millisecond', ${at.toISOString()}::timestamptz)`;
+}
+
 async function transitionOwnedDraftClaim(
   db: Database,
   draftId: string,
   userId: string,
   claimId: string,
-  updatedAt: Date,
+  at: Date,
   status: "draft" | "reconcile",
 ): Promise<"failed" | "lost" | "updated"> {
   try {
@@ -3951,7 +3997,7 @@ async function transitionOwnedDraftClaim(
       .set({
         ...(status === "draft" ? { sendClaimedAt: null, sendClaimId: null } : {}),
         sendStatus: status,
-        updatedAt,
+        updatedAt: nextDraftRevision(at),
       })
       .where(
         and(

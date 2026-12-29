@@ -7,6 +7,7 @@ import { Chevron } from "../../components/chevron";
 import { FootButton, FootButtons, footSpace } from "../../components/forms/foot-buttons";
 import { formSaveGap, useFormKeyboardOffset } from "../../components/forms/form-save";
 import { Icon } from "../../components/icons";
+import { dragDismissMode } from "../../components/keyboard-dismiss";
 import { KeyboardScrollView } from "../../components/keyboard-scroll-view";
 import { useTheme } from "../../theme";
 import { CreateHeader } from "../tasks/create-page";
@@ -44,7 +45,7 @@ export function MoneyCreatePage({
       <KeyboardScrollView
         automaticallyAdjustKeyboardInsets={false}
         keyboardShouldPersistTaps="handled"
-        keyboardDismissMode="on-drag"
+        keyboardDismissMode={dragDismissMode()}
         contentContainerStyle={{
           paddingHorizontal: 18,
           paddingTop: 8,

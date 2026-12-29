@@ -21,6 +21,7 @@ import type {
   TodayGlanceWorkspace,
 } from "@personal-os/domain";
 import {
+  calendarCommitment,
   dateIn,
   dayClock,
   financeAccountDropped,
@@ -766,8 +767,7 @@ function nextTimedEvent(
   const next = events
     .filter(
       (event) =>
-        !event.allDay &&
-        event.status !== "cancelled" &&
+        calendarCommitment(event, "shown") &&
         Date.parse(event.startsAt) > current.getTime() &&
         Date.parse(event.startsAt) >= Date.parse(range.from) &&
         Date.parse(event.startsAt) < Date.parse(range.to),
@@ -791,9 +791,7 @@ function eventsAhead(events: readonly CalendarEvent[], current: Date, range: Tod
     events
       .filter(
         (event) =>
-          !event.allDay &&
-          event.status !== "cancelled" &&
-          event.transparency !== "free" &&
+          calendarCommitment(event, "shown") &&
           Date.parse(event.startsAt) > current.getTime() &&
           Date.parse(event.startsAt) < Date.parse(range.to),
       )

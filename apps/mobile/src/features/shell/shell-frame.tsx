@@ -1,6 +1,6 @@
 import { type Href, router, usePathname, useUnstableGlobalHref } from "expo-router";
 import { type PropsWithChildren, useEffect, useRef, useState } from "react";
-import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { useAccountMenu } from "../../components/account-menu";
 import { actionToast } from "../../components/action-toast";
 import { Dropdown } from "../../components/dropdown";
@@ -111,7 +111,13 @@ export function ShellRail() {
   const owner = shellOwner(path);
   const access = useWorkspaceAccess();
   return (
-    <View role="navigation" aria-label="Workspace navigation" style={styles.rail}>
+    <ScrollView
+      role="navigation"
+      aria-label="Workspace navigation"
+      style={styles.rail}
+      contentContainerStyle={styles.railItems}
+      showsVerticalScrollIndicator={false}
+    >
       <View style={styles.railGroup}>
         {railWorkspaces
           .filter(({ id }) => access.includes(id))
@@ -145,7 +151,7 @@ export function ShellRail() {
         />
         <RailAccount />
       </View>
-    </View>
+    </ScrollView>
   );
 }
 
@@ -238,8 +244,8 @@ export function ShellFrame({
     compose,
   };
   const titleBar = useMacWindowControls(controls);
-  const view = new URLSearchParams(useUnstableGlobalHref().split("?")[1]).get("view");
-  const title = shellPageTitle(path, mac, view ?? undefined);
+  const params = new URLSearchParams(useUnstableGlobalHref().split("?")[1]);
+  const title = shellPageTitle(path, mac, params);
   useDesktopActions(access.full);
   useMacWindowCommands((command) => {
     if (command === "rail" && controls.rail) toggleRail();
@@ -330,10 +336,16 @@ const styles = StyleSheet.create({
   frame: { flexDirection: "row", flexShrink: 0 },
   rail: {
     width: 64,
+    flexGrow: 0,
+    flexShrink: 0,
+    minHeight: 0,
+    zIndex: 30,
+  },
+  railItems: {
+    flexGrow: 1,
     paddingVertical: 12,
     alignItems: "center",
     justifyContent: "space-between",
-    zIndex: 30,
   },
   avatar: {
     width: 30,

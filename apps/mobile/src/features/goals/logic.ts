@@ -17,7 +17,8 @@ export function personalDraft(record?: Goal | Motive): PersonalDraft {
     active: record ? ("progress" in record ? record.status !== "paused" : record.isActive) : true,
   };
 }
-export function goalChanges(draft: PersonalDraft, initial?: Goal): UpdateGoalInput {
+type GoalBaseline = Pick<Goal, "title" | "description" | "targetDate" | "progress" | "status">;
+export function goalChanges(draft: PersonalDraft, initial?: GoalBaseline): UpdateGoalInput {
   const next = {
     title: draft.title.trim(),
     description: draft.detail.trim() || null,
@@ -35,7 +36,9 @@ export function goalChanges(draft: PersonalDraft, initial?: Goal): UpdateGoalInp
             : ("paused" as const),
   };
   return Object.fromEntries(
-    Object.entries(next).filter(([key, value]) => !initial || initial[key as keyof Goal] !== value),
+    Object.entries(next).filter(
+      ([key, value]) => !initial || initial[key as keyof GoalBaseline] !== value,
+    ),
   );
 }
 export function motiveChanges(draft: PersonalDraft, initial?: Motive): UpdateMotiveInput {

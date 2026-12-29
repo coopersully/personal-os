@@ -18,6 +18,7 @@ vi.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
   SafeAreaView: ({ children }: PropsWithChildren) => <div>{children}</div>,
 }));
+vi.mock("expo-router", () => ({ router: { push: vi.fn() }, usePreventRemove: vi.fn() }));
 vi.mock("sonner-native", () => ({ toast: Object.assign(vi.fn(), { error: vi.fn() }) }));
 vi.mock("../../components/icons", () => ({ Icon: () => null }));
 vi.mock("../tasks/ui", () => ({ confirm: vi.fn() }));

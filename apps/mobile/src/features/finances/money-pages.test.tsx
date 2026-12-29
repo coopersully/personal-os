@@ -527,6 +527,7 @@ it("lists an open bucket by shop and adds up the small ones", () => {
   expect(screen.getByText("Shop 1")).toBeTruthy();
   expect(screen.queryByText("Shop 0")).toBeNull();
   value.snapshot.contributions = [];
+  value.snapshot.netCents = 0;
   view.rerender(shops({ groupId: null, ...month } as never));
   expect(screen.getByText("No spending in this period.")).toBeTruthy();
 });

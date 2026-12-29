@@ -1,8 +1,8 @@
-import { useUnstableGlobalHref } from "expo-router";
+import { router, useUnstableGlobalHref } from "expo-router";
 import { useEffect, useRef } from "react";
 import { shellNavigate } from "../shell/navigate";
 import { browserMailSearchScope, mailLocationWith, readMailLocation } from "./browser-state";
-import { leaveConversation } from "./composer-guard";
+import { hasOpenComposer, leaveConversation } from "./composer-guard";
 
 /** The header sits above the renderer router. Follow the same Expo location as ShellRenderer. */
 export function useBrowserMailSearch() {
@@ -22,6 +22,14 @@ export function useBrowserMailSearch() {
     route: destination.q ?? "",
     scope: browserMailSearchScope(destination),
     change: (save: () => string | undefined) => {
+      // Keep the existing editor (including an unsaved draft with no thread or id)
+      // mounted. Only the list query changes. The route contains a private reference.
+      if (destination.compose || hasOpenComposer()) {
+        if (active.current !== href) return;
+        const q = save();
+        if (q !== undefined) router.setParams({ q: q || undefined });
+        return;
+      }
       const move = () => {
         // A reply guard can outlive the conversation that requested the move.
         if (active.current !== href) return;

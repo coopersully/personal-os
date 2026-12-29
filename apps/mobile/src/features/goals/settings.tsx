@@ -7,13 +7,14 @@ import {
   updateMotiveInputSchema,
 } from "@personal-os/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { randomUUID } from "expo-crypto";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useRef, useState } from "react";
 import { View } from "react-native";
 import { actionToast } from "../../components/action-toast";
 import { editorDismissOptions } from "../../components/editor-header";
 import { SectionItem, SectionNote } from "../../components/forms/form-rows";
-import { FloatingAdd, FormSave, FormSaveSpace } from "../../components/forms/form-save";
+import { FloatingAdd, FormSave } from "../../components/forms/form-save";
 import { PlanningPicker } from "../../components/forms/planning-picker";
 import { useDirtyDismiss } from "../../components/forms/use-dirty-dismiss";
 import { Icon } from "../../components/icons";
@@ -24,6 +25,7 @@ import { spacing, useTheme } from "../../theme";
 import { useAuth } from "../auth/context";
 import { useSettingsRefresh } from "../settings/data";
 import { SettingsViewSwitcher } from "../settings/view-switcher";
+import { conflictingGoal, GoalConflict } from "./conflict";
 import { Action, confirmDelete, Field, ReadState, Section, ToggleRow } from "./controls";
 import { goalChanges, motiveChanges, personalDraft, saveFailureReason } from "./logic";
 export function GoalsSettingsScreen() {
@@ -199,11 +201,37 @@ function PersonalEditor({
   const { session, state } = useAuth();
   // Keep the reviewed snapshot aligned with this draft for the whole editing session.
   // Query refreshes must never turn untouched fields into outgoing patches.
-  const [record] = useState(() => (openedRecord ? { ...openedRecord } : undefined));
+  const [record, setRecord] = useState(() => (openedRecord ? { ...openedRecord } : undefined));
   const [draft, setDraft] = useState(() => personalDraft(record));
   const [pending, setPending] = useState(false);
   const lock = useRef(false);
-  const dirty = JSON.stringify(draft) !== JSON.stringify(personalDraft(record));
+  const [latest, setLatest] = useState<Goal>();
+  const intent = useRef<ReturnType<typeof createGoalInputSchema.parse> | null>(null);
+  const goal = record && "progress" in record ? record : undefined;
+  const patch = goalChanges(draft, goal);
+  const completed = goal && (patch.status ?? goal.status) === "completed";
+  const dirty = goal
+    ? Object.keys(patch).length > 0
+    : JSON.stringify(draft) !== JSON.stringify(personalDraft(record));
+  function review(next: Goal, keep: boolean) {
+    const values = personalDraft(next);
+    if (keep) {
+      // A create can have committed before the response was lost. Compare with that
+      // submission so untouched defaults cannot replace edits made on another device.
+      const edits =
+        !goal && intent.current
+          ? goalChanges(draft, { ...intent.current, status: "active" })
+          : patch;
+      if (edits.title !== undefined) values.title = draft.title;
+      if (edits.description !== undefined) values.detail = draft.detail;
+      if (edits.targetDate !== undefined) values.targetDate = draft.targetDate;
+      if (goal && patch.progress !== undefined && !next.measure) values.progress = draft.progress;
+      if (goal && patch.status !== undefined && !next.measure) values.active = draft.active;
+    }
+    setRecord(next);
+    setDraft(values);
+    setLatest(undefined);
+  }
   const permitDismiss = useDirtyDismiss(dirty, pending);
   const change = (patch: Partial<typeof draft>) => {
     if (lock.current) return;
@@ -217,16 +245,30 @@ function PersonalEditor({
     try {
       const api = session.api();
       if (remove && record) {
-        if (kind === "goal") await api.deleteGoal(record.id);
+        if (kind === "goal") await api.deleteGoal(record.id, record.updatedAt);
         else await api.deleteMotive(record.id);
       } else if (kind === "goal") {
         if (record)
-          await api.updateGoal(
-            record.id,
-            updateGoalInputSchema.parse(goalChanges(draft, record as Goal)),
-          );
+          await api.updateGoal(record.id, {
+            ...updateGoalInputSchema.parse(patch),
+            expectedUpdatedAt: record.updatedAt,
+          });
         else {
-          await api.createGoal(createGoalInputSchema.parse(goalChanges(draft)));
+          const input = createGoalInputSchema.parse({
+            ...patch,
+            id: intent.current?.id ?? randomUUID(),
+          });
+          // A lost response leaves this exact attempt outstanding. Never silently issue a second create.
+          intent.current ??= input;
+          if (JSON.stringify(input) !== JSON.stringify(intent.current)) {
+            const saved = (await api.listGoals()).find((g) => g.id === input.id);
+            if (saved) {
+              setLatest(saved);
+              throw new Error("The first goal was saved. Review your latest changes.");
+            }
+            intent.current = input;
+          }
+          await api.createGoal(intent.current);
         }
       } else if (record)
         await api.updateMotive(
@@ -239,6 +281,12 @@ function PersonalEditor({
       permitDismiss();
       close();
     } catch (error) {
+      if (kind === "goal") {
+        const saved = await conflictingGoal(error, goal?.id ?? intent.current?.id, () =>
+          session.api().listGoals(),
+        );
+        if (saved) setLatest(saved);
+      }
       actionToast(remove ? "Couldn’t delete this" : "Couldn’t save your changes").error({
         id,
         description: saveFailureReason(error),
@@ -264,6 +312,7 @@ function PersonalEditor({
         }}
       />
       <Screen>
+        {latest && <GoalConflict latest={latest} review={review} />}
         <Section title="Identity">
           <Field
             disabled={pending}
@@ -304,12 +353,16 @@ function PersonalEditor({
         )}
         {record && (
           <Section title="State">
-            <ToggleRow
-              label="Active"
-              value={draft.active}
-              onChange={(active) => change({ active })}
-              disabled={pending}
-            />
+            {completed ? (
+              <SectionNote>Completed</SectionNote>
+            ) : (
+              <ToggleRow
+                label="Active"
+                value={draft.active}
+                onChange={(active) => change({ active })}
+                disabled={pending}
+              />
+            )}
           </Section>
         )}
         {record && (
@@ -324,8 +377,7 @@ function PersonalEditor({
           </Section>
         )}
       </Screen>
-      <FormSaveSpace />
-      <FormSave disabled={!dirty || pending} onPress={() => void run()} />
+      <FormSave footer disabled={!dirty || pending || !!latest} onPress={() => void run()} />
     </View>
   );
 }

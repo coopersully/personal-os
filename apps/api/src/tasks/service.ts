@@ -26,6 +26,7 @@ import {
   type TaskMovePreviewInput,
   type TaskSeriesContent,
   type TrashTaskInput,
+  taskDeadlineIntent,
   taskSeriesContentSchema,
   type UpdateTaskInput,
   unskipTaskDate,
@@ -812,6 +813,12 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
     if (!next) return null;
     const content = seriesContent(completed);
     const dueAt = content.dueAt ? new Date(content.dueAt) : null;
+    // First transition of a legacy row captures its last known intent before resolving the next date.
+    let deadline = completed.taskDeadlineIntent;
+    if (!deadline && dueAt) {
+      const current = taskDeadlineIntent(dueAt, completed.taskOccurrenceDate, rule.timeZone);
+      if (current) deadline = { ...current, inferred: true };
+    }
     const created = (
       await transaction
         .insert(reminders)
@@ -819,7 +826,8 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
           activeReminder: content.activeReminder,
           assigneeUserId: completed.assigneeUserId,
           createdByUserId: completed.createdByUserId,
-          dueAt: nextTaskDeadline(dueAt, completed.taskOccurrenceDate, next.date, rule),
+          dueAt: nextTaskDeadline(dueAt, completed.taskOccurrenceDate, next.date, rule, deadline),
+          taskDeadlineIntent: deadline,
           estimateMinutes: content.estimateMinutes,
           kind: "task",
           notes: content.notes,
@@ -1064,6 +1072,14 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
                   taskRevision: 1,
                   taskWhy: input.why,
                   taskWorkDay: input.workDay ?? null,
+                  taskDeadlineIntent:
+                    input.recurrence && input.dueAt
+                      ? taskDeadlineIntent(
+                          new Date(input.dueAt),
+                          input.recurrence.startsOn,
+                          input.recurrence.timeZone,
+                        )
+                      : null,
                   taskRecurrence: input.recurrence ?? null,
                   taskOccurrenceDate: input.recurrence?.startsOn ?? null,
                   timezone: input.timezone,
@@ -1812,14 +1828,29 @@ export function createTaskService({ db, movePreviewSecret, now }: TaskServiceOpt
           "The Task could not be updated.",
         );
         const taskSeriesContent = seriesContentAfter(before, updated, input);
+        const content = taskSeriesContent ?? ownContent(updated);
+        // An occurrence-only edit keeps the original timing. A changed series deadline starts a
+        // new intent, even when its reminder time did not change.
+        const deadline =
+          updated.taskRecurrence && content.dueAt
+            ? before.taskRecurrence?.timeZone === updated.taskRecurrence.timeZone &&
+              seriesContent(before).dueAt === content.dueAt
+              ? before.taskDeadlineIntent
+              : taskDeadlineIntent(
+                  new Date(content.dueAt),
+                  updated.taskOccurrenceDate,
+                  updated.taskRecurrence.timeZone,
+                )
+            : null;
         const after =
+          deadline === before.taskDeadlineIntent &&
           JSON.stringify(taskSeriesContent) === JSON.stringify(updated.taskSeriesContent)
             ? updated
             : requireDatabaseRecord(
                 (
                   await transaction
                     .update(reminders)
-                    .set({ taskSeriesContent })
+                    .set({ taskSeriesContent, taskDeadlineIntent: deadline })
                     .where(eq(reminders.id, updated.id))
                     .returning()
                 )[0],

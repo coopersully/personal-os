@@ -86,7 +86,7 @@ vi.mock("react-native-svg", () => import("../../../test/svg"));
 vi.mock("expo-crypto", () => ({ randomUUID: () => crypto.randomUUID() }));
 vi.mock("sonner-native", () => ({ toast: h.toast }));
 vi.mock("./share", () => ({
-  memoryShareAvailable: () => h.share.available,
+  memoryExportMode: () => (h.share.available ? "share" : "unavailable"),
   shareMemoryPage: h.share.shareMemoryPage,
 }));
 vi.mock("../../components/screen", async () => {
@@ -1636,13 +1636,7 @@ it("reports_when_sharing_is_unavailable", async () => {
   h.share.available = false;
   setup();
   await screen.findByText("Sharing files isn’t available on this device.");
-  press("Share memory export");
-  await waitFor(() =>
-    expect(h.toast.error).toHaveBeenCalledWith(
-      "Sharing files isn’t available on this device.",
-      expect.anything(),
-    ),
-  );
+  expect(screen.queryByRole("button", { name: "Share memory export" })).toBeNull();
   expect(h.api.exportKnowledge).not.toHaveBeenCalled();
 });
 

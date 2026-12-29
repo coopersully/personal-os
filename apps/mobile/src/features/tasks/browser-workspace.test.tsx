@@ -28,6 +28,7 @@ vi.mock("expo-glass-effect", () => ({
 const h = vi.hoisted(() => ({
   location: { pathname: "/tasks", search: "" },
   navigate: vi.fn(),
+  params: vi.fn(),
   items: [] as TaskWorkspaceItem[],
   lists: [] as object[],
   projects: [] as object[],
@@ -54,7 +55,7 @@ vi.mock("../auth/context", () => ({
 vi.mock("../auth/origin", () => ({ mobileApiOrigin: "https://api.example.test" }));
 vi.mock("../notifications/events", () => ({ refreshDueAlerts: vi.fn() }));
 vi.mock("expo-router", () => ({
-  router: { push: vi.fn(), back: vi.fn() },
+  router: { push: vi.fn(), back: vi.fn(), setParams: h.params },
   useFocusEffect: () => {},
 }));
 vi.mock("../../components/icons", () => ({ Icon: () => null }));
@@ -157,7 +158,7 @@ it("lets a tag filter hold a space, and asks for the tag without one at its end"
   fireEvent.click(await screen.findByRole("button", { name: "Task view options" }));
   fireEvent.click(screen.getByRole("button", { name: "Filters…" }));
   fireEvent.change(screen.getByLabelText("Tag"), { target: { value: "home " } });
-  expect(h.navigate).toHaveBeenLastCalledWith("/tasks?view=all&tag=home+", { replace: true });
+  expect(h.params).toHaveBeenLastCalledWith(expect.objectContaining({ tag: "home " }));
   go("?view=all&tag=home+");
   view.rerender(
     <MobileDataProvider>

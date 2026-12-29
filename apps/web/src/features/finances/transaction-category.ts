@@ -1,7 +1,10 @@
+import { allocatedCategory } from "@personal-os/client-features/finance";
 import type { FinanceCategory, FinanceTransaction } from "@personal-os/domain";
 
 export type FinanceCategoryReadState = "loading" | "unavailable" | "ready";
-type CategoryReference = Pick<FinanceTransaction, "categoryId" | "category">;
+type CategoryReference = Pick<FinanceTransaction, "categoryId" | "category" | "allocations"> & {
+  amount?: number;
+};
 
 export function legacyFinanceCategoryLabel(category: string | null) {
   if (!category) return "Uncategorized";
@@ -25,9 +28,18 @@ export function financeTransactionCategoryLabel(
   categories: FinanceCategory[],
   state: FinanceCategoryReadState,
 ): string {
-  if (!transaction.categoryId) return legacyFinanceCategoryLabel(transaction.category);
-  const category = categories.find((category) => category.id === transaction.categoryId);
+  const split =
+    transaction.amount === undefined
+      ? null
+      : allocatedCategory({ amount: transaction.amount, allocations: transaction.allocations });
+  const categoryId = split ? split.id : transaction.categoryId;
+  if (!categoryId)
+    return split
+      ? (split.name ?? "Uncategorized")
+      : legacyFinanceCategoryLabel(transaction.category);
+  const category = categories.find((category) => category.id === categoryId);
   if (category) return category.name;
+  if (split?.name) return split.name;
   return state === "loading" ? "Loading category…" : "Category unavailable";
 }
 
@@ -40,7 +52,9 @@ export function groupFinanceTransactionsByCategory(
   const groups = new Map<string, { label: string; items: FinanceTransaction[] }>();
   for (const transaction of transactions) {
     const label = financeTransactionCategoryLabel(transaction, categories, state);
-    const key = transaction.categoryId ? `id:${transaction.categoryId}` : `legacy:${label}`;
+    const split = allocatedCategory(transaction);
+    const categoryId = split ? split.id : transaction.categoryId;
+    const key = categoryId ? `id:${categoryId}` : `legacy:${label}`;
     const group = groups.get(key) ?? { label, items: [] };
     group.items.push(transaction);
     groups.set(key, group);

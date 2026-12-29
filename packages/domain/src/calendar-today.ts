@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { calendarEventSchema } from "./calendar.js";
+import { type CalendarEvent, calendarEventSchema } from "./calendar.js";
 import { idSchema, isoDateTimeSchema } from "./common.js";
 
 /*
@@ -22,6 +22,19 @@ export const calendarTodayQuerySchema = z.object({
   privacy: calendarTodayPrivacySchema.default("full"),
 });
 export type CalendarTodayQuery = z.infer<typeof calendarTodayQuerySchema>;
+
+/** Today includes shared calendars. Calendar narrows the same set to personal commitments. */
+export function calendarCommitment(
+  event: Pick<CalendarEvent, "allDay" | "status" | "transparency">,
+  scope: "shown" | { own: boolean },
+) {
+  return (
+    !event.allDay &&
+    event.status !== "cancelled" &&
+    event.transparency !== "free" &&
+    (scope === "shown" || scope.own)
+  );
+}
 
 /** The title a redacted view shows in place of a private event's. */
 export const calendarBusyTitle = "Busy";
@@ -162,7 +175,7 @@ export const calendarTodaySchema = z.object({
     .nullable(),
   /** Timed events in progress now, earliest first. */
   happeningNow: z.array(calendarOccurrenceSchema),
-  /** The rest of today's timed events after the next commitment, in time order. */
+  /** Other timed events still to start today. Shared calendars may precede the next commitment. */
   later: z.array(calendarOccurrenceSchema),
   /** Today's all-day events. */
   allDay: z.array(calendarOccurrenceSchema),

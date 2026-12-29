@@ -58,6 +58,7 @@ vi.mock("expo-file-system", () => ({
   Paths: { cache: "cache" },
   File: class {
     uri = "file:///cache/rituals.json";
+    exists = true;
     write = h.write;
     delete = h.deleteFile;
   },

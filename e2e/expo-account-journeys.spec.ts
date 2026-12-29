@@ -84,7 +84,10 @@ test("a new account registers, resumes setup after a reload and finishes in Toda
   let saved = savedSetup(page);
   await page.getByRole("button", { name: "Continue", exact: true }).click();
   await saved;
-  await expect(page.getByRole("heading", { name: "What should nohmi help with?" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "What should nohmi help with?" })).toBeFocused();
+  const progress = page.getByRole("progressbar", { name: "Setup progress" });
+  await expect(progress).toHaveAttribute("aria-valuenow", "2");
+  await expect(progress).toHaveAttribute("aria-valuetext", /^Step 2 of [0-9]+$/);
   // Finances alone needs no provider or verified email, so setup can finish in this browser.
   for (const name of ["Calendar", "Mail", "Tasks", "Finances"])
     await page
@@ -106,7 +109,9 @@ test("a new account registers, resumes setup after a reload and finishes in Toda
     return dialog.accept();
   });
   await page.getByRole("button", { name: "Continue", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Your workspace is ready." })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Your workspace is ready." })).toBeFocused();
+  await expect(progress).toHaveAttribute("aria-valuenow", "4");
+  await expect(progress).toHaveAttribute("aria-valuemax", "4");
   expect(question).toContain("You haven’t added a financial institution. Continue without one?");
   await page.getByRole("button", { name: "Open today", exact: true }).click();
   await expect(page).toHaveURL(/\/today$/, { timeout: 30_000 });

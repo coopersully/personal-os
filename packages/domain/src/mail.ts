@@ -58,6 +58,8 @@ export type Mailbox = z.infer<typeof mailboxSchema>;
 const providerAction = z.enum(["available", "reconnect", "unavailable"]);
 export const mailAccountCapabilitiesSchema = z.object({
   read: providerAction,
+  // Older cached setup responses predate the distinction between reading and changing a flag.
+  markRead: providerAction.optional(),
   archive: providerAction,
   labels: providerAction,
   move: providerAction,
@@ -88,6 +90,7 @@ export function mailAccountCapabilities(
   const has = (role: MailboxRole) => folders.some((folder) => folder.role === role);
   return {
     read: access.read,
+    markRead: access.manage,
     archive: gmail || has("archive") ? access.manage : "unavailable",
     labels: gmail ? access.manage : "unavailable",
     move: folders.length > 1 ? access.manage : "unavailable",
@@ -436,6 +439,10 @@ export const updateMailDraftInputSchema = z.object(mailDraftFields).extend({
   expectedUpdatedAt: isoDateTimeSchema,
 });
 export type UpdateMailDraftInput = z.infer<typeof updateMailDraftInputSchema>;
+
+export const deleteMailDraftQuerySchema = updateMailDraftInputSchema.pick({
+  expectedUpdatedAt: true,
+});
 
 export const sendMailDraftInputSchema = z.object({
   confirmedUpdatedAt: isoDateTimeSchema,

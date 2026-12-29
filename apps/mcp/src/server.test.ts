@@ -1955,7 +1955,10 @@ describe("Personal OS MCP server", () => {
       name: "create_goal",
       arguments: { description: null, progress: 0, targetDate: null, title: "Protect focus" },
     });
-    await client.callTool({ name: "update_goal", arguments: { id, progress: 10 } });
+    await client.callTool({
+      name: "update_goal",
+      arguments: { id, expectedUpdatedAt: "2026-12-20T00:00:00.000Z", progress: 10 },
+    });
     const call = (name: string, args: Record<string, unknown>) =>
       client.callTool({ name, arguments: args });
     await call("list_task_templates", {});

@@ -160,6 +160,7 @@ export function FinanceConfigurationSettings() {
   if (!configuration.data)
     return (
       <State
+        resource="finance settings"
         loading={configuration.isPending}
         retry={configuration.isError ? () => void configuration.refetch() : undefined}
       />
@@ -329,6 +330,7 @@ function FinancialProfileLoader() {
   if (profile.data === undefined)
     return (
       <State
+        resource="financial profile"
         loading={profile.isPending}
         retry={profile.isError ? () => void profile.refetch() : undefined}
       />
@@ -958,7 +960,13 @@ function PayrollLoader() {
     api.getFinanceConfiguration(),
   );
   if (configuration.data?.income.state !== "loaded")
-    return <State loading={configuration.isPending} retry={() => void configuration.refetch()} />;
+    return (
+      <State
+        resource="payroll settings"
+        loading={configuration.isPending}
+        retry={() => void configuration.refetch()}
+      />
+    );
   return (
     <PayrollEditor
       initial={configuration.data.income.value}

@@ -30,7 +30,9 @@ export interface TransactionView {
   /** Any of these accounts; empty means every account. */
   accountIds: string[];
   flow: FinanceTransactionFlow | "all";
-  /** Inclusive dollar bounds on the amount; either may be open. */
+  /** Legacy amount ranges omit the unit and explicitly match across currencies. */
+  amountCurrency?: string;
+  /** Inclusive bounds on the amount. Either may be open. */
   minAmount: number | null;
   maxAmount: number | null;
   notes: "any" | "with" | "without";
@@ -107,12 +109,16 @@ export function sortSummary(view: TransactionView) {
   return `${sortLabels[view.sortBy]}, ${orderLabels[view.sortBy][view.sortDirection].toLowerCase()}`;
 }
 /** "$20.00 to $100.00", "$20.00 or more": an amount range in a person's words. */
-export function amountSummary(view: Pick<TransactionView, "minAmount" | "maxAmount">) {
-  const money = (value: number) => formatMoney(value, "USD");
+export function amountSummary(
+  view: Pick<TransactionView, "minAmount" | "maxAmount" | "amountCurrency">,
+) {
+  const money = (value: number) =>
+    view.amountCurrency ? formatMoney(value, view.amountCurrency) : value.toFixed(2);
+  const unit = view.amountCurrency ? "" : " · All currencies";
   if (view.minAmount !== null && view.maxAmount !== null)
-    return `${money(view.minAmount)} to ${money(view.maxAmount)}`;
-  if (view.minAmount !== null) return `${money(view.minAmount)} or more`;
-  if (view.maxAmount !== null) return `${money(view.maxAmount)} or less`;
+    return `${money(view.minAmount)} to ${money(view.maxAmount)}${unit}`;
+  if (view.minAmount !== null) return `${money(view.minAmount)} or more${unit}`;
+  if (view.maxAmount !== null) return `${money(view.maxAmount)} or less${unit}`;
   return "Any amount";
 }
 
@@ -136,7 +142,7 @@ export function activeFilters(
     chips.push({
       key: "amount",
       label: amountSummary(view),
-      clear: { minAmount: null, maxAmount: null },
+      clear: { minAmount: null, maxAmount: null, amountCurrency: undefined },
     });
   for (const id of view.accountIds)
     chips.push({
@@ -173,6 +179,7 @@ export function transactionViewQuery(view: TransactionView, withCategory: boolea
     categoryIds: withCategory && view.categoryIds.length > 0 ? view.categoryIds : undefined,
     uncategorized: withCategory && view.uncategorized ? true : undefined,
     flow: view.flow === "all" ? undefined : view.flow,
+    amountCurrency: view.amountCurrency,
     minAmount: view.minAmount ?? undefined,
     maxAmount: view.maxAmount ?? undefined,
     hasNotes: view.notes === "any" ? undefined : view.notes === "with",
@@ -195,7 +202,7 @@ function amountRange(least: string, most: string) {
   const minAmount = parseBound(least);
   const maxAmount = parseBound(most);
   if (minAmount === undefined || maxAmount === undefined)
-    return "Enter an amount from $0 to $100,000,000 with up to two decimal places. Use a period for cents.";
+    return "Enter an amount from 0 to 100,000,000 with up to two decimal places. Use a period for cents.";
   if (minAmount !== null && maxAmount !== null && minAmount > maxAmount)
     return "The minimum must be less than or equal to the maximum.";
   return { minAmount, maxAmount };
@@ -229,18 +236,31 @@ export function TransactionFilters({
   // The fields keep what was typed; the view takes it only once it reads as an amount.
   const [least, setLeast] = useState(view.minAmount?.toString() ?? "");
   const [most, setMost] = useState(view.maxAmount?.toString() ?? "");
+  const hasBounds = view.minAmount !== null || view.maxAmount !== null;
+  const [currency, setCurrency] = useState(view.amountCurrency ?? (hasBounds ? "all" : "USD"));
   const range = amountRange(least, most);
   const invalid = typeof range === "string";
   function changeRange(low: string, high: string) {
     setLeast(low);
     setMost(high);
     const next = amountRange(low, high);
-    if (typeof next !== "string") onChange({ ...view, ...next });
+    if (typeof next !== "string")
+      onChange({
+        ...view,
+        ...next,
+        amountCurrency:
+          (next.minAmount !== null || next.maxAmount !== null) && currency !== "all"
+            ? currency
+            : undefined,
+      });
   }
   const filtered =
     activeFilters(view, { account: () => "", category: () => "" }, withCategory).length > 0;
   const accountList = accounts.data ?? [];
   const categoryList = categories.data ?? [];
+  const currencies = [
+    ...new Set(["USD", ...accountList.map((account) => account.currencyCode), currency]),
+  ].filter((unit): unit is string => !!unit && unit !== "all");
   const chosen = (count: number, total: number, all: string) =>
     count === 0 ? all : `${count} of ${total}`;
   return (
@@ -264,6 +284,19 @@ export function TransactionFilters({
               onChange={(flow) => onChange({ ...view, flow: flow as TransactionView["flow"] })}
             />
             <Section title="Amount">
+              <EnumChoice
+                label="Currency"
+                value={currency}
+                options={[
+                  ...currencies.map((code) => ({ value: code, label: code })),
+                  { value: "all", label: "All currencies" },
+                ]}
+                onChange={(unit) => {
+                  setCurrency(unit);
+                  if (hasBounds)
+                    onChange({ ...view, amountCurrency: unit === "all" ? undefined : unit });
+                }}
+              />
               <Field
                 label="At least"
                 icon="wallet"
@@ -360,6 +393,7 @@ export function TransactionFilters({
                 onPress={() => {
                   setLeast("");
                   setMost("");
+                  setCurrency("USD");
                   onChange({
                     ...defaultTransactionView,
                     sortBy: view.sortBy,

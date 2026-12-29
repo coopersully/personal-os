@@ -970,20 +970,18 @@ it("writes nothing when an edit returns every field to its saved value", async (
 
 it("keeps the draft and never reports a save that was rejected, conflicted or unconfirmed", async () => {
   h.params = { id: "goal-1" };
+  const uncertain =
+    "Couldn’t confirm the save. Your draft is still here. Check the goal before retrying.";
   const outcomes: [unknown, string][] = [
     [rejection(422), "Couldn’t save this goal. Your draft is still here."],
     [
       rejection(409),
       "This goal changed elsewhere. Close and reopen it to review the latest version; your draft is still here.",
     ],
-    [
-      new Error("connection lost"),
-      "Couldn’t confirm the save. Your draft is still here. Check the goal before retrying.",
-    ],
-    [
-      rejection(500),
-      "Couldn’t confirm the save. Your draft is still here. Check the goal before retrying.",
-    ],
+    [new Error("connection lost"), uncertain],
+    [rejection(429), uncertain],
+    [rejection(409), uncertain],
+    [rejection(500), uncertain],
   ];
   for (const [error] of outcomes) h.api.manageFinanceGoal.mockRejectedValueOnce(error);
   h.api.manageFinanceGoal.mockResolvedValue(completed(reserve));
@@ -999,14 +997,14 @@ it("keeps the draft and never reports a save that was rejected, conflicted or un
   }
   expect(h.success).not.toHaveBeenCalled();
   expect(h.back).not.toHaveBeenCalled();
-  // Definitive rejections take a new key; the two unknown outcomes share one with the retry.
+  // Definitive rejections take a new key; uncertain outcomes keep the original key through success.
   await waitFor(() => expect(save()).toHaveProperty("disabled", false));
   fireEvent.click(save());
   await waitFor(() => expect(h.success).toHaveBeenCalledOnce());
-  const keys = [0, 1, 2, 3, 4].map((call) => sent(call).idempotencyKey);
-  expect(new Set(keys).size).toBe(3);
-  expect(keys[2]).toBe(keys[3]);
-  expect(keys[3]).toBe(keys[4]);
+  const keys = h.api.manageFinanceGoal.mock.calls.map(([input]) => input.idempotencyKey);
+  expect(new Set(keys.slice(0, 3)).size).toBe(3);
+  expect(keys).toHaveLength(outcomes.length + 1);
+  expect(new Set(keys.slice(2)).size).toBe(1);
   expectResultSaidOnce();
 });
 

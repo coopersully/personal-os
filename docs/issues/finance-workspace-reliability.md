@@ -13,6 +13,7 @@ People should be able to confirm what they earn, reconcile bills and trust what 
 ## Goal saves and calendar dates
 
 - [x] Keep the same request key in setup and the goal editor when the first save may have succeeded and a retry was refused. A confirmed first refusal can start over.
+- [x] Keep the original key and show an uncertain result when edits to an existing goal lose their reply and retries return a rate limit or conflict. The regression failed before the fix and all 50 goal tests passed afterward.
 - [x] Reject impossible goal deadlines and custom Spending dates without throwing or losing the last valid selection. Keep each form’s optional fields and range limits.
 - [x] Reproduce the changed key on the third save in both editors, an accepted February 29 in 2027 and an invalid month that threw in Spending. The seven focused suites passed 633 checks after repair, including a partial setup batch, correction to leap day and an invalid Spending link.
 

@@ -101,7 +101,7 @@ function workerHarness({ files, precache, network, existingCaches = [], beforePu
       },
       match: async (request) => store.get(key(request))?.clone(),
       put: async (request, response) => {
-        await beforePut?.();
+        await beforePut?.(response);
         store.set(key(request), response);
       },
     };
@@ -296,6 +296,36 @@ test("an interrupted workspace download can be requested again on reconnect", as
     assert.rejects(harness.dispatch(workspace), /Offline/),
   ]);
   assert.equal(harness.requests.length, 1);
+  online = true;
+  assert.equal(await (await harness.dispatch(workspace)).text(), "workspace");
+  await Promise.all(harness.work);
+  online = false;
+  assert.equal(await (await harness.dispatch(workspace)).text(), "workspace");
+  assert.equal(harness.requests.length, 2);
+});
+
+test("a transfer cut short after headers leaves no partial file or stuck download", async () => {
+  let stream;
+  const partial = new ReadableStream({
+    start(controller) {
+      stream = controller;
+      controller.enqueue(new TextEncoder().encode("partial"));
+    },
+  });
+  let online = false;
+  const harness = workerHarness({
+    files,
+    precache: [],
+    network: () =>
+      online ? chunk() : Object.defineProperty(new Response(partial), "type", { value: "basic" }),
+    // Cache Storage consumes the whole stream before committing the entry.
+    beforePut: (response) => response.clone().arrayBuffer(),
+  });
+  const first = await harness.dispatch(workspace);
+  const interrupted = assert.rejects(first.text(), /Interrupted/);
+  stream.error(new TypeError("Interrupted"));
+  await Promise.all([interrupted, ...harness.work]);
+  assert.equal(harness.stores.get("nohmi-expo-shell-test").size, 0);
   online = true;
   assert.equal(await (await harness.dispatch(workspace)).text(), "workspace");
   await Promise.all(harness.work);

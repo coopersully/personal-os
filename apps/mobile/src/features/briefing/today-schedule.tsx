@@ -35,14 +35,16 @@ export function useTodaySchedule(enabled: boolean): TodaySchedule {
   const read = useCalendarToday(enabled, true);
   const now = useNow(60_000, true);
   const { data, calendars: sources } = read;
+  const allowed = enabled && !read.accessDenied;
   useEffect(() => {
-    if (owner && data && sources)
-      saveToday(owner, { calendar: { today: data, calendars: sources } });
-  }, [owner, data, sources]);
+    if (!owner) return;
+    if (!allowed) saveToday(owner, { calendar: undefined });
+    else if (data && sources) saveToday(owner, { calendar: { today: data, calendars: sources } });
+  }, [allowed, owner, data, sources]);
   const known = useMemo((): { today: CalendarToday; calendars: Calendar[] } | undefined => {
-    if (!enabled) return undefined;
+    if (!allowed) return undefined;
     return data && sources ? { today: data, calendars: sources } : readSavedToday(owner)?.calendar;
-  }, [enabled, data, sources, owner]);
+  }, [allowed, data, sources, owner]);
   const listed = useMemo(
     () =>
       known &&
@@ -64,7 +66,7 @@ export function useTodaySchedule(enabled: boolean): TodaySchedule {
     ? nextOnYourDay(
         withoutEvents(
           shownIn(
-            todayAt(currentAnswer(known.today, read), now),
+            todayAt(currentAnswer(known.today, data ? read : undefined), now),
             away?.timeZone ?? known.today.timeZone,
             now,
           ),

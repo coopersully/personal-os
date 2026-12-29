@@ -18,7 +18,9 @@ import { Platform } from "../../../test/native";
 import TodayHome from "../../app/(workspaces)/index";
 import type { HeaderPage } from "../../components/header-page";
 import * as locationSupport from "./location-support";
+import * as savedToday from "./saved-today";
 import { scheduleQuestion, untilStart } from "./today";
+import * as arc from "./today-arc";
 
 vi.mock("../../components/dropdown", () => import("../../../test/dropdown"));
 vi.mock("react", async () => {
@@ -1456,6 +1458,57 @@ describe("on iPhone", () => {
       nextEvent,
       sources: [{ workspace: "calendar", coverage: "covered", checkedAt: "2026-12-07T06:10:00Z" }],
     });
+
+  it.each(["sources", "events", "offline", "glance"])(
+    "keeps the saved schedule through an outage but clears it on denial (%s)",
+    async (failure) => {
+      const saved = {
+        glance: glance(),
+        savedAt: Date.now() - 45_000,
+        calendar: { today: calendarToday(), calendars: [work] },
+      } as savedToday.SavedToday;
+      const read = vi.spyOn(savedToday, "readSavedToday").mockReturnValue(saved);
+      const save = vi.spyOn(savedToday, "saveToday");
+      const drawing = vi.spyOn(arc, "TodayArc");
+      const denied = new ApiClientError({ status: 403, code: "DENIED", message: "Denied" });
+      h.data = data(saved.glance);
+      h.api.listCalendars = vi.fn(async () => {
+        if (failure === "sources") throw denied;
+        if (failure === "offline") throw new TypeError("offline");
+        return [work];
+      });
+      h.api.getCalendarToday = vi.fn(async () => {
+        throw failure === "events" ? denied : new TypeError("offline");
+      });
+      try {
+        const view = mount();
+        expect(screen.getByRole("button", { name: "Design review" })).toBeVisible();
+        expect(drawing.mock.calls.at(-1)?.[0].events).toHaveLength(2);
+        if (failure === "glance") {
+          h.data = { ...data(), accessDenied: true, loadFailed: true };
+          view.rerender(
+            <QueryClientProvider client={clients.at(-1) as QueryClient}>
+              <TodayHome />
+            </QueryClientProvider>,
+          );
+        }
+        if (failure === "offline") {
+          await waitFor(() => expect(clients.at(-1)?.isFetching()).toBe(0));
+          expect(screen.getByRole("button", { name: "Design review" })).toBeVisible();
+          expect(screen.queryByText("3 hr free")).toBeNull();
+          expect(save).not.toHaveBeenCalled();
+        } else {
+          await waitFor(() => expect(drawing.mock.calls.at(-1)?.[0].events).toHaveLength(0));
+          expect(screen.queryByRole("button", { name: "Design review" })).toBeNull();
+          expect(save).toHaveBeenCalledWith("owner", { calendar: undefined });
+        }
+      } finally {
+        drawing.mockRestore();
+        read.mockRestore();
+        save.mockRestore();
+      }
+    },
+  );
 
   it("lists the rest of today in Calendar's own rows, under the day drawn in the sky", async () => {
     h.api.listCalendars = vi.fn(async () => [work]);

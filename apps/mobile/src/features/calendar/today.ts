@@ -192,12 +192,13 @@ export function mustDoSummary(mustDos: CalendarDayChecks["mustDos"], availabilit
  * On reconnect a paused read resumes fetching with the old success still cached. Keep its event
  * details, but wait for the new answer before showing free time. A routine check of a recent answer
  * keeps everything, or free time and its question would blink off the page each time.
+ * A disk copy without a matching query result cannot confirm availability.
  */
 export function currentAnswer(
   today: CalendarToday,
-  read: { isRefetchError: boolean; fetchStatus: string; rechecking?: boolean },
+  read: { isRefetchError: boolean; fetchStatus: string; rechecking?: boolean } | undefined,
 ): CalendarToday {
-  return read.isRefetchError || (read.fetchStatus !== "idle" && !read.rechecking)
+  return !read || read.isRefetchError || (read.fetchStatus !== "idle" && !read.rechecking)
     ? {
         ...today,
         freeTime: { ...today.freeTime, coverage: { complete: false, reasons: ["stale"] } },

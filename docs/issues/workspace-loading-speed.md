@@ -85,11 +85,16 @@ Keep the first useful answer visible while a slow read finishes. Use the
   workspace fade. Keep an explicit refresh independent. Discard a saved day on an access denial
   and ignore an unreadable time zone. Skip the opening write of an unchanged copy, but retry
   after a failed write.
+- [x] Calendar · Remove saved events from the list and drawing when either Calendar read is
+  denied. During an outage keep the events visible without claiming the saved free time is current.
 - [x] API · Use Mail's existing grant, health and reply rules without building setup and widget
   queues for Today. Rank and count all due items before formatting dates on the visible rows.
 - [x] Web · Share concurrent requests for a public file. Return its stream while the worker
   saves it and use the network if cache storage is unavailable. Keep offline navigation on the
   offline page. A lost send response still requires checking the message before any new send.
+- [x] Recovery · Exercise an interrupted file stream, a retry on reconnect and a later read
+  without a connection. Check that an interrupted Mail send leaves the message locked until
+  its status can be checked.
 - [ ] Release verification · The delivery owner should check the signed iPhone build and web
   export on a slow connection. Compare launch and switch requests, inspect the public cache,
   and compare Today timings and source failures on equivalent traffic after rollout.

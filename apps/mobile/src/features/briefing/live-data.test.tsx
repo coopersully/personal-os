@@ -1003,6 +1003,7 @@ describe("opening Today", () => {
     const { client, forget } = openWithCopy(45_000);
     await waitFor(() => expect(forget).toHaveBeenCalledOnce());
     expect(hook.glance).toBeUndefined();
+    expect(hook.accessDenied).toBe(true);
     expect(client.getQueryData(["today", "owner", "glance"])).toBeUndefined();
   });
 

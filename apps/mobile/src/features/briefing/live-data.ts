@@ -440,6 +440,7 @@ export function useTodayData() {
   return {
     owner,
     glance: glance.data as TodayGlance | undefined,
+    accessDenied: denied(error),
     loading: glance.isPending && !!owner,
     loadFailed: glance.isError && !glance.data,
     retryLoad,

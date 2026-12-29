@@ -61,7 +61,10 @@ Measured in production on December 25 (3:03 to 4:09 PM ET, 3,346 requests, read-
 - [x] Tried on Cooper's account on December 28 (d0ad9acd). "invoice" in the Inbox answered in 2 s, not 30.
   "shipping" still took 5 s: reading the Inbox stopped after 0.5 s, then the index checked that word in all
   mail. Reading the whole Inbox takes at most 2 s, so the Inbox now gets 2.5 s before the index is asked.
-- [ ] Search the Inbox for "shipping" once that is live.
+- [x] Searched the Inbox for "shipping" with 853 live (Dec 28, Mac app): about 1 s, was 5 s.
+- [x] Mail's search field lost letters when typing fast ("shipping" became "sipng"): it showed the address's
+  text, which settles after each letter. It now shows what was typed until then, like Tasks and Accounts.
+- [ ] Type quickly in Mail search in the Mac app once that is live.
 - [x] Found why today's calendar takes 1 s and Today's glance 1.8 s. The queries for today's calendar take 61 ms;
   the rest was walking 39 repeating iCloud events from their first day, up to 13 years ago, and making new date
   formatters at each step. Old occurrences are now passed over and formatters are kept: 1.5 s to 0.06 s for 39

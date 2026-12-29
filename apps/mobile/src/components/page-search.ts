@@ -38,7 +38,13 @@ export function usePageSearch(path: string, workspace: Workspace, isSettings = f
   const isNotes =
     !isSettings && workspace.id === "notes" && path !== "/notes/page" && path !== "/notes/trash";
   // The address settles after each keystroke, so the field shows what was typed until it does.
-  const address = isFinanceAccounts ? accountSearch : isTaskAddress ? q : undefined;
+  const address = isFinanceAccounts
+    ? accountSearch
+    : isTaskAddress
+      ? q
+      : isMail
+        ? mailText
+        : undefined;
   const [typed, setTyped] = useState<string>();
   useEffect(() => {
     setTyped((value) => (value === address ? undefined : value));
@@ -47,10 +53,17 @@ export function usePageSearch(path: string, workspace: Workspace, isSettings = f
   const isTasks =
     workspace.id === "tasks" && !["/tasks/plan", "/tasks/agent", "/tasks/decisions"].includes(path);
   const change = (value: string) => {
-    if (address !== undefined) setTyped(value === address ? undefined : value);
+    const type = () => {
+      if (address !== undefined) setTyped(value === address ? undefined : value);
+    };
+    // An unsent reply can turn a Mail search down, so its field waits for the search to start.
+    if (!isMail) type();
     if (isFinanceAccounts) router.setParams({ accountSearch: value });
     else if (isMail) {
-      const save = () => privateSearch.save(value, privateSearch.accounts(mailRoute));
+      const save = () => {
+        type();
+        return privateSearch.save(value, privateSearch.accounts(mailRoute));
+      };
       if (!browserMail) router.setParams({ mailSearch: save() });
       else
         browserMail.change(() => {
@@ -69,7 +82,7 @@ export function usePageSearch(path: string, workspace: Workspace, isSettings = f
       address !== undefined
         ? (typed ?? address)
         : isMail
-          ? (mailText ?? "")
+          ? ""
           : isTasks
             ? taskSearch.search
             : isNotes

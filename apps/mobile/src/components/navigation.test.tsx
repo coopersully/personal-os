@@ -917,6 +917,45 @@ it("routes Mail search to the server-backed list without a results list", async 
   }
 });
 
+it("keeps every letter typed into Mail search while the address catches up", () => {
+  h.path = "/mail";
+  h.params = {};
+  const view = render(
+    <WorkspaceMotion>
+      <WorkspaceHeader />
+    </WorkspaceMotion>,
+  );
+  const field = screen.getByLabelText("Search Mail");
+  fireEvent.change(field, { target: { value: "s" } });
+  const first = h.setParams.mock.calls.at(-1)?.[0]?.mailSearch;
+  // The address still holds the old search, so the next letter must land after this one.
+  expect(field).toHaveValue("s");
+  fireEvent.change(field, { target: { value: "sh" } });
+  const second = h.setParams.mock.calls.at(-1)?.[0]?.mailSearch;
+  h.params = { mailSearch: first };
+  view.rerender(
+    <WorkspaceMotion>
+      <WorkspaceHeader />
+    </WorkspaceMotion>,
+  );
+  expect(field).toHaveValue("sh");
+  h.params = { mailSearch: second };
+  view.rerender(
+    <WorkspaceMotion>
+      <WorkspaceHeader />
+    </WorkspaceMotion>,
+  );
+  expect(field).toHaveValue("sh");
+  // Once it has caught up, the field follows the address again.
+  h.params = {};
+  view.rerender(
+    <WorkspaceMotion>
+      <WorkspaceHeader />
+    </WorkspaceMotion>,
+  );
+  expect(field).toHaveValue("");
+});
+
 it("leaves the iPhone Mail dock and its inset to Mail alone", async () => {
   h.platform.OS = "ios";
   h.path = "/mail/chat";

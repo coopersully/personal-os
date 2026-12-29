@@ -17,6 +17,9 @@ const spent: [string, boolean, number[]][] = [
 ];
 export const categoryId = (name: string) =>
   `00000000-0000-4000-8000-00000000000${spent.findIndex(([known]) => known === name) + 1}`;
+const at = (values: readonly number[], index: number) => values[index] as number;
+const billsOf = (index: number) =>
+  spent.reduce((sum, [, bill, values]) => sum + (bill ? at(values, index) : 0), 0);
 const mean = (values: readonly number[]) =>
   Math.round((values.reduce((sum, value) => sum + value, 0) / values.length) * 100);
 const over = (values: readonly number[]) => values.slice(0, 6);
@@ -27,9 +30,9 @@ const diningShops = (index: number) => [
   ...(index >= 3 ? [{ name: "Olmsted", cents: 7_400, count: 1 }] : []),
 ];
 
-const inOf = months.map((_, index) => (paychecks[index] ?? 0) * pay + (interest[index] ?? 0) * 100);
+const inOf = months.map((_, index) => at(paychecks, index) * pay + at(interest, index) * 100);
 const outOf = months.map(
-  (_, index) => spent.reduce((sum, [, , values]) => sum + (values[index] ?? 0), 0) * 100,
+  (_, index) => spent.reduce((sum, [, , values]) => sum + at(values, index), 0) * 100,
 );
 const none = { categoryId: null, transactionId: null };
 const notes: Record<string, FinanceMonth["notes"]> = {
@@ -68,9 +71,9 @@ const notes: Record<string, FinanceMonth["notes"]> = {
 
 let worth = 3_500_000;
 const items = months.map((month, index): FinanceMonth => {
-  const inCents = inOf[index] ?? 0;
-  const outCents = outOf[index] ?? 0;
-  const marketsCents = (markets[index] ?? 0) * 100;
+  const inCents = at(inOf, index);
+  const outCents = at(outOf, index);
+  const marketsCents = at(markets, index) * 100;
   const changeCents = inCents - outCents + marketsCents;
   worth += changeCents;
   const current = index === 6;
@@ -83,7 +86,7 @@ const items = months.map((month, index): FinanceMonth => {
       inCents,
       outCents,
       keptCents: inCents - outCents,
-      billsCents: ((spent[0]?.[2][index] ?? 0) + (spent[1]?.[2][index] ?? 0)) * 100,
+      billsCents: billsOf(index) * 100,
     },
     pendingCents: 0,
     checked: false,
@@ -92,25 +95,25 @@ const items = months.map((month, index): FinanceMonth => {
         id: categoryId(name),
         name,
         categoryIds: [categoryId(name)],
-        cents: (values[index] ?? 0) * 100,
-        billCents: bill ? (values[index] ?? 0) * 100 : 0,
+        cents: at(values, index) * 100,
+        billCents: bill ? at(values, index) * 100 : 0,
         shops: name === "Dining" ? diningShops(index) : [],
       }))
       .sort((a, b) => b.cents - a.cents),
     sources: [
-      { name: "Studio North", kind: "pay", cents: (paychecks[index] ?? 0) * pay, count: 2 },
+      { name: "Studio North", kind: "pay", cents: at(paychecks, index) * pay, count: 2 },
       ...(interest[index]
         ? [
             {
               name: "Interest",
               kind: "interest" as const,
-              cents: (interest[index] ?? 0) * 100,
+              cents: at(interest, index) * 100,
               count: 1,
             },
           ]
         : []),
     ],
-    paychecks: Array.from({ length: paychecks[index] ?? 0 }, (_, at) => ({
+    paychecks: Array.from({ length: at(paychecks, index) }, (_, at) => ({
       name: "Studio North",
       date: `${month}-${["02", "16", "30"][at]}`,
       cents: pay,
@@ -144,7 +147,7 @@ export const monthsFixture: FinanceMonths = financeMonthsSchema.parse({
     inCents: averageIn,
     outCents: averageOut,
     keptCents: averageIn - averageOut,
-    billsCents: Math.round(mean(over(items.map((item) => item.totals?.billsCents ?? 0))) / 100),
+    billsCents: Math.round(mean(over(months.map((_, index) => billsOf(index) * 100))) / 100),
     categories: spent
       .map(([name, bill, values]) => ({
         id: categoryId(name),

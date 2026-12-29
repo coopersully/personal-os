@@ -175,6 +175,50 @@ describe("a category's story", () => {
       rows: [{ name: "Maple Street", cents: 280_000, detail: "6 visits in 6 months" }],
     });
   });
+  it("counts a month without the category as nothing spent, and one that can't be read as unknown", () => {
+    const some: FinanceMonths = {
+      ...without("2026-09"),
+      average: monthsFixture.average && { ...monthsFixture.average, months: ["2026-11"] },
+    };
+    const values = categoryStory(
+      {
+        ...some,
+        months: some.months.map((item) =>
+          item.month === "2026-08"
+            ? { ...item, categories: item.categories.filter((row) => row.name !== "Dining") }
+            : item,
+        ),
+      },
+      categoryId("Dining"),
+    );
+    expect(values?.values).toEqual([38_600, 40_200, 0, null, 47_600, 49_800, 41_200]);
+    expect(values?.shops).toMatchObject({
+      title: "Where it goes",
+      rows: [{ detail: "13 visits in 1 month" }, { detail: "1 visit in 1 month" }],
+    });
+  });
+  it("names a shop that first shows up in the last month", () => {
+    const view: FinanceMonths = {
+      ...monthsFixture,
+      months: months.map((item) => ({
+        ...item,
+        categories: item.categories.map((row) =>
+          row.name === "Dining"
+            ? {
+                ...row,
+                shops:
+                  item.month === "2026-11"
+                    ? [{ name: "Harbor Grill", cents: 11_200, count: 1 }]
+                    : [],
+              }
+            : row,
+        ),
+      })),
+    };
+    expect(story("Dining", view)?.shops?.rows).toEqual([
+      { name: "Harbor Grill", detail: "New in November", cents: 11_200 },
+    ]);
+  });
   it("speaks of this month only until one has finished", () => {
     expect(story("Dining", { ...monthsFixture, average: null })).toMatchObject({
       title: "$412 on Dining so far",

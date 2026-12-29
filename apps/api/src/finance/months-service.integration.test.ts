@@ -7,6 +7,7 @@ import {
   financeEconomicEvents,
   financeIncomeStreams,
   financeRecurringObligations,
+  financeRecurringScheduleVersions,
   financeTransactionRelationships,
   financeTransactions,
   migrateDatabase,
@@ -458,5 +459,131 @@ describe.sequential("Months", () => {
     expect(view.months.at(-1)?.paychecks).toEqual([
       { name: "Studio North", date: "2026-12-04", cents: 400_000 },
     ]);
+  }, 60_000);
+
+  it("adds the paychecks and bills still due to this month, and never savings", async () => {
+    const me = await person();
+    const schedule = {
+      userId: me.userId,
+      accountId: me.checking,
+      cadence: "monthly" as const,
+      amountTolerance: 0,
+      confidence: 10_000,
+      sourceCurrencyCode: "USD",
+      source: "user" as const,
+      status: "active" as const,
+    };
+    const [job] = await database.db
+      .insert(financeIncomeStreams)
+      .values({
+        ...schedule,
+        payer: "studio north payroll",
+        displayName: "Studio North",
+        expectedAmount: 400_000,
+        nextExpectedDate: "2026-12-31",
+      })
+      .returning();
+    const bill = (displayName: string, nextExpectedDate: string, kind: "bill" | "savings") => ({
+      ...schedule,
+      merchant: displayName.toLowerCase(),
+      displayName,
+      kind,
+      expectedAmount: 6_000,
+      nextExpectedDate,
+    });
+    const bills = await database.db
+      .insert(financeRecurringObligations)
+      .values([
+        bill("Electric", "2026-12-29", "bill"),
+        bill("Phone", "2026-12-28", "bill"),
+        bill("Rainy day", "2026-12-30", "savings"),
+      ])
+      .returning();
+    const confirmed = (row: {
+      revision: number;
+      nextExpectedDate: string | null;
+      expectedAmount: number | null;
+    }) => ({
+      userId: me.userId,
+      actorUserId: me.userId,
+      accountId: me.checking,
+      sourceRevision: row.revision,
+      cadence: "monthly" as const,
+      timezone: "America/New_York",
+      anchorLocalDate: required(row.nextExpectedDate ?? undefined),
+      effectiveFrom: "2026-12-01",
+      amountCents: row.expectedAmount,
+      amountBasis: "fixed" as const,
+      currencyCode: "USD",
+    });
+    await database.db
+      .insert(financeRecurringScheduleVersions)
+      .values([
+        { ...confirmed(required(job)), incomeStreamId: required(job).id },
+        ...bills.map((row) => ({ ...confirmed(row), obligationId: row.id })),
+      ]);
+    await me.add([{ merchant: "Olmsted", amount: 3_000, transactionDate: "2026-12-10" }]);
+    const first = (await service("2026-12-22T17:00:00Z").read(me.userId)).months.at(-1);
+    // Without a finished month there is no usual pace, so where it ends up isn't guessed.
+    expect(first?.expected).toEqual({
+      paychecks: [{ name: "Studio North", date: "2026-12-31", cents: 400_000 }],
+      bills: [
+        { name: "Phone", date: "2026-12-28", cents: 6_000 },
+        { name: "Electric", date: "2026-12-29", cents: 6_000 },
+      ],
+      inCents: 400_000,
+      outCents: null,
+      keptCents: null,
+    });
+    expect(first?.notes.map((item) => item.title)).toEqual([
+      "One more paycheck",
+      "$120 of bills left",
+    ]);
+    // A finished month sets the pace: $310 a month is $10 a day for the nine days left.
+    await me.add([{ merchant: "Olmsted", amount: 31_000, transactionDate: "2026-11-01" }]);
+    const paced = (await service("2026-12-22T17:00:00Z").read(me.userId)).months.at(-1);
+    expect(paced?.expected).toMatchObject({
+      outCents: 3_000 + 12_000 + 9_000,
+      keptCents: 400_000 - 24_000,
+    });
+  }, 60_000);
+
+  it("leaves out accounts and deposits that aren't the person's to count", async () => {
+    const me = await person();
+    const hidden = await me.account({ name: "Shared", includeInPlanning: false });
+    const card = await me.account({ name: "Blue Card", kind: "debt" });
+    const old = await me.category("Old hobby");
+    await me.add([
+      { ...pay("2026-11-03"), accountId: hidden },
+      { ...pay("2026-11-04"), pending: true },
+      { ...pay("2026-11-05"), currencyCode: "EUR" },
+      // Credit on a card is never pay, whatever the bank calls it.
+      { ...pay("2026-11-06", 2_500), accountId: card },
+      // A category the person chose decides over the bank's own label.
+      {
+        ...pay("2026-11-07", 7_000),
+        category: "Gift",
+        categorySource: "user",
+      },
+      {
+        merchant: "Side project",
+        amount: 9_000,
+        transactionDate: "2026-11-08",
+        direction: "income",
+        category: "Interest",
+        categorySource: "user",
+      },
+      { merchant: "Cash in", amount: 1_100, transactionDate: "2026-11-09", direction: "income" },
+      { merchant: "Kite shop", amount: 4_000, transactionDate: "2026-11-10", categoryId: old },
+    ]);
+    const view = await service("2026-12-22T17:00:00Z").read(me.userId);
+    const november = view.months.find((item) => item.month === "2026-11");
+    expect(november?.totals).toMatchObject({ inCents: 10_100, outCents: 4_000 });
+    expect(november?.paychecks).toEqual([]);
+    expect(november?.sources.map((row) => [row.kind, row.name, row.cents])).toEqual([
+      ["other", "Side project", 9_000],
+      ["other", "Cash in", 1_100],
+    ]);
+    expect(november?.notIncome.unsortedCents).toBe(9_500);
   }, 60_000);
 });

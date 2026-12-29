@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { ApiClientError } from "@personal-os/api-client";
 import type { FinanceMonths } from "@personal-os/domain";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -440,6 +441,62 @@ describe("one category", () => {
     await waitFor(() =>
       expect(said("Submitted for approval. The limit hasn’t changed.")).toBeTruthy(),
     );
+  });
+  it.each([
+    ["conflict", 409, "The decision changed. Check the latest proposal."],
+    ["forbidden", 403, null],
+  ] as const)("never says it saved after a %s answer", async (code, status, words) => {
+    h.api.createFinanceBudget?.mockRejectedValue(
+      new ApiClientError({ code: code.toUpperCase(), message: "No", status }),
+    );
+    openDining();
+    await screen.findByText("Set Dining to $500?");
+    fireEvent.click(button("Yes: Set Dining to $500?"));
+    await waitFor(() => expect(h.api.createFinanceBudget).toHaveBeenCalledOnce());
+    if (words) await waitFor(() => expect(said(words)).toBeTruthy());
+    expect(said("Dining is now $500 a month")).toBeUndefined();
+  });
+  it("leaves a limit alone on Undo when it changed again since", async () => {
+    h.api.getFinanceBudgetStatus?.mockResolvedValue([
+      { budget: { ...budget(450).budget, bucketId: "bucket" } },
+    ]);
+    openDining();
+    await screen.findByText("Set Dining to $500?");
+    h.api.getFinanceBudgetStatus?.mockResolvedValue([budget(700)]);
+    fireEvent.click(button("Yes: Set Dining to $500?"));
+    await waitFor(() => expect(said("Dining is now $500 a month")).toBeTruthy());
+    expect(h.api.createFinanceBudget).toHaveBeenCalledWith(
+      expect.objectContaining({ bucketId: "bucket" }),
+    );
+    await act(async () =>
+      said("Dining is now $500 a month")?.[1].action.onClick({ preventDefault: () => {} }),
+    );
+    await waitFor(() => expect(said("It changed again since. Nothing was undone.")).toBeTruthy());
+    expect(h.api.createFinanceBudget).toHaveBeenCalledOnce();
+  });
+  it("says so when the undo itself waits for approval", async () => {
+    openDining();
+    await screen.findByText("Set Dining to $500?");
+    h.api.getFinanceBudgetStatus?.mockResolvedValue([budget(500)]);
+    fireEvent.click(button("Yes: Set Dining to $500?"));
+    await waitFor(() => expect(said("Dining is now $500 a month")).toBeTruthy());
+    h.api.createFinanceBudget?.mockResolvedValue({ status: "pending_approval" });
+    await act(async () =>
+      said("Dining is now $500 a month")?.[1].action.onClick({ preventDefault: () => {} }),
+    );
+    await waitFor(() =>
+      expect(said("This change couldn’t be undone. Nothing was changed.")).toBeTruthy(),
+    );
+  });
+  it("tells a category's average when nothing has finished, and opens one from the page of a single month", async () => {
+    const [last] = monthsFixture.months.slice(-1);
+    open({ view: "category", category: dining }, { average: null, months: last ? [last] : [] });
+    await heading("$412 on Dining so far");
+    expect(screen.queryByText("Decisions")).toBeNull();
+    cleanup();
+    open({}, { average: null, notes: [], months: last ? [last] : [] });
+    await heading("Your usual month isn’t ready");
+    expect(screen.queryByRole("button", { name: /^December so far/ })).toBeNull();
   });
   it("asks nothing about a category without one limit", async () => {
     h.api.getFinanceBudgetStatus?.mockResolvedValue([]);

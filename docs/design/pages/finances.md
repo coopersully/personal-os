@@ -228,7 +228,9 @@ other page moved or went away for it.
   shows its exact totals and what made it different. Tapping it again, or Average, goes back.
 - **In, Out and Kept** are the only three totals. Out equals Spending for the same dates, pending charges
   included and refunds taken off. Refunds, paybacks and moves between accounts are never income. Money
-  moved to savings or investments counts as kept.
+  moved to savings or investments counts as kept, and interest is never a paycheck.
+- **Still to come** this month is unpaid pay and bills, from confirmed calendars or else the next expected
+  date. One that is late stays for a week and says when it was due.
 - **The average covers up to six finished months.** A month is finished on the 4th of the next one. This
   month, a month before the history starts, a month with a gap and a month that doesn't add up are shown
   and left out of it, with the reason in words.

@@ -65,20 +65,29 @@ const savedDetails = new Set([
   "TRANSFER_OUT_SAVINGS",
 ]);
 
+/** Categories that agree the money was put away, whoever chose them. */
+const savedCategories = new Set(["Transfers", "Investments", "Savings"]);
+
 /**
  * Money the bank says went into savings or investments, such as an automatic investment, when no
  * other account shows it arriving. It is still the person's, so it was never spent. A category
- * the person, an agent or a rule chose wins when it names something else.
+ * the person, an agent or a rule chose wins when it names something else, and filing any transfer
+ * out under Investments or Savings says the same as the bank's own label.
  */
 export function isMoneyPutAway(
   row: NamedTransfer & { providerCategoryDetailed?: string | null },
   source: { kind: string } | undefined,
 ) {
-  if (source?.kind !== "cash" || !savedDetails.has(row.providerCategoryDetailed ?? ""))
-    return false;
+  if (source?.kind !== "cash") return false;
   const decided =
     row.categorySource === "user" ||
     row.categorySource === "agent" ||
     row.categorySource === "rule";
-  return !decided || row.category == null || row.category === "Transfers";
+  if (savedDetails.has(row.providerCategoryDetailed ?? ""))
+    return !decided || row.category == null || savedCategories.has(row.category);
+  return (
+    decided &&
+    row.providerCategory === "TRANSFER_OUT" &&
+    (row.category === "Investments" || row.category === "Savings")
+  );
 }

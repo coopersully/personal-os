@@ -325,6 +325,7 @@ export function createFinanceSpendingService(input: {
           const evidence = await loadFinanceSpendingEvidence(tx, userId, asOf, query.scope, {
             accounts,
             ledger,
+            goneLinks: true,
           });
           const transactions = evidence.transactions;
           const baseline =
@@ -338,7 +339,7 @@ export function createFinanceSpendingService(input: {
                   userId,
                   asOf,
                   { ...query.scope, ...baseline.period, accountIds: baseline.accountIds },
-                  { accounts },
+                  { accounts, goneLinks: true },
                 )
               : evidence;
           const categories = await tx

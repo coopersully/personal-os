@@ -68,7 +68,9 @@ export async function readScopedFinanceLedger(
   tx: Pick<Database, "select">,
   userId: string,
   requested: Scope,
-  spending?: { timezone: string },
+  /** `goneLinks` lets a page that only shows figures read past a link to a transaction the bank
+   * or an old account took away. Nothing that approves or saves a figure may set it. */
+  spending?: { timezone: string; goneLinks?: boolean | undefined },
 ): Promise<{ state: "complete"; ledger: ScopedFinanceLedger } | Unavailable> {
   const limit = spending ? spendingLedgerReadLimit : financeScopedLedgerReadLimit;
   const scope = { ...requested, accountIds: [...new Set(requested.accountIds)].sort() };
@@ -396,8 +398,22 @@ export async function readScopedFinanceLedger(
       const present = new Set(currentIds);
       const presentAllocations = new Set(allocationIds);
       const presentReimbursements = new Set(reimbursementIds);
+      const gone = [...requiredTransactions].filter((id) => !present.has(id));
+      // Without its parts a split has no amounts, so only the other links can be read past.
+      const readable = new Set(
+        spending?.goneLinks
+          ? ledger.relationships.flatMap((row) =>
+              row.relationship === "split" ? [] : row.transactionIds,
+            )
+          : [],
+      );
+      const split = new Set(
+        ledger.relationships.flatMap((row) =>
+          row.relationship === "split" ? row.transactionIds : [],
+        ),
+      );
       if (
-        [...requiredTransactions].some((id) => !present.has(id)) ||
+        gone.some((id) => !readable.has(id) || split.has(id)) ||
         [...requiredAllocations].some((id) => !presentAllocations.has(id)) ||
         [...requiredReimbursements].some((id) => !presentReimbursements.has(id)) ||
         nextEvents.some((id) => !ledger.events.some((row) => row.id === id))

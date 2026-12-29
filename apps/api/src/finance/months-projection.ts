@@ -84,14 +84,17 @@ function incomeKind(
   row: Evidence["transactions"][number],
   streams: readonly PayStream[],
 ): { kind: "pay" | "interest" | "other"; name: string } | null {
+  const detail = row.providerCategoryDetailed ?? "";
+  const interest = isBankInterestDeposit(row.merchant) || detail === "INCOME_INTEREST_EARNED";
+  // Interest arrives on a schedule too, and it is never a paycheck.
   const stream = streams.find(
     (item) =>
+      !interest &&
       item.status === "active" &&
       (!item.accountId || item.accountId === row.accountId) &&
       isPayrollDeposit(item, row.merchant),
   );
   if (stream) return { kind: "pay", name: stream.displayName };
-  const detail = row.providerCategoryDetailed ?? "";
   const decided =
     row.categorySource === "user" ||
     row.categorySource === "agent" ||
@@ -105,8 +108,7 @@ function incomeKind(
         : !row.category || incomeCategory.test(says);
   if (!income) return null;
   const name = shopName(row.merchant);
-  if (isBankInterestDeposit(row.merchant) || detail === "INCOME_INTEREST_EARNED")
-    return { kind: "interest", name: "Interest" };
+  if (interest) return { kind: "interest", name: "Interest" };
   return { kind: wages.test(detail) || /^pay|wages|salary/i.test(says) ? "pay" : "other", name };
 }
 
@@ -464,7 +466,10 @@ export function averageNotes(
 }
 
 /** What is still to come this month, as notes. */
-export function comingNotes(expected: NonNullable<FinanceMonth["expected"]>): FinanceMonthNote[] {
+export function comingNotes(
+  expected: NonNullable<FinanceMonth["expected"]>,
+  today = "",
+): FinanceMonthNote[] {
   const { paychecks, bills } = expected;
   const total = (rows: readonly { cents: number }[]) =>
     rows.reduce((sum, row) => sum + row.cents, 0);
@@ -479,7 +484,7 @@ export function comingNotes(expected: NonNullable<FinanceMonth["expected"]>): Fi
             paychecks.length === 1
               ? "One more paycheck"
               : `${paychecksWords(paychecks.length)} to come`,
-            `${financeMonthMoney(total(paychecks))} ${paychecks.length === 1 ? "on" : "from"} ${daysOf([lastDay], lastDay.slice(0, 7))}`,
+            `${financeMonthMoney(total(paychecks))} ${paychecks.length > 1 ? "from" : lastDay < today ? "was due on" : "on"} ${daysOf([lastDay], lastDay.slice(0, 7))}`,
           ),
         ]
       : []),

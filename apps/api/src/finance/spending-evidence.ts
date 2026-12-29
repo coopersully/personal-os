@@ -17,6 +17,8 @@ export async function loadFinanceSpendingEvidence(
   provided?: {
     accounts: (typeof financeAccounts.$inferSelect)[];
     ledger?: ScopedFinanceLedger | undefined;
+    /** Only for pages that show figures. See `readScopedFinanceLedger`. */
+    goneLinks?: boolean;
   },
 ) {
   const accounts =
@@ -33,7 +35,7 @@ export async function loadFinanceSpendingEvidence(
         tx,
         userId,
         { accountIds, from: scope.from, through: scope.through },
-        { timezone: scope.timezone },
+        { timezone: scope.timezone, goneLinks: provided?.goneLinks },
       );
   if (result.state !== "complete")
     throw new AppError(

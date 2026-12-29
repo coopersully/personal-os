@@ -211,6 +211,9 @@ describe("what is still to come", () => {
       "$100 of bills left | Electric",
     ]);
     expect(comingNotes({ ...expected, paychecks: [], bills: [] })).toEqual([]);
+    expect(words(comingNotes({ ...expected, paychecks: [pay], bills: [] }, "2027-01-02"))).toEqual([
+      "One more paycheck | $4,125 was due on December 31",
+    ]);
   });
 });
 

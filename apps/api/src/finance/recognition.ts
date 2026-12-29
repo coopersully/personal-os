@@ -5,7 +5,11 @@ import {
   personalAllocationCents,
   type ReimbursementAllocationProjection,
 } from "./allocation-projections.js";
-import { observesCardPurchases, settledCardPaymentIds } from "./card-payment.js";
+import {
+  observesCardPurchases,
+  repeatedCardPaymentIds,
+  settledCardPaymentIds,
+} from "./card-payment.js";
 import { isMoneyPutAway, ownTransferDestination } from "./own-account-transfer.js";
 
 type RecognitionAccount = {
@@ -480,7 +484,24 @@ function recognize(input: RecognitionInput): {
   }
   for (const [groupId, ids] of reconciledTransferGroups) recognizeTransfer(groupId, ids);
 
-  const explicitLegs = new Set(relationships.flatMap((item) => item.transactionIds));
+  // A payment linked to a copy of the card that is out of the plan or gone, such as one left
+  // behind by a reconnection, still agrees it was a card payment. The live card's receipt can settle it.
+  const linkedPayments = new Set(
+    relationships.flatMap((item) =>
+      item.relationship === "transfer" &&
+      !item.transactionIds.some((id) => transferTransactionIds.has(id)) &&
+      item.transactionIds.some((id) => {
+        const row = transactionById.get(id);
+        const account = row && accountById.get(row.accountId);
+        return !row || (account?.kind === "debt" && !account.includeInPlanning);
+      })
+        ? item.transactionIds
+        : [],
+    ),
+  );
+  const explicitLegs = new Set(
+    relationships.flatMap((item) => item.transactionIds).filter((id) => !linkedPayments.has(id)),
+  );
   // A split intentionally leaves the parent category blank. The explicit
   // breakdown or reimbursable share must win over a bank's payment label,
   // even when a card receives the same amount later.
@@ -491,22 +512,24 @@ function recognize(input: RecognitionInput): {
       (allocations.length > 1 || allocations.some((item) => item.treatment === "reimbursable"))
     );
   };
+  const planned = transactions
+    .filter((row) => accountById.get(row.accountId)?.includeInPlanning)
+    .map((row) => ({
+      ...row,
+      currencyCode: row.currencyCode ?? accountById.get(row.accountId)?.currencyCode ?? null,
+      linkedPayment: linkedPayments.has(row.id),
+    }));
+  const undecided = (row: { id: string }) =>
+    !explicitLegs.has(row.id) && !hasPurchaseBreakdown(row.id) && !matchedByCredit.has(row.id);
   const cardPayments = settledCardPaymentIds(
-    transactions
-      .filter(
-        (row) =>
-          accountById.get(row.accountId)?.includeInPlanning &&
-          !explicitLegs.has(row.id) &&
-          !hasPurchaseBreakdown(row.id) &&
-          !matchedByCredit.has(row.id) &&
-          !transferTransactionIds.has(row.id),
-      )
-      .map((row) => ({
-        ...row,
-        currencyCode: row.currencyCode ?? accountById.get(row.accountId)?.currencyCode ?? null,
-      })),
+    planned.filter((row) => undecided(row) && !transferTransactionIds.has(row.id)),
     new Set(input.accounts.filter(observesCardPurchases).map((account) => account.id)),
   );
+  for (const id of repeatedCardPaymentIds(
+    planned.filter((row) => transferTransactionIds.has(row.id) || undecided(row)),
+    (id) => transferTransactionIds.has(id) || cardPayments.has(id),
+  ))
+    cardPayments.add(id);
   for (const id of cardPayments) excludedTransactionIds.add(id);
   // Some banks report only the sending side of a move between the person's own accounts,
   // so it can never be paired. The bank's own wording still proves where the money went.

@@ -61,6 +61,8 @@ type CardPaymentRow = {
   id: string;
   providerCategoryDetailed?: string | null;
   transactionDate: string;
+  /** Someone linked this row to the card's side of a payment, but that copy of the card is gone. */
+  linkedPayment?: boolean;
 };
 
 /** A payment and the one card receipt it settled. */
@@ -86,7 +88,7 @@ export function settleCardPayments(
   const funding: CardPaymentRow[] = [];
   for (const row of rows) {
     if (row.pending || !row.currencyCode) continue;
-    const labelled = isCreditCardPaymentMovement(row, true);
+    const labelled = row.linkedPayment || isCreditCardPaymentMovement(row, true);
     if (cardAccountIds.has(row.accountId)) {
       if (row.direction === "expense") continue;
       if (labelled) settled.add(row.id);
@@ -133,6 +135,41 @@ export function settleCardPayments(
     pairs.push({ payment: payment.id, receipt: receipt.id });
   }
   return { settled, pairs };
+}
+
+/** A bank can send one payment twice under a new id, a day or so apart. */
+const repeatDays = 3;
+
+/**
+ * Card payments a bank sent twice: the same account, payee and amount within three days of a
+ * payment that is already settled, when the card shows no second one arriving. A real second
+ * payment brings its own receipt, which settles it before this is asked.
+ */
+export function repeatedCardPaymentIds(
+  rows: readonly (CardPaymentRow & { merchant?: string | null })[],
+  settled: (id: string) => boolean,
+) {
+  const payments = rows.filter(
+    (row) => !row.pending && row.direction !== "income" && isCreditCardPaymentMovement(row, true),
+  );
+  const paid = rows.filter((row) => !row.pending && settled(row.id));
+  return new Set(
+    payments.flatMap((row) =>
+      !settled(row.id) &&
+      row.merchant &&
+      paid.some(
+        (twin) =>
+          twin.accountId === row.accountId &&
+          twin.amount === row.amount &&
+          twin.currencyCode === row.currencyCode &&
+          twin.merchant === row.merchant &&
+          twin.providerCategoryDetailed === row.providerCategoryDetailed &&
+          Math.abs(dayNumber(twin.transactionDate) - dayNumber(row.transactionDate)) <= repeatDays,
+      )
+        ? [row.id]
+        : [],
+    ),
+  );
 }
 
 /** Whether every payment can have a receipt of its own. */

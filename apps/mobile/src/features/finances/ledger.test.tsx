@@ -465,6 +465,17 @@ it("keeps decimal input mounted while applying dollar bounds, and labels legacy 
   ).toBeInTheDocument();
 });
 
+it("shows the same fractional JPY amount in the ledger and its filter", async () => {
+  h.search = "?amountCurrency=JPY&maxAmount=123.45";
+  h.api.listFinanceTransactions.mockResolvedValue({
+    items: [{ ...transaction, amount: 123.45, currencyCode: "JPY" }],
+    nextCursor: null,
+  });
+  mount();
+  expect(await screen.findByText(/^−JPY\s123\.45$/)).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /JPY\s123\.45 or less/ })).toBeInTheDocument();
+});
+
 it("sends one selected currency to the API and clears it with the bound", async () => {
   h.search = "?amountCurrency=EUR&maxAmount=50";
   mount();

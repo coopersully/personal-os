@@ -3,6 +3,7 @@ import {
   type FinanceReviewCase,
   type FinanceTransaction,
   financeMovementDirection,
+  financeStoredAmountPrecision,
 } from "@personal-os/domain";
 
 export function formatMoney(
@@ -12,6 +13,7 @@ export function formatMoney(
   if (value == null || !Number.isFinite(value)) return "Unavailable";
   currency ||= "USD";
   return new Intl.NumberFormat(currency === "USD" ? "en-US" : undefined, {
+    ...financeStoredAmountPrecision,
     style: "currency",
     currency,
     currencyDisplay: currency === "USD" ? "symbol" : "code",

@@ -4,6 +4,11 @@ import { financePresentationSchema } from "./presentation.js";
 
 /** Largest amount storable in a signed PostgreSQL integer cents column. */
 export const maxFinanceStoredAmount = 2_147_483_647 / 100;
+/** Balances and postings use integer hundredths even when a currency normally displays fewer digits. */
+export const financeStoredAmountPrecision = {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+} as const;
 export const financeMoneySchema = z.number().finite().min(-100_000_000).max(100_000_000);
 export const financePositiveMoneySchema = financeMoneySchema.nonnegative();
 

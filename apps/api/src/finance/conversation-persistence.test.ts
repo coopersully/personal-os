@@ -989,6 +989,22 @@ describe("Finance conversation turn and presentation boundaries", () => {
       recordRefs[2],
     ]);
   });
+  it("retains fractional amounts in chat links even for a zero-decimal currency", async () => {
+    const f = fixture();
+    const id = randomUUID();
+    f.rows.set(financeChatMessages, [message(1n, { recordRefs: [{ kind: "transaction", id }] })]);
+    f.rows.set(financeActiveTransactions, [
+      { id, account: "Cash", amount: 12345, currencyCode: "JPY", direction: "expense" },
+    ]);
+    const page = await f.service.history(owner);
+    expect(page.messages[0]?.recordRefs).toEqual([
+      {
+        kind: "transaction",
+        id,
+        displayLabel: expect.stringMatching(/^Out · JPY\s123\.45 · Cash$/),
+      },
+    ]);
+  });
   it("asks for a protocol upgrade when only an older-protocol capability exists", async () => {
     const f = fixture(true);
     f.rows.set(financeConversationCapabilities, [{ id: randomUUID() }]);

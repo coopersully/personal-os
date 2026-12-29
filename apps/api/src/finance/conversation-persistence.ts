@@ -25,6 +25,7 @@ import {
   financeConversationSendInputSchema,
   financeConversationSequenceSchema,
   financeMovementDirection,
+  financeStoredAmountPrecision,
   idSchema,
   isExpiredFinanceChallenge,
   observeAutomationHostScheduleHealth,
@@ -149,6 +150,7 @@ async function messageValues(
       const amount =
         item.currencyCode && /^[A-Z]{3}$/.test(item.currencyCode)
           ? new Intl.NumberFormat("en-US", {
+              ...financeStoredAmountPrecision,
               style: "currency",
               currency: item.currencyCode,
               currencyDisplay: item.currencyCode === "USD" ? "symbol" : "code",

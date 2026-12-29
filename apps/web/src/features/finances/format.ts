@@ -1,20 +1,23 @@
-import { type FinanceTransaction, financeMovementDirection } from "@personal-os/domain";
+import {
+  type FinanceTransaction,
+  financeMovementDirection,
+  financeStoredAmountPrecision,
+} from "@personal-os/domain";
 
 export type TransactionAmount = Pick<
   FinanceTransaction,
   "amount" | "currencyCode" | "direction" | "providerDirection"
 >;
 
-/** Balances and postings are stored to cents even for currencies whose default precision differs. */
 function accountMoneyParts(
   value: number,
   currencyCode: string | null,
 ): [string] | [string, string] {
-  const precision = { minimumFractionDigits: 2, maximumFractionDigits: 2 };
-  if (!currencyCode) return [value.toLocaleString(undefined, precision), "Currency unknown"];
+  if (!currencyCode)
+    return [value.toLocaleString(undefined, financeStoredAmountPrecision), "Currency unknown"];
   return [
     new Intl.NumberFormat(undefined, {
-      ...precision,
+      ...financeStoredAmountPrecision,
       currency: currencyCode,
       style: "currency",
     }).format(value),

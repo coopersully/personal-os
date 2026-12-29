@@ -15,7 +15,7 @@ even after multiple attempts". Production stayed on 739d75a5. Other projects rep
   dropped the job.
 - [x] Stop the Intel package from holding up a deploy. It isn't required, but 9b18199c passed everything that is
   and still didn't deploy, because the package job failed on a download and then got no machine.
-- [ ] Production deploys a commit after 853.
+- [x] Production deploys a commit after 853: 9b18199c, on Dec 28.
 
 Tried and dropped: running the job on GitHub's Intel Macs
 ([run](https://github.com/coopersully/personal-os/actions/runs/52345606269/job/161900052359)). The builds

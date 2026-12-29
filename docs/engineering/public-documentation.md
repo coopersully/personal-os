@@ -1,12 +1,20 @@
 # Public documentation and Twilio submission
 
 Status: merged repository implementation; production publication and provider verification require evidence.
-Last reviewed: October 29, 2026.
+Contact details reviewed December 29, 2026.
 
 ## Public contract
 
-John Cooper Sullivan operates nohmi. The user-confirmed support and privacy contact is
-`coopersully02@gmail.com`. Public documents are generated as complete HTML in `apps/web/public`:
+John Cooper Sullivan operates nohmi. Use `hello@nohmi.xyz` for general questions and
+`support@nohmi.xyz` for help, SMS, privacy, security and account requests. Account emails use
+`noreply@nohmi.xyz` as the production sender and direct replies to `support@nohmi.xyz`.
+Cloudflare Email Routing forwards all three addresses to the operator’s verified inbox.
+Keep the destination private. After routing changes, send a separate test to each alias
+and confirm delivery in the inbox.
+
+Keep Cloudflare’s [email obfuscation exception](https://developers.cloudflare.com/waf/tools/scrape-shield/email-address-obfuscation/)
+around each public contact link so the address and action work without JavaScript.
+The two public aliases are readable by automated clients too. Leave the zone settings intact.
 
 `nohmi.xyz` is the site: the landing page at `/` and the public documents. The app lives at
 `app.nohmi.xyz`, where `/` opens Today or sign-in. `deploy/nginx.conf` decides by host name and sends
@@ -190,8 +198,8 @@ Use anonymized samples, never real financial records or private message contents
    publicly accessible and supply their exact URLs for the authenticated opt-in flow. The narrative
    `/sms/` page is not a replacement for that evidence. Do not publish account details or codes.
 3. Configure the Messaging Service's Advanced Opt-Out and HELP response to identify nohmi and give
-   `coopersully02@gmail.com` as the support contact. Suggested HELP text:
-   `nohmi: For help email coopersully02@gmail.com. Message frequency varies. Message and data rates
+   `support@nohmi.xyz` as the support contact. Suggested HELP text:
+   `nohmi: For help email support@nohmi.xyz. Message frequency varies. Message and data rates
    may apply. Reply STOP to unsubscribe.` Review opt-in confirmations for the program name,
    frequency, rates, and STOP/HELP. The app currently adds STOP to the first program message but
    does not send a dedicated enrollment-confirmation SMS. If the submitted recurring program

@@ -23,12 +23,14 @@ and told which one it is ([script](../../apps/mobile/scripts/workspace-apps.mjs)
 - [x] Copies the archive, sets the name, icon and bundle ID, and signs it for export
 - [x] The MacBook job builds and installs them after the iPhone app. One deleted from the phone stays
   deleted
-- [ ] Apple signs a copy with the shared Keychain group
+- [x] A Mail copy of the December 30 build signs with the shared Keychain group, using the team's
+  wildcard development profile
 - [ ] On Cooper's iPhone: five icons, each signed in and opening on its workspace
 - [ ] The MacBook job keeps them updated
 
 ## Limits
 
+- The iPhone needs Developer Mode on. The wildcard profile expires on December 17, 2027.
 - A notification opens nohmi, not the workspace's app.
 - Apple's guideline 4.3(a) does not allow several copies of one app in the App Store. This is for
   registered iPhones only.

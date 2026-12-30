@@ -20,6 +20,7 @@ const info = {
     CFBundlePrimaryIcon: icon("AppIcon"),
     CFBundleAlternateIcons: { "AppIcon-Mail": icon("AppIcon-Mail") },
   },
+  "CFBundleIcons~ipad": { CFBundlePrimaryIcon: icon("AppIcon") },
 };
 
 test("a workspace app has its own name, icon and ID, and answers no nohmi links", () => {

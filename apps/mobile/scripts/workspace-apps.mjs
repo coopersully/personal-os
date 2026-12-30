@@ -42,9 +42,9 @@ export function workspaceInfo(info, workspace) {
     CFBundleDisplayName: name,
   };
   for (const key of mainOnlyInfo) delete next[key];
-  for (const key of Object.keys(info).filter((name) => /^CFBundleIcons(~|$)/.test(name)))
-    next[key] = ownIcon(info[key], `AppIcon-${name}`);
-  if (!next.CFBundleIcons) throw new Error("The app names no icons.");
+  next.CFBundleIcons = ownIcon(info.CFBundleIcons, `AppIcon-${name}`);
+  // The iPad's list names only nohmi's own icon.
+  delete next["CFBundleIcons~ipad"];
   return next;
 }
 

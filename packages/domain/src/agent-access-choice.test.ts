@@ -6,9 +6,10 @@ import {
   changedAccessScopes,
   chosenAccessScopes,
   packAuthorizeRequest,
+  turnedOffAreas,
   unpackAuthorizeRequest,
 } from "./agent-access-choice.js";
-import { type AccessScope, accessScopeSchema } from "./auth.js";
+import { type AccessScope, accessScopeSchema, accountSetupWorkspaceSchema } from "./auth.js";
 
 const asked: AccessScope[] = [
   "mail:read",
@@ -90,4 +91,14 @@ describe("a sign-in request in an address", () => {
     for (const token of [null, "", "%%%", packAuthorizeRequest(request).slice(0, 40)])
       expect(unpackAuthorizeRequest(token)).toBeNull();
   });
+});
+
+it("names only what the person could turn on", () => {
+  const every = [...accountSetupWorkspaceSchema.options];
+  const off = turnedOffAreas(["mail:read", "tasks:write"], every, ["calendar"]);
+  expect(off).toContain("texting");
+  expect(off).toContain("finances");
+  for (const area of ["mail", "tasks", "calendar"]) expect(off).not.toContain(area);
+  // An account limited to Finances has nothing else to give.
+  expect(turnedOffAreas(["finances:read"], ["finances"])).toEqual([]);
 });

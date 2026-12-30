@@ -20,14 +20,19 @@ import {
   type CreateAttentionItemInput,
   type DomainProfile,
   featureAccessPolicies,
+  isManagedMailHostScopeSet,
+  isScheduledAgentScopeSet,
+  isTextingRoutineScopeSet,
   type KnowledgeCore,
   knowledgeMemoryUnavailable,
   type PersonalOsAgentContext,
+  turnedOffAreas,
   type UpdateAttentionItemInput,
   type UpsertDomainProfileInput,
 } from "@personal-os/domain";
 import { and, desc, eq, gt, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { auditValues } from "../audit.js";
+import { getAccountEntitlements } from "../auth/account-entitlements.js";
 import { requireDatabaseRecord } from "../database.js";
 import { AppError, isUniqueViolation } from "../errors.js";
 import {
@@ -349,7 +354,7 @@ export function createAssistantService({
       request: KnowledgeWorkflowRequest,
       includeMemory = true,
     ): Promise<PersonalOsAgentContext> {
-      const [user, readiness, memory] = await Promise.all([
+      const [user, readiness, memory, entitlements] = await Promise.all([
         db
           .select({ displayName: users.displayName, planningTimezone: users.planningTimezone })
           .from(users)
@@ -358,10 +363,22 @@ export function createAssistantService({
           .then(([record]) => record),
         getSetupStatus(principal),
         includeMemory ? sessionMemory(principal, request) : undefined,
+        getAccountEntitlements(db, principal.userId),
       ]);
       if (!user) throw new AppError("not_found", "The nohmi account was not found.");
       const link = (path: string) => new URL(path, appBaseUrl).href;
       const timestamp = now().toISOString();
+      const held = [...principal.scopes];
+      // nohmi's own agents are recognized by their exact grants, so they are never told to widen one.
+      const ownGrant =
+        principal.scheduled ||
+        isScheduledAgentScopeSet(held) ||
+        isManagedMailHostScopeSet(held) ||
+        isTextingRoutineScopeSet(held);
+      const turnedOff =
+        principal.actorType === "agent" && !ownGrant
+          ? turnedOffAreas(held, entitlements?.workspaces ?? [], principal.withheldWorkspaces)
+          : [];
       return {
         agentAccount:
           principal.actorType === "agent" && principal.authorizationConnectionId
@@ -372,6 +389,7 @@ export function createAssistantService({
           ...(principal.withheldWorkspaces
             ? { withheldWorkspaces: [...principal.withheldWorkspaces] }
             : {}),
+          ...(turnedOff.length ? { turnedOff } : {}),
         },
         generatedAt: timestamp,
         identity: {

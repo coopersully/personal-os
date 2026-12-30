@@ -300,8 +300,11 @@ delivery: do not automatically resend identical content until provider or recipi
 resolves the uncertainty. Status webhooks may advance delivery state but never regress a terminal
 state.
 
-For manual agent sends, only a current uncursored conversation read issues the short-lived receipt
-required to send. The
+An agent the person set to Change for Texting may text them in one call, without reading first. A send
+without a receipt is refused, under the connection lock, when the person's latest text has had nothing
+back yet, or when the same words went out in the last ten minutes. The hourly and daily caps apply to
+every send. To answer a text, the agent reads the conversation: only a current uncursored read issues
+the short-lived receipt. The
 receipt binds user, agent, connection, consent epoch, conversation revision, and time zone, and the
 send path revalidates all of them under lock. Every displayed message includes UTC time and an
 explicit local offset.

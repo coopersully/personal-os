@@ -79,7 +79,8 @@ On a different POSIX machine, run the same command from a system timer under
 a dedicated user. Supply absolute paths for the script, lock file, Node 22,
 controller, private config and source mirror. Set the runtime root in config
 and provision the isolated engine as `unix:///run/nohmi-production/docker.sock`
-on Linux. Never point at a shared engine. Test backup restore and readiness
+on Linux. The builder queries that engine for its native Linux ARM64 or AMD64
+target before installing dependencies. Never point at a shared engine. Test backup restore and readiness
 before transferring writer ownership. Keep the original host paused throughout
 handoff. The timer and engine provisioning are host-specific.
 

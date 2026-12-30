@@ -42,7 +42,13 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          # Keep the commit graph and every tree for the full Git diff. Only the
+          # classifier, receipt, production guard and Work map need working files.
           fetch-depth: 0
+          sparse-checkout: |
+            .github/scripts
+            .github/workflows
+            .codex/scripts
       - name: Check prior production and regression results
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:

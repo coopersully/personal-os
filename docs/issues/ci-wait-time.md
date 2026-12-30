@@ -54,3 +54,20 @@ Clients and release owns this prerequisite. The previous description gate could 
   Sonner to receive the exact title and description once and checks that neither appears
   inline. It repeats both checks after navigation. All 26 shell tests passed locally.
 - [ ] Verify Actions token access, hosted timing and both protected results on the exact reviewed candidate.
+
+## Time to a merge decision
+
+The delivery owner measures from PR creation or the latest genuine push, including
+queue and setup. Report every wait above 180 seconds. A retry or a transition to
+ready does not restart the clock.
+
+- [x] Measure the Git inputs used by classification and PR metadata. Across the same
+  50 commits ending at `f0e7c7044`, locally generated packs for all objects totaled
+  41,600,442 bytes. All commits and trees plus the sparse files took 797,859 bytes.
+  A fresh checkout wrote 75 of 6,349 files. This excludes hosted network and queue time.
+- [x] Keep full history and verify the saved scope when a feature path is outside
+  the working tree. A second change in the domain package still requires full checks.
+  The scope, source observation and gate suites passed 126 checks.
+- [ ] Compare checkout and end-to-end time for the next reviewed candidate. Include
+  the live Work map and exact source receipt, separate metadata retries, and waits
+  behind newer changes to main. A smaller checkout alone cannot establish the target.

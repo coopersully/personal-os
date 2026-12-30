@@ -31,7 +31,12 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          # Match the classifier checkout, including the workflow and Work map.
           fetch-depth: 0
+          sparse-checkout: |
+            .github/scripts
+            .github/workflows
+            .codex/scripts
       - uses: actions/setup-node@v7
         with:
           node-version: 22

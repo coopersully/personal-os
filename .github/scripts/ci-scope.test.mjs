@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import {
   chmodSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -753,6 +754,47 @@ function gitFixture(t) {
   const base = commit();
   return { root, git, write, commit, base };
 }
+
+test("sparse CI checkouts still classify unseen paths and retain the receipt and Work map inputs", (t) => {
+  const f = gitFixture(t);
+  const paths = [
+    ".github/scripts/ci-scope.mjs",
+    ".github/scripts/production-scope.mjs",
+    ".github/scripts/source-receipt.mjs",
+    ".github/scripts/source-observation.mjs",
+    ".github/scripts/read-source-receipt.py",
+    ".github/scripts/wait-source-ci.mjs",
+    ".github/workflows/ci.yml",
+    ".codex/scripts/check-pr-body.sh",
+    ".codex/scripts/work_map.py",
+  ];
+  for (const path of paths) f.write(path, readFileSync(resolve(scriptDirectory, "../..", path)));
+  const base = f.commit();
+  const feature = "apps/mobile/src/features/tasks/goal-data.ts";
+  f.write(feature, "export const example = true;\n");
+  const head = f.commit();
+  f.write("packages/domain/src/time.ts", "export const shared = true;\n");
+  const mixed = f.commit();
+  for (const [file, job] of [
+    ["ci.yml", "changes"],
+    ["pr-metadata.yml", "required"],
+  ]) {
+    const workflow = readFileSync(resolve(scriptDirectory, "../workflows", file), "utf8");
+    const block = workflowJobBlocks(workflow).find((part) => part.startsWith(`  ${job}:\n`));
+    assert.match(block, /^ {10}fetch-depth: 0$/m);
+    const patterns = block.match(/^ {10}sparse-checkout: \|\n((?: {12}[^\n]+\n)+)/m);
+    assert.ok(patterns);
+    f.git("sparse-checkout", "set", ...patterns[1].trim().split(/\s+/));
+    assert.equal(existsSync(resolve(f.root, feature)), false);
+    for (const path of paths) assert.ok(existsSync(resolve(f.root, path)), path);
+    assert.deepEqual(
+      classifyGitChanges(base, head, { root: f.root }),
+      scope({ repo: true, node: true }),
+    );
+    assert.equal(classifyGitChanges(base, mixed, { root: f.root }).full, true);
+    assert.equal(classifyGitChanges(mixed, head, { root: f.root }).full, true);
+  }
+});
 
 test("Git proof permits only regular prose additions/modifications", (t) => {
   const f = gitFixture(t);

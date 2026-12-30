@@ -196,12 +196,11 @@ describe("SectionNote, SectionItem and SectionFootnote", () => {
     expect(styleOf(rows)).toEqual({ marginHorizontal: -formRow.paddingHorizontal });
     expect(rows).toHaveTextContent("Ownership");
   });
-  it("sets a footnote under the group it explains, aligned with the group's text", () => {
+  it("sets a footnote under the group it explains, starting on the group's edge", () => {
     render(<SectionFootnote>Your password stays only in this form.</SectionFootnote>);
     expect(styleOf(screen.getByText("Your password stays only in this form."))).toMatchObject({
       color: "secondary",
       fontSize: 13,
-      marginHorizontal: 16,
       marginTop: -12,
       marginBottom: 24,
     });
@@ -221,6 +220,21 @@ describe("Group, Section, Actions and TitleField", () => {
     expect(group).toHaveTextContent("HistoryExport");
     expect(styleOf(group)).toMatchObject({ backgroundColor: "surface", borderRadius: 16 });
     expect(group.querySelectorAll('[data-style*="marginLeft"]')).toHaveLength(1);
+  });
+  it("draws a seam between rows that arrive in a fragment", () => {
+    render(
+      <Group>
+        <span>First</span>
+        <>
+          <span>Second</span>
+          {false}
+          <span>Third</span>
+        </>
+      </Group>,
+    );
+    expect(
+      screen.getByTestId("form-group").querySelectorAll('[data-style*="marginLeft"]'),
+    ).toHaveLength(2);
   });
   it("renders an untitled group without a header", () => {
     render(

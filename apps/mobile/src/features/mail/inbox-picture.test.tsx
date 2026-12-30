@@ -596,7 +596,7 @@ it("lays the agent's summary over the list, with an X where the menu was", async
   fireEvent.click(button("Show summary"));
   expect(screen.getByText("Two things sorted.")).toBeTruthy();
   expect(h.scrollTo).toHaveBeenLastCalledWith({ offset: 0, animated: false });
-  fireEvent.click(button("Reply to Maya"));
+  fireEvent.click(button("Reply to Maya Chen"));
   expect(await screen.findByRole("dialog")).toBeTruthy();
 });
 

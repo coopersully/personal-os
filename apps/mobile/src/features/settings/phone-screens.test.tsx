@@ -362,7 +362,7 @@ describe("Settings home", () => {
     expect(within(await row("Interruptions")).getByText("Money only")).toBeVisible();
     expect(within(await row("Agents")).getByText("3 on")).toBeVisible();
     await within(await row("Memory")).findByText("1,240");
-    await within(await row("Accounts")).findByText("1 mail, 1 calendar, 1 bank");
+    await within(await row("Connections")).findByText("1 mail, 1 calendar, 1 bank");
     // Nothing on the page searches: that is the header's job everywhere else.
     expect(screen.queryByRole("textbox")).toBeNull();
     for (const [name, path] of [
@@ -372,7 +372,7 @@ describe("Settings home", () => {
       ["Look", "/settings/look"],
       ["Agents", "/settings/agents"],
       ["Memory", "/memory"],
-      ["Accounts", "/settings/connections"],
+      ["Connections", "/settings/connections"],
       ["Mail", "/settings/mail"],
       ["Finances", "/settings/finances"],
     ] as const) {
@@ -412,7 +412,7 @@ describe("Settings home", () => {
     show(<PhoneSettingsHome />);
     await within(await row("Morning briefing")).findByText("Off");
     expect(within(await row("Agents")).getByText("Off")).toBeVisible();
-    await within(await row("Accounts")).findByText("1 mail, 1 calendar");
+    await within(await row("Connections")).findByText("1 mail, 1 calendar");
     // This phone hasn’t said yet what may interrupt, so the row doesn’t guess.
     expect(await row("Interruptions")).toHaveTextContent(/^Interruptions$/);
   });

@@ -30,6 +30,8 @@ export function PairChoice({
         accessibilityLabel={accessibilityLabel}
         style={{
           flexDirection: "row",
+          // On a line of its own it still ends where every other row's value ends.
+          marginLeft: "auto",
           padding: 3,
           borderRadius: 11,
           borderCurve: "continuous",

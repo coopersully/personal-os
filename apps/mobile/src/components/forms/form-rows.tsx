@@ -1,5 +1,5 @@
 import type { ComponentProps, PropsWithChildren, ReactNode } from "react";
-import { Children, useContext, useState } from "react";
+import { Children, Fragment, isValidElement, useContext, useState } from "react";
 import {
   Platform,
   Pressable,
@@ -119,6 +119,15 @@ export function Actions({
     </View>
   );
 }
+/** Rows passed in a fragment are rows of the group too, so each gets its seam. */
+function groupRows(children: ReactNode): { key: string; row: ReactNode }[] {
+  return Children.toArray(children).flatMap((row, index) => {
+    const key = String((row as { key?: string | null }).key ?? index);
+    return isValidElement<PropsWithChildren>(row) && row.type === Fragment
+      ? groupRows(row.props.children).map((inner) => ({ ...inner, key: `${key}/${inner.key}` }))
+      : [{ key, row }];
+  });
+}
 /**
  * A single rounded group: rows own their padding; the group owns its surface. The phone keeps the
  * platform's seams between rows; the browser and Mac separate rows by spacing alone.
@@ -136,8 +145,8 @@ export function Group({ children }: PropsWithChildren) {
         overflow: "hidden",
       }}
     >
-      {Children.toArray(children).map((child, index) => (
-        <View key={(child as { key?: string }).key ?? index}>
+      {groupRows(children).map(({ key, row }, index) => (
+        <View key={key}>
           {index > 0 && Platform.OS !== "web" && (
             <View
               style={{
@@ -147,7 +156,7 @@ export function Group({ children }: PropsWithChildren) {
               }}
             />
           )}
-          <InGroup value>{child}</InGroup>
+          <InGroup value>{row}</InGroup>
         </View>
       ))}
     </Arrive>
@@ -169,7 +178,6 @@ export function Section({ title, children }: PropsWithChildren<{ title?: string 
                   fontSize: 13,
                   fontWeight: "500",
                   marginBottom: spacing.sm,
-                  marginHorizontal: spacing.lg,
                 }
           }
         >

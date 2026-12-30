@@ -776,24 +776,31 @@ function WorkspaceSettingsScreen({ workspace }: { workspace: Exclude<Workspace, 
             {!hasPictures && <CalendarSources />}
           </>
         )}
-        {guidance.data ? (
-          <Action
-            label="Workspace guidance"
-            onPress={() =>
-              router.push({ pathname: "/settings/guidance", params: { domain: workspace } })
-            }
-          />
-        ) : (
-          <State
-            resource={`${workspace} guidance`}
-            loading={guidance.isPending}
-            retry={guidance.isError ? () => void guidance.refetch() : undefined}
-            empty="No agent guidance has been configured for this workspace."
-          />
-        )}
-        {!guidance.isPending && !guidance.isError && !guidance.data && (
-          <Action label="Open agent setup" onPress={() => router.push("/settings/agents")} />
-        )}
+        <Section title="Agent guidance">
+          {guidance.data ? (
+            <NavigationRow
+              label="Workspace guidance"
+              icon="agent"
+              onPress={() =>
+                router.push({ pathname: "/settings/guidance", params: { domain: workspace } })
+              }
+            />
+          ) : (
+            <State
+              resource={`${workspace} guidance`}
+              loading={guidance.isPending}
+              retry={guidance.isError ? () => void guidance.refetch() : undefined}
+              empty="No agent guidance has been configured for this workspace."
+            />
+          )}
+          {!guidance.isPending && !guidance.isError && !guidance.data && (
+            <NavigationRow
+              label="Open agent setup"
+              icon="agent"
+              onPress={() => router.push("/settings/agents")}
+            />
+          )}
+        </Section>
         {(notifies || workspace !== "finances") && (
           <Section title="Related settings">
             {notifies && (

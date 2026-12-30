@@ -39,6 +39,14 @@ test("production has isolated storage, no published ports and explicit resource 
   assert.deepEqual(model.services.postgres.volumes, ["postgres-data:/var/lib/postgresql/data"]);
 });
 
+test("a dedicated Linux socket is portable and canonical", () => {
+  const c = fixture();
+  c.dockerHost = "unix:///run/nohmi-production/docker.sock";
+  assert.doesNotThrow(() => validateConfig(c));
+  c.dockerHost = "unix:///run/other/../nohmi-production/docker.sock";
+  assert.throws(() => validateConfig(c));
+});
+
 test("refuses mutable images, unknown keys, shared runtime sockets and unsafe paths", () => {
   for (const mutate of [
     (c) => {

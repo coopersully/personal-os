@@ -70,25 +70,16 @@ def verdict(main_sha, ci_runs, controller_status, endpoints):
             return "controller_blocked"
         if controller_phase in ACTIVE_CONTROLLER_PHASES:
             return "controller_blocked"
-    main_run = exact_main_run(main_sha, ci_runs)
-    if main_run.get("status") in {"queued", "in_progress", "pending", "waiting"}:
-        return "in_progress"
-    if main_run.get("conclusion") in {
-        "action_required",
-        "cancelled",
-        "failure",
-        "stale",
-        "timed_out",
-    }:
-        return "ci_failed"
     if controller_status.get("collectionError"):
         return "healthy_revision_unknown"
     if controller_status.get("error"):
         return "controller_retrying"
     deployed_sha = controller_status.get("deployed")
-    if deployed_sha == main_sha and main_run.get("conclusion") == "success":
+    if not main_sha:
+        return "unknown"
+    if deployed_sha == main_sha:
         return "live"
-    if deployed_sha and main_run.get("conclusion") == "success":
+    if deployed_sha:
         return "not_live"
     return "unknown"
 

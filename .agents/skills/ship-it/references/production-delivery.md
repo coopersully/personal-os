@@ -5,13 +5,13 @@ are satisfied. Record the original reviewed source head/base and the observed sq
 do not replace the reviewed source head with main and accidentally reuse review receipts.
 
 1. Save phase `deploy` and inspect the configured production controller via the read-only
-   personal-os-deploy-status skill. Record actual deployed SHA, eligible push CI and controller
+   personal-os-deploy-status skill. Record actual deployed SHA, public health and controller
    receipt. Verify the merge commit is contained in that revision and the change remains present;
    ancestry alone does not prove it has not been reverted. Never wait for moving main to equal an
    old commit when a verified descendant already contains the change.
    Inspect the separate scheduled regression result. Surface a failure with its run link to
    the owner of the affected work and prioritize diagnosis. The next main pushes require
-   full verification until scheduled checks recover. Keep the exact push as deployment proof.
+   full verification until scheduled checks recover. Use the host receipt and health checks as deployment proof.
 2. Save phase `observe`. Check health and each criterion agreed in the acceptance productionPlan.
    Each criterion has a documented expected outcome, safe probe, owner, and any observation window,
    traffic requirement and reset condition. Bind results to the deployed revision. A healthy app

@@ -4,7 +4,7 @@ import { composeModel, validateConfig } from "./compose.mjs";
 import { privateFile, withLock, writePrivate } from "./safety.mjs";
 
 const commit = /^[a-f0-9]{40}$/;
-const pollInterval = 5 * 60_000;
+export const pollInterval = 25_000;
 const GiB = 1024 ** 3;
 // The 2026-11-14 outage: PostgreSQL hit ENOSPC on a full 24 GiB VM disk while
 // a deploy was quiescing. Writers are never stopped below this free space.
@@ -65,37 +65,6 @@ export async function stillOnMain(io, candidate) {
   const main = await io.main();
   if (!commit.test(main)) throw new Error("Invalid main ref.");
   return main === candidate || (await io.history(candidate, main));
-}
-
-/**
- * The newest commit with successful exact-SHA main push CI between the deployed
- * release (exclusive) and current main (inclusive). Checks one candidate's full
- * run history so a later failed re-run still blocks it; bounded for anonymous API use.
- */
-export async function newestGreenAncestor(io, deployed, main) {
-  for (const sha of await io.greenMain()) {
-    if (!commit.test(sha) || sha === deployed || sha === main) continue;
-    if (!(await io.history(deployed, sha)) || !(await io.history(sha, main))) continue;
-    const runs = await io.ci(sha);
-    return eligibleRelease({ candidate: sha, deployed, descendant: true, runs }) ? sha : null;
-  }
-  return null;
-}
-
-export function eligibleRelease({ candidate, deployed, descendant, runs }) {
-  if (!commit.test(candidate) || !commit.test(deployed) || candidate === deployed || !descendant)
-    return false;
-  const latest = runs
-    .filter(
-      (run) =>
-        run.head_sha === candidate &&
-        run.head_branch === "main" &&
-        run.event === "push" &&
-        run.path === ".github/workflows/ci.yml" &&
-        run.head_repository?.full_name === "coopersully/personal-os",
-    )
-    .sort((a, b) => b.id - a.id)[0];
-  return latest?.status === "completed" && latest.conclusion === "success";
 }
 
 // Attempts survive healthy observations, but expire after one hour. A changing
@@ -179,99 +148,12 @@ export async function authorizeAdoption(configPath, io, expectedDeployed, target
       throw new Error(
         "Bootstrap target must be current main and must not downgrade to an ancestor.",
       );
-    if (
-      !eligibleRelease({
-        candidate: target,
-        deployed: expectedDeployed,
-        descendant: true,
-        runs: await io.ci(target),
-      })
-    )
-      throw new Error("Bootstrap target requires exact successful main push CI.");
     await io.check(runtime);
     state.adoption = { expectedDeployed, target };
     state.nextPollAt = 0;
     state.updatedAt = new Date().toISOString();
     writePrivate(join(runtime.root, "continuous-state.json"), JSON.stringify(state, null, 2));
   });
-}
-
-// This attended exception is pinned to the one release Cooper authorized. It
-// changes eligibility only, never the build/switch/recovery transaction below.
-const attendedCiTarget = "76de239aa764cc0642c4b0a15375766353213c16";
-
-export async function authorizeCiOverride(
-  configPath,
-  io,
-  expectedDeployed,
-  target,
-  acknowledgement,
-  reason,
-) {
-  if (
-    acknowledgement !== "--attended-ci-override" ||
-    !commit.test(expectedDeployed) ||
-    target !== attendedCiTarget ||
-    target === expectedDeployed ||
-    typeof reason !== "string" ||
-    !reason.trim() ||
-    reason.length > 240 ||
-    /[\r\n]/.test(reason)
-  )
-    throw new Error("Exact one-release revisions, reason and acknowledgement required.");
-  const initial = io.load(configPath);
-  return withLock(initial.root, async () => {
-    const runtime = io.load(configPath);
-    const state = readState(runtime.root, runtime.config.revision);
-    const activation = JSON.parse(privateFile(join(runtime.root, "activation.json")));
-    if (
-      existsSync(join(runtime.root, "maintenance.json")) ||
-      state.phase !== "idle" ||
-      state.ciOverride ||
-      state.deployed !== expectedDeployed ||
-      runtime.config.revision !== expectedDeployed ||
-      activation.revision !== expectedDeployed ||
-      (await io.main()) !== target ||
-      !(await io.history(expectedDeployed, target))
-    )
-      throw new Error(
-        "Override requires the exact idle serving release and descendant current main.",
-      );
-    let runs = [];
-    let ciObservation = "unavailable";
-    try {
-      runs = await io.ci(target);
-      ciObservation = "not-successful";
-    } catch {
-      /* Availability is the explicitly attended eligibility exception. */
-    }
-    if (eligibleRelease({ candidate: target, deployed: expectedDeployed, descendant: true, runs }))
-      throw new Error("Exact main CI already succeeded; use the normal controller path.");
-    await io.check(runtime);
-    state.ciOverride = {
-      expectedDeployed,
-      target,
-      reason: reason.trim(),
-      authorizedAt: new Date().toISOString(),
-      ciObservation,
-    };
-    state.nextPollAt = 0;
-    state.updatedAt = new Date().toISOString();
-    writePrivate(join(runtime.root, "continuous-state.json"), JSON.stringify(state, null, 2));
-  });
-}
-
-function unusedCiOverride(state, candidate) {
-  const receipt = state.ciOverride;
-  return (
-    candidate === attendedCiTarget &&
-    receipt?.target === candidate &&
-    receipt.expectedDeployed === state.deployed &&
-    !receipt.consumedAt &&
-    typeof receipt.reason === "string" &&
-    Boolean(receipt.reason.trim()) &&
-    typeof receipt.authorizedAt === "string"
-  );
 }
 
 // io owns only external process/network boundaries. Receipts, eligibility,
@@ -298,24 +180,32 @@ export async function tick(configPath, io, now = Date.now()) {
     // A leftover build receipt without an operation lock is safe to retry: no
     // application writes were stopped or release files changed in this phase.
     state.phase = "idle";
-    if (now < (state.nextHealthAt ?? 0)) return;
-    state.nextHealthAt = now + 60_000;
-    try {
-      const decision = healthDecision(state.health ?? {}, await io.containers(runtime), root, now);
-      state.health = decision.health;
-      save(); // Budget a restart before issuing it, including a lost response.
-      if (decision.restart.length && !maintenance()) await io.restart(runtime, decision.restart);
-    } catch {
-      // A gap is not consecutive, but a lost restart response still consumes
-      // the saved attempt: forgetting it would create an unbounded restart loop.
-      for (const row of Object.values(state.health ?? {})) row.observations = 0;
-      state.error = "health-check-failed";
-      save();
-      return;
+    if (now >= (state.nextHealthAt ?? 0)) {
+      state.nextHealthAt = now + 60_000;
+      try {
+        const decision = healthDecision(
+          state.health ?? {},
+          await io.containers(runtime),
+          root,
+          now,
+        );
+        state.health = decision.health;
+        save(); // Budget a restart before issuing it, including a lost response.
+        if (decision.restart.length && !maintenance()) await io.restart(runtime, decision.restart);
+      } catch {
+        // A gap is not consecutive, but a lost restart response still consumes
+        // the saved attempt: forgetting it would create an unbounded restart loop.
+        for (const row of Object.values(state.health ?? {})) row.observations = 0;
+        state.error = "health-check-failed";
+        state.nextPollAt = Math.max(state.nextPollAt ?? 0, state.nextHealthAt);
+        save();
+        return;
+      }
     }
     if (maintenance() || now < (state.nextPollAt ?? 0)) return;
-    state.nextPollAt = now + pollInterval;
-    save(); // A crash/relaunch must not burst anonymous GitHub requests.
+    // Allow timer jitter without skipping every other scheduled pass.
+    state.nextPollAt = now + pollInterval - 5_000;
+    save(); // Bound repeated Git polls even across restarts.
     let candidate, next;
     try {
       candidate = await io.main();
@@ -335,43 +225,10 @@ export async function tick(configPath, io, now = Date.now()) {
         save();
         return;
       }
-      const override = unusedCiOverride(state, candidate);
-      let runs;
-      try {
-        runs = await io.ci(candidate);
-      } catch (error) {
-        if (!override) throw error;
-        runs = [];
-      }
-      let normalEligibility = eligibleRelease({
-        candidate,
-        deployed: state.deployed,
-        descendant,
-        runs,
-      });
-      // Busy main rarely has green CI at its tip. Fall back to the newest main commit
-      // with green push CI that is still a descendant of the release and an ancestor
-      // of main, so frequent merges cannot starve deployment.
-      if (!normalEligibility && !override && io.greenMain) {
-        const fallback = await newestGreenAncestor(io, state.deployed, candidate);
-        if (fallback) {
-          candidate = fallback;
-          normalEligibility = true;
-        }
-      }
-      if (!normalEligibility && !override) {
-        state.error = "awaiting-successful-main-ci";
-        save();
-        return;
-      }
-      // Consume before external work: a crash, failed check/build or lost
-      // response cannot silently turn an attended attempt into a retry loop.
-      if (override) {
-        state.ciOverride.consumedAt = new Date(now).toISOString();
-        state.ciOverride.disposition = normalEligibility ? "normal-ci-won" : "attempt-authorized";
-        save();
-      }
-      state.releaseEligibility = normalEligibility ? "successful-main-ci" : "attended-ci-override";
+      // Select main only after acquiring the host slot. A busy branch may
+      // advance while we build. Both pre-switch ancestry checks still apply.
+      state.releaseEligibility = "local-main";
+      state.error = null;
       await io.check(runtime);
       // Keeping the candidate stops a tight disk from deleting and rebuilding
       // the same release every backoff interval.
@@ -403,7 +260,8 @@ export async function tick(configPath, io, now = Date.now()) {
       state.phase = "idle";
       state.error =
         error instanceof InsufficientDockerDisk ? "insufficient-docker-disk" : "prepare-failed";
-      state.nextPollAt = now + 15 * 60_000;
+      // A long failed build must still back off from the end of the attempt.
+      state.nextPollAt = Math.max(now, io.now?.() ?? now) + 15 * 60_000;
       save();
       return;
     }

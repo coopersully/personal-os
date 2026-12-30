@@ -68,7 +68,7 @@ A planning chat or implementation worker receives no merge authority from this h
 - For failed source CI, rerun the whole source workflow or push a real catch-up commit; do not
   rerun only the failed source jobs. For a failed metadata gate that cleared on the same commit,
   rerun it with `gh run rerun <metadata-run-id> --failed`. Never an empty commit.
-- Deploys ship only the newest main commit with green push CI (about 45 minutes after a merge).
+- The Mini samples Git main every 25 seconds when free and coalesces queued merges. Check the controller receipt for the deployed revision.
 - Lessons from the Dec 18 red-main chain are in
   [docs/issues/dependabot-december-batch.md](../issues/dependabot-december-batch.md) and the CI
   issue files.

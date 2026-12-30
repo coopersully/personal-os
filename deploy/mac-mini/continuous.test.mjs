@@ -3,55 +3,12 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:f
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import {
-  authorizeAdoption,
-  authorizeCiOverride,
-  eligibleRelease,
-  healthDecision,
-  newestGreenAncestor,
-  tick,
-} from "./continuous.mjs";
+import { authorizeAdoption, healthDecision, tick } from "./continuous.mjs";
 import { privateFile, withLock, writePrivate } from "./safety.mjs";
 
 const old = "a".repeat(40),
   candidate = "76de239aa764cc0642c4b0a15375766353213c16";
 const image = `sha256:${"c".repeat(64)}`;
-const successfulRun = {
-  id: 20,
-  head_sha: candidate,
-  head_branch: "main",
-  event: "push",
-  path: ".github/workflows/ci.yml",
-  status: "completed",
-  conclusion: "success",
-  head_repository: { full_name: "coopersully/personal-os" },
-};
-
-test("only the latest exact-main successful push CI can authorize a descendant release", () => {
-  const input = { candidate, deployed: old, descendant: true, runs: [successfulRun] };
-  assert.equal(eligibleRelease(input), true);
-  for (const change of [
-    { head_sha: old },
-    { head_branch: "feature" },
-    { event: "pull_request" },
-    { path: ".github/workflows/other.yml" },
-    { status: "in_progress" },
-    { conclusion: "failure" },
-    { head_repository: { full_name: "stranger/fork" } },
-  ])
-    assert.equal(eligibleRelease({ ...input, runs: [{ ...successfulRun, ...change }] }), false);
-  assert.equal(
-    eligibleRelease({
-      ...input,
-      runs: [successfulRun, { ...successfulRun, id: 21, conclusion: "failure" }],
-    }),
-    false,
-  );
-  assert.equal(eligibleRelease({ ...input, descendant: false }), false);
-  assert.equal(eligibleRelease({ ...input, deployed: candidate }), false);
-  assert.equal(eligibleRelease({ ...input, candidate: "main" }), false);
-});
-
 function fixture(t) {
   const directory = mkdtempSync(join(tmpdir(), "nohmi-continuous-test-"));
   const root = join(directory, "nohmi-production");
@@ -84,7 +41,6 @@ function fixture(t) {
     load: () => ({ root, config: JSON.parse(privateFile(configPath)) }),
     main: async () => candidate,
     history: async () => true,
-    ci: async () => [successfulRun],
     build: async () => {
       calls.push("build");
       return {
@@ -158,6 +114,7 @@ test("release switch quiesces writers and preserves all non-application configur
 
 test("failed builds leave the old release running and defer a retry", async (t) => {
   const f = fixture(t);
+  f.io.now = () => 2_000_000;
   f.io.build = async () => {
     throw new Error("secret-canary");
   };
@@ -166,7 +123,7 @@ test("failed builds leave the old release running and defer a retry", async (t) 
   assert.equal(JSON.parse(privateFile(f.configPath)).revision, old);
   assert.equal(f.state().phase, "idle");
   assert.equal(f.state().error, "prepare-failed");
-  assert.ok(f.state().nextPollAt > 1_000_000);
+  assert.equal(f.state().nextPollAt, 2_000_000 + 15 * 60_000);
   assert.ok(!privateFile(join(f.root, "continuous-state.json")).includes("secret-canary"));
 });
 
@@ -304,7 +261,7 @@ test("watchdog never restarts stopped, foreign, healthy or non-API/MCP container
 test("GitHub failures cannot stop the live application and idle polling avoids request bursts", async (t) => {
   const f = fixture(t);
   let requests = 0;
-  f.io.ci = async () => {
+  f.io.main = async () => {
     requests++;
     throw new Error("network");
   };
@@ -362,73 +319,34 @@ test("main advancing past a candidate during build or backup keeps the release g
   assert.equal(f.state().deployed, candidate);
 });
 
-test("busy main deploys the newest green descendant when its tip CI is not finished", async (t) => {
+test("a burst builds the in-flight ancestor and newest tip without waiting for Actions", async (t) => {
   const f = fixture(t);
   const tip = "f".repeat(40);
-  const seen = [];
-  f.io.main = async () => tip;
-  f.io.ci = async (sha) =>
-    sha === tip
-      ? [{ ...successfulRun, head_sha: tip, status: "in_progress", conclusion: null }]
-      : [successfulRun];
-  f.io.greenMain = async () => [candidate];
-  f.io.history = async (from, to) => {
-    seen.push([from, to]);
-    return true;
+  let main = candidate;
+  const builds = [];
+  f.io.main = async () => main;
+  f.io.build = async (revision) => {
+    builds.push(revision);
+    for (const letter of "def") main = letter.repeat(40);
+    return { revision, images: { api: image, mcp: image, web: image } };
   };
   await tick(f.configPath, f.io, 1_000_000);
   assert.equal(f.state().deployed, candidate);
-  assert.equal(JSON.parse(privateFile(f.configPath)).revision, candidate);
-  assert.ok(seen.some(([from, to]) => from === old && to === candidate));
-  assert.ok(seen.some(([from, to]) => from === candidate && to === tip));
+  await tick(f.configPath, f.io, 1_001_000);
+  assert.equal(builds.length, 1);
+  await tick(f.configPath, f.io, 1_025_000);
+  await tick(f.configPath, f.io, 1_050_000);
+  assert.deepEqual(builds, [candidate, tip]);
+  assert.equal(f.state().deployed, tip);
+  assert.equal(f.state().releaseEligibility, "local-main");
 });
 
-test("the green fallback never downgrades, skips the tip and honours a later failed run", async () => {
-  const tip = "f".repeat(40),
-    older = "b".repeat(40);
-  const io = (overrides) => ({
-    greenMain: async () => [candidate],
-    history: async () => true,
-    ci: async () => [successfulRun],
-    ...overrides,
-  });
-  assert.equal(await newestGreenAncestor(io({}), old, tip), candidate);
-  // Not a descendant of the deployed release: never a downgrade.
-  assert.equal(
-    await newestGreenAncestor(io({ history: async (from) => from !== old }), old, tip),
-    null,
-  );
-  // No longer on main.
-  assert.equal(
-    await newestGreenAncestor(io({ history: async (from) => from === old }), old, tip),
-    null,
-  );
-  assert.equal(
-    await newestGreenAncestor(io({ greenMain: async () => [old, tip] }), old, tip),
-    null,
-  );
-  assert.equal(
-    await newestGreenAncestor(
-      io({ ci: async () => [successfulRun, { ...successfulRun, id: 21, conclusion: "failure" }] }),
-      old,
-      tip,
-    ),
-    null,
-  );
-  // Only the newest descendant is considered, bounding anonymous API use.
-  let checks = 0;
-  await newestGreenAncestor(
-    io({
-      greenMain: async () => [candidate, older],
-      ci: async () => {
-        checks++;
-        return [];
-      },
-    }),
-    old,
-    tip,
-  );
-  assert.equal(checks, 1);
+test("a divergent main cannot build or stop writers", async (t) => {
+  const f = fixture(t);
+  f.io.history = async () => false;
+  await tick(f.configPath, f.io, 1_000_000);
+  assert.deepEqual(f.calls, []);
+  assert.equal(f.state().error, "main-is-not-a-descendant");
 });
 
 test("maintenance during backup keeps the untouched old release intentionally stopped", async (t) => {
@@ -522,130 +440,6 @@ test("adoption cannot authorize a different candidate, existing ancestor, stale 
   await tick(f.configPath, f.io, 1_000_000);
   assert.deepEqual(f.calls, []);
   assert.equal(f.state().deployed, old);
-});
-
-test("attended CI override consumes one exact release attempt and retains normal transaction", async (t) => {
-  const f = fixture(t);
-  f.io.ci = async () => [];
-  await authorizeCiOverride(
-    f.configPath,
-    f.io,
-    old,
-    candidate,
-    "--attended-ci-override",
-    "Cooper authorized one release",
-  );
-  assert.equal(f.state().deployed, old);
-  assert.equal(f.state().ciOverride.consumedAt, undefined);
-  f.io.build = async () => {
-    assert.ok(f.state().ciOverride.consumedAt);
-    f.calls.push("build");
-    return { revision: candidate, images: { api: image, mcp: image, web: image } };
-  };
-  await tick(f.configPath, f.io, 1_000_000);
-  assert.deepEqual(f.calls, ["build", "stop", "drained", "backup", "start", "publish"]);
-  assert.equal(f.state().deployed, candidate);
-  assert.equal(f.state().ciOverride.target, candidate);
-  assert.equal(f.state().ciOverride.reason, "Cooper authorized one release");
-  assert.equal(f.state().releaseEligibility, "attended-ci-override");
-  f.io.main = async () => "e".repeat(40);
-  await tick(f.configPath, f.io, 2_000_000);
-  assert.equal(f.state().error, "awaiting-successful-main-ci");
-  await assert.rejects(
-    authorizeCiOverride(
-      f.configPath,
-      f.io,
-      candidate,
-      "e".repeat(40),
-      "--attended-ci-override",
-      "Another attempt",
-    ),
-  );
-});
-
-test("override cannot authorize stale activation, maintenance, non-descendant or missing acknowledgement", async (t) => {
-  for (const invalid of [
-    "activation",
-    "maintenance",
-    "history",
-    "ack",
-    "expected",
-    "target",
-    "reason",
-    "phase",
-  ]) {
-    const f = fixture(t);
-    f.io.ci = async () => [];
-    if (invalid === "activation")
-      writePrivate(join(f.root, "activation.json"), JSON.stringify({ revision: candidate }));
-    if (invalid === "maintenance") writePrivate(join(f.root, "maintenance.json"), "{}");
-    if (invalid === "history") f.io.history = async () => false;
-    if (invalid === "phase")
-      writePrivate(
-        join(f.root, "continuous-state.json"),
-        JSON.stringify({ version: 1, deployed: old, phase: "blocked" }),
-      );
-    await assert.rejects(
-      authorizeCiOverride(
-        f.configPath,
-        f.io,
-        invalid === "expected" ? "e".repeat(40) : old,
-        invalid === "target" ? "e".repeat(40) : candidate,
-        invalid === "ack" ? "" : "--attended-ci-override",
-        invalid === "reason" ? "" : "Explicit one release",
-      ),
-    );
-    assert.deepEqual(f.calls, []);
-    assert.equal(JSON.parse(privateFile(f.configPath)).revision, old);
-  }
-});
-
-test("normal CI wins and an override cannot retry a failed build or follow changing main", async (t) => {
-  const normal = fixture(t);
-  await assert.rejects(
-    authorizeCiOverride(
-      normal.configPath,
-      normal.io,
-      old,
-      candidate,
-      "--attended-ci-override",
-      "Already eligible",
-    ),
-  );
-  for (const mode of ["failed-build", "changed-main", "ci-now-green", "network"]) {
-    const f = fixture(t);
-    f.io.ci = async () => [];
-    await authorizeCiOverride(
-      f.configPath,
-      f.io,
-      old,
-      candidate,
-      "--attended-ci-override",
-      "Explicit one release",
-    );
-    if (mode === "failed-build")
-      f.io.build = async () => {
-        f.calls.push("failed-build");
-        throw new Error("build failed");
-      };
-    if (mode === "changed-main") f.io.main = async () => "e".repeat(40);
-    if (mode === "ci-now-green") f.io.ci = async () => [successfulRun];
-    if (mode === "network")
-      f.io.ci = async () => {
-        throw new Error("network");
-      };
-    await tick(f.configPath, f.io, 1_000_000);
-    if (mode === "failed-build") {
-      await tick(f.configPath, f.io, 2_000_000);
-      assert.deepEqual(f.calls, ["failed-build"]);
-      assert.equal(f.state().error, "awaiting-successful-main-ci");
-    } else if (mode === "changed-main") assert.deepEqual(f.calls, []);
-    else
-      assert.equal(
-        f.state().releaseEligibility,
-        mode === "ci-now-green" ? "successful-main-ci" : "attended-ci-override",
-      );
-  }
 });
 
 const GiB = 1024 ** 3;

@@ -47,7 +47,7 @@ start CI. Do not accept narrow evidence for a change requiring escalation.
 
 ## Main and background checks
 
-The production controller consumes successful exact-main push CI. Focused pushes additionally
+The production controller reads Git main directly. Push CI remains independent for desktop releases and regression evidence. Focused pushes additionally
 build the API, exercise its health integration, export the production-mode web bundle with
 fixture configuration and check nginx delivery. The controller still builds with live configuration
 and verifies health. A scheduled full run once a day covers global coverage, both browser

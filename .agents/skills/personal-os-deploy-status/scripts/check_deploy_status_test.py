@@ -22,6 +22,11 @@ class DeployStatusTest(unittest.TestCase):
         runs = [{"headSha": "abc", "status": "completed", "conclusion": "success"}]
         self.assertEqual(verdict("abc", runs, {"deployed": "abc", "phase": "idle"}, HEALTHY), "live")
 
+    def test_live_does_not_require_actions(self):
+        for runs in ([], [{"headSha": "abc", "conclusion": "failure"}]):
+            self.assertEqual(verdict("abc", runs, {"deployed": "abc"}, HEALTHY), "live")
+        self.assertEqual(verdict(None, [], {}, HEALTHY), "unknown")
+
     def test_not_live(self):
         runs = [{"headSha": "abc", "status": "completed", "conclusion": "success"}]
         self.assertEqual(verdict("abc", runs, {"deployed": "old", "phase": "idle"}, HEALTHY), "not_live")
@@ -31,9 +36,9 @@ class DeployStatusTest(unittest.TestCase):
         runs = [{"headSha": "abc", "status": "completed", "conclusion": "success"}]
         self.assertEqual(verdict("abc", runs, {"deployed": "abc"}, endpoints), "unhealthy")
 
-    def test_in_progress(self):
+    def test_background_ci_does_not_imply_deployment(self):
         runs = [{"headSha": "abc", "status": "in_progress"}]
-        self.assertEqual(verdict("abc", runs, {"deployed": "old"}, HEALTHY), "in_progress")
+        self.assertEqual(verdict("abc", runs, {"deployed": "old"}, HEALTHY), "not_live")
 
     def test_controller_switch_with_lock_requires_inspection(self):
         runs = [{"headSha": "abc", "status": "completed", "conclusion": "success"}]
@@ -47,7 +52,7 @@ class DeployStatusTest(unittest.TestCase):
 
     def test_ci_failed(self):
         runs = [{"headSha": "abc", "status": "completed", "conclusion": "failure"}]
-        self.assertEqual(verdict("abc", runs, {"deployed": "old"}, HEALTHY), "ci_failed")
+        self.assertEqual(verdict("abc", runs, {"deployed": "old"}, HEALTHY), "not_live")
 
     def test_controller_blocked(self):
         runs = [{"headSha": "abc", "status": "in_progress", "conclusion": None}]
@@ -106,11 +111,11 @@ class DeployStatusTest(unittest.TestCase):
             "healthy_revision_unknown",
         )
 
-    def test_exact_main_ci_failure_remains_visible_off_host(self):
+    def test_ci_failure_cannot_establish_revision_off_host(self):
         runs = [{"headSha": "abc", "status": "completed", "conclusion": "failure"}]
         self.assertEqual(
             verdict("abc", runs, {"collectionError": "not available"}, HEALTHY),
-            "ci_failed",
+            "healthy_revision_unknown",
         )
 
 

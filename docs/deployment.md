@@ -27,7 +27,7 @@ workflows are retired. Keep frozen migration evidence private and preserve all s
 writes during recovery.
 
 The [continuous deployment controller](../deploy/mac-mini/continuous.md) accepts
-only successful exact-main push CI, builds against the dedicated production engine,
+main descendants selected directly through Git, builds against the dedicated production engine,
 and switches with a local encrypted backup and durable recovery state. Installation
 and first-main adoption are attended; application updates then require no GitHub
 credential or inbound port. Controller/configuration upgrades remain attended.

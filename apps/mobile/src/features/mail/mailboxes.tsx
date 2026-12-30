@@ -142,17 +142,15 @@ export function MailboxesScreen({
         <Placeholder label="Loading drafts" />
       ) : !unsent || restored.state === "failed" ? (
         <SettingsAccentProvider workspace="mail">
-          <View style={{ flexDirection: "row", paddingHorizontal: spacing.sm }}>
-            <Action
-              label="Load drafts"
-              onPress={() =>
-                void retryMailRead(async () => {
-                  const [read, marks] = await Promise.all([drafts.refetch(), restored.retry()]);
-                  return { isError: read.isError || !marks };
-                })
-              }
-            />
-          </View>
+          <Action
+            label="Load drafts"
+            onPress={() =>
+              void retryMailRead(async () => {
+                const [read, marks] = await Promise.all([drafts.refetch(), restored.retry()]);
+                return { isError: read.isError || !marks };
+              })
+            }
+          />
         </SettingsAccentProvider>
       ) : unsent.length ? (
         unsent.map((draft) => (

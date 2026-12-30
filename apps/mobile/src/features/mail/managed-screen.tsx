@@ -639,13 +639,11 @@ function ProfileEditor({
       )}
       <MailLearningSections />
       <HostSetup />
-      <SectionItem>
-        <Action
-          disabled={busy}
-          label={initial.profile.setupComplete ? "Save settings" : "Finish setup"}
-          onPress={() => save(p, enabled)}
-        />
-      </SectionItem>
+      <Action
+        disabled={busy}
+        label={initial.profile.setupComplete ? "Save settings" : "Finish setup"}
+        onPress={() => save(p, enabled)}
+      />
     </>
   );
 }

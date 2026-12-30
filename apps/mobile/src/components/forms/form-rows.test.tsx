@@ -133,7 +133,7 @@ const styleOf = (element: Element | null) =>
   JSON.parse(element?.getAttribute("data-style") ?? "{}") as Record<string, unknown>;
 const row = { minHeight: 56, paddingHorizontal: 16, paddingVertical: 12, gap: 12 };
 const pickerBody = { paddingHorizontal: 16, paddingBottom: 12, gap: 8 };
-const trailingActions = { flexDirection: "row", justifyContent: "flex-end", gap: 8 };
+const trailingActions = { flexDirection: "row", justifyContent: "flex-end", columnGap: 32 };
 
 describe("shared row geometry", () => {
   it("defines one row, its inset form for padded surfaces, and one stacked block", () => {
@@ -196,12 +196,11 @@ describe("SectionNote, SectionItem and SectionFootnote", () => {
     expect(styleOf(rows)).toEqual({ marginHorizontal: -formRow.paddingHorizontal });
     expect(rows).toHaveTextContent("Ownership");
   });
-  it("sets a footnote under the group it explains, aligned with the group's text", () => {
+  it("sets a footnote under the group it explains, starting on the group's edge", () => {
     render(<SectionFootnote>Your password stays only in this form.</SectionFootnote>);
     expect(styleOf(screen.getByText("Your password stays only in this form."))).toMatchObject({
       color: "secondary",
       fontSize: 13,
-      marginHorizontal: 16,
       marginTop: -12,
       marginBottom: 24,
     });
@@ -222,6 +221,21 @@ describe("Group, Section, Actions and TitleField", () => {
     expect(styleOf(group)).toMatchObject({ backgroundColor: "surface", borderRadius: 16 });
     expect(group.querySelectorAll('[data-style*="marginLeft"]')).toHaveLength(1);
   });
+  it("draws a seam between rows that arrive in a fragment", () => {
+    render(
+      <Group>
+        <span>First</span>
+        <>
+          <span>Second</span>
+          {false}
+          <span>Third</span>
+        </>
+      </Group>,
+    );
+    expect(
+      screen.getByTestId("form-group").querySelectorAll('[data-style*="marginLeft"]'),
+    ).toHaveLength(2);
+  });
   it("renders an untitled group without a header", () => {
     render(
       <Group>
@@ -234,17 +248,19 @@ describe("Group, Section, Actions and TitleField", () => {
     ).toHaveLength(0);
   });
   it.each([
-    [true, 4],
-    [false, -12],
-  ])("right-aligns inline editor commands on the row edge (inset %s)", (inset, margin) => {
+    ["on a page", false, true, 0],
+    ["in a group", true, true, 16],
+    ["in a group's padded block", true, false, 0],
+  ])("right-aligns inline editor commands %s", (_, grouped, inset, margin) => {
     const save = vi.fn();
-    const view = render(
+    const line = (
       <Actions inset={inset}>
         <Action label="Cancel" onPress={vi.fn()} />
         <Action label="Save" accessibilityLabel="Save note" disabled={false} onPress={save} />
-      </Actions>,
+      </Actions>
     );
-    expect(styleOf(view.container.firstElementChild)).toMatchObject({
+    render(grouped ? <Group>{line}</Group> : line);
+    expect(styleOf(screen.getByRole("button", { name: "Cancel" }).parentElement)).toMatchObject({
       ...trailingActions,
       marginHorizontal: margin,
     });
@@ -253,6 +269,45 @@ describe("Group, Section, Actions and TitleField", () => {
     expect(styleOf(buttons[1] ?? null)).toMatchObject({ minHeight: 44, minWidth: 44 });
     fireEvent.click(screen.getByRole("button", { name: "Save note" }));
     expect(save).toHaveBeenCalledOnce();
+  });
+  it("starts a command's words where the text around it starts", () => {
+    const place = (name: string) => {
+      const { paddingHorizontal, marginHorizontal } = styleOf(
+        screen.getByRole("button", { name }),
+      ) as { paddingHorizontal: number; marginHorizontal: number };
+      return paddingHorizontal + marginHorizontal;
+    };
+    render(
+      <>
+        <Action label="On a page" onPress={vi.fn()} />
+        <Group>
+          <Action label="In a group" onPress={vi.fn()} />
+          <Action inline label="In a padded row" onPress={vi.fn()} />
+          <SectionItem>
+            <Action label="In a padded item" onPress={vi.fn()} />
+          </SectionItem>
+        </Group>
+        <PaddedSurfaceRows>
+          <Action label="In a card's rows" onPress={vi.fn()} />
+        </PaddedSurfaceRows>
+      </>,
+    );
+    expect(place("On a page")).toBe(0);
+    expect(place("In a group")).toBe(formRow.paddingHorizontal);
+    expect(place("In a padded row")).toBe(0);
+    expect(place("In a padded item")).toBe(0);
+    expect(place("In a card's rows")).toBe(formRow.paddingHorizontal);
+  });
+  it("begins a line of commands at the left edge when it follows text", () => {
+    render(
+      <Actions start>
+        <Action label="Open" onPress={vi.fn()} />
+      </Actions>,
+    );
+    expect(styleOf(screen.getByRole("button").parentElement)).toMatchObject({
+      justifyContent: "flex-start",
+      marginHorizontal: 0,
+    });
   });
   it("dims a disabled command and marks a destructive one", () => {
     render(
@@ -362,7 +417,7 @@ describe("picker rows", () => {
       const done = screen.getByRole("button", { name: "Done" });
       expect(styleOf(done.parentElement)).toMatchObject({
         ...trailingActions,
-        marginHorizontal: -12,
+        marginHorizontal: 0,
       });
       expect(
         Array.from(done.parentElement?.children ?? []).map((child) => child.textContent),
@@ -381,7 +436,7 @@ describe("picker rows", () => {
     const done = screen.getByRole("button", { name: "Done" });
     expect(styleOf(done.parentElement)).toMatchObject({
       ...trailingActions,
-      marginHorizontal: -12,
+      marginHorizontal: 0,
     });
     expect(
       Array.from(done.parentElement?.children ?? []).map((child) => child.textContent),

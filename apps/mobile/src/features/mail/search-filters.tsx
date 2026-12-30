@@ -10,7 +10,7 @@ import { useEffect, useState } from "react";
 import { Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { EnumChoice } from "../../components/forms/enum-choice";
-import { Action, Field, ToggleRow } from "../../components/forms/form-rows";
+import { Action, Actions, Field, ToggleRow } from "../../components/forms/form-rows";
 import { FormSave } from "../../components/forms/form-save";
 import { KeyboardSheetBody } from "../../components/keyboard-scroll-view";
 import { Modal } from "../../components/modal";
@@ -220,7 +220,7 @@ export function MailSearchFilters({
               autoCapitalize="none"
               autoCorrect={false}
             />
-            <View style={{ flexDirection: "row", flexWrap: "wrap" }}>
+            <Actions inset={false} start>
               {accounts.map((account) => (
                 <Action
                   key={account.accountId}
@@ -228,7 +228,7 @@ export function MailSearchFilters({
                   onPress={() => set({ ...search, account: account.accountId })}
                 />
               ))}
-            </View>
+            </Actions>
             {error && <Text style={{ color: t.secondary }}>{error}</Text>}
             <Action
               label="Clear filters"

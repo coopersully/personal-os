@@ -799,7 +799,7 @@ it("saves task preferences with a searchable default list and the loaded revisio
   for (const [label, value] of [
     ["Sort, Recommended", "Priority"],
     ["Group, None", "List"],
-    ["Container sort, Name (A–Z)", "Target date"],
+    ["Projects and lists, Name (A–Z)", "Target date"],
   ] as const) {
     fireEvent.click(screen.getByRole("button", { name: label }));
     fireEvent.click(screen.getByRole("radio", { name: value }));

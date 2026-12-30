@@ -688,15 +688,12 @@ function ConversationReader({
                 Message text is never stored on this device, so reading it needs a connection.
               </Text>
               <SettingsAccentProvider workspace="mail">
-                {/* The row sizes the line to its label, so the label starts on the copy's edge. */}
-                <View style={{ flexDirection: "row" }}>
-                  <Actions inset={false}>
-                    <Action
-                      label="Try again"
-                      onPress={() => void retryMailRead(() => messages.refetch())}
-                    />
-                  </Actions>
-                </View>
+                <Actions inset={false} start>
+                  <Action
+                    label="Try again"
+                    onPress={() => void retryMailRead(() => messages.refetch())}
+                  />
+                </Actions>
               </SettingsAccentProvider>
             </View>
           )}

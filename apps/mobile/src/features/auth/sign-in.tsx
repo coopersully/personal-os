@@ -18,7 +18,8 @@ import { radius, spacing, useTheme } from "../../theme";
 import { AuthField } from "./auth-field";
 import { useAuth } from "./context";
 
-export function SignIn() {
+/** `top` is the room a control over the page needs, such as the way back to Welcome. */
+export function SignIn({ top = 0 }: { top?: number }) {
   const theme = useTheme();
   const { session } = useAuth();
   const [email, setEmail] = useState("");
@@ -77,7 +78,7 @@ export function SignIn() {
     >
       <KeyboardScrollView
         automaticallyAdjustKeyboardInsets={false}
-        contentContainerStyle={styles.container}
+        contentContainerStyle={[styles.container, top > 0 && { paddingTop: top }]}
       >
         <View style={styles.form}>
           <Wordmark header />

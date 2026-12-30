@@ -185,7 +185,7 @@ function AppRoutes() {
             <Stack.Screen name="finance-transaction" options={{ title: "Transaction" }} />
             <Stack.Screen name="finance-setup" options={{ title: "Finance setup" }} />
             <Stack.Screen name="finance-automations" options={{ title: "Automations" }} />
-            <Stack.Screen name="finance-agent-steps" options={{ title: "Agent steps" }} />
+            <Stack.Screen name="finance-agent-steps" options={{ title: "" }} />
             <Stack.Screen
               name="finance-automation-new"
               options={{ title: "Register automation" }}

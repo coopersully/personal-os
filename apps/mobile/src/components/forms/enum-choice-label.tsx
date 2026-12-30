@@ -36,7 +36,7 @@ const fieldIcons: Record<string, IconName> = {
   "Item type": "tasks",
   Sort: "views",
   "Sort by": "views",
-  "Container sort": "views",
+  "Projects and lists": "views",
   Group: "categoryLayers",
   "Group by": "categoryLayers",
   Theme: "today",

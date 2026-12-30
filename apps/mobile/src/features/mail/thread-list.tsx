@@ -804,7 +804,7 @@ export function MailThreadList({
   const phoneHead =
     phone &&
     (grouped ? (
-      <View style={{ gap: spacing.md }}>
+      <View style={{ gap: spacing.lg }}>
         <PageTitle title="Sorted" />
         {glance.isPending ? (
           <MailLoading kind="inbox" label="Sorting your mail" />
@@ -1267,7 +1267,7 @@ export function MailThreadList({
             }
             action={
               need && {
-                label: `Reply to ${senderName(need.from).split(/\s/)[0]}`,
+                label: `Reply to ${senderName(need.from)}`,
                 onPress: () => openThread(need.threadId, { reply: true }),
               }
             }
@@ -1366,7 +1366,7 @@ function PageTitle({ title }: { title: string }) {
       accessibilityRole="header"
       numberOfLines={2}
       maxFontSizeMultiplier={1.6}
-      style={{ color: t.ink, fontSize: 28, fontWeight: "700" }}
+      style={{ color: t.ink, fontSize: 34, lineHeight: 38, fontWeight: "700", letterSpacing: -0.6 }}
     >
       {title}
     </Text>

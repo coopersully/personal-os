@@ -353,7 +353,7 @@ function SystemRows({ access }: { access: WorkspaceAccess }) {
         <Row
           icon="mail"
           color={t.mail}
-          title="Accounts"
+          title="Connections"
           detail={
             connected.data && (banks.data !== undefined || banks.isError)
               ? accountsLine(connected.data, banks.data ?? 0)

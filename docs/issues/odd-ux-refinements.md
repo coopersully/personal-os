@@ -24,6 +24,22 @@ is indented for no reason (“5 handled today” on Sorted, Reconnect on Sorted 
 - [x] Finances Assistant review cards lose their doubled top and bottom padding.
 - [x] Calendar: a week that crosses the new year fits its heading on one line.
 
+## Found on an iPhone simulator
+
+- [x] Small gray group titles and footnotes start on the group's edge.
+- [x] Seams were missing between event dates and times, List and Project, and Finance agent steps.
+- [x] The day chips of a task say “When” and line up with the rows below.
+- [x] “New habit” sits under the centered line it answers.
+- [x] Mail's list buttons start where the text starts, and Sorted's title is as large as other pages'.
+- [x] The summary button names the whole sender: “Reply to Travel Desk”, not “Reply to Travel”.
+- [x] A task's time is one row with a small picker, not a wheel pushed off center.
+- [x] VoiceOver reads a task's date as a date, not a code.
+- [x] Sign in keeps clear of the Back button when the keyboard is open.
+- [x] The spending drawing reaches the page's edge near the end of the month.
+- [x] A two-way choice stays on the right when it wraps.
+- [x] Workspace guidance is a row in a group, not a loose link.
+- [x] Settings says Connections for the page called Connections. Texting and Agent steps show their title once.
+
 ## Elsewhere
 
 - How a broken connection is shown (Reconnect's place, words and look) belongs to the connection alerts

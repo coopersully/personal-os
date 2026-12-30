@@ -3,6 +3,7 @@ import { useState } from "react";
 import { View } from "react-native";
 import { FilterChip } from "../../components/filter-chip";
 import { useSettingsAccent } from "../../components/settings-accent";
+import { SettingLabel } from "../../components/settings-row-content";
 import { spacing } from "../../theme";
 import { useAuth } from "../auth/context";
 import { DateField } from "./date-field";
@@ -34,8 +35,15 @@ export function WhenField({
   return (
     <>
       <View
-        style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.sm, padding: spacing.md }}
+        style={{
+          flexDirection: "row",
+          flexWrap: "wrap",
+          gap: spacing.sm,
+          paddingHorizontal: spacing.lg,
+          paddingVertical: spacing.md,
+        }}
       >
+        <SettingLabel style={{ flex: 0, flexBasis: "100%" }}>When</SettingLabel>
         {near.map((option) => (
           <FilterChip
             key={option.label}

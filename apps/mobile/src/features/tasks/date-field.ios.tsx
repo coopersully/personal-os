@@ -42,11 +42,37 @@ export function DateField({
   };
   if (!timezone) return null;
   const overdue = due && isPastDue(value, now);
+  const shown =
+    value &&
+    (dateOnly
+      ? new Intl.DateTimeFormat(undefined, {
+          timeZone: timezone,
+          month: "short",
+          day: "numeric",
+          year: "numeric",
+        }).format(
+          localDateTimeToUtc(
+            {
+              year: Number(value.slice(0, 4)),
+              month: Number(value.slice(5, 7)),
+              day: Number(value.slice(8, 10)),
+            },
+            720,
+            timezone,
+          ),
+        )
+      : new Intl.DateTimeFormat(undefined, {
+          timeZone: timezone,
+          month: "short",
+          day: "numeric",
+          hour: "numeric",
+          minute: "2-digit",
+        }).format(new Date(value)));
   if (value && !editing)
     return (
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`${label}${overdue ? ", past due" : ""}, ${value}`}
+        accessibilityLabel={`${label}${overdue ? ", past due" : ""}, ${shown}`}
         onPress={edit}
         style={({ pressed }) => [formRow, { opacity: pressed ? 0.6 : 1 }]}
       >
@@ -54,32 +80,7 @@ export function DateField({
           {label}
           {overdue ? " · Past due" : ""}
         </SettingLabel>
-        <SettingValue numberOfLines={1}>
-          {dateOnly
-            ? new Intl.DateTimeFormat(undefined, {
-                timeZone: timezone,
-                month: "short",
-                day: "numeric",
-                year: "numeric",
-              }).format(
-                localDateTimeToUtc(
-                  {
-                    year: Number(value.slice(0, 4)),
-                    month: Number(value.slice(5, 7)),
-                    day: Number(value.slice(8, 10)),
-                  },
-                  720,
-                  timezone,
-                ),
-              )
-            : new Intl.DateTimeFormat(undefined, {
-                timeZone: timezone,
-                month: "short",
-                day: "numeric",
-                hour: "numeric",
-                minute: "2-digit",
-              }).format(new Date(value))}
-        </SettingValue>
+        <SettingValue numberOfLines={1}>{shown}</SettingValue>
       </Pressable>
     );
   if (!value && !editing)
@@ -148,16 +149,21 @@ export function DateField({
           }}
         />
         {!dateOnly && (
-          <DateTimePicker
-            value={new Date(value ?? now)}
-            timeZoneName={timezone}
-            accentColor={accent}
-            mode="time"
-            display="spinner"
-            onChange={(_event, date) => {
-              if (date) onChange(date.toISOString());
-            }}
-          />
+          <View
+            style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}
+          >
+            <SettingLabel style={{ flex: 0 }}>Time</SettingLabel>
+            <DateTimePicker
+              value={new Date(value ?? now)}
+              timeZoneName={timezone}
+              accentColor={accent}
+              mode="time"
+              display="compact"
+              onChange={(_event, date) => {
+                if (date) onChange(date.toISOString());
+              }}
+            />
+          </View>
         )}
         <Actions inset={false}>
           <Action

@@ -6,9 +6,6 @@ import { useAuth } from "../auth/context";
 import { useMail } from "./data";
 import { mailWriteRejected } from "./logic";
 
-/** The chip that lists what the plain rules filed out of the inbox. */
-export const FILED_VIEW = "filed";
-
 export const mailRuleSummaryKey = (owner?: string) => ["mail", owner, "rule-summary"] as const;
 
 /** Counts behind the inbox status line. Every count is a plain rule, so it needs no agent. */
@@ -23,21 +20,21 @@ export function useMailRuleSummary(enabled: boolean) {
 }
 
 /**
- * Moves a filed conversation back to the inbox, so the rules leave it there from now on. The
- * result is one Sonner toast with an Undo that lets the rules file it again.
+ * Moves a conversation from Updates to Main, so the rules leave it there from now on. The
+ * result is one toast with an Undo that puts it back in Updates.
  */
 export function useKeepInInbox() {
   const { api, owner } = useMail();
   const cache = useQueryClient();
   const refresh = () => cache.invalidateQueries({ queryKey: ["mail", owner] });
   async function change(thread: MailThreadSummary, kept: boolean) {
-    const title = kept ? "Moved to inbox" : "Filed again";
-    const id = actionToast(kept ? "Moving to inbox" : "Filing again").loading();
+    const title = kept ? "Moved to Main" : "Back in Updates";
+    const id = actionToast(kept ? "Moving to Main" : "Moving to Updates").loading();
     try {
       await api.keepMailInInbox(thread.id, kept);
     } catch {
       dismissToast(id);
-      actionToast(kept ? "Couldn’t move to inbox" : "Couldn’t file again").error(
+      actionToast(kept ? "Couldn’t move to Main" : "Couldn’t move to Updates").error(
         "Nothing changed. Try again.",
       );
       return;
@@ -45,7 +42,7 @@ export function useKeepInInbox() {
     let undone = false;
     actionToast(title).success({
       id,
-      description: kept ? "Rules won’t file this conversation again." : undefined,
+      description: kept ? "It stays in Main from now on." : undefined,
       ...(kept
         ? {
             action: {

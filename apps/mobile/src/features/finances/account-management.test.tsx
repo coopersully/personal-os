@@ -839,18 +839,18 @@ it("asks whether an account the bank stopped sharing is closed and records the a
   // The browser build's Alert does nothing, so the browser's own confirmation asks.
   const ask = vi.fn(() => false);
   vi.stubGlobal("confirm", ask);
-  press(/^Yes, closed:/);
+  press(/^It’s closed:/);
   expect(ask).toHaveBeenCalledWith(expect.stringMatching(/^Is Closing ••2065 closed\?/));
   ask.mockReturnValue(true);
   expect(h.api.disconnectFinanceAccount).not.toHaveBeenCalled();
   const answer = async () => {
     await waitFor(() =>
-      expect(screen.getByRole("button", { name: /^Yes, closed:/ })).toHaveProperty(
+      expect(screen.getByRole("button", { name: /^It’s closed:/ })).toHaveProperty(
         "disabled",
         false,
       ),
     );
-    press(/^Yes, closed:/);
+    press(/^It’s closed:/);
   };
   await answer();
   await waitFor(() =>
@@ -895,7 +895,7 @@ it("drops the answer's feedback after the screen closes", async () => {
     const provider = Promise.withResolvers<unknown>();
     h.api.disconnectFinanceAccount.mockReturnValueOnce(provider.promise);
     const view = mount(<FinanceAccountScreen />);
-    fireEvent.click(await screen.findByRole("button", { name: /^Yes, closed:/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /^It’s closed:/ }));
     view.unmount();
     await act(async () =>
       settle === "resolve"

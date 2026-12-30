@@ -40,7 +40,7 @@ export function registerTasksAgentTools(server: McpServer, api: PersonalOsApiCli
     {
       title: "Ask about a stale task",
       description:
-        "Tasks agent only. Ask once per task revision, as a yes/no card and a Tasks channel post, whether to drop a stale task (cancel it) or move its due date. No keeps it. Pass the task's current revision.",
+        "Tasks agent only. Ask once per task revision, as a yes/no card and a Tasks channel post, whether to remove a stale task (cancel it) or move its due date. nohmi writes the question and names both answers on the buttons (Remove task or Keep task, Move to a date or Keep its date), so reason says only why you ask and never how to answer. Pass the task's current revision.",
       inputSchema: askAboutStaleTaskSchema,
     },
     async (input) => apiResult(() => api.askAboutStaleTask(input)),

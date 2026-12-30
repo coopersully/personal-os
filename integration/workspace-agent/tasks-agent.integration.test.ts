@@ -1033,7 +1033,7 @@ describe("Tasks agent", () => {
     });
     expect(asked.item).toMatchObject({ kind: "stale", action: "drop", status: "pending" });
     const post = (await human.getTasksChat()).messages.at(-1);
-    expect(post?.text).toContain("Drop “Clean the garage”?");
+    expect(post?.text).toContain("Remove “Clean the garage” from your tasks?");
     expect(
       (
         await agent.call<{ outcome: string }>("ask_about_stale_task", {

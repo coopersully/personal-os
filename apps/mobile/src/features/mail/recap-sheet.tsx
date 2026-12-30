@@ -17,13 +17,13 @@ import { useAnswerMailLearning, useMailLearning } from "./learning";
 import { messageTime, senderName } from "./logic";
 
 const heading: Record<MailHandledKind, string> = {
-  filed: "Filed",
+  filed: "In Updates",
   archived: "Archived",
   snoozed: "Snoozed",
   drafted: "Drafted",
 };
 const undoCopy: Record<MailHandledKind, { done: string; failed: string }> = {
-  filed: { done: "Moved to inbox", failed: "Couldn’t move to inbox" },
+  filed: { done: "Moved to Main", failed: "Couldn’t move to Main" },
   archived: { done: "Moved back to inbox", failed: "Couldn’t move it back" },
   snoozed: { done: "Snooze ended", failed: "Couldn’t end the snooze" },
   drafted: { done: "Draft deleted", failed: "Couldn’t delete the draft" },

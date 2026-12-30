@@ -135,9 +135,9 @@ it("asks once per shop and remembers the answer", async () => {
   expect(await screen.findByRole("heading", { name: "3 charges, 2 shops" })).toBeTruthy();
   // The answer that settles the most comes first.
   expect(screen.getByText("Corner Coffee · 2 charges")).toBeTruthy();
-  expect(screen.getByText("Always Eating out?")).toBeTruthy();
+  expect(screen.getByText("Always file under Eating out?")).toBeTruthy();
   expect(screen.getByText("$44 since November")).toBeTruthy();
-  press(/^Yes, all 2/);
+  press(/^File all 2/);
   await waitFor(() =>
     expect(h.toast.success).toHaveBeenCalledWith("2 charges filed. The next one will be too.", {
       id: "toast",
@@ -150,7 +150,7 @@ it("asks once per shop and remembers the answer", async () => {
   ]);
   expect(await screen.findByText("Lamp store · 1 charge")).toBeTruthy();
   h.previewFinanceRule.mockRejectedValue(new Error("offline"));
-  press(/^Yes/);
+  press(/^File (all|it)/);
   await waitFor(() =>
     expect(h.toast.success).toHaveBeenLastCalledWith(
       "1 charge filed. I’ll ask again about the next one.",
@@ -162,12 +162,12 @@ it("asks once per shop and remembers the answer", async () => {
 
 it("files only the chosen charges, and only those are remembered nowhere", async () => {
   mount();
-  await screen.findByText("Always Eating out?");
+  await screen.findByText("Always file under Eating out?");
   press(/^\$44 since.*See the charges$/);
   fireEvent.click(screen.getAllByRole("checkbox")[0] as HTMLElement);
-  expect(screen.getByText("Use Eating out for this one?")).toBeTruthy();
+  expect(screen.getByText("File this one under Eating out?")).toBeTruthy();
   press(/^\$.*Hide the details$/);
-  press(/^Yes/);
+  press(/^File (all|it)/);
   await waitFor(() =>
     expect(h.toast.success).toHaveBeenCalledWith("1 charge filed", { id: "toast" }),
   );
@@ -177,22 +177,22 @@ it("files only the chosen charges, and only those are remembered nowhere", async
 
 it("leaves charges alone after No, and can answer without remembering", async () => {
   mount();
-  await screen.findByText("Always Eating out?");
+  await screen.findByText("Always file under Eating out?");
   await menu("Don’t remember my answer");
-  expect(screen.getByText("Use Eating out for these 2?")).toBeTruthy();
-  press(/^No/);
+  expect(screen.getByText("File these 2 under Eating out?")).toBeTruthy();
+  press(/^Leave as is/);
   await waitFor(() =>
     expect(h.toast.success).toHaveBeenCalledWith("2 charges left as they were", { id: "toast" }),
   );
   expect(h.manageFinanceRule).not.toHaveBeenCalled();
-  await screen.findByText("Always Home?");
+  await screen.findByText("Always file under Home?");
   press(/^\$.*Choose another category$/);
   expect(screen.getByRole("button", { name: /^\$.*Hide the details$/ })).toBeTruthy();
 });
 
 it("puts a shop off until tomorrow and says when it couldn't", async () => {
   mount();
-  await screen.findByText("Always Eating out?");
+  await screen.findByText("Always file under Eating out?");
   h.deferWorkspaceDecision.mockRejectedValueOnce(new Error("offline"));
   await menu("Remind me tomorrow");
   await waitFor(() => expect(h.toast.error).toHaveBeenCalledOnce());
@@ -260,8 +260,8 @@ it("forgets the shop on Undo even when its charge can't be taken back, and says 
   h.undoFinanceReviewAnswer.mockRejectedValue(new Error("offline"));
   open = [row("a", "SQ *CORNER COFFEE")];
   mount();
-  await screen.findByText("Always Eating out?");
-  press(/^Yes/);
+  await screen.findByText("Always file under Eating out?");
+  press(/^File (all|it)/);
   await waitFor(() => expect(h.toast.success).toHaveBeenCalledOnce());
   act(() => h.toast.success.mock.calls[0]?.[1].action.onClick());
   await waitFor(() => expect(h.toast.error).toHaveBeenCalledOnce());
@@ -291,8 +291,8 @@ it("takes back both the answers and the remembered shop on Undo", async () => {
   });
   open = [row("a", "SQ *CORNER COFFEE")];
   mount();
-  await screen.findByText("Always Eating out?");
-  press(/^Yes/);
+  await screen.findByText("Always file under Eating out?");
+  press(/^File (all|it)/);
   await waitFor(() => expect(h.toast.success).toHaveBeenCalledOnce());
   open = [row("a", "SQ *CORNER COFFEE")];
   act(() => h.toast.success.mock.calls[0]?.[1].action.onClick());
@@ -302,7 +302,7 @@ it("takes back both the answers and the remembered shop on Undo", async () => {
     ),
   );
   expect(h.undoFinanceReviewAnswer).toHaveBeenCalledWith("a", { expectedRevision: "2" });
-  expect(await screen.findByText("Always Eating out?")).toBeTruthy();
+  expect(await screen.findByText("Always file under Eating out?")).toBeTruthy();
 });
 
 it("names the shops only for what is still waiting, and leaves out what was put off", async () => {
@@ -324,8 +324,8 @@ it("says a yes without a remembered shop only files the charges", async () => {
   h.previewFinanceRule.mockRejectedValue(new Error("offline"));
   open = [row("a", "SQ *CORNER COFFEE")];
   mount();
-  await screen.findByText("Always Eating out?");
-  press(/^Yes/);
+  await screen.findByText("Always file under Eating out?");
+  press(/^File (all|it)/);
   await waitFor(() =>
     expect(h.toast.success).toHaveBeenCalledWith(
       "1 charge filed. I’ll ask again about the next one.",

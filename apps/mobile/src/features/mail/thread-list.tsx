@@ -4,7 +4,7 @@ import {
   mailFilingLabel,
   mailFilingSchema,
 } from "@personal-os/domain";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { router, useLocalSearchParams, usePathname } from "expo-router";
 import { useContext, useEffect, useRef, useState } from "react";
 import {
@@ -48,7 +48,6 @@ import { MailComposer } from "./composer";
 import { type ComposerGuard, guardConversationComposer } from "./composer-guard";
 import {
   confirmMailRead,
-  managedMailKey,
   retryMailRead,
   useMail,
   useMailAccounts,
@@ -59,14 +58,14 @@ import {
   useMailUpkeep,
 } from "./data";
 import { newStart } from "./draft-logic";
-import { InboxControls } from "./inbox-controls";
+import { InboxControls, MAIN_VIEW, updatesView, viewRules } from "./inbox-controls";
 import { InboxCounts } from "./inbox-counts";
 import { accountNotices, inboxSentence } from "./inbox-glance";
 import { InboxHero, inboxPalette } from "./inbox-hero";
 import { InboxSections } from "./inbox-sections";
 import { StatusHistory, writtenTime } from "./inbox-status";
 import { useMailKeyboard } from "./keyboard";
-import { MailListFilters } from "./list-controls";
+import { MailFilters, useMailLists } from "./list-controls";
 import { MailLoading } from "./loading";
 import {
   conversations,
@@ -82,7 +81,7 @@ import {
 import { usePrivateMailSearch } from "./private-search";
 import { type DraftStart, MailReader } from "./reader";
 import { RecapSheet } from "./recap-sheet";
-import { FILED_VIEW, useKeepInInbox, useMailRuleSummary } from "./rules";
+import { useKeepInInbox, useMailRuleSummary } from "./rules";
 import {
   incompleteSearch,
   MailSearchFilters,
@@ -96,7 +95,7 @@ import { ThreadRow, threadRowInset } from "./thread-row";
 import { type BulkAction, useMailTriage } from "./triage";
 
 const filings = mailFilingSchema.options;
-/** A filed conversation can also go back to the inbox, which takes the star's place in the menu. */
+/** An update can also move to Main, which takes the star's place in the menu. */
 const noRows: MailThreadSummary[] = [];
 const holdOrder = ["keep", "star", "unread", "replyLater", "snooze", "unsnooze", "archive"];
 
@@ -171,7 +170,6 @@ export function MailThreadList({
   const controls = useContext(InboxControls);
   // The groups speak for every inbox and no search, so they have neither.
   const routeSearch = grouped ? "" : mailSearch;
-  const inboxFilter = !onBack && !grouped ? controls?.accountIds : undefined;
   const { timeZone, owner, api, epoch } = useMail();
   const privateSearch = usePrivateMailSearch(browser ? undefined : owner, epoch);
   const nativeSearch = privateSearch.read(routeSearch);
@@ -179,36 +177,27 @@ export function MailThreadList({
   const showLists = !!controls && !onBack;
   // On the phone the inbox's title, menus and filters scroll with its list.
   const phone = hasPictures && showLists;
-  const managed = useQuery({
-    queryKey: managedMailKey(owner),
-    queryFn: () => api.getManagedMailState(),
-    enabled: !!owner && showLists,
-    meta: { scopedReadFeedback: true },
-  });
+  const { managed, lists } = useMailLists(showLists);
   const decisionThreads = new Set(
     managed.data?.decisions?.filter((d) => d.state === "open").map((d) => d.threadId),
   );
-  const lists =
-    managed.data?.lists
-      .filter(
-        (list) => list.enabled && (!list.expiresAt || Date.parse(list.expiresAt) > Date.now()),
-      )
-      .sort((a, b) => a.title.localeCompare(b.title) || a.id.localeCompare(b.id)) ?? [];
-  const [chosenList, chooseList] = useState<string>();
+  // The groups are always Main's, whatever the list beside them shows.
+  const chosen = grouped ? MAIN_VIEW : (controls?.chosen ?? "");
+  const choose = (id: string) => controls?.choose(id);
   const visiting = useRef(false);
-  const list = showLists ? lists.find((candidate) => candidate.id === chosenList) : undefined;
-  // The main inbox applies the plain rules; the Filed chip lists what they took out.
+  const list = showLists ? lists.find((candidate) => candidate.id === chosen) : undefined;
+  // Main applies the plain rules and Updates lists what they set aside. All shows both.
   const ruled = showLists && scope.kind === "inbox";
-  const filing = filings.find((kind) => chosenList === `${FILED_VIEW}:${kind}`);
-  const filedView = ruled && (chosenList === FILED_VIEW || !!filing);
+  const filing = filings.find((kind) => chosen === updatesView(kind));
+  // A list that was removed leaves the whole inbox.
+  const rules = ruled && !list ? (viewRules(chosen) ?? "all") : undefined;
+  const filedView = rules === "filed";
+  const everything = rules === "all";
   const accounts = useMailAccounts();
   const pinned = browser ? browser.pinned : privateSearch.accounts(routeSearch);
-  const selectedIds = browser?.accountIds ?? inboxFilter;
-  const noInboxes = inboxFilter?.length === 0;
+  const selectedIds = browser?.accountIds;
   // Check every saved inbox against the selection, then intersect the search with the folder.
-  const selectedAccounts = noInboxes
-    ? []
-    : searchAccounts(accounts.data ?? [], { kind: "inbox" }, selectedIds);
+  const selectedAccounts = searchAccounts(accounts.data ?? [], { kind: "inbox" }, selectedIds);
   const inScope = searchAccounts(selectedAccounts, scope, pinned);
   const accountIds = pinned ? inScope.map((row) => row.accountId) : selectedIds;
   const searchContext = JSON.stringify([owner, epoch, scopeTarget(scope), pinned ?? selectedIds]);
@@ -219,11 +208,10 @@ export function MailThreadList({
   );
   const missingInbox =
     (!!pinned && (accounts.isError || !canRestoreMailView(selectedAccounts, pinned, inScope))) ||
-    (!onBack && !grouped && controls?.unavailable) ||
     accountIds?.some((id) => !accounts.data?.some((account) => account.accountId === id));
   // A mistyped account: filter suppresses the list query and its rows. It does not
   // change which inbox owns a conversation or a message already being written.
-  const unavailableScope = expired || noInboxes || !!missingInbox;
+  const unavailableScope = expired || !!missingInbox;
   const emptyFilter = unavailableScope || unavailable;
   const { threads, query, searching } = useMailThreads(
     scope,
@@ -231,10 +219,10 @@ export function MailThreadList({
     accountIds,
     !emptyFilter,
     list?.id,
-    ruled && !list ? (filedView ? "filed" : "sorted") : undefined,
+    rules,
     filedView ? filing : undefined,
   );
-  const inbox = scope.kind === "inbox" && !browser?.accountIds.length && !inboxFilter;
+  const inbox = scope.kind === "inbox" && !browser?.accountIds.length;
   // The Inbox page reads it too, for what an open conversation says about needing the person.
   const wholeInbox = ruled && inbox && !pinned;
   const glance = useMailGlance(wholeInbox);
@@ -381,7 +369,7 @@ export function MailThreadList({
     !id || listing.includes(id) || !placed.current.includes(id)
       ? listing
       : placed.current.filter((other) => other === id || listing.includes(other));
-  const title = scope.kind === "inbox" && controls ? controls.title : scopeTitle(scope);
+  const title = scopeTitle(scope);
   const split = !!browser?.split;
   // A new message takes the reader's place, beside the list or over it.
   const composing = !!browser && writing;
@@ -434,8 +422,7 @@ export function MailThreadList({
     !grouped &&
     inbox &&
     !query &&
-    !list &&
-    !filedView &&
+    everything &&
     !emptyFilter &&
     !unconnected &&
     !unseen &&
@@ -452,8 +439,7 @@ export function MailThreadList({
       statusAvailable &&
       inbox &&
       !query &&
-      !list &&
-      !filedView &&
+      everything &&
       !emptyFilter &&
       !!managed.data &&
       !!hosts.data &&
@@ -468,7 +454,7 @@ export function MailThreadList({
   const need = glance.data?.counts.needReply ? glance.data.needsReply[0] : undefined;
   const [historyOpen, setHistoryOpen] = useState(false);
   const openStatus = () => {
-    if (list) chooseList(undefined);
+    if (!everything) choose("all");
     toTop(false);
     overlay.show();
   };
@@ -492,7 +478,7 @@ export function MailThreadList({
     setLater(false);
     // Filters that scroll away with the list bring a new list to its top.
     if (flowing) toTop(false);
-  }, [query, searchContext, list?.id, filedView, filing, emptyFilter]);
+  }, [query, searchContext, chosen, emptyFilter]);
   const perform = (action: BulkAction, until?: Date) =>
     triage.bulk(action, picked, setSelected, until);
   // How many selected conversations an action would change; its control names that number.
@@ -503,7 +489,7 @@ export function MailThreadList({
       ? [
           {
             id: "keep",
-            label: "Move to inbox",
+            label: "Move to Main",
             icon: "inbox" as const,
             onPress: () => {
               onLeave?.();
@@ -632,7 +618,6 @@ export function MailThreadList({
   );
   /** Everything that belongs in a list opens on the Inbox page, across every inbox. */
   const openInbox = (view: (typeof inboxViews)[number], reference = "") => {
-    controls?.whole?.();
     router.navigate({
       pathname: "/mail",
       params: { mailView: view, ...(reference ? { mailSearch: reference } : {}) },
@@ -647,18 +632,20 @@ export function MailThreadList({
     openInbox("all", strayed);
   }, [strayed]);
   const asked = ruled && !grouped ? inboxViews.find((view) => view === mailView) : undefined;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: each request is answered once.
   useEffect(() => {
     if (!asked) return;
-    chooseList(asked === "all" ? undefined : `${FILED_VIEW}:${asked}`);
+    choose(asked === "all" ? "all" : updatesView(asked));
     visiting.current = asked !== "all";
     router.setParams({ mailView: "" });
   }, [asked]);
-  // The kind of filed mail opened from Sorted is for one visit; a list picked here is kept.
+  // The kind of update opened from Sorted is for one visit; a list picked here is kept.
   const elsewhere = barPages.includes(usePathname());
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only leaving the page ends a visit.
   useEffect(() => {
     if (!elsewhere || !visiting.current) return;
     visiting.current = false;
-    chooseList(undefined);
+    choose("all");
   }, [elsewhere]);
   const runSearch = (next: string, ids?: string[]) =>
     browser
@@ -771,23 +758,17 @@ export function MailThreadList({
       style={{
         minHeight: 44,
         flexDirection: "row",
-        // A browser filter line that wraps keeps the inbox menu beside its first line.
-        alignItems: browser ? "flex-start" : "center",
+        alignItems: "center",
         gap: spacing.md,
       }}
     >
-      {!onBack && controls ? (
-        <View style={{ flex: 1, minWidth: 0, minHeight: 44 }}>{controls.heading}</View>
-      ) : (
-        <Text
-          accessibilityRole="header"
-          maxFontSizeMultiplier={1.6}
-          style={{ color: t.ink, fontSize: 28, fontWeight: "700", flex: 1 }}
-        >
-          {title}
-        </Text>
-      )}
-      {!pictured && options}
+      <Text
+        accessibilityRole="header"
+        maxFontSizeMultiplier={1.6}
+        style={{ color: t.ink, fontSize: 28, fontWeight: "700", flex: 1 }}
+      >
+        {title}
+      </Text>
       {searching && <ActivityIndicator accessibilityLabel="Searching mail" />}
       {!controls && sender && (
         <SettingsAccentProvider workspace="mail">
@@ -800,22 +781,24 @@ export function MailThreadList({
     <InboxCounts summary={ruleSummary.data} search={runSearch} recap={() => setRecapOpen(true)} />
   );
   const filters = (
-    <MailListFilters
-      lists={lists}
-      filed={ruled}
-      selected={filedView ? FILED_VIEW : list?.id}
-      choose={(id) => {
-        visiting.current = false;
-        chooseList(id);
-        setSelected([]);
-      }}
-    />
+    <View style={{ flexDirection: "row", alignItems: "center" }}>
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <MailFilters
+          onChoose={() => {
+            visiting.current = false;
+            setSelected([]);
+          }}
+        />
+      </View>
+      {searching && <ActivityIndicator accessibilityLabel="Searching mail" />}
+      {!pictured && options}
+    </View>
   );
   const phoneTitle = filedView
     ? filing
       ? mailFilingLabel[filing]
-      : "Filed"
-    : (list?.title ?? scopeTitle(scope));
+      : "Updates"
+    : (list?.title ?? (rules === "sorted" ? "Main" : title));
   /** The phone page above the rows: this list's own controls, or the groups. */
   const phoneHead =
     phone &&
@@ -853,7 +836,6 @@ export function MailThreadList({
     ) : (
       <View>
         {!pictured && <PageTitle title={phoneTitle} />}
-        {heading}
         {filters}
       </View>
     ));
@@ -937,9 +919,8 @@ export function MailThreadList({
                   </GlassSurface>
                 </View>
               ) : (
-                heading
+                filters
               )}
-              {!selecting && filters}
             </View>
           )}
           <FlatList
@@ -996,12 +977,7 @@ export function MailThreadList({
                   <PageRefreshMark refreshing={refresh.refreshing} top={phone ? 0 : -spacing.sm} />
                 )}
                 {phoneHead}
-                {!phone && pictured && (
-                  <View>
-                    {heading}
-                    {filters}
-                  </View>
-                )}
+                {!phone && pictured && filters}
                 {onBack && (
                   <BackLink
                     label="Mailboxes"
@@ -1202,12 +1178,10 @@ export function MailThreadList({
                           : missingInbox && accounts.isPending
                             ? "Checking inboxes…"
                             : missingInbox
-                              ? "A selected inbox is unavailable. Reconnect it or choose another inbox."
-                              : noInboxes
-                                ? "Select an inbox to see its conversations."
-                                : accounts.isPending
-                                  ? "Checking search account…"
-                                  : "The search account is unavailable. Choose another account in Search filters."}
+                              ? "A saved inbox is unavailable. Reconnect it or leave the saved view."
+                              : accounts.isPending
+                                ? "Checking search account…"
+                                : "The search account is unavailable. Choose another account in Search filters."}
                       </Text>
                       {expired && link("Clear search", () => router.setParams({ mailSearch: "" }))}
                     </>
@@ -1241,7 +1215,7 @@ export function MailThreadList({
                             : unconnected
                               ? "Your inbox starts here"
                               : filedView
-                                ? "Nothing is filed"
+                                ? "No updates"
                                 : scope.kind === "inbox"
                                   ? "Nothing needs you"
                                   : snoozed

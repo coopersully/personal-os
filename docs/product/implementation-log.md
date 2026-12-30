@@ -1,5 +1,18 @@
 # nohmi — Implementation Log
 
+## 2026-12-30 — Decisions that say what they do, and one row of Mail filters
+
+- Every decision button names its result: “Remove task” or “Keep task”, “Move to Jan 3” or “Keep its date”,
+  “File it” or “Leave as is”. A card that needs it has one more line saying what stays, and an answer that
+  removes something is red. The toast says what happened in the same words.
+- The next question is drawn whole under the one in front, so it is in sight as soon as the card moves.
+- Finances asks a person only what a person can answer. Questions about record ids or a fresh read stay with
+  the agent and leave the decisions, counts and notifications. An uncategorized charge comes with a suggested
+  category, from what the person did with the same merchant, or offers a category to pick.
+- Mail's All shows every conversation. Main is what the rules kept in front and Updates (was Filed) is the
+  rest. Views and lists share one row of chips, and the folder and account pickers are gone: every connected
+  inbox always shows. `list_mail` takes `rules: all`. See the [checklist](../issues/clear-decisions.md).
+
 ## 2026-12-29 — Months in Finances
 
 - Months shows what came in, went out and was kept in a usual month and in any of the last six, with

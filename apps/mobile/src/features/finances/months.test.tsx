@@ -390,7 +390,7 @@ describe("one category", () => {
       screen.getByText("It’s $450 now, and you’ve passed that in two of six months."),
     ).toBeTruthy();
     h.api.getFinanceBudgetStatus?.mockResolvedValue([budget(500, "2026-12-05T17:00:00.000Z")]);
-    fireEvent.click(button("Yes: Set Dining to $500?"));
+    fireEvent.click(button("Set $500: Set Dining to $500?"));
     await waitFor(() =>
       expect(h.api.createFinanceBudget).toHaveBeenCalledWith({
         budgetId: "00000000-0000-4000-8000-0000000000b1",
@@ -427,7 +427,7 @@ describe("one category", () => {
     h.api.createFinanceBudget?.mockRejectedValue(new Error("offline"));
     openDining();
     await screen.findByText("Set Dining to $500?");
-    fireEvent.click(button("Yes: Set Dining to $500?"));
+    fireEvent.click(button("Set $500: Set Dining to $500?"));
     await waitFor(() =>
       expect(said("Couldn’t confirm this decision. You can retry.")).toBeTruthy(),
     );
@@ -437,7 +437,7 @@ describe("one category", () => {
     h.api.createFinanceBudget?.mockResolvedValue({ status: "pending_approval" });
     openDining();
     await screen.findByText("Set Dining to $500?");
-    fireEvent.click(button("Yes: Set Dining to $500?"));
+    fireEvent.click(button("Set $500: Set Dining to $500?"));
     await waitFor(() =>
       expect(said("Submitted for approval. The limit hasn’t changed.")).toBeTruthy(),
     );
@@ -451,7 +451,7 @@ describe("one category", () => {
     );
     openDining();
     await screen.findByText("Set Dining to $500?");
-    fireEvent.click(button("Yes: Set Dining to $500?"));
+    fireEvent.click(button("Set $500: Set Dining to $500?"));
     await waitFor(() => expect(h.api.createFinanceBudget).toHaveBeenCalledOnce());
     if (words) await waitFor(() => expect(said(words)).toBeTruthy());
     expect(said("Dining is now $500 a month")).toBeUndefined();
@@ -463,7 +463,7 @@ describe("one category", () => {
     openDining();
     await screen.findByText("Set Dining to $500?");
     h.api.getFinanceBudgetStatus?.mockResolvedValue([budget(700)]);
-    fireEvent.click(button("Yes: Set Dining to $500?"));
+    fireEvent.click(button("Set $500: Set Dining to $500?"));
     await waitFor(() => expect(said("Dining is now $500 a month")).toBeTruthy());
     expect(h.api.createFinanceBudget).toHaveBeenCalledWith(
       expect.objectContaining({ bucketId: "bucket" }),
@@ -478,7 +478,7 @@ describe("one category", () => {
     openDining();
     await screen.findByText("Set Dining to $500?");
     h.api.getFinanceBudgetStatus?.mockResolvedValue([budget(500)]);
-    fireEvent.click(button("Yes: Set Dining to $500?"));
+    fireEvent.click(button("Set $500: Set Dining to $500?"));
     await waitFor(() => expect(said("Dining is now $500 a month")).toBeTruthy());
     h.api.createFinanceBudget?.mockResolvedValue({ status: "pending_approval" });
     await act(async () =>

@@ -3,22 +3,15 @@ import type { MailDestination } from "@personal-os/client-features/navigation";
 import { mailThreadSummarySchema } from "@personal-os/domain";
 import { useRendererLocation, useRendererNavigate } from "@personal-os/web/renderer";
 import { useQuery } from "@tanstack/react-query";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Text, useWindowDimensions, View } from "react-native";
 import { actionToast } from "../../components/action-toast";
 import { Action } from "../../components/forms/form-rows";
 import { GlassButton } from "../../components/glass-button";
-import type { IconName } from "../../components/icons";
 import { useSettingsAccent } from "../../components/settings-accent";
-import { byDisplayName } from "../../lib/display-order";
 import { spacing, useTheme } from "../../theme";
 import { useMacCompose } from "../shell/mac-window";
-import {
-  canRestoreMailView,
-  defaultMailSender,
-  inboxName,
-  mailAvailability,
-} from "./account-identity";
+import { canRestoreMailView, defaultMailSender } from "./account-identity";
 import {
   browserMailScope,
   browserMailSearchScope,
@@ -33,23 +26,19 @@ import { MailComposer } from "./composer";
 import { type ComposerGuard, guardConversationComposer, leaveConversation } from "./composer-guard";
 import { useMail, useMailAccounts, useMailConversationLayout } from "./data";
 import { newStart } from "./draft-logic";
-import { MailFilterMenu } from "./filter-menu";
-import { InboxControls } from "./inbox-controls";
+import { InboxControls, mailViews } from "./inbox-controls";
+import { MailFilters } from "./list-controls";
 import { mailboxLabel, sortMailboxes } from "./logic";
 import { MailboxesScreen } from "./mailboxes";
 import { usePrivateMailSearch } from "./private-search";
 import { MailReader } from "./reader";
 import { MailThreadList } from "./thread-list";
 
-/** The views the address can name, in the iPhone conversation menu's words and icons. */
-const views = [
-  ["all", "All conversations", "inbox"],
-  ["unread", "Unread", "mail"],
-  ["starred", "Starred", "star"],
-  ["snoozed", "Snoozed", "clock"],
-  ["sent", "Sent", "send"],
-  ["drafts", "Drafts", "edit"],
-] as const satisfies readonly [MailDestination["scope"], string, IconName][];
+/** The sidebar holds the mailboxes, so the row offers the everyday views. */
+const besideSidebar = new Set<string>(["scheduled", "archive", "spam", "trash"]);
+const views = mailViews.filter((view) => !besideSidebar.has(view.id));
+/** The views the address can name. Main, Updates and lists narrow `all` within this visit. */
+const addressed = ["all", "unread", "starred", "snoozed", "sent", "drafts"] as const;
 
 /** Narrower windows show the list or the reader, as the web reader does at 900px and below. */
 const splitMinimumWidth = 900;
@@ -113,9 +102,10 @@ function Workspace({ destination }: { destination: MailDestination }) {
     releaseWriting.current = guard && guardConversationComposer(guard);
   };
   const [draftOpen, setDraftOpen] = useState(false);
-  const go = (change: MailLocationChange, options?: { replace?: boolean }) => {
+  const go = (change: MailLocationChange, options?: { replace?: boolean }, then?: () => void) => {
     const move = () => {
       pushed.current = false;
+      then?.();
       navigate(mailLocationWith(destination, change), options);
     };
     // Leaving the open conversation would discard a reply written in it: ask that reply first.
@@ -184,92 +174,31 @@ function Workspace({ destination }: { destination: MailDestination }) {
     (width > splitMinimumWidth &&
       (room === undefined || room >= splitMinimumRoom) &&
       conversationLayout === "split");
-  // The iPhone inbox's one filter line: which conversations, across which inboxes. A choice
-  // writes the address, so it survives reload and back like every other Mail control.
-  const inboxTitle = missing
-    ? "inbox unavailable"
-    : every
-      ? "all inboxes"
-      : chosen.length === 1 && chosen[0]
-        ? inboxName(allAccounts, chosen[0])
-        : `${chosen.length} inboxes`;
-  const chooseAccounts = (next: string[]) => {
-    // Deliberately rechecking the last available inbox restores All. A disappearing
-    // account never turns a previous subset into All, even when only one remains.
-    const kept = !missing && next.length === allAccounts.length ? [] : next;
-    const keepsFolder = !missing && (!folder || !kept.length || kept.includes(folder.accountId));
-    go({ accounts: kept, thread: null, q: null, ...(keepsFolder ? {} : { mailbox: null }) });
+  const [narrowed, setNarrowed] = useState<string>();
+  const whole = scope === "all" && !folderId;
+  useEffect(() => {
+    if (!whole) setNarrowed(undefined);
+  }, [whole]);
+  // A mailbox from the sidebar is none of the row's views.
+  const view = folderId && scope !== "drafts" ? "" : whole ? (narrowed ?? "all") : scope;
+  // Every choice covers every inbox, so it also leaves a mailbox or an inbox the address names.
+  const chooseView = (id: string) => {
+    const named = addressed.find((known) => known === id);
+    const narrow = () => setNarrowed(named ? undefined : id);
+    const next = named ?? "all";
+    if (next === scope && !folderId && !accountIds.length) return narrow();
+    go(
+      {
+        scope: next,
+        mailbox: null,
+        accounts: [],
+        thread: null,
+        ...(folderId || accountIds.length ? { q: null } : {}),
+      },
+      undefined,
+      narrow,
+    );
   };
-  const filters: ReactNode = (
-    <View
-      style={{
-        flex: 1,
-        flexDirection: "row",
-        flexWrap: "wrap",
-        alignItems: "center",
-        columnGap: 4,
-      }}
-    >
-      <MailFilterMenu
-        title={
-          folder && scope !== "drafts" ? folder.name : (views.find(([v]) => v === scope)?.[1] ?? "")
-        }
-        choices={views.map(([value, name, icon]) => ({
-          id: value,
-          name,
-          icon,
-          checked: scope === value && (!folder || scope === "drafts"),
-          toggle: () =>
-            go({ scope: value, mailbox: null, thread: null, ...(folderId ? { q: null } : {}) }),
-        }))}
-      />
-      {/* "across all inboxes" is one phrase: a narrow list wraps before it, never inside it. */}
-      <View
-        style={{
-          flexShrink: 1,
-          minWidth: 0,
-          flexDirection: "row",
-          alignItems: "center",
-          columnGap: 4,
-        }}
-      >
-        <Text numberOfLines={1} style={{ fontSize: 14, fontWeight: "600", color: t.secondary }}>
-          {chosen.length === 1 && !every ? "in" : "across"}
-        </Text>
-        <MailFilterMenu
-          accounts
-          title={inboxTitle}
-          choices={[
-            {
-              id: "all-inboxes",
-              icon: "inbox",
-              name: "All inboxes",
-              checked: every,
-              toggle: () => chooseAccounts([]),
-            },
-            ...byDisplayName(allAccounts, (account) => account.label).map((account) => {
-              const checked = every || accountIds.includes(account.accountId);
-              const current = chosen.map((a) => a.accountId);
-              return {
-                id: account.accountId,
-                icon: "profile" as const,
-                name:
-                  inboxName(allAccounts, account) +
-                  (mailAvailability(account).reconnect ? " · Reconnect" : ""),
-                checked,
-                // The address cannot name no inbox, so the last chosen one stays.
-                toggle: () =>
-                  checked
-                    ? current.length > 1 &&
-                      chooseAccounts(current.filter((id) => id !== account.accountId))
-                    : chooseAccounts([...current, account.accountId]),
-              };
-            }),
-          ]}
-        />
-      </View>
-    </View>
-  );
   // A separate action row keeps even a partially scrolled Star target clear of Compose.
   const composeAction = (
     <div
@@ -343,10 +272,10 @@ function Workspace({ destination }: { destination: MailDestination }) {
   if (missing)
     return (
       <View style={{ padding: spacing.page }}>
-        {filters}
         <Text style={{ color: t.ink }}>
-          A selected inbox is unavailable. Reconnect it or choose another inbox.
+          A selected inbox is unavailable. Reconnect it or show every inbox.
         </Text>
+        <Action label="Show all inboxes" onPress={() => chooseView("all")} />
       </View>
     );
   if (wrongFolder || wrongThread)
@@ -382,7 +311,7 @@ function Workspace({ destination }: { destination: MailDestination }) {
     display: split || front ? ("flex" as const) : ("none" as const),
   });
   return (
-    <InboxControls.Provider value={{ accountIds: undefined, title: inboxTitle, heading: filters }}>
+    <InboxControls.Provider value={{ views, chosen: view, choose: chooseView }}>
       <View
         onLayout={({ nativeEvent }) => setRoom(nativeEvent.layout.width)}
         style={{ flex: 1, minHeight: 0, backgroundColor: t.canvas }}
@@ -412,10 +341,8 @@ function Workspace({ destination }: { destination: MailDestination }) {
               }}
             >
               <View style={pane(1, !selected.data && !writingNew)}>
-                <View
-                  style={{ minHeight: 44, paddingHorizontal: spacing.page, flexDirection: "row" }}
-                >
-                  {filters}
+                <View style={{ minHeight: 44, paddingHorizontal: spacing.page }}>
+                  <MailFilters />
                 </View>
                 <MailboxesScreen
                   draftsOnly
@@ -455,12 +382,8 @@ function Workspace({ destination }: { destination: MailDestination }) {
           </>
         ) : (
           <MailThreadList
-            key={[
-              listScope.kind,
-              folderId,
-              listScope.kind === "mailbox" && listScope.filter,
-              ...accountIds,
-            ].join("/")}
+            // Only another mailbox or inbox is a new page. A view changes the rows in place.
+            key={[folderId, ...accountIds].join("/")}
             scope={listScope}
             browser={{
               query,

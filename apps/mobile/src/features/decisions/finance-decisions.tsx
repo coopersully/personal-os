@@ -30,7 +30,7 @@ import { useShown, useShownInterval } from "../../navigation/shown";
 import { useTheme, workspaceColor } from "../../theme";
 import { useFinance } from "../finances/data";
 import { ReadState } from "../finances/ui";
-import { managedMailKey } from "../mail/data";
+import { managedMailKey, useMail } from "../mail/data";
 import { useHeldSends } from "../mail/held-send";
 import { MailLoading } from "../mail/loading";
 import type { DecisionFace, WaitingCard } from "./decision-card";
@@ -41,7 +41,7 @@ import { useFinanceCards } from "./finance-cards";
 import { InboxReview } from "./inbox-review";
 import { heldReply } from "./mail-asking";
 import { refId, useMailQueue } from "./mail-queue";
-import { MailReplyCard, type ReplyConfiguration } from "./mail-reply-card";
+import { firstReply, MailReplyCard, type ReplyConfiguration, replyFace } from "./mail-reply-card";
 import { RuleEvidence, ruleWords } from "./mail-rule";
 import { scheduleFace } from "./schedule-card";
 import { decisionSourceFailure, sourceSettled } from "./source-feedback";
@@ -79,7 +79,9 @@ function title(card: Decision) {
   if ("managed" in card) return card.managed.title;
   if ("schedule" in card)
     return `${card.workspace === "calendar" ? "Move to" : "Schedule for"} ${timeLabel(card.schedule.scheduledAt, card.schedule.timezone)}?`;
-  return card.workspace === "mail" ? `Turn on ${card.rule.name}?` : `Use ${card.review.category}?`;
+  return card.workspace === "mail"
+    ? `Turn on ${card.rule.name}?`
+    : `File this under ${card.review.category}?`;
 }
 export function FinanceDecisions(props: Props) {
   return <WorkspaceDecisions {...props} />;
@@ -102,6 +104,7 @@ function DecisionQueue({
   onDecision,
 }: Props) {
   const { api, owner } = useFinance();
+  const { timeZone: zone } = useMail();
   const client = useQueryClient(),
     t = useTheme();
   const show = (w: WorkspaceDecisionRef["workspace"]) => !workspace || workspace === w;
@@ -362,6 +365,22 @@ function DecisionQueue({
   useLayoutEffect(() => {
     if (frontKey) seen.current = frontKey;
   }, [frontKey]);
+  // What the card behind the front one asks, so it is there as soon as that one moves.
+  const under = focused ? undefined : rows.find((row) => row !== top);
+  const [filing] = useFinanceCards({
+    owner,
+    reviews: under && "review" in under ? [under.review] : [],
+    refresh,
+  });
+  const underFace =
+    under &&
+    ("managed" in under
+      ? replyFace(under.managed, firstReply(under.managed), zone)
+      : "schedule" in under
+        ? plannedFace(under)
+        : "rule" in under
+          ? ruleFace(under.rule)
+          : filing);
   if (requestedMailReply && !focused) {
     if (managed.isPending || !managed.isFetchedAfterMount)
       return <MailLoading kind="decision" label="Loading reply" />;
@@ -377,6 +396,7 @@ function DecisionQueue({
     ...(focused ? [] : rows.filter((row) => row !== top)).map((row) => ({
       key: refId(row),
       workspace: row.workspace,
+      ...(row === under && { face: underFace }),
     })),
     ...(focused ? [] : behind),
   ];
@@ -454,6 +474,32 @@ const ruleEnds = {
 } as const;
 
 /** One question from the queue on the shared card, answered here or by a typed reply in chat. */
+/** A rule Mail proposes, before what it would match has been read. */
+const ruleFace = (rule: MailRule): DecisionFace => ({
+  workspace: "mail",
+  question: `Turn on “${rule.name}”?`,
+  picture: (
+    <FilingPicture
+      who={rule.condition.value}
+      {...(ruleEnds[rule.actions[0]?.type ?? "archive"] ?? ruleEnds.archive)}
+    />
+  ),
+  yesLabel: "Turn on",
+  noLabel: "Leave off",
+});
+const plannedFace = (card: Extract<Decision, { schedule: unknown }>): DecisionFace => ({
+  workspace: card.workspace,
+  ...scheduleFace({
+    workspace: card.workspace,
+    title: card.schedule.title,
+    at: card.schedule.scheduledAt,
+    endsAt: card.schedule.endsAt,
+    from: card.schedule.previousAt,
+    timeZone: card.schedule.timezone,
+  }),
+  reason: card.schedule.reason,
+});
+
 function QueueCard({
   card,
   replyRef,
@@ -556,10 +602,14 @@ function QueueCard({
       else if (outcome === "applied")
         actionToast(
           side === "decline"
-            ? "Proposal declined"
+            ? rule
+              ? "Rule left off"
+              : "Left as it was"
             : "schedule" in card
-              ? "Schedule updated"
-              : "Category accepted",
+              ? `${card.workspace === "calendar" ? "Moved to" : "Scheduled for"} ${timeLabel(card.schedule.scheduledAt, card.schedule.timezone)}`
+              : "review" in card
+                ? `Filed under ${card.review.category}`
+                : "Saved",
         ).success({ id });
       else if (outcome === "denied")
         actionToast("Decision access required").error({
@@ -603,22 +653,10 @@ function QueueCard({
   const checked = profile.isSuccess && preview.isSuccess && mailSetup.isSuccess;
   const face: DecisionFace | undefined =
     "schedule" in card
-      ? {
-          workspace: card.workspace,
-          ...scheduleFace({
-            workspace: card.workspace,
-            title: card.schedule.title,
-            at: card.schedule.scheduledAt,
-            endsAt: card.schedule.endsAt,
-            from: card.schedule.previousAt,
-            timeZone: card.schedule.timezone,
-          }),
-          reason: card.schedule.reason,
-        }
+      ? plannedFace(card)
       : rule
         ? {
-            workspace: "mail",
-            question: `Turn on “${rule.name}”?`,
+            ...ruleFace(rule),
             detail: ruleWords(rule, mailSetup.data),
             reason:
               checked && !canAccept
@@ -626,12 +664,6 @@ function QueueCard({
                 : preview.data
                   ? `${preview.data.matchedCount} of ${preview.data.scannedCount} recent conversations match.`
                   : null,
-            picture: (
-              <FilingPicture
-                who={rule.condition.value}
-                {...(ruleEnds[rule.actions[0]?.type ?? "archive"] ?? ruleEnds.archive)}
-              />
-            ),
             more: "See the rule",
             body: (
               <>
@@ -641,8 +673,6 @@ function QueueCard({
                 <ReadState query={profile}>{null}</ReadState>
               </>
             ),
-            yesLabel: "Turn on",
-            noLabel: "No",
           }
         : finance;
   if (!face) return null;

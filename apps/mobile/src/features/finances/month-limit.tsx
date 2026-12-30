@@ -67,7 +67,7 @@ export function MonthLimitDecision({
     workspace: "finances",
     question: `Set ${name} to ${financeMonthMoney(better.cents)}?`,
     reason: `It’s ${financeMonthMoney(limit)} now, and you’ve passed that in ${countWords[better.passed] ?? better.passed} of ${countWords[values.length] ?? values.length} months.`,
-    yesLabel: "Yes",
+    yesLabel: `Set ${financeMonthMoney(better.cents)}`,
     noLabel: `Keep ${financeMonthMoney(limit)}`,
     decide: async (side) => {
       if (side === "no") {

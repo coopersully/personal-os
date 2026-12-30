@@ -696,9 +696,26 @@ export async function upkeepQuestionsToAsk(
   );
   const isWaiting = (row: (typeof rows)[number]) =>
     waitingQuestions.has(row.question) || askedTransactions.has(row.transactionId);
+  // A question the person already said no to stays answered; upkeep never asks it again.
+  const declined = new Set(
+    (
+      await tx
+        .selectDistinct({ transactionId: financeReviewCases.transactionId })
+        .from(financeReviewCases)
+        .where(
+          and(
+            eq(financeReviewCases.userId, userId),
+            inArray(financeReviewCases.transactionId, transactionIds),
+            eq(financeReviewCases.status, "resolved"),
+            eq(financeReviewCases.resolvedByActorType, "user"),
+            sql`${financeReviewCases.resolution}->>'type' = 'dismiss'`,
+          ),
+        )
+    ).map((row) => row.transactionId),
+  );
   const since = recentQuestionSince(at);
   const fresh = rows
-    .filter((row) => !isWaiting(row))
+    .filter((row) => !isWaiting(row) && !declined.has(row.transactionId))
     .map((row) => ({
       id: row.id,
       impactAmount: transactionById.get(row.transactionId)?.amount ?? 0,

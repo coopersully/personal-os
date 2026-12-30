@@ -2,7 +2,8 @@
 
 How nohmi asks a yes or no. Cooper approved this look on December 25, 2026
 ([mockups](https://claude.ai/artifact/XZZJWThryxJhMBDJowaZh3)). Every workspace uses the same card, so
-a question from Finances and one from Mail differ only in their color, picture and words.
+a question from Finances and one from Mail differ only in their color, picture and words. On December
+30 Cooper asked for cards that say what an answer does, and for the next card to be in sight already.
 
 ## Before you add a question
 
@@ -12,6 +13,23 @@ Ask these in order. The first no means it isn't a decision card.
 2. Does it wait for the person? Something that broke is an [alert](feedback.md), under the stack.
 3. Can one sentence ask it, with the suggested answer in it? “File it under Dining?”, never “Review”.
 4. Can a small picture show what it is about? Reuse one from `decision-pictures.tsx` first.
+5. Can the person answer it? A question about record ids or a fresh read is the agent's
+   (`personCanAnswerFinanceQuestion`). It never becomes a card, a count or a notification.
+
+## Words
+
+A person who reads only the two buttons knows what each one does.
+
+- **Buttons name the result**, never Yes, No, Accept or Drop: “Remove task” and “Keep task”, “Move to
+  Jan 3” and “Keep its date”, “File it” and “Leave as is”, “Set $500” and “Keep $400”.
+- **The question says what changes and where**: “Remove “Renew passport” from your tasks?”.
+- **`effect`** is one line under the reason. Add it when an answer reaches further than the question
+  says, or the plain answer could be read as doing something: “The task stays either way. Only its due
+  date changes.” Leave it out when the buttons already say it.
+- **`destructive`** makes the main button red. Use it when the answer removes something.
+- **The toast says what happened in the same words**: “Task removed”, “Filed under Groceries”.
+- `noLabel: null` leaves one button, for a card with one answer. Never a disabled second one.
+- No tool names, field names or ids. An agent's reason that has them is left out.
 
 ## Where they show
 
@@ -37,13 +55,14 @@ Ask these in order. The first no means it isn't a decision card.
 | Top line | The workspace's filled mark and name, “1 of 3”, and “…” for anything beyond the two answers. |
 | Picture | One white strip with the thing itself: the letter, the amount, the day, the week. Tapping it shows the rest. |
 | Words | One question, then one reason. |
-| Buttons | Two, of equal size. The plain answer is on the left and the main one on the right, in the workspace's color. One or two words each. |
-| Behind it | Up to two edges, each in the color of the question that comes next. No extra borders and no colored left edge. |
+| Buttons | Two, of equal size. The plain answer is on the left and the main one on the right, in the workspace's color, or red when it removes something. Two to four words that name the result. |
+| Behind it | The next question itself, drawn whole under the front card, so it is in sight as soon as the front one moves. It grows into place with the drag, takes no touches and is hidden from VoiceOver until it is in front. Up to two edges show below, in the colors of the questions that follow. No extra borders and no colored left edge. |
 | Swipe | Right is the right button and left is the left one. The button's words show as the card moves. A card whose answers open something first takes no swipe. |
 
 A reply names everyone it goes to, on the card and while it waits to leave.
 
-After an answer the next card comes forward ([motion](loading-and-motion.md)), VoiceOver moves to its
+After an answer the next card is already there. It comes forward ([motion](loading-and-motion.md)) only
+when it couldn't be shown under the last one. VoiceOver moves to its
 question, and Undo shows wherever the answer can be reversed. A card that leaves before its answer is
 saved still says what happened. While the next question loads, its place on the page stays.
 
@@ -52,7 +71,9 @@ saved still says what happened. While the next question loads, its place on the 
 - Build a `StackDecision`, or an `OwnDecision` that carries its own answer, and give it to
   `DecisionStack`. Never draw another card.
 - `quiet`: the owner reports the result itself. `still`: both answers open something first.
-- `behind`: questions another owner asks next, so the count and the edges are right.
+- `behind`: questions another owner asks next, so the count and the edges are right. Give the first one
+  its `face`, the same words and picture it will ask with, so it can be drawn under the last card.
+- `yesLabel` and `noLabel` are required. There is no default to fall back on.
 - A pushed iPhone page with a stack spreads `sideSwipes` into its screen options. Otherwise iOS takes the
   swipe to the right as a swipe back.
 - Keep the stack mounted while it is empty, or the last answer loses its Undo.

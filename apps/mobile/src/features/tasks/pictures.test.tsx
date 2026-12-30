@@ -944,10 +944,10 @@ it("answers a habit's suggested time, and keeps the question when the answer isn
   h.answerHabitSuggestion.mockRejectedValueOnce(new Error("offline")).mockResolvedValue({});
   show(<HabitsScreen />);
   expect(await screen.findByText("Walk Thursday at 6 PM?")).toBeVisible();
-  fireEvent.click(screen.getByRole("button", { name: /^No\b/ }));
+  fireEvent.click(screen.getByRole("button", { name: /^Skip this week/ }));
   await waitFor(() => expect(h.error).toHaveBeenCalledOnce());
   expect(await screen.findByText("Walk Thursday at 6 PM?")).toBeVisible();
-  fireEvent.click(screen.getByRole("button", { name: /^No\b/ }));
+  fireEvent.click(screen.getByRole("button", { name: /^Skip this week/ }));
   await waitFor(() => expect(h.success.mock.calls.at(-1)?.[0]).toBe("Skipped for this week"));
   expect(h.answerHabitSuggestion).toHaveBeenLastCalledWith(
     "walk",

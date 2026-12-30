@@ -223,6 +223,24 @@ describe.sequential("saved allocation review", () => {
     expect(audit).toHaveLength(1);
   });
 
+  it("asks nothing about a settled split whose bank row still reads as a possible transfer", async () => {
+    const f = await fixture();
+    await database.db
+      .delete(financeReviewCases)
+      .where(eq(financeReviewCases.transactionId, f.transaction.id));
+    await database.db
+      .update(financeTransactions)
+      .set({ needsReview: false, reconciliationStatus: "candidate" })
+      .where(eq(financeTransactions.id, f.transaction.id));
+    await f.service.backfillLearning(100);
+    expect(
+      await database.db
+        .select()
+        .from(financeReviewCases)
+        .where(eq(financeReviewCases.transactionId, f.transaction.id)),
+    ).toEqual([]);
+  });
+
   it.each(["sum mismatch", "invalidated", "pending", "transfer"])(
     "backfill retains review for %s allocation evidence",
     async (state) => {

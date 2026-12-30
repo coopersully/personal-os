@@ -393,9 +393,18 @@ export function createFinanceBackfills(
                 throw new AppError("not_found", "The Finance transaction is unavailable.");
               // A split deliberately has no parent category. Its complete native allocations
               // already supply categorization evidence; do not overwrite an unrelated review.
+              // One that was split and settled stays settled, even while its bank row still
+              // reads as a possible transfer.
+              if (parent.transaction.categoryId !== null) return;
+              const split = await activeAllocationEvidence(tx, parent.transaction);
+              const shared = split.allocations.reduce((sum, share) => sum + share.amount, 0);
               if (
-                parent.transaction.categoryId !== null ||
-                (await activeAllocationEvidence(tx, parent.transaction)).complete
+                split.complete ||
+                (!parent.transaction.needsReview &&
+                  !parent.transaction.pending &&
+                  parent.transaction.direction !== "transfer" &&
+                  split.allocations.length > 0 &&
+                  shared === parent.transaction.amount)
               )
                 return;
               return putInReview(

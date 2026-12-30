@@ -195,9 +195,10 @@ read the saved answers in `get_managed_mail_state` and cannot answer on the pers
 
 The main inbox is sorted by rules that need no agent, so a new account is already calmer:
 
-- **Filed.** Mail from a machine-style sender or a Gmail Promotions/Updates category leaves the
-  main list. Account and security notices and mail that asks for an action stay. A sign-in code
-  leaves an hour after it arrives. The Filed chip, beside All and the person's lists, shows only what was filed.
+- **Main and Updates.** Mail from a machine-style sender or a Gmail Promotions/Updates category leaves the
+  Main view and shows under Updates. Account and security notices and mail that asks for an action stay. A sign-in code
+  leaves an hour after it arrives. **All** comes first and leaves nothing out: Main and Updates
+  together, newest first. Only senders the person screened out stay hidden.
 - **Waiting on.** A conversation the person wrote last in is listed there for fourteen days and never
   returns to the inbox by itself. Swiping its row, or **Not expecting a reply** in the conversation,
   takes it off until someone writes again. A toast with a six-second Undo.
@@ -220,8 +221,8 @@ The main inbox is sorted by rules that need no agent, so a new account is alread
   an event, **Reply** when a person asked something, otherwise **Got it**.
 - **Status line.** One line under the inbox heading: “3 need a reply”, “2 waiting on others”, “41
   handled today”, leaving out zero parts. Each part is its own button. With nothing outstanding it reads “Nothing needs you right now”.
-  It is hidden in a list, the Filed view and search results. iPhone has the Sorted page instead.
-- **Move to inbox.** In the Filed view each conversation offers Move to inbox. The result is one
+  It is hidden in a list, Updates and search results. iPhone has the Sorted page instead.
+- **Move to Main.** In Updates each conversation offers Move to Main. The result is one
   Sonner toast with a six-second Undo; the rules never file that conversation again.
 
 Rules change only nohmi's view. The provider's labels and folders, search, other mailboxes and
@@ -247,11 +248,11 @@ clients that do not ask for rules see the provider inbox unchanged.
   what the rules filed plus what an agent archived, snoozed or drafted since local midnight, less
   anything undone.
 - **Recap.** That part opens a drawing with one envelope for each email handled (up to 24), titled
-  “43 handled today”, with one count line (“41 filed, 2 archived”), then Filed, Archived, Snoozed and Drafted groups. A row opens its
+  “43 handled today”, with one count line (“41 filed, 2 archived”), then In Updates, Archived, Snoozed and Drafted groups. A row opens its
   conversation; Undo moves a filed or archived conversation back to the inbox, ends a snooze or
   deletes an unsent draft. Each undo is one Sonner toast; an item already undone reads “Undone”.
 - **Learned.** Under the recap, each habit Mail learned from the person has its own Undo.
-- **Filed this week.** On iPhone the Sorted page groups the last seven days of filed mail into Receipts,
+- **Updates this week.** On iPhone the Sorted page groups the last seven days of filed mail into Receipts,
   Builds and testing, Newsletters and updates, and Sign-in codes, each with its newest senders and
   a count. A row opens that kind on the Inbox page; a kind with nothing in it is left out.
 - **You decided.** Decisions is titled by how many are open (“3 decisions”), counting replies,
@@ -456,9 +457,9 @@ The counts use shared sidebar metadata and refresh with conversation/draft chang
 
 Mobile Mail uses a Mailboxes section landing page for Inbox, Unread, Starred, Snoozed, Sent, and Drafts, reusing sidebar rows/counts and preserving selected accounts. Compose stays in a bottom-right floating action above the section app bar.
 
-On iPhone, a compact pair of menus selects the conversation folder and which accounts it includes. All Conversations across All Inboxes opens by default. Each account has its own checkmark and provider profile photo when available. The folder menu includes Snoozed, Starred, Sent, Scheduled, Drafts, Spam, Trash, and Archive. Scheduled displays the provider's synchronized scheduled folders. Drafts includes editable nohmi drafts and synchronized provider conversations.
+One row of chips above the inbox picks what shows, on iPhone and in the browser. nohmi's own come first: All, Unread, Starred, Main, Updates, Snoozed, Sent, Drafts, Scheduled, Archive, Spam and Trash. The person's lists follow, then **New list**. One chip is on at a time. There is no second menu and no account picker: every connected inbox always shows. Scheduled displays the provider's synchronized scheduled folders. Drafts includes editable nohmi drafts and synchronized provider conversations.
 
-The dock has Decisions, Inbox, Sorted and Chat, with a separate compose button above it. Without an agent it has Inbox and Sorted, and Decisions while a new sender waits. **Inbox** is the drawing of the letter waiting longest and the plain list of conversations. **Sorted** is a plain page of the same mail in groups: Needs a reply, Waiting on, Account notices and Filed this week. “Show all” and a kind of filed mail open on the Inbox page. Decisions opens the swipeable Mail cards, review lists and agent chat. Swipe right on an inbox row to toggle its read status or left to archive it. A trailing star updates the conversation. Pulling down refreshes Mail with a pulsing nohmi mark. The composer offers recipients from known correspondents and has one Send at the bottom right. Send saves the message, then holds it for ten seconds with Undo; leaving the app sends it at once. Undo leaves it in Drafts. Closing the composer keeps what was typed as a draft. An unsent draft waiting on a conversation shows under it with Edit and Review and send, and that review is kept, because the person may not have written it. The browser keeps its review before send. On iPhone the reader displays the original email layout in an ephemeral WebKit view. Sender styles, tables and HTTPS images render inside the message. Page scripts and automatic navigation are disabled. The HTML canvas has 12-point continuous corners. Back, conversation actions, Reply and Forward float above the scrollable conversation on Liquid Glass. Opening a linked message from a review list or decision brings that message into view beneath the toolbar.
+The dock has Decisions, Inbox, Sorted and Chat, with a separate compose button above it. Without an agent it has Inbox and Sorted, and Decisions while a new sender waits. **Inbox** is the drawing of the letter waiting longest and the plain list of conversations. **Sorted** is a plain page of the same mail in groups: Needs a reply, Waiting on, Account notices and Updates this week. “Show all” and a kind of filed mail open on the Inbox page. Decisions opens the swipeable Mail cards, review lists and agent chat. Swipe right on an inbox row to toggle its read status or left to archive it. A trailing star updates the conversation. Pulling down refreshes Mail with a pulsing nohmi mark. The composer offers recipients from known correspondents and has one Send at the bottom right. Send saves the message, then holds it for ten seconds with Undo; leaving the app sends it at once. Undo leaves it in Drafts. Closing the composer keeps what was typed as a draft. An unsent draft waiting on a conversation shows under it with Edit and Review and send, and that review is kept, because the person may not have written it. The browser keeps its review before send. On iPhone the reader displays the original email layout in an ephemeral WebKit view. Sender styles, tables and HTTPS images render inside the message. Page scripts and automatic navigation are disabled. The HTML canvas has 12-point continuous corners. Back, conversation actions, Reply and Forward float above the scrollable conversation on Liquid Glass. Opening a linked message from a review list or decision brings that message into view beneath the toolbar.
 
 iPhone conversation avatars use the connected account photo when the sender address matches.
 Organization senders can use a cached site icon. The lookup sends only the public registrable

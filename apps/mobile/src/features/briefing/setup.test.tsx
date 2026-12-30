@@ -322,19 +322,19 @@ it("walks the first-time setup on the real briefing with taps only", async () =>
   expect(
     screen.getByRole("heading", { name: "Send your morning briefing at 7:30 AM?" }),
   ).toBeVisible();
-  await answer("Yes", briefing);
+  await answer("Send it", briefing);
   expect(
     await screen.findByRole("heading", { name: "Want a one-minute morning check-in?" }),
   ).toBeVisible();
   expect(h.api.updateMorningBriefing).not.toHaveBeenCalled();
   expect(screen.getByText("Glance at today's briefing")).toBeVisible();
 
-  await answer("Yes", morning);
+  await answer("Turn on", morning);
   expect(
     await screen.findByRole("heading", { name: "Want a one-minute evening check-in?" }),
   ).toBeVisible();
   expect(h.api.saveRitual).not.toHaveBeenCalled();
-  await answer("No", evening);
+  await answer("Leave off", evening);
   await waitFor(() => expect(h.push).toHaveBeenCalledWith("/today-set-up"));
   expect(h.api.updateMorningBriefing).toHaveBeenCalledWith({ enabled: true, minute: 450 });
   expect(h.api.saveRitual).toHaveBeenCalledTimes(1);
@@ -351,7 +351,7 @@ it("walks the first-time setup on the real briefing with taps only", async () =>
     ],
   });
 
-  // No evening ritual existed, so "No" writes nothing.
+  // No evening ritual existed, so "Leave off" writes nothing.
   expect(h.api.saveRitual).toHaveBeenCalledTimes(1);
   expect(h.api.recordTodaySetupStep).toHaveBeenCalledWith("completed");
   expect(screen.queryByLabelText("Today setup")).toBeNull();
@@ -386,15 +386,15 @@ it("changes the briefing time with the picker, no typing", async () => {
   await openTime();
   fireEvent.click(screen.getByRole("button", { name: "Pick Briefing time" }));
   await screen.findByRole("heading", { name: "Send your morning briefing at 6:45 AM?" });
-  await answer("Yes", briefing);
-  await answer("Yes", morning);
-  await answer("No", evening);
+  await answer("Send it", briefing);
+  await answer("Turn on", morning);
+  await answer("Leave off", evening);
   await waitFor(() =>
     expect(h.api.updateMorningBriefing).toHaveBeenCalledWith({ enabled: true, minute: 405 }),
   );
 });
 
-it("turns an existing enabled evening check-in off when the answer is No", async () => {
+it("turns an existing enabled evening check-in off when the answer is Leave off", async () => {
   h.api.listRituals = vi.fn(async () => ({
     rituals: [
       {
@@ -417,11 +417,11 @@ it("turns an existing enabled evening check-in off when the answer is No", async
     ],
   }));
   mount();
-  await answer("Yes", briefing);
+  await answer("Send it", briefing);
   await screen.findByRole("heading", { name: "Want a one-minute morning check-in?" });
-  await answer("No", morning);
+  await answer("Leave off", morning);
   await screen.findByRole("heading", { name: "Want a one-minute evening check-in?" });
-  await answer("No", evening);
+  await answer("Leave off", evening);
   await waitFor(() => expect(h.push).toHaveBeenCalledWith("/today-set-up"));
   expect(h.api.saveRitual).toHaveBeenCalledTimes(1);
   expect(h.api.saveRitual.mock.calls[0]?.[1]).toMatchObject({
@@ -442,9 +442,9 @@ it("reports a failed answer with Sonner and stays on the question", async () => 
     throw new Error("Ritual conflict");
   });
   mount();
-  await answer("Yes", briefing);
-  await answer("Yes", morning);
-  await answer("No", evening);
+  await answer("Send it", briefing);
+  await answer("Turn on", morning);
+  await answer("Leave off", evening);
   await waitFor(() =>
     expect(h.toast.error).toHaveBeenCalledWith("Morning briefing not saved", {
       description: "Check your connection and try again.",
@@ -464,11 +464,11 @@ it("stays in setup and can retry when completion is not saved", async () => {
     return record(step);
   });
   mount();
-  await answer("Yes", briefing);
+  await answer("Send it", briefing);
   await screen.findByRole("heading", { name: "Want a one-minute morning check-in?" });
-  await answer("No", morning);
+  await answer("Leave off", morning);
   await screen.findByRole("heading", { name: "Want a one-minute evening check-in?" });
-  await answer("No", evening);
+  await answer("Leave off", evening);
   await waitFor(() =>
     expect(h.toast.error).toHaveBeenCalledWith("Today setup not saved", {
       description: "Check your connection and try again.",
@@ -481,7 +481,7 @@ it("stays in setup and can retry when completion is not saved", async () => {
   expect(screen.queryByText(inlineResult)).toBeNull();
 
   failCompletion = false;
-  await answer("No", evening);
+  await answer("Leave off", evening);
   await waitFor(() => expect(h.push).toHaveBeenCalledWith("/today-set-up"));
 });
 
@@ -490,10 +490,10 @@ it("reports a failed check-in answer with Sonner, even without an error message"
     throw "offline";
   });
   mount();
-  await answer("Yes", briefing);
+  await answer("Send it", briefing);
   await screen.findByRole("heading", { name: "Want a one-minute morning check-in?" });
-  await answer("Yes", morning);
-  await answer("No", evening);
+  await answer("Turn on", morning);
+  await answer("Leave off", evening);
   await waitFor(() =>
     expect(h.toast.error).toHaveBeenCalledWith("Morning check-in not turned on", {
       description: "Try again in a moment.",
@@ -511,9 +511,9 @@ it("falls back to a plain retry line when a briefing save fails without a messag
     throw new Error("");
   });
   mount();
-  await answer("Yes", briefing);
-  await answer("Yes", morning);
-  await answer("No", evening);
+  await answer("Send it", briefing);
+  await answer("Turn on", morning);
+  await answer("Leave off", evening);
   await waitFor(() =>
     expect(h.toast.error).toHaveBeenCalledWith("Morning briefing not saved", {
       description: "Try again in a moment.",
@@ -554,7 +554,7 @@ it("moves VoiceOver focus to each new setup question", async () => {
   // Arriving never moves it; answering does.
   await screen.findByRole("heading", { name: briefing });
   expect(h.focus).not.toHaveBeenCalled();
-  await answer("Yes", briefing);
+  await answer("Send it", briefing);
   const next = await screen.findByRole("heading", { name: morning });
   await waitFor(() => expect(h.focus).toHaveBeenLastCalledWith(next, "focus"));
 });
@@ -564,7 +564,7 @@ it("cannot use a time that is not a time", async () => {
   mount();
   await openTime();
   fireEvent.click(screen.getByRole("button", { name: "Pick Briefing time" }));
-  const use = await screen.findByRole("button", { name: /^Yes: Send your morning briefing/ });
+  const use = await screen.findByRole("button", { name: /^Send it: Send your morning briefing/ });
   expect(use).toBeDisabled();
   fireEvent.click(use);
   expect(h.api.updateMorningBriefing).not.toHaveBeenCalled();
@@ -847,8 +847,8 @@ it("leaves both the briefing and rituals untouched when abandoned at the last qu
   await openTime();
   fireEvent.click(screen.getByRole("button", { name: "Pick Briefing time" }));
   await screen.findByRole("heading", { name: "Send your morning briefing at 6:45 AM?" });
-  await answer("Yes", briefing);
-  await answer("Yes", morning);
+  await answer("Send it", briefing);
+  await answer("Turn on", morning);
   await screen.findByText("Want a one-minute evening check-in?");
   view.unmount();
   expect(h.api.updateMorningBriefing).not.toHaveBeenCalled();

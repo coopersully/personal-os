@@ -6,6 +6,7 @@ import {
 import { and, asc, eq, sql } from "drizzle-orm";
 import { normalizedMerchant } from "./merchant-identity.js";
 import { paymentApp } from "./person-payment.js";
+import { agentOnlyQuestion } from "./person-question.js";
 
 export const financeQuestionLimit = 3;
 
@@ -63,12 +64,14 @@ export async function freeUpkeepQuestionSlots(db: Pick<Database, "select">, user
   return Math.max(0, upkeepQuestionLimit - (open?.count ?? 0));
 }
 
-/** Preserve direct access to a known question while bounding the ordinary queue. */
+/**
+ * Questions the person can answer, bounded. One that only an agent can answer takes no place, or a
+ * few of those would hold back everything the person could settle.
+ */
 export function pendingQuestions(
   db: Pick<Database, "select">,
   userId: string,
   limit = financeQuestionLimit,
-  id?: string,
 ) {
   return db
     .select()
@@ -78,7 +81,7 @@ export function pendingQuestions(
         eq(financeAgentActionReviews.userId, userId),
         eq(financeAgentActionReviews.actionKind, "question"),
         eq(financeAgentActionReviews.status, "pending"),
-        id ? eq(financeAgentActionReviews.id, id) : undefined,
+        sql`NOT ${agentOnlyQuestion("finance_agent_action_reviews")}`,
       ),
     )
     .orderBy(asc(financeAgentActionReviews.createdAt), asc(financeAgentActionReviews.id))

@@ -331,10 +331,36 @@ test("waits for long MCP requests and verifies all routes after the last old wor
       probes++;
     },
   };
-  await drainAndVerify(runtime, ["21", "22"], sleep);
+  await drainAndVerify(runtime, ["21", "22"], sleep, () => elapsed);
   assert.equal(probes, 3);
   elapsed = 0;
-  await assert.rejects(drainAndVerify(runtime, ["33"], sleep), /still draining/);
+  await assert.rejects(
+    drainAndVerify(runtime, ["33"], sleep, () => elapsed),
+    /still draining/,
+  );
   assert.equal(elapsed, 900_000);
   assert.equal(probes, 3);
+});
+
+test("a slow final Docker response cannot extend the worker deadline", async () => {
+  let clock = 0;
+  const runtime = {
+    docker: async (args, { timeout }) => {
+      assert.ok(args.includes("ps"));
+      assert.ok(timeout > 0 && timeout <= 900_000 - clock);
+      clock += 1000;
+      return clock >= 900_000 ? "  33 nginx: worker process" : "  21 nginx: worker process";
+    },
+  };
+  await assert.rejects(
+    drainAndVerify(
+      runtime,
+      ["21"],
+      async (ms) => {
+        clock += ms;
+      },
+      () => clock,
+    ),
+    /still draining/,
+  );
 });

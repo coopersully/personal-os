@@ -3,7 +3,7 @@ import { existsSync, lstatSync, realpathSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { setTimeout } from "node:timers/promises";
 import { loadRuntime } from "./commands.mjs";
-import { authorizeAdoption, authorizeCiOverride, tick } from "./continuous.mjs";
+import { authorizeAdoption, pollInterval, tick } from "./continuous.mjs";
 import { controllerIO, stopOwnedChildren } from "./continuous-io.mjs";
 import { privateFile, writePrivate } from "./safety.mjs";
 
@@ -17,12 +17,10 @@ for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"])
   });
 
 try {
-  const [action, configPath, repository, expectedDeployed, target, acknowledgement, reason] =
+  const [action, configPath, repository, expectedDeployed, target, acknowledgement] =
     process.argv.slice(2);
-  if (!["run", "once", "status", "adopt", "override-ci"].includes(action) || !configPath)
-    throw new Error(
-      "Use run|once CONFIG BARE_REPOSITORY, status CONFIG, or attended adopt|override-ci.",
-    );
+  if (!["run", "once", "status", "adopt"].includes(action) || !configPath)
+    throw new Error("Use run|once CONFIG BARE_REPOSITORY, status CONFIG, or attended adopt.");
   const runtime = loadRuntime(configPath);
   if (action === "status") {
     const statePath = join(runtime.root, "continuous-state.json");
@@ -45,7 +43,6 @@ try {
           dockerFree: state.dockerFree,
           rollback: state.rollback?.revision,
           health: state.health,
-          ciOverride: state.ciOverride,
           releaseEligibility: state.releaseEligibility,
         },
         null,
@@ -59,13 +56,6 @@ try {
     if (!stat.isDirectory() || stat.uid !== process.getuid() || (stat.mode & 0o077) !== 0)
       throw new Error("Source repository must be an owned private directory.");
     const io = controllerIO(repository);
-    if (action === "override-ci") {
-      await authorizeCiOverride(configPath, io, expectedDeployed, target, acknowledgement, reason);
-      console.log(
-        "One exact release attempt authorized without claiming CI success; serving revision unchanged.",
-      );
-      process.exit(0);
-    }
     if (action === "adopt") {
       await authorizeAdoption(configPath, io, expectedDeployed, target, acknowledgement);
       console.log(
@@ -95,7 +85,7 @@ try {
         if (action === "once") process.exitCode = 1;
       }
       if (action === "once") break;
-      await setTimeout(60_000);
+      await setTimeout(pollInterval);
     } while (action === "run");
   }
 } catch {

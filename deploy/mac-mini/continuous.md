@@ -1,18 +1,14 @@
 # Continuous Mac production
 
 The controller polls the public `coopersully/personal-os` main branch and accepts
-only a descendant of the deployed commit with a successful exact-SHA `push` run
-of `.github/workflows/ci.yml` on `main`. When main's tip has no successful run yet,
-it deploys the newest main commit that has one and is still an ancestor of main, so
-frequent merges cannot starve deployment. A candidate stays valid while main advances
-past it; only a main that no longer contains it cancels the switch. It needs no GitHub token, paid runner,
-inbound port or additional service. Main ancestry is checked again after the build and
-after backup. A force-pushed ancestor or divergent history is never deployed.
-
-The [delivery policy](../../docs/engineering/delivery-verification.md#main-and-background-checks)
-defines the checks on that push, including builds and smoke tests for normal feature changes.
-Scheduled regression results cannot substitute for a push. A failed regression escalates the next
-push to full verification. No controller replacement or production credential change is needed.
+the latest descendant of the serving release. A shared host slot serializes
+automatic releases across apps before reading main. Multiple pushes while
+waiting collapse into one selection. An active build may finish if its commit
+is still on main after building and after backup. The next tick picks up
+the newest tip. Rewritten history stops activation. A fresh main build and
+the local image, database and health checks determine server readiness.
+Actions results are independent, including desktop installer verification.
+No MacBook runner, GitHub write credential or inbound webhook is needed.
 
 Stable controller code lives outside the user's checkout and the source it
 builds. Merges update API/MCP/web images only; controller upgrades remain an
@@ -57,7 +53,7 @@ node /Users/nohmi-production/controller/deploy/mac-mini/continuous-cli.mjs run /
 `once` is a real controller pass and may deploy/restart; `status` is read-only.
 For the first transition from the attended migration release, a squash merge may
 contain its changes without retaining its commit as an ancestor. After reviewing
-the merged main SHA and its successful push CI, an operator can authorize **that
+the merged main SHA and selected source, an operator can authorize **that
 one exact target only**:
 
 ```sh
@@ -65,68 +61,27 @@ node /Users/nohmi-production/controller/deploy/mac-mini/continuous-cli.mjs adopt
 ```
 
 Replace both SHAs with inspected full commits. This refuses a stale running
-revision, an older ancestor, absent CI, a target other than current main, or an
+revision, an older ancestor, a target other than current main, or an
 already completed controller deployment. It stores a one-use exact-SHA allowance
 without changing runtime configuration or claiming the target is already deployed.
 A later merge does not inherit the allowance. Success consumes it, and all later
 updates require normal ancestry. The source reader can fetch the original public
 migration commit by its full SHA to verify ancestry after a squash merge.
 
-## Attended one-release CI exception
+## Host adapter
 
-The normal exact-main CI gate is unchanged. For COO-208 — One-release deployment,
-there is one supported exception pinned in source to
-`76de239aa764cc0642c4b0a15375766353213c16`. Only an explicitly authorized production
-operator may install the independently reviewed controller source and authorize it:
+Use the system LaunchDaemon template in this directory with the root-owned
+`release-slot.py` from mac-mini-ops and its pre-created read-only slot file.
+Use a single timer per app. Launchd coalesces ticks while the command runs.
+Do not also run the old login job or the long-running `run` loop.
 
-```sh
-node /Users/nohmi-production/controller/deploy/mac-mini/continuous-cli.mjs override-ci /Users/nohmi-production/nohmi-production/config.json /Users/nohmi-production/releases/continuous.git EXPECTED_RUNNING_SHA 76de239aa764cc0642c4b0a15375766353213c16 --attended-ci-override "Cooper-authorized one-release CI exception; COO-208"
-```
-
-Replace `EXPECTED_RUNNING_SHA` with the inspected full serving revision. This is
-an attended production write, not part of source review or a read-only check. Do
-not include secrets or personal data in the bounded reason. Authorization holds
-the normal operation lock, requires matching state/config/activation revisions,
-idle/non-maintenance operation, exact current main and normal descendant history,
-and checks the existing prepared runtime. It refuses an already recorded override
-and refuses when exact-main CI already succeeded: use the normal path then.
-
-The private state retains expected/target revisions, reason, authorization time
-and CI observation. No run or CI result is invented or changed. The next eligible
-tick checks CI normally; success takes precedence. Otherwise only that exact
-unused allowance may satisfy eligibility, including bounded CI transport failure.
-It is durably consumed **before** runtime checking or building, so failure, crash
-or lost response cannot authorize another attempt. `status` exposes its receipt
-and the transaction's actual eligibility source. A later target, changed serving
-revision, or replay does not inherit it. No automatic retry/reset or new target
-allowance is provided; preserve the receipt for attended diagnosis.
-
-All existing build/image checks, maintenance gates, current-main rechecks, writer
-drain, encrypted backup, health/start/publication and blocked failure recovery
-remain active. There is still no automatic schema/config rollback. Authorization
-changes neither serving revision nor runtime configuration. Confirm the actual
-deployed revision and public/provider acceptance separately after completion.
-
-**Release ordering:** target `76de239a` must still be current main at authorization
-and both switch rechecks. Merging this controller change first advances main and
-correctly invalidates the allowance. A separately authorized attended installation
-from reviewed source may precede that release; do not weaken the main checks to
-compensate. If the original CI succeeds first, stop this exception path and let the
-normal controller deploy. Installation, capacity and real transaction behavior
-remain production evidence gaps until the assigned operator verifies them.
-
-Install `me.coopersully.nohmi.continuous.plist` in the existing operator's
-`/Users/anchor/Library/LaunchAgents/`. Verify UID and executable paths before
-bootstrapping, as for the Colima supervisor:
-
-```sh
-launchctl bootstrap gui/501 /Users/anchor/Library/LaunchAgents/me.coopersully.nohmi.continuous.plist
-launchctl print gui/501/me.coopersully.nohmi.continuous
-```
-
-The controller starts after operator login, alongside the existing Colima
-supervisor. An unavailable engine yields a bounded retry, without restarting
-Colima or affecting Docker Desktop, Halara or other Mac services.
+On a different POSIX machine, run the same command from a system timer under
+a dedicated user. Supply absolute paths for the script, lock file, Node 22,
+controller, private config and source mirror. Set the runtime root in config
+and provision the isolated engine as `unix:///run/nohmi-production/docker.sock`
+on Linux. Never point at a shared engine. Test backup restore and readiness
+before transferring writer ownership. Keep the original host paused throughout
+handoff. The timer and engine provisioning are host-specific.
 
 ## Transaction, maintenance and recovery
 
@@ -138,7 +93,7 @@ previous/next configuration and activation receipt before switching files. It
 starts and waits for the new app, then republishes the existing tunnel. No
 database restore or automatic schema/config rollback occurs.
 
-A changed main or failed Git recheck after backup resumes the untouched old
+A divergent main or failed Git recheck after backup resumes the untouched old
 release while no configuration/schema has changed. A maintenance marker leaves
 that old release intentionally stopped. A failure to resume it is blocked.
 Other failures after quiescing record `blocked` and make one bounded attempt to stop
@@ -240,11 +195,9 @@ the release namespace at installation avoids that.
   lost responses still consume that budget. Exited processes retain their Docker
   restart policies. Healthy dependencies and an available daemon are not proof of
   connector functionality.
-- Public Git and GitHub require outbound HTTPS/443. Main/CI polling is every five
-  minutes (normally at most 12 anonymous API requests/hour), with a fifteen-minute
-  backoff on preparation/network failures. Git commands have a two-minute timeout;
-  CI has a 30-second deadline, a 1 MiB body cap and no redirects. Network failure
-  leaves the live release running. Health checks continue during network backoff.
+- The host timer runs every 25 seconds when free. A busy slot can delay a
+  tick, including watchdog observations. Git reads use outbound HTTPS and
+  a two-minute timeout. Preparation errors back off for fifteen minutes.
 - Each of three Docker builds has a one-hour timeout; the enclosing process group
   has a four-hour deadline and is killed on completion/failure. Runtime stop,
   backup and startup use the existing bounded command implementations. A backup
@@ -265,7 +218,7 @@ the release namespace at installation avoids that.
 
 Run `pnpm test:mac-production` and `pnpm verify` before publishing. Behavior tests
 exercise release eligibility, real state-file switches, maintenance, restart
-budgets and process-group cleanup. Installation, real public CI availability,
+budgets and process-group cleanup. Installation, public Git availability,
 dedicated-engine build capacity, provider/network function, a successful merged
 main deployment, and physical reboot recovery need separate live evidence. Green
 tests cannot prove these production boundaries or offsite recovery.

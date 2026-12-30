@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statfsSync } 
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { run } from "./commands.mjs";
+import { validateDockerHost } from "./compose.mjs";
 import { writePrivate } from "./safety.mjs";
 
 // Build clean committed source, never an operator's ignored .env or dirty tree.
@@ -22,8 +23,7 @@ try {
     );
   const repository = resolve(options[1] ?? new URL("../..", import.meta.url).pathname);
   const dockerHost = options[3] ?? process.env.DOCKER_HOST;
-  if (!/^unix:\/\/\/[^\s]+\/\.colima\/nohmi-production\/docker\.sock$/.test(dockerHost ?? ""))
-    throw new Error("Build requires the explicit dedicated nohmi-production Docker socket.");
+  validateDockerHost(dockerHost);
   const env = { ...process.env, DOCKER_HOST: dockerHost };
   delete env.DOCKER_CONTEXT;
   if ((await run("git", ["-C", repository, "rev-parse", `${revision}^{commit}`])) !== revision)

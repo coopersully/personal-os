@@ -3,23 +3,28 @@
 <plist version="1.0">
 <dict>
   <key>Label</key><string>me.coopersully.nohmi.continuous</string>
+  <key>UserName</key><string>nohmi-production</string>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>HOME</key><string>/Users/nohmi-production</string>
+    <key>PATH</key><string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+  </dict>
   <key>ProgramArguments</key>
   <array>
-    <string>/usr/bin/sudo</string>
-    <string>-n</string><string>-H</string><string>-u</string><string>nohmi-production</string>
-    <string>/usr/bin/env</string>
-    <string>PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
-    <string>/opt/homebrew/bin/node</string>
+    <string>/usr/bin/python3</string><string>-I</string>
+    <string>/Library/CooperDeploy/release-slot.py</string>
+    <string>/Library/CooperDeploy/slot</string>
+    <string>/opt/homebrew/opt/node@22/bin/node</string>
     <string>/Users/nohmi-production/controller/deploy/mac-mini/continuous-cli.mjs</string>
-    <string>run</string>
+    <string>once</string>
     <string>/Users/nohmi-production/nohmi-production/config.json</string>
     <string>/Users/nohmi-production/releases/continuous.git</string>
   </array>
   <key>RunAtLoad</key><true/>
-  <key>KeepAlive</key><true/>
-  <key>ThrottleInterval</key><integer>60</integer>
+  <key>StartInterval</key><integer>25</integer>
+  <key>ThrottleInterval</key><integer>15</integer>
   <key>ExitTimeOut</key><integer>120</integer>
-  <key>WorkingDirectory</key><string>/Users/anchor</string>
+  <key>WorkingDirectory</key><string>/Users/nohmi-production</string>
   <key>StandardOutPath</key><string>/dev/null</string>
   <key>StandardErrorPath</key><string>/dev/null</string>
 </dict>

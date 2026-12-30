@@ -18,10 +18,11 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import * as Haptics from "expo-haptics";
 import { router, useLocalSearchParams } from "expo-router";
-import { type PropsWithChildren, type ReactNode, useEffect, useRef, useState } from "react";
-import { Pressable, type StyleProp, Text, View, type ViewStyle } from "react-native";
+import { useEffect, useRef, useState } from "react";
+import { Pressable, Text, View } from "react-native";
+import Svg, { Circle } from "react-native-svg";
 import { actionToast, dismissToast } from "../../components/action-toast";
-import { Icon } from "../../components/icons";
+import { GlassSurface } from "../../components/glass-surface";
 import { Modal } from "../../components/modal";
 import { plainReason } from "../../lib/plain-reason";
 import { useShown, useShownInterval } from "../../navigation/shown";
@@ -34,12 +35,11 @@ import {
   syncRitualLiveActivity,
 } from "../widgets/ritual-live-activity";
 import { glanceKey } from "./live-data";
-import { ritualPalette, ritualSheet } from "./ritual-palette";
-import { RitualScene } from "./ritual-scene";
+import { useGlide } from "./ritual-scene";
 import { RitualScreen, ritualLeft } from "./ritual-screen";
 import { chartWorkspaces, useChartChoices } from "./ritual-source-step";
-import { stepLook } from "./ritual-tiles";
 import { currentRitualKey } from "./setup-data";
+import { useTodaySky } from "./sky-context";
 
 const ritualKey = currentRitualKey;
 type Snapshot = { state: RitualState; receivedAt: number };
@@ -47,31 +47,17 @@ const ritualName = (occurrence: RitualOccurrence) => occurrence.definition.title
 
 type Draft = { value: string | boolean; token: number };
 
-const cardHeight = 178;
-const cardPadding = 18;
-const markSize = 34;
-const markGap = 8;
-/** How many step marks fit across the card, seven at most, before the rest become a number. */
-export const marksThatFit = (width: number) =>
-  width ? Math.min(7, Math.floor((width - 2 * cardPadding + markGap) / (markSize + markGap))) : 7;
-
 /**
- * The due ritual as a small landscape at the foot of Today's header. The whole card opens it; it never
- * opens itself. Inside, skip is one tap (Dec 8 rituals decision 6) with Undo on its
+ * The due ritual as one line of clear glass at the foot of Today's header, whose sky and hills blur
+ * behind it. The whole glass opens it; it never opens itself. Inside, skip is one tap (Dec 8 rituals decision 6) with Undo on its
  * toast, and the ritual finishes on its own once every step is answered.
  *
  * Seam: ritual pre-fill belongs here once an agent is connected (`glance.agentConnected`); there
  * is no pre-fill API yet, so the checklist always starts from the person's own answers.
  */
-export function TodayRitualCard({
-  style,
-  otherwise = null,
-}: {
-  style?: StyleProp<ViewStyle>;
-  /** What the header shows in the card's place when no ritual is due. */
-  otherwise?: ReactNode;
-} = {}) {
+export function TodayRitualCard() {
   const { session, state: auth } = useAuth();
+  const { sky } = useTodaySky();
   const api = session.api();
   const owner = auth.user?.id;
   const client = useQueryClient();
@@ -86,7 +72,6 @@ export function TodayRitualCard({
   // Answers whose save failed: their step comes back with them still in place.
   const [unsaved, setUnsaved] = useState<Record<string, string | boolean>>({});
   const token = useRef(0);
-  const [width, setWidth] = useState(0);
   const query = useQuery({
     queryKey: ritualKey(owner),
     queryFn: async (): Promise<Snapshot> => ({
@@ -166,7 +151,7 @@ export function TodayRitualCard({
   );
   // Finished while open: the screen stays to say so until the person leaves it.
   const finished = open && occurrence?.status === "completed";
-  if (!snapshot || !occurrence || !now || !(due || finished)) return otherwise;
+  if (!snapshot || !occurrence || !now || !(due || finished)) return null;
   const current = occurrence;
   const name = ritualName(current);
   const accept = (next: RitualState) =>
@@ -341,87 +326,55 @@ export function TodayRitualCard({
   const progress = ritualProgress(shown);
   const total = progress.steps.length;
   const phase = ritualPhase(current.definition);
-  const palette = ritualPalette(phase);
   const streak = snapshot.state.streakCount ?? 0;
   const left = ritualLeft(progress);
-  const fit = marksThatFit(width);
-  const marks = progress.steps.slice(0, total > fit ? fit - 1 : total);
   return (
     <>
-      {!(due && progress.current) ? (
-        otherwise
-      ) : (
+      {due && progress.current && (
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={`${name}. ${left}. ${progress.steps.map(({ step, done }) => (done ? `${step.label}, done` : step.label)).join(". ")}`}
           accessibilityHint={`Opens ${name.toLowerCase()}`}
           onPress={() => setOpen(true)}
-          onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}
-          style={({ pressed }) => [
-            {
-              minHeight: cardHeight,
-              borderRadius: 28,
-              borderCurve: "continuous",
-              overflow: "hidden",
-              justifyContent: "space-between",
-              gap: 12,
-              paddingHorizontal: cardPadding,
-              paddingTop: 16,
-              paddingBottom: 14,
-              backgroundColor: palette.hills[2],
-              opacity: pressed ? 0.85 : 1,
-            },
-            style,
-          ]}
+          // A line this short would look lost across a wide page.
+          style={{ width: "100%", maxWidth: 440 }}
         >
-          {width > 0 && (
-            <RitualScene
-              card
-              phase={phase}
-              done={progress.doneCount}
-              total={total}
-              width={width}
-              height={cardHeight}
-            />
+          {({ pressed }) => (
+            <GlassSurface
+              onSky
+              colorScheme={sky.inkOnDark ? "dark" : "light"}
+              style={{ borderRadius: 22, borderCurve: "continuous", overflow: "hidden" }}
+            >
+              {/* Fading the glass itself would stop its blur. */}
+              <View
+                style={{
+                  minHeight: 60,
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 12,
+                  paddingHorizontal: 14,
+                  paddingVertical: 10,
+                  opacity: pressed ? 0.6 : 1,
+                }}
+              >
+                <ProgressRing done={progress.doneCount} total={total} ink={sky.ink} />
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Text
+                    maxFontSizeMultiplier={1.6}
+                    style={{ color: sky.ink, fontSize: 16, fontWeight: "600" }}
+                  >
+                    {name}
+                  </Text>
+                  <Text
+                    maxFontSizeMultiplier={1.6}
+                    style={{ color: sky.ink, fontSize: 13, lineHeight: 17, marginTop: 1 }}
+                  >
+                    {streak > 1 ? `${left} · ${streak}-day streak` : left}
+                  </Text>
+                </View>
+              </View>
+            </GlassSurface>
           )}
-          <View style={{ width: "62%", minHeight: 74 }}>
-            <Text
-              maxFontSizeMultiplier={1.4}
-              style={{ color: palette.ink, fontSize: 15, fontWeight: "600" }}
-            >
-              {streak > 1 ? `${name} · ${streak}-day streak` : name}
-            </Text>
-            <Text
-              maxFontSizeMultiplier={1.4}
-              style={{
-                color: palette.ink,
-                fontSize: 25,
-                lineHeight: 28,
-                fontWeight: "700",
-                letterSpacing: -0.6,
-                marginTop: 3,
-              }}
-            >
-              {left}
-            </Text>
-          </View>
-          <View style={{ flexDirection: "row", gap: markGap }}>
-            {marks.map(({ step, done }) => (
-              <CardMark key={step.id} fill={done ? palette.tick : ritualSheet.paper}>
-                <Icon name={done ? "save" : stepLook(step).icon} size={18} color={palette.onTick} />
-              </CardMark>
-            ))}
-            {marks.length < total && (
-              <CardMark fill={ritualSheet.paper}>
-                <Text
-                  maxFontSizeMultiplier={1}
-                  style={{ color: palette.onTick, fontSize: 14, fontWeight: "700" }}
-                >
-                  {`+${total - marks.length}`}
-                </Text>
-              </CardMark>
-            )}
-          </View>
         </Pressable>
       )}
       <Modal
@@ -462,20 +415,31 @@ export function TodayRitualCard({
   );
 }
 
-function CardMark({ fill, children }: PropsWithChildren<{ fill: string }>) {
+const ring = { size: 30, radius: 12.5, width: 4 };
+const around = 2 * Math.PI * ring.radius;
+/** How much of the ritual is done. The words beside it say the same. */
+function ProgressRing({ done, total, ink }: { done: number; total: number; ink: string }) {
+  const part = useGlide(total ? done / total : 0);
+  const circle = {
+    cx: ring.size / 2,
+    cy: ring.size / 2,
+    r: ring.radius,
+    fill: "none",
+    stroke: ink,
+    strokeWidth: ring.width,
+  };
   return (
-    <View
-      style={{
-        width: markSize,
-        height: markSize,
-        borderRadius: markSize / 2,
-        alignItems: "center",
-        justifyContent: "center",
-        backgroundColor: fill,
-      }}
-    >
-      {children}
-    </View>
+    <Svg width={ring.size} height={ring.size}>
+      <Circle {...circle} strokeOpacity={0.22} />
+      {part > 0 && (
+        <Circle
+          {...circle}
+          strokeLinecap="round"
+          strokeDasharray={`${around * part} ${around}`}
+          transform={`rotate(-90 ${ring.size / 2} ${ring.size / 2})`}
+        />
+      )}
+    </Svg>
   );
 }
 

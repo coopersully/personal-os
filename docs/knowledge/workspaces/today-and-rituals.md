@@ -18,7 +18,9 @@ no records.
 
 **December 22 wins where it differs from the lists below:** the title says what the day needs and is
 never a check time, check times are gone from the page, and the due ritual is a card last in
-the header. See the [iPhone page](../../design/pages/today.md#iphone-page-approved-december-22-2026).
+the header. Since December 30 the whole header is a landscape with the current weather, the day's
+sentence sits on it, and the ritual is a small glass line over it. The checklist is above Needs you and
+Handled for you folds. See the [iPhone page](../../design/pages/today.md#iphone-page-approved-december-22-2026).
 
 Decided Dec 7 (all 20 as recommended), with later changes marked:
 

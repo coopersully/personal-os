@@ -73,11 +73,11 @@ const dashboard = (preferences = {}, revision = 5, cards = composition) =>
   resolveTodayDashboard(date, revision, preferences, cards, false);
 
 let client: QueryClient;
-function mount(schedule: ReactNode = <p>Schedule card</p>, tasks: ReactNode = <p>Tasks card</p>) {
+function mount(schedule: ReactNode = <p>Schedule card</p>) {
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
-      <BriefingBoard schedule={schedule} tasks={tasks} />
+      <BriefingBoard schedule={schedule} />
     </QueryClientProvider>,
   );
 }
@@ -111,16 +111,16 @@ it("shows the weather tile with air quality and alerts, and summaries for other 
   expect(weather).toHaveTextContent("Air quality · 42");
   expect(weather).toHaveTextContent("Winter weather advisory");
   expect(screen.getByText("Schedule card")).toBeVisible();
-  expect(screen.getByText("Tasks card")).toBeVisible();
+  // The checklist has its own place above Needs you.
+  expect(screen.queryByText("Daily checklist")).toBeNull();
 });
 
 it("leaves out cards that have nothing to show", async () => {
   h.api.getTodayDashboard.mockResolvedValue(dashboard({ weather: { always: false, pin: 0 } }));
-  mount(null, null);
+  mount(null);
   expect(await screen.findByText("Two replies are waiting.")).toBeVisible();
   expect(screen.queryByRole("group", { name: "Weather" })).toBeNull();
   expect(screen.queryByText("Schedule card")).toBeNull();
-  expect(screen.queryByText("Tasks card")).toBeNull();
 });
 
 it("omits air quality when the forecast has none", async () => {

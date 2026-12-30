@@ -13,17 +13,20 @@ deeper decision is needed.
 
 Cooper approved this [design](https://claude.ai/artifact/ENGKjo3wfVk6ecb9jyzJxj) for iPhone. It wins
 over the older sections below where they differ. The Expo page on the web shares it, and keeps
-the arrangeable cards for the checklist, schedule and weather. Cooper revised the title, Needs you,
-the day's events and loading on December 25 ([mockups](https://claude.ai/artifact/VaSE74b2aSwr3KipF6b4Ep)).
+the arrangeable cards for the schedule and weather. Cooper revised the title, Needs you,
+the day's events and loading on December 25 ([mockups](https://claude.ai/artifact/VaSE74b2aSwr3KipF6b4Ep)),
+and the header, the checklist's place and Handled for you on December 30 ([work](../../issues/today-sky-header.md)).
 
-- **Summary, on iPhone:** the sky says only the weekday, with the day or the due ritual under it. The
-  title and its line of detail, which starts with the weather, are the first two lines of the page. The
-  header's X puts them away for the day and "Show summary" in "…" brings them back. "Use local weather" is
-  in "…" too. See [the summary over a page](../pictures.md#the-summary-over-a-page).
-- **Header, on the sky, in a browser:** the date and weather in one quiet line, then the title, one line of
-  detail, and the due ritual's landscape card last. The whole card opens the ritual. When no ritual is
-  due, the iPhone draws the day there: the sun where the day is now, and each event still ahead as a
-  bar in its calendar's color. The words say the same, so VoiceOver skips the drawing.
+- **Header:** one landscape fills it from edge to edge: rituals' hills under the sky as it is outside. The
+  colors follow the sun; clouds, rain, snow, fog, lightning, stars and tonight's moon follow the current
+  weather. Without weather it is a clear sky at this hour. It stands still, and the words say the same, so
+  VoiceOver skips it (`sky-scene.tsx`).
+- **Words, on the sky:** on iPhone the weekday, then the title, then one line of detail that starts with the
+  weather. They are always there, with nothing to dismiss. "Use local weather" is in "…". A browser has the
+  date and weather in one quiet line above the title.
+- **Due ritual:** last in the header, one short line of clear, blurred glass over the hills: a ring for how
+  much is done, its name, what is left and the streak. The whole glass opens the ritual. With none due, the
+  landscape has the space to itself.
 - **Title:** the day in one sentence, such as “Three meetings, then a free evening. Dana is waiting
   on the lease.” It never counts everything that needs the person and is never a time something was
   checked. The coordinator writes it on its hourly run and says which records it rests on. nohmi
@@ -41,8 +44,8 @@ the day's events and loading on December 25 ([mockups](https://claude.ai/artifac
   order.
   Each has a title, one line on what it means, an X at the top right, and at most two buttons with
   the likelier one at the bottom right. A dismissed alert returns only for new trouble.
-- **Sections, in order:** Decide (with “1 of 2”), Needs you, Rest of today, one money line, Daily
-  checklist, Tomorrow (evenings only) and Handled for you. A section with nothing in it is left out,
+- **Sections, in order:** Decide (with “1 of 2”), Daily checklist, Needs you, Rest of today, one money
+  line, Tomorrow (evenings only) and Handled for you. A section with nothing in it is left out,
   title included. The browser keeps its Coming up card in place of Rest of today.
 - **Needs you:** every record looks as it does in its own workspace. Mail is the letter from Mail's
   open envelope, without the envelope, in a row to swipe; a single letter takes the full width. Tasks
@@ -54,7 +57,8 @@ the day's events and loading on December 25 ([mockups](https://claude.ai/artifac
   shapes the size of the letters, tasks and events to come. An iPhone that already showed today
   opens on that copy and reads it again behind it. The copy is for one account and one day, sits in
   the app's cache, and is deleted on sign-out. A browser keeps none.
-- **Handled for you:** real rows. Mail's work opens its recap; a task an agent closed or an event it
+- **Handled for you:** folded to its title and a count. A tap on the title opens or folds it, and the device
+  remembers which. Inside are real rows. Mail's work opens its recap; a task an agent closed or an event it
   added can be undone in place.
 - **No check times at the bottom.** Workspaces that are not connected are offered only during
   setup.

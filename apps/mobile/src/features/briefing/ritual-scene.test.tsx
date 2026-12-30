@@ -53,15 +53,8 @@ vi.mock("../../components/motion", () => ({
   },
 }));
 
-const scene = (phase: "morning" | "evening", done: number, card = false) => (
-  <RitualScene
-    phase={phase}
-    done={done}
-    total={4}
-    width={390}
-    height={card ? 178 : 844}
-    card={card}
-  />
+const scene = (phase: "morning" | "evening", done: number) => (
+  <RitualScene phase={phase} done={done} total={4} width={390} height={844} />
 );
 /** The sun itself, drawn after its glow. */
 const sun = (view: ReturnType<typeof render>) =>
@@ -77,10 +70,10 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-it.each([false, true])("raises the sun as steps are done, frame by frame (card: %s)", (card) => {
-  const view = render(scene("morning", 0, card));
+it("raises the sun as steps are done, frame by frame", () => {
+  const view = render(scene("morning", 0));
   const low = sun(view);
-  view.rerender(scene("morning", 2, card));
+  view.rerender(scene("morning", 2));
   act(() => h.frame?.({ value: 1 }));
   const rising = sun(view);
   expect(rising).toBeLessThan(low);
@@ -98,14 +91,14 @@ it("goes straight there when motion is reduced", () => {
   expect(sun(view)).toBeLessThan(low);
 });
 
-it.each([false, true])("lights a star for each step done and joins them (card: %s)", (card) => {
-  expect(litStars(render(scene("evening", 0, card)))).toBe(0);
+it("lights a star for each step done and joins them", () => {
+  expect(litStars(render(scene("evening", 0)))).toBe(0);
   cleanup();
-  const one = render(scene("evening", 1, card));
+  const one = render(scene("evening", 1));
   expect(litStars(one)).toBe(1);
   const lines = one.container.querySelectorAll("[data-path]").length;
   cleanup();
-  const three = render(scene("evening", 3, card));
+  const three = render(scene("evening", 3));
   expect(litStars(three)).toBe(3);
   expect(three.container.querySelectorAll("[data-path]")).toHaveLength(lines + 1);
 });

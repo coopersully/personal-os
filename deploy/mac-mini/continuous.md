@@ -86,42 +86,32 @@ handoff. The timer and engine provisioning are host-specific.
 
 ## Transaction, maintenance and recovery
 
-Each operation holds the existing `operation.lock`. Builds run while the old app
-is live, using the existing clean-archive builder and explicit dedicated socket.
-The controller saves `quiescing` before stopping application writers and ingress,
-checks database connections, makes a local age-encrypted backup, then saves the
-previous/next configuration and activation receipt before switching files. It
-starts and waits for the new app, then republishes the existing tunnel. No
-database restore or automatic schema/config rollback occurs.
+The controller holds the application lock and host slot. Automatic updates require
+unchanged migration files and migration runner. A change records
+`schema-compatibility-review-required` while the serving revision stays up.
+Use an independently reviewed expand/backfill/contract migration before changing the
+serving schema. Never assert compatibility by advancing the deployment receipt.
 
-A divergent main or failed Git recheck after backup resumes the untouched old
-release while no configuration/schema has changed. A maintenance marker leaves
-that old release intentionally stopped. A failure to resume it is blocked.
-Other failures after quiescing record `blocked` and make one bounded attempt to stop
-application/ingress containers, preventing migration restart loops. It requires
-attended diagnosis even if the failure happened before migration began. A process
-kill retains the operation lock. SIGTERM also terminates owned builder process
-groups; a SIGKILL can leave child/daemon work running, which is why the lock is
-never automatically broken. Before removing that exact lock, inspect its PID,
-descendants and in-flight Docker operations, and confirm all have ended.
-
-Use the installed `cli.mjs stop CONFIG` for intentional maintenance. It writes
-`maintenance.json` **before** acquiring the lock, cancelling a pending build's
-switch. If another operation holds the lock, wait for it to finish and retry the
-same stop command. A successful manual `start` or `publish` clears maintenance.
-Direct `docker stop` or unloading Colima is not a maintenance signal: record
-maintenance first. Unload the controller LaunchAgent before replacing its code.
-
-For a blocked/torn switch, preserve `continuous-state.json`, the encrypted backup
-and current files privately. Its `previousConfig`, `nextConfig` and
-`previousActivation` describe the transaction; they do not authorize restoring an
-older database. Inspect the migration ledger and current images, reconcile a
-compatible config/Compose/activation set, then use the attended `cli.mjs check`
-and `publish` commands and verify public health. Only after successful attended
-recovery, with the controller unloaded and no active operation/children, archive
-the failed `continuous-state.json` outside its active path. The next controller
-start seeds its deployed revision from the repaired active configuration. Never
-clear a lock/state receipt merely to repeat a failed migration.
+1. Build and check all three immutable images. Take the normal online PostgreSQL custom
+   dump, check its catalog, encrypt it and record both hashes before exposing new code.
+   The original pre-release retention and mirror path still apply.
+2. Warm an isolated Compose project named `nohmi-handoff` on the existing internal networks.
+   Only the canonical API runs migrations and scheduled work. HTTP requests may write
+   throughout the transaction. The temporary MCP connects to the temporary API.
+3. Keep PostgreSQL, gateway and tunnel running. Update the mounted file in place, check its
+   contents inside the container and test nginx configuration. Gracefully reload, wait for
+   every old worker to drain and probe the three routed hosts. Replace only API, MCP and web.
+   Verify their IDs and health. Repeat the reload and drain before removing the handoff.
+4. Capture an additional encrypted snapshot in `handoff-backups/` after activation so
+   writes during the first dump are included. Only the latest successful extra pair is
+   retained. Neither snapshot is continuous point-in-time recovery. Never restore over
+   more recent writes. An incomplete second backup blocks the next release.
+5. A failed or uncertain switch preserves both available origins. Inspect `failedPhase`,
+   current gateway routes, running image IDs, activation and database receipts before
+   intervening. A request-only handoff can serve while the primary is repaired but cannot
+   run scheduled work. Never stop it until the primary passes probes and nginx has drained.
+   Manual maintenance still stops public ingress. A failed backup before routing keeps
+   the old revision live. Long-running streams can hold up a drain.
 
 ## Docker disk headroom
 

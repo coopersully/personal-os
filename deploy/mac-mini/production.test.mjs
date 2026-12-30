@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { composeModel, environmentFiles, validateConfig } from "./compose.mjs";
+import { bridgeModel, temporaryRoute } from "./rolling.mjs";
 import { assertEmptyDatabase, validateRestoreReceipt, withLock } from "./safety.mjs";
 
 function fixture(root = "/Users/nohmi-production/nohmi-production") {
@@ -298,4 +299,16 @@ test("production Plaid accepts only an explicit production credential pair and k
       },
     );
   }
+});
+
+test("handoff has independent origins, no background scheduler and no new database or tunnel", () => {
+  const model = bridgeModel(fixture());
+  assert.deepEqual(Object.keys(model.services).sort(), ["apinext", "mcpnext", "webnext"]);
+  assert.equal(model.services.apinext.environment.NOHMI_HTTP_ONLY, "1");
+  assert.equal(model.services.mcpnext.environment.PERSONAL_OS_API_URL, "http://apinext:8787");
+  assert.deepEqual(model.networks.database, { external: true, name: "nohmi-production_database" });
+  assert.equal(model.networks.edge, undefined);
+  assert.doesNotMatch(temporaryRoute, /http:\/\/(api|web|mcp):/);
+  for (const name of Object.keys(model.services))
+    assert.ok(temporaryRoute.includes(`http://${name}:`));
 });

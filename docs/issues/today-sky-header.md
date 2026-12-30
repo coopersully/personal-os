@@ -4,6 +4,7 @@ Cooper asked on December 30, 2026 for the ritual's landscape to fill the whole T
 weather, with the ritual as a small glass line over it. The rules are in
 [Today](../design/pages/today.md#iphone-page-approved-december-22-2026). It follows
 [Redo Today at a Glance](today-glance-redo.md).
+Built in [PR 878](https://github.com/coopersully/personal-os/pull/878).
 
 - [x] The landscape fills the header and shows the hour and the current weather.
 - [x] The due ritual is one short line of blurred glass with a progress ring.

@@ -15,6 +15,7 @@ import {
   finalDayOfMonth,
   financeAccountDropped,
   financeBudgetEvaluationCheckpointSchema,
+  financeCategoryLabel,
   financePositionEvidenceCheckpointSchema,
   financePositionFactNames,
   type MaintenanceScope,
@@ -443,7 +444,7 @@ function preparedCandidateItems(
         {
           entityId: proposal.transaction.id,
           entityType: "finance_transaction",
-          summary: `Categorize ${proposal.transaction.merchant} as ${proposal.suggestedCategory.name}.`,
+          summary: `Categorize ${proposal.transaction.merchant} as ${financeCategoryLabel(proposal.suggestedCategory.name)}.`,
         },
       ],
       sourceRefs,

@@ -28,6 +28,7 @@ import type { RowAction } from "../../components/row-action-button";
 import { dayAndTimeInSentence } from "../../components/when";
 import { useShown, useShownInterval } from "../../navigation/shown";
 import { useTheme, workspaceColor } from "../../theme";
+import { categoryLabel } from "../finances/category-presentation";
 import { useFinance } from "../finances/data";
 import { ReadState } from "../finances/ui";
 import { managedMailKey, useMail } from "../mail/data";
@@ -81,7 +82,7 @@ function title(card: Decision) {
     return `${card.workspace === "calendar" ? "Move to" : "Schedule for"} ${timeLabel(card.schedule.scheduledAt, card.schedule.timezone)}?`;
   return card.workspace === "mail"
     ? `Turn on ${card.rule.name}?`
-    : `File this under ${card.review.category}?`;
+    : `File this under ${categoryLabel(card.review.category)}?`;
 }
 export function FinanceDecisions(props: Props) {
   return <WorkspaceDecisions {...props} />;
@@ -608,7 +609,7 @@ function QueueCard({
             : "schedule" in card
               ? `${card.workspace === "calendar" ? "Moved to" : "Scheduled for"} ${timeLabel(card.schedule.scheduledAt, card.schedule.timezone)}`
               : "review" in card
-                ? `Filed under ${card.review.category}`
+                ? `Filed under ${categoryLabel(card.review.category)}`
                 : "Saved",
         ).success({ id });
       else if (outcome === "denied")

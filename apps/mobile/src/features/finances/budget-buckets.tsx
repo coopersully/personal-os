@@ -26,7 +26,7 @@ import { lookIcon, RecordIcon } from "../appearance/record-icon";
 import { TextRow } from "./account-editor";
 import { bucketNameTaken, fillBucket, newBucket } from "./bucket-save";
 import { monthName, writeFailure } from "./budget-write";
-import { categoryIcon } from "./category-presentation";
+import { categoryIcon, categoryLabel } from "./category-presentation";
 import { MoneyCreateWaiting } from "./create-page";
 import { useCurrentSession } from "./current-session";
 import { useFinance, useFinanceRead } from "./data";
@@ -501,7 +501,7 @@ function BucketForm({
                     return (
                       <ToggleRow
                         key={category.id}
-                        label={category.name}
+                        label={categoryLabel(category.name)}
                         detail={
                           other && !on
                             ? `In ${other.name}. Turning this on moves it here.`

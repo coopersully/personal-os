@@ -24,6 +24,7 @@ import tasksSun from "../../../assets/app-icons/TasksSun.png";
 import today from "../../../assets/app-icons/Today.png";
 import todaySun from "../../../assets/app-icons/TodaySun.png";
 import walnut from "../../../assets/app-icons/Walnut.png";
+import { workspaceApp } from "../../navigation/workspace-app";
 
 const pictures: Record<string, number> = {
   Graphite: graphite,
@@ -70,8 +71,11 @@ type AppIconModule = {
 };
 const native = requireOptionalNativeModule<AppIconModule>("AppIcon");
 
-/** False in the browser, on the Mac and in an iPhone build from before the icons were added. */
-export const canChangeAppIcon = native !== null;
+/**
+ * False in the browser, on the Mac, in an iPhone build from before the icons were added, and in an app
+ * that is one workspace, which wears that workspace's icon.
+ */
+export const canChangeAppIcon = native !== null && !workspaceApp;
 
 export async function currentAppIcon(): Promise<string> {
   const name = await native?.current();

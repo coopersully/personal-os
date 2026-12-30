@@ -7,11 +7,12 @@ import { DockInsets, WorkspaceDock } from "../../components/workspace-dock";
 import { WorkspaceStage } from "../../components/workspace-stage";
 import { TodaySkyProvider } from "../../features/briefing/sky-context";
 import { useHeldPath } from "../../navigation/held-path";
+import { workspaceApp } from "../../navigation/workspace-app";
 import { WorkspaceMotion } from "../../navigation/workspace-motion";
 import { useTheme } from "../../theme";
 
 export default function WorkspaceLayout() {
-  const isToday = usePathname() === "/";
+  const isToday = usePathname() === "/" && !workspaceApp;
   const { skyPreview } = useGlobalSearchParams<{ skyPreview?: string }>();
   return (
     <TodaySkyProvider enabled={isToday} preview={skyPreview}>

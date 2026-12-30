@@ -15,8 +15,10 @@ import { workspaceSettingsPath } from "../features/settings/navigation";
 import { useWorkspaceAccess } from "../navigation/access";
 import { leaveTo } from "../navigation/leave-to";
 import { useStablePan } from "../navigation/use-stable-pan";
+import { openMainApp, workspaceApp } from "../navigation/workspace-app";
 import { useWorkspaceMotion } from "../navigation/workspace-motion";
 import { useTheme } from "../theme";
+import { actionToast } from "./action-toast";
 import { Chevron } from "./chevron";
 import { useMenuWorkspaces, type Workspace, workspaceAt } from "./current-workspace";
 import {
@@ -59,6 +61,9 @@ const detailPages: Readonly<Record<string, { title: string; parent: Href }>> = {
 /**
  * The iPhone header: where you are, search and "…". The name opens the menu of workspaces;
  * holding it and sliding jumps straight to one. A page adds to it with `useWorkspaceHeader`.
+ *
+ * An app that is one workspace has nowhere to switch to: its own pages show the name alone, and
+ * every other place has Back.
  */
 export function WorkspaceBar({ sky, place }: { sky: HeaderSky; place?: HeaderPlace }) {
   const t = useTheme();
@@ -75,7 +80,10 @@ export function WorkspaceBar({ sky, place }: { sky: HeaderSky; place?: HeaderPla
   const held = useRef(place ? headerPlaces[place].path : live);
   if (!place && inWorkspace) held.current = live;
   const path = held.current;
-  const current = workspaceAt(path, menuWorkspaces);
+  const current = workspaceAt(
+    workspaceApp && path === "/" ? `/${workspaceApp}` : path,
+    menuWorkspaces,
+  );
   const search = usePageSearch(path, current, !!place);
   const filtering = !place && !!search.text;
   // Emptying the field must not take it away while the person is still in it.
@@ -116,19 +124,38 @@ export function WorkspaceBar({ sky, place }: { sky: HeaderSky; place?: HeaderPla
       icon: "settings" as const,
       onPress: () => router.push(settings as Href),
     },
-    {
-      id: "header-logout",
-      label: "Sign out",
-      icon: "logout" as const,
-      destructive: true,
-      disabled: signingOut,
-      onPress: () => void logout(),
-    },
+    ...(workspaceApp
+      ? // Signing out is nohmi's too: it ends the sign-in for every app and clears the widgets.
+        [
+          {
+            id: "header-nohmi",
+            label: "Open nohmi",
+            icon: "home" as const,
+            onPress: () =>
+              void openMainApp().then(
+                (opened) =>
+                  opened || actionToast("Couldn’t open nohmi").error("Check that it’s installed."),
+              ),
+          },
+        ]
+      : [
+          {
+            id: "header-logout",
+            label: "Sign out",
+            icon: "logout" as const,
+            destructive: true,
+            disabled: signingOut,
+            onPress: () => void logout(),
+          },
+        ]),
   ];
   const parent = place ? undefined : detailPages[path];
-  const detail = page?.detail ?? parent;
+  const inside = page?.detail ?? parent;
+  const name = place ? headerPlaces[place].label : current.label;
+  const visiting = !!workspaceApp && (!!place || current.id !== workspaceApp);
+  const detail = inside ?? (visiting ? { title: name } : undefined);
   // A detail page's menu is about that one thing, so its own rows stand alone.
-  const actions = detail && page?.menu ? page.menu : [...(page?.menu ?? []), ...usual];
+  const actions = inside && page?.menu ? page.menu : [...(page?.menu ?? []), ...usual];
   return (
     <View style={styles.bar}>
       {detail ? (
@@ -174,7 +201,7 @@ export function WorkspaceBar({ sky, place }: { sky: HeaderSky; place?: HeaderPla
         <>
           <PlacePill
             tone={tone}
-            label={place ? headerPlaces[place].label : current.label}
+            label={name}
             icon={place ? headerPlaces[place].icon : current.icon}
             current={place ?? current.id}
             onPick={(id) =>
@@ -367,6 +394,20 @@ function PlacePill({
     onPanResponderTerminate: close,
     onPanResponderTerminationRequest: () => false,
   });
+  if (workspaceApp)
+    return (
+      <View style={[styles.pillArea, styles.pill, { backgroundColor: tone.fill }]}>
+        <Icon name={icon} size={20} filled color={tone.ink} />
+        <Text
+          accessibilityRole="header"
+          numberOfLines={1}
+          maxFontSizeMultiplier={1.3}
+          style={[styles.name, { color: tone.ink }]}
+        >
+          {label}
+        </Text>
+      </View>
+    );
   return (
     <View style={styles.pillArea}>
       <View {...pan.panHandlers}>

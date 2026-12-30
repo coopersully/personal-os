@@ -47,6 +47,27 @@ export function canInstallPhone({ locked, waitingMs }) {
   return locked || waitingMs >= 30 * minute;
 }
 
+/**
+ * The workspace apps still to put on the phone. One that was there before and is gone now was
+ * deleted by its owner, so it does not come back.
+ */
+export function missingApps(apps, builds, buildNumber, placed = []) {
+  return apps.filter(
+    ({ workspace }) =>
+      builds[workspace] !== buildNumber && (builds[workspace] || !placed.includes(workspace)),
+  );
+}
+
+/** The workspace apps that have been on this phone. Another phone starts over. */
+export const placedOn = (app, phone) => (app.placed?.phone === phone ? app.placed.apps : []);
+
+/** Choosing other workspaces installs them now, without waiting for the next change to the app. */
+export function reselect(app, workspaces) {
+  if (!app.installed || String(app.selected) === String(workspaces)) return app;
+  const { installed: _installed, ...rest } = app;
+  return rest;
+}
+
 /** The phone went out of reach mid-command, which says nothing about the build. */
 export function lostConnection(error) {
   return (

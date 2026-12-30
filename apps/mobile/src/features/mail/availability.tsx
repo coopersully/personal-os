@@ -2,6 +2,7 @@ import type { MailSetupAccount } from "@personal-os/domain";
 import { router } from "expo-router";
 import { Text, View } from "react-native";
 import { Action } from "../../components/forms/form-rows";
+import { SettingsAccentProvider } from "../../components/settings-accent";
 import { useTheme } from "../../theme";
 import { leavePage } from "../shell/leave-page";
 import { accountName, mailAvailability } from "./account-identity";
@@ -36,7 +37,7 @@ export function MailAvailability({
         const access = mailAvailability(account);
         const detail = sender
           ? "Sending is unavailable. You can still save a draft."
-          : access.stale
+          : access.stale && !broken
             ? "Mail may be out of date."
             : "Reconnect to restore Mail access.";
         return (
@@ -46,10 +47,12 @@ export function MailAvailability({
         );
       })}
       {reconnect && (
-        <Action
-          label="Reconnect"
-          onPress={() => leavePage(() => router.push("/settings/connections"))}
-        />
+        <SettingsAccentProvider workspace="mail">
+          <Action
+            label="Reconnect"
+            onPress={() => leavePage(() => router.push("/settings/connections"))}
+          />
+        </SettingsAccentProvider>
       )}
     </View>
   );

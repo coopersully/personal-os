@@ -20,6 +20,8 @@ be beautiful, easy to spot, not obtrusive for no reason, and stay until it is re
 - [x] No smaller notice about the same connection beside it, and no summary over it.
 - [x] The workspace switcher names what isn't arriving.
 - [x] Reconnect starts the repair on the account's page.
+- [x] The smaller Reconnect left in Mail, for a missing permission, is in Mail's color.
+- [x] Settings > Connections keeps an address on one line beside “Needs attention”.
 
 ## Evidence
 

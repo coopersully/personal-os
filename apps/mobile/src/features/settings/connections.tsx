@@ -157,7 +157,10 @@ function Connections({ detailId }: { detailId?: string } = {}) {
                   <SettingLabel style={{ flex: 0, fontWeight: "600" }}>
                     {account.label || (account.provider === "google" ? "Google" : "iCloud")}
                   </SettingLabel>
-                  <SettingDetail>{account.email ?? account.provider}</SettingDetail>
+                  {/* One line, so the status beside it never pushes a letter onto its own. */}
+                  <SettingDetail numberOfLines={1} ellipsizeMode="middle">
+                    {account.email ?? account.provider}
+                  </SettingDetail>
                   <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 12 }}>
                     {account.mailEnabled && (
                       <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>

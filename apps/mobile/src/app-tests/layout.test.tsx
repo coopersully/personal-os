@@ -62,6 +62,7 @@ vi.mock("../features/tasks/data", async () => {
     },
   };
 });
+vi.mock("../features/onboarding/cover", () => ({ SetupCover: () => null }));
 vi.mock("../features/permissions/prompt", () => ({
   PermissionPrompt: () => <div data-testid="permissions" />,
 }));

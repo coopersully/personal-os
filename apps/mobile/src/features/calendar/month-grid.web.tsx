@@ -1,11 +1,11 @@
 import type { CalendarEvent, LocalDate } from "@personal-os/domain";
 import { localDateToIso, sameLocalDate } from "@personal-os/domain";
-import { useContext } from "react";
 import { useWindowDimensions } from "react-native";
+import { GridScroll, useGridReturn } from "./grid-frame.web";
 import { gridDayLabel, monthCellEvents } from "./grid-logic";
 import { type GridTheme, reset } from "./grid-style.web";
 import { formatDay, occurrenceKey } from "./logic";
-import { CalendarEventNavigation, type CalendarsById } from "./ui";
+import type { CalendarsById } from "./ui";
 import { EventChip } from "./week-grid.web";
 
 /** Seven equal columns that share any width, so a 390pt phone still shows Sunday to Saturday. */
@@ -16,6 +16,7 @@ const monthColumns = "repeat(7, minmax(0, 1fr))";
  * and how many more it has; the day number and "N more" open that day.
  */
 export function MonthGrid({
+  scope,
   t,
   days,
   today,
@@ -25,6 +26,7 @@ export function MonthGrid({
   calendars,
   showDay,
 }: {
+  scope: string;
   t: GridTheme;
   days: LocalDate[];
   today: LocalDate;
@@ -34,14 +36,24 @@ export function MonthGrid({
   calendars: CalendarsById;
   showDay: (day: LocalDate) => void;
 }) {
-  const openEvent = useContext(CalendarEventNavigation);
+  const { scroller, openEvent } = useGridReturn(scope, timeZone, false);
   const { width } = useWindowDimensions();
   return (
-    <div
-      data-workspace-scroll=""
-      style={{ flex: 1, minHeight: 0, overflow: "auto", display: "flex", flexDirection: "column" }}
+    <GridScroll
+      scroller={scroller}
+      style={{ display: "flex", flexDirection: "column", scrollPaddingTop: 24 }}
     >
-      <div aria-hidden="true" style={{ display: "grid", gridTemplateColumns: monthColumns }}>
+      <div
+        aria-hidden="true"
+        style={{
+          display: "grid",
+          position: "sticky",
+          top: 0,
+          zIndex: 1,
+          backgroundColor: t.canvas,
+          gridTemplateColumns: monthColumns,
+        }}
+      >
         {days.slice(0, 7).map((day) => (
           <span
             key={localDateToIso(day)}
@@ -82,6 +94,8 @@ export function MonthGrid({
             >
               <button
                 type="button"
+                data-grid-slot={0}
+                data-day={localDateToIso(day)}
                 aria-label={`View ${gridDayLabel(day)}`}
                 aria-current={isToday ? "date" : undefined}
                 onClick={() => showDay(day)}
@@ -108,7 +122,7 @@ export function MonthGrid({
                   day={day}
                   timeZone={timeZone}
                   calendars={calendars}
-                  open={() => openEvent(event)}
+                  open={() => openEvent(event, day)}
                   bare={width < 600}
                 />
               ))}
@@ -126,6 +140,6 @@ export function MonthGrid({
           );
         })}
       </div>
-    </div>
+    </GridScroll>
   );
 }

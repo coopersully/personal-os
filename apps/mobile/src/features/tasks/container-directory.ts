@@ -133,3 +133,22 @@ export function containerDirectory({
         a.record.id.localeCompare(b.record.id),
     );
 }
+
+/** Resolve names before slicing a sidebar or filtering the project picker. */
+export function projectDisplayNames(lists: readonly TaskList[], projects: readonly TaskProject[]) {
+  const parents = new Map(lists.map((list) => [list.id, list.name]));
+  const names = new Map<string, number>();
+  const key = (project: TaskProject) => project.name.trim().toLowerCase();
+  for (const project of projects) {
+    if (!project.deletedAt) names.set(key(project), (names.get(key(project)) ?? 0) + 1);
+  }
+  return new Map(
+    projects.map((project) => {
+      const parent = parents.get(project.listId);
+      return [
+        project.id,
+        (names.get(key(project)) ?? 0) > 1 && parent ? `${project.name} · ${parent}` : project.name,
+      ];
+    }),
+  );
+}

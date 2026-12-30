@@ -355,6 +355,17 @@ describe("createTodayGlanceService", () => {
     expect(result.checklist).toEqual([]);
   });
 
+  it("includes the first shared commitment on Today, skipping transparent events", async () => {
+    const result = await glance({
+      listEvents: async () => [
+        event(44, "2026-12-07T16:00:00.000Z", { transparency: "free" }),
+        event(45, "2026-12-07T16:30:00.000Z", { calendarId: uuid(98) }),
+        event(46, "2026-12-07T17:00:00.000Z"),
+      ],
+    });
+    expect(result.nextEvent?.recordId).toBe(uuid(45));
+  });
+
   it("shows the next timed event later today without inventing a leave-by time", async () => {
     const result = await glance({
       listEvents: async () => [

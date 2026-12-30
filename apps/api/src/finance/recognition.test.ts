@@ -1270,3 +1270,87 @@ describe("Finance economic recognition edge evidence", () => {
     },
   );
 });
+
+describe("card payments a bank or an old connection muddles", () => {
+  const label = "LOAN_PAYMENTS_CREDIT_CARD_PAYMENT";
+  const card = {
+    currencyCode: "USD",
+    id: "card",
+    includeInPlanning: true,
+    kind: "debt" as const,
+    ownershipShareBps: 10_000,
+    ownershipType: "individual" as const,
+    providerType: "credit",
+    status: "connected",
+  };
+  const debit = (id: string, date: string, changes: Parameters<typeof transaction>[1] = {}) =>
+    transaction(id, {
+      category: "Transfers",
+      categorySource: "agent",
+      merchant: "CARD EPAYMENT",
+      providerCategoryDetailed: label,
+      transactionDate: date,
+      ...changes,
+    });
+  const receipt = (id: string, date: string, accountId = "card") =>
+    debit(id, date, { accountId, direction: "income", providerDirection: "income" });
+  const link = (transactionIds: string[]) => ({
+    createdAt: "2026-09-15T12:00:00.000Z",
+    eventId: "link",
+    eventUserId: userId,
+    id: "link",
+    provenance: { actorType: "agent" as const },
+    provenanceValidated: true,
+    relationship: "transfer" as const,
+    transactionIds,
+    userId,
+  });
+  const spent = (
+    transactions: ReturnType<typeof transaction>[],
+    relationships: ReturnType<typeof link>[] = [],
+  ) =>
+    recognizeFinanceActivity({
+      accounts: [
+        ...accounts,
+        card,
+        { ...card, id: "old-card", includeInPlanning: false },
+        { ...card, id: "loan", includeInPlanning: false, providerType: "loan" },
+      ],
+      allocations: [],
+      matches: [],
+      relationships,
+      reimbursements: [],
+      transactions,
+      userId,
+    }).postedSpendCents;
+
+  it("counts nothing for a payment the bank sent twice", () => {
+    const paid = debit("paid", "2026-09-13");
+    const arrived = receipt("arrived", "2026-09-11");
+    const again = debit("again", "2026-09-14");
+    const linked = [link(["paid", "arrived"])];
+    expect(spent([paid, arrived, again], linked)).toBe(0);
+    // Another payee, amount, account or week is its own payment.
+    expect(spent([paid, arrived, { ...again, merchant: "OTHER CARD" }], linked)).toBe(1_000);
+    expect(spent([paid, arrived, { ...again, amount: 900 }], linked)).toBe(900);
+    expect(spent([paid, arrived, debit("again", "2026-09-20")], linked)).toBe(1_000);
+    // With nothing settled there is no first payment to repeat.
+    expect(spent([paid, again])).toBe(2_000);
+  });
+
+  it("settles a payment linked to an old copy of the card by the live card's receipt", () => {
+    // The bank's own label can be too vague to call it a card payment. The link says it is one.
+    const paid = debit("paid", "2026-09-01", { providerCategoryDetailed: "LOAN_PAYMENTS_OTHER" });
+    const old = receipt("old", "2026-09-01", "old-card");
+    const live = receipt("live", "2026-09-01");
+    expect(spent([paid, old, live], [link(["paid", "old"])])).toBe(0);
+    expect(spent([paid, live], [link(["paid", "gone"])])).toBe(0);
+    // A purchase someone filed stays one, and a loan is not a card.
+    const dinner = { ...paid, category: "DINING" };
+    expect(spent([dinner, old, live], [link(["paid", "old"])])).toBe(1_000);
+    const loan = receipt("old", "2026-09-01", "loan");
+    expect(spent([paid, loan, live], [link(["paid", "old"])])).toBe(1_000);
+    // Without a live card that received it, the payment is the only sign of the spending.
+    expect(spent([paid, old], [link(["paid", "old"])])).toBe(1_000);
+  });
+});

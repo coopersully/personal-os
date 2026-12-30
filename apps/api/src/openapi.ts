@@ -1965,8 +1965,23 @@ export function createOpenApiDocument(apiBaseUrl: string) {
         post: { security, responses: { 201: { description: "Goal created" } } },
       },
       "/v1/goals/{id}": {
-        delete: { security, responses: { 204: { description: "Goal deleted" } } },
-        patch: { security, responses: { 200: { description: "Goal updated" } } },
+        delete: {
+          security,
+          parameters: [
+            {
+              in: "query",
+              name: "expectedUpdatedAt",
+              required: true,
+              schema: { type: "string", format: "date-time" },
+            },
+          ],
+          responses: { 204: { description: "Goal deleted" }, 409: { description: "Goal changed" } },
+        },
+        patch: {
+          security,
+          description: "Send expectedUpdatedAt from the reviewed goal with the changes.",
+          responses: { 200: { description: "Goal updated" }, 409: { description: "Goal changed" } },
+        },
       },
       "/v1/goals/{id}/links": {
         post: {
@@ -2930,8 +2945,10 @@ export function createOpenApiDocument(apiBaseUrl: string) {
             queryParameter("sort", {
               type: "string",
               enum: [
+                "auto",
                 "default",
                 "date",
+                "deadline",
                 "reserved",
                 "priority",
                 "newest",
@@ -2943,7 +2960,7 @@ export function createOpenApiDocument(apiBaseUrl: string) {
             }),
             queryParameter("group", {
               type: "string",
-              enum: ["none", "date", "list", "project"],
+              enum: ["none", "date", "deadline", "list", "project"],
               default: "none",
             }),
           ],
@@ -3310,7 +3327,20 @@ export function createOpenApiDocument(apiBaseUrl: string) {
         },
       },
       "/v1/mail/drafts/{id}": {
-        delete: { security, responses: { 204: { description: "Editable Mail draft deleted" } } },
+        delete: {
+          security,
+          parameters: [
+            {
+              ...queryParameter("expectedUpdatedAt", { type: "string", format: "date-time" }),
+              required: true,
+            },
+          ],
+          responses: {
+            204: { description: "Reviewed Mail draft deleted" },
+            400: { description: "The reviewed revision is required" },
+            409: { description: "The draft changed or is no longer editable" },
+          },
+        },
         patch: { security, responses: { 200: { description: "Mail draft updated" } } },
       },
       "/v1/mail/drafts/{id}/reconcile": {

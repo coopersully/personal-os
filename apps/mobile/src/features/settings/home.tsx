@@ -16,6 +16,7 @@ import {
   settingsGroups,
   settingsPath,
 } from "./navigation";
+import { canManageNotifications } from "./notification-support";
 import { SettingsRow } from "./settings-row";
 import { settingsScreens } from "./settings-screen";
 import { SettingsSearch } from "./settings-search";
@@ -31,8 +32,8 @@ export function SettingsHome() {
     available.filter(
       (id) =>
         (opensSettings(access, id) || opensTour(settingsPath(id))) &&
-        // The browser's Notifications page covers Mail and reminders; the iPhone's covers its alerts.
-        (access.full || Platform.OS !== "web" || id !== "notifications"),
+        (id !== "notifications" ||
+          (canManageNotifications() && (access.full || Platform.OS !== "web"))),
     ),
   );
   return (

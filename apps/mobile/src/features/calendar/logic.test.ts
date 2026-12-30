@@ -296,3 +296,16 @@ describe("timelineTitleLines", () => {
     expect(timelineTitleLines("Lunch", 80, 28)).toBe(1);
   });
 });
+
+it.each([
+  ["05:45", "06:15", "1:45 AM GMT-4 – 1:15 AM GMT-5"],
+  ["05:15", "05:30", "1:15 AM GMT-4 – 1:30 AM GMT-4"],
+  ["06:15", "06:30", "1:15 AM GMT-5 – 1:30 AM GMT-5"],
+])(
+  "distinguishes the New York interval starting at %s UTC in the grid and details",
+  (from, to, label) => {
+    const repeated = event("Run", `2027-11-07T${from}:00Z`, `2027-11-07T${to}:00Z`);
+    expect(eventTimeLabel(repeated, { year: 2027, month: 11, day: 7 }, zone)).toBe(label);
+    expect(eventWhenLabel(repeated, zone)).toContain(label);
+  },
+);

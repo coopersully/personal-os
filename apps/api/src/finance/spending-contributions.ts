@@ -26,6 +26,8 @@ export type SpendingEvidenceInput = Omit<
   /** Supplied by the owning loader, never inferred from record count. */
   coverage: "complete" | "partial" | "unknown";
   coverageIntervals?: SpendingCoverageInterval[];
+  /** Some linked evidence is gone. Figures can be shown, but not judged against a budget. */
+  missingLinks?: boolean | undefined;
 };
 
 export { financeSpendingLocalDate } from "./spending-local-date.js";

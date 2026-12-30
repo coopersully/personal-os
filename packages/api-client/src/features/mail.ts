@@ -102,7 +102,7 @@ export type MailApiClient = {
   bulkUpdateMail(input: BulkUpdateMailInput): Promise<BulkUpdateMailResult>;
   createMailDraft(input: CreateMailDraftInput): Promise<MailDraft>;
   createMailRule(input: CreateMailRuleInput): Promise<MailRule>;
-  deleteMailDraft(id: string): Promise<void>;
+  deleteMailDraft(id: string, expectedUpdatedAt: string): Promise<void>;
   getMailThread(id: string): Promise<MailThread>;
   listMailMessages(threadId: string, format?: "rich"): Promise<MailMessage[]>;
   listMailDrafts(): Promise<MailDraft[]>;
@@ -201,8 +201,11 @@ export function createMailApiClient(
       });
       return response.rule;
     },
-    async deleteMailDraft(id) {
-      await request<void>(`/v1/mail/drafts/${id}`, { method: "DELETE" });
+    async deleteMailDraft(id, expectedUpdatedAt) {
+      const query = new URLSearchParams({ expectedUpdatedAt });
+      await request<void>(`/v1/mail/drafts/${encodeURIComponent(id)}?${query}`, {
+        method: "DELETE",
+      });
     },
     async getMailThread(id) {
       const response = await request<{ thread: MailThread }>(

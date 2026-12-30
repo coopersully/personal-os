@@ -1,3 +1,4 @@
+import { spendingCoverage } from "@personal-os/client-features/finance";
 import {
   byDisplayName,
   dateIn,
@@ -873,7 +874,7 @@ export function FinanceSpendingPage() {
           ) : (
             <Empty>
               <EmptyHeader>
-                <EmptyTitle>No spending in this selection</EmptyTitle>
+                <EmptyTitle>{spendingCoverage(result).emptyLabel}</EmptyTitle>
                 <EmptyDescription>
                   Try another period or account selection. Coverage and source availability are
                   shown above.

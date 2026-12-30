@@ -7,7 +7,9 @@
 - A finished month is told in one sentence on Today and Overview for a week. A category that keeps passing
   its limit asks whether to raise it.
 - Agents read the same numbers with `get_finance_months`.
-- Automatic investments, and several card payments of the same amount, no longer count as spending. See the [checklist](../issues/finance-months.md).
+- Automatic investments, several card payments of the same amount, a payment the bank sent twice and one
+  linked to an old copy of a card no longer count as spending. A link to a transaction that is gone no
+  longer keeps Spending or Months from opening. See the [checklist](../issues/finance-months.md).
 
 ## 2026-12-28 — Finance stops keeping questions nobody needs to answer
 

@@ -2617,6 +2617,82 @@ describe.sequential("finance service", () => {
     await expect(ids({ minAmount: 50, maxAmount: 10 })).rejects.toMatchObject({
       code: "invalid_request",
     });
+    // The same face amount in two currencies must not satisfy a dollar-only filter.
+    await database.db
+      .update(financeTransactions)
+      .set({ currencyCode: "USD", amount: 4000 })
+      .where(eq(financeTransactions.id, groceries.id));
+    await database.db
+      .update(financeTransactions)
+      .set({ currencyCode: "EUR", amount: 4000 })
+      .where(eq(financeTransactions.id, coffee.id));
+    const exact = { minAmount: 40, maxAmount: 40 };
+    expect(await ids(exact)).toEqual([coffee.id, groceries.id].sort());
+    expect(await ids({ ...exact, amountCurrency: "USD" })).toEqual([groceries.id]);
+    expect(await ids({ maxAmount: 40, amountCurrency: "EUR" })).toEqual([coffee.id]);
+    expect(await ids({ minAmount: 40, amountCurrency: "EUR" })).toEqual([coffee.id]);
+    await database.db
+      .update(financeTransactions)
+      .set({ currencyCode: null })
+      .where(eq(financeTransactions.id, coffee.id));
+    expect(await ids({ ...exact, amountCurrency: "USD" })).toEqual([groceries.id]);
+
+    // Both flag-only and review-only rows must be reachable, even with several reasons per row.
+    await database.db.delete(financeReviewCases).where(eq(financeReviewCases.userId, owner.id));
+    await database.db
+      .update(financeTransactions)
+      .set({ needsReview: false })
+      .where(eq(financeTransactions.userId, owner.id));
+    await database.db
+      .update(financeTransactions)
+      .set({ needsReview: true })
+      .where(eq(financeTransactions.id, coffee.id));
+    await database.db.insert(financeReviewCases).values([
+      {
+        userId: owner.id,
+        transactionId: groceries.id,
+        reason: "possible_reimbursement",
+        status: "open",
+      },
+      {
+        userId: owner.id,
+        transactionId: groceries.id,
+        reason: "unknown_merchant",
+        status: "deferred",
+      },
+    ]);
+    const underReview = { review: "needs_review" as const };
+    expect(await ids(underReview)).toEqual([coffee.id, groceries.id].sort());
+    expect(await ids({ review: "resolved" })).toEqual([moved.id, pay.id].sort());
+    const flagged = await service.listTransactions(owner.id, { ...underReview, limit: 1 });
+    expect(flagged.nextCursor).toBeTruthy();
+    const next = await service.listTransactions(owner.id, {
+      ...underReview,
+      limit: 1,
+      cursor: flagged.nextCursor ?? undefined,
+    });
+    expect([...flagged.items, ...next.items]).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: coffee.id, needsReview: true, hasOpenReview: false }),
+        expect.objectContaining({ id: groceries.id, needsReview: false, hasOpenReview: true }),
+      ]),
+    );
+    expect(next.nextCursor).toBeNull();
+    await database.db
+      .update(financeReviewCases)
+      .set({ status: "resolved" })
+      .where(
+        and(
+          eq(financeReviewCases.transactionId, groceries.id),
+          eq(financeReviewCases.reason, "possible_reimbursement"),
+        ),
+      );
+    expect(await ids(underReview)).toContain(groceries.id);
+    await database.db
+      .update(financeReviewCases)
+      .set({ status: "resolved" })
+      .where(eq(financeReviewCases.transactionId, groceries.id));
+    expect(await ids(underReview)).toEqual([coffee.id]);
     await database.db.delete(users).where(eq(users.id, owner.id));
   });
 

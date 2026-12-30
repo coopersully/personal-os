@@ -9,7 +9,7 @@ import { Action, Actions } from "../../components/forms/form-rows";
 import { Icon } from "../../components/icons";
 import { spacing, useTheme } from "../../theme";
 import { useCategoryIcon } from "./category-look";
-import { categoryLabel } from "./category-presentation";
+import { categoryLabel, transactionCategory } from "./category-presentation";
 import { useFinance, useFinanceRead, useRefreshTransactions } from "./data";
 import { confirmChoice } from "./goal-confirm";
 import {
@@ -50,6 +50,9 @@ export function TransactionCategory({
   const suggested = item.category ?? review?.suggestedCategory?.name;
   const parts = activeAllocations(item).length;
   const split = parts > 1;
+  const category = transactionCategory(item);
+  const splitLabel = `Split in ${parts} parts`;
+  const splitCategory = split && category && category !== "Split" ? category : undefined;
   // Approving a split under review keeps its parts; only a chosen category replaces them.
   const canApprove =
     !!review &&
@@ -98,8 +101,9 @@ export function TransactionCategory({
       if (saved) {
         client.setQueryData(["finances", owner, "transaction", item.id], { data: saved });
         if (review)
-          client.setQueryData<FinanceReviewCase[]>(["finances", owner, "reviews"], (rows) =>
-            rows?.filter((entry) => entry.id !== review.id),
+          client.setQueryData<FinanceReviewCase[]>(
+            ["finances", owner, "reviews", item.id],
+            (rows) => rows?.filter((entry) => entry.id !== review.id),
           );
         // Even a single category write can settle a deferred review outside this screen.
         actionToast(
@@ -148,7 +152,8 @@ export function TransactionCategory({
       <FinanceRow
         centered
         title="Category"
-        value={`Split in ${parts} parts`}
+        value={splitLabel}
+        subtitle={splitCategory}
         icon="categoryLayers"
         accessibilityHint="Edit splits"
         onPress={
@@ -169,7 +174,8 @@ export function TransactionCategory({
           <FinanceRow
             centered
             title="Category"
-            value={split ? `Split in ${parts} parts` : categoryLabel(suggested)}
+            value={split ? splitLabel : (category ?? categoryLabel(suggested))}
+            subtitle={splitCategory}
             icon={split ? "categoryLayers" : categoryIcon(item.category ?? "Uncategorized")}
             valueTone={needsInput ? "attention" : undefined}
             accessibilityHint={

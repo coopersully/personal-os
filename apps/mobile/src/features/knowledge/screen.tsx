@@ -54,7 +54,7 @@ import {
   originLabels,
 } from "./presentation";
 import { type MemoryHold, useMemoryHold } from "./row-actions";
-import { memoryShareAvailable, shareMemoryPage } from "./share";
+import { memoryExportMode, shareMemoryPage } from "./share";
 import { MemoryGroup, MemorySky, useMemoryOverview } from "./sky";
 import { MemoryTags } from "./tags";
 
@@ -534,14 +534,16 @@ function MemoryList({ api, access, list, setList, open, hold, onAdd, onTags }: L
   });
   const accent = useSettingsAccent();
 
+  const mode = memoryExportMode();
+  const download = mode === "download";
   function share() {
     const { cursor, page } = exportPosition;
     void commands.run({
       loading: "Preparing memory export…",
-      failure: "Couldn’t share memory. Try again.",
+      failure: "Couldn’t export memory. Try again.",
       cursor: Boolean(cursor),
       request: async (canPublish) => {
-        if (!memoryShareAvailable()) throw new Error("unsupported");
+        if (memoryExportMode() === "unavailable") throw new Error("unsupported");
         const result = await api.exportKnowledge({ cursor });
         if (!canPublish() || !access.observe(result)) return;
         if (result.state === "unavailable") return { result, shared: false };
@@ -558,9 +560,13 @@ function MemoryList({ api, access, list, setList, open, hold, onAdd, onTags }: L
           result.nextCursor ? { cursor: result.nextCursor, page: page + 1 } : { page: 1 },
         );
         return {
-          message: result.nextCursor
-            ? `Shared export page ${page}. Share the next page to continue.`
-            : "Memory export shared.",
+          message: download
+            ? result.nextCursor
+              ? `Download requested for page ${page}. Download the next page to continue.`
+              : "Memory download requested."
+            : result.nextCursor
+              ? `Shared export page ${page}. Share the next page to continue.`
+              : "Memory export shared.",
           ...(result.state === "partial" && {
             description: "The file includes available revisions.",
           }),
@@ -688,13 +694,23 @@ function MemoryList({ api, access, list, setList, open, hold, onAdd, onTags }: L
             onPress={onTags}
             disabled={pending}
           />
-          <SettingsActionRow
-            label={exportPosition.cursor ? "Share next export page" : "Share memory export"}
-            icon="send"
-            onPress={share}
-            disabled={pending}
-          />
-          {!memoryShareAvailable() && (
+          {mode !== "unavailable" && (
+            <SettingsActionRow
+              label={
+                download
+                  ? exportPosition.cursor
+                    ? "Download next export page"
+                    : "Download memory export"
+                  : exportPosition.cursor
+                    ? "Share next export page"
+                    : "Share memory export"
+              }
+              icon="send"
+              onPress={share}
+              disabled={pending}
+            />
+          )}
+          {mode === "unavailable" && (
             <View style={{ paddingHorizontal: 16, paddingBottom: 12 }}>
               <MemoryText>Sharing files isn’t available on this device.</MemoryText>
             </View>

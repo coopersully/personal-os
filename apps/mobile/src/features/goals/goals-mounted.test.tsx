@@ -6,6 +6,7 @@ import { usePageRefresh } from "../../components/page-refresh";
 import { MobileDataProvider } from "../tasks/data";
 import { GoalEditorScreen, GoalsSettingsScreen } from "./settings";
 
+vi.mock("expo-crypto", () => ({ randomUUID: () => crypto.randomUUID() }));
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
   return createRequire(`${process.cwd()}/package.json`)("react");

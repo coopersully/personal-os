@@ -305,14 +305,34 @@ describe("the daily handled-for-you Mail recap through MCP", () => {
         ?.until,
     ).toEqual(later);
 
-    // A draft that was sent can't be undone into a deletion.
+    // An outstanding delivery is protected without claiming it reached the provider.
+    const sent = item("Sent before Undo");
     await f.db
       .update(mailDrafts)
-      .set({ sendStatus: "sent", sentAt: new Date("2026-10-11T14:35:00Z") })
+      .set({
+        sendStatus: "sending",
+        sendClaimId: draft.id,
+        sendClaimedAt: new Date("2026-10-11T14:34:00Z"),
+      })
       .where(eq(mailDrafts.id, draft.id));
-    expect(await refused("undo_mail_recap_item", item("Sent before Undo"))).toContain(
-      "already sent",
-    );
-    expect(await f.db.select().from(mailDrafts).where(eq(mailDrafts.id, draft.id))).toHaveLength(1);
+    expect(await refused("undo_mail_recap_item", sent)).toContain("Delivery is unconfirmed");
+
+    // A failed Undo must leave both the draft and the recap action intact.
+    await f.db
+      .update(mailDrafts)
+      .set({
+        sendStatus: "sent",
+        sentAt: new Date("2026-10-11T14:35:00Z"),
+        sendClaimId: null,
+        sendClaimedAt: null,
+      })
+      .where(eq(mailDrafts.id, draft.id));
+    expect(await refused("undo_mail_recap_item", sent)).toContain("already sent");
+    expect(
+      await f.db.query.mailDrafts.findFirst({ where: eq(mailDrafts.id, draft.id) }),
+    ).toMatchObject({
+      sendStatus: "sent",
+      body: "Draft body",
+    });
   });
 });

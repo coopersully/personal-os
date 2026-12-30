@@ -1,17 +1,23 @@
-import type { FinanceTransaction } from "@personal-os/domain";
+import {
+  type FinanceTransaction,
+  financeMovementDirection,
+  financeStoredAmountPrecision,
+} from "@personal-os/domain";
 
-export type TransactionAmount = Pick<FinanceTransaction, "amount" | "currencyCode" | "direction">;
+export type TransactionAmount = Pick<
+  FinanceTransaction,
+  "amount" | "currencyCode" | "direction" | "providerDirection"
+>;
 
-/** Balances and postings are stored to cents even for currencies whose default precision differs. */
 function accountMoneyParts(
   value: number,
   currencyCode: string | null,
 ): [string] | [string, string] {
-  const precision = { minimumFractionDigits: 2, maximumFractionDigits: 2 };
-  if (!currencyCode) return [value.toLocaleString(undefined, precision), "Currency unknown"];
+  if (!currencyCode)
+    return [value.toLocaleString(undefined, financeStoredAmountPrecision), "Currency unknown"];
   return [
     new Intl.NumberFormat(undefined, {
-      ...precision,
+      ...financeStoredAmountPrecision,
       currency: currencyCode,
       style: "currency",
     }).format(value),
@@ -23,14 +29,19 @@ export function formatAccountMoney(value: number, currencyCode: string | null): 
 }
 
 /** The number and its optional caption can wrap independently in narrow columns. */
-export function transactionAmountParts({ amount, currencyCode, direction }: TransactionAmount) {
-  const sign = direction === "income" ? "+" : direction === "transfer" ? "↔ " : "−";
-  const [value, ...caption] = accountMoneyParts(amount, currencyCode);
-  return [`${sign}${value}`, ...caption] as const;
+export function transactionAmountParts(transaction: TransactionAmount) {
+  const direction = financeMovementDirection(transaction);
+  const [value, caption] = accountMoneyParts(
+    Math.abs(transaction.amount),
+    transaction.currencyCode,
+  );
+  const sign = direction === "income" ? "+" : direction === "expense" ? "−" : "";
+  const detail = [caption, !direction && "Direction unknown"].filter(Boolean).join(" · ");
+  return [`${sign}${value}`, detail] as const;
 }
 
 export function formatTransactionAmount(transaction: TransactionAmount) {
-  return transactionAmountParts(transaction).join(" · ");
+  return transactionAmountParts(transaction).filter(Boolean).join(" · ");
 }
 
 /** USD-denominated planning metrics and budgets. */

@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
+  checkRepeat,
   repeatDetails,
   repeatDraftFrom,
-  repeatIntervalInvalid,
-  repeatRuleFrom,
   repeatSummary,
   sameRepeat,
 } from "./repeat-draft";
 
+const repeatRuleFrom = (...args: Parameters<typeof checkRepeat>) => checkRepeat(...args).rule;
 const NY = "America/New_York";
 const now = new Date("2026-12-22T03:30:00Z"); // still the 21st in New York
 const base = { dueAt: null, existing: null, now, timeZone: NY, workDay: null };
@@ -63,13 +63,24 @@ describe("repeat drafts", () => {
     ).toMatchObject({ interval: 3, weekdays: [1, 4] });
     expect(
       repeatRuleFrom({ interval: "x", preset: "custom" }, { ...base, existing: withDays }),
-    ).toBe(withDays);
+    ).toBeNull();
   });
 
+  it.each(["", "0", "1", "366", "367", "1.5", "1e2"])(
+    "checks %s identically for presets and custom schedules",
+    (interval) => {
+      const weekly = repeatRuleFrom({ interval: "1", preset: "weekly" }, base);
+      const existing = weekly && { ...weekly, weekdays: [1, 3, 5] };
+      const valid = interval === "1" || interval === "366";
+      for (const preset of ["custom", "daily"] as const) {
+        const result = checkRepeat({ interval, preset }, { ...base, existing });
+        expect(result.state).toBe(valid ? "valid" : "invalid");
+        if (preset === "custom" && valid) expect(result.rule?.weekdays).toEqual([1, 3, 5]);
+      }
+    },
+  );
   it("checks the interval and compares rules whatever their key order", () => {
-    expect(repeatIntervalInvalid({ interval: "1.5", preset: "daily" })).toBe(true);
-    expect(repeatIntervalInvalid({ interval: "367", preset: "daily" })).toBe(true);
-    expect(repeatIntervalInvalid({ interval: "", preset: "never" })).toBe(false);
+    expect(checkRepeat({ interval: "", preset: "never" }, base).state).toBe("disabled");
     const rule = repeatRuleFrom({ interval: "1", preset: "daily" }, base);
     const reordered = rule && Object.fromEntries(Object.entries(rule).reverse());
     expect(sameRepeat(rule, reordered as typeof rule)).toBe(true);

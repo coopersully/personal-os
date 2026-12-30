@@ -10,6 +10,7 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Chevron } from "../../components/chevron";
 import { Icon, type IconName } from "../../components/icons";
+import { dragDismissMode } from "../../components/keyboard-dismiss";
 import { Modal } from "../../components/modal";
 import { useSettingsAccent } from "../../components/settings-accent";
 import { SettingLabel, SettingValue } from "../../components/settings-row-content";
@@ -93,7 +94,7 @@ export function SearchableChoice({
               data={matches}
               keyExtractor={(option) => option.value}
               keyboardShouldPersistTaps="handled"
-              keyboardDismissMode="on-drag"
+              keyboardDismissMode={dragDismissMode()}
               contentContainerStyle={{ paddingHorizontal: spacing.page, paddingBottom: spacing.xl }}
               ListEmptyComponent={<State empty="No matches. Try a different name." />}
               renderItem={({ item, index }) => (

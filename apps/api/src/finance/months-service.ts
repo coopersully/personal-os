@@ -21,6 +21,8 @@ import {
   financeMonthFinishedDay,
   financeMonthsAveraged,
   financeMonthsSchema,
+  financeSetupOccurrencesBetween,
+  isBankInterestDeposit,
 } from "@personal-os/domain";
 import { and, asc, desc, eq, inArray, isNotNull, min } from "drizzle-orm";
 import { AppError } from "../errors.js";
@@ -35,6 +37,7 @@ import {
   type ProjectedMonth,
   projectFinanceMonth,
 } from "./months-projection.js";
+import { payDatesThrough } from "./payday-read.js";
 import { financePostingDay } from "./posting-day.js";
 import { providerGapRanges } from "./provider-history-gaps.js";
 import { createFinanceRecurringOccurrenceService } from "./recurring-occurrence-service.js";
@@ -114,44 +117,118 @@ async function readNetWorth(
   });
 }
 
-/** Paychecks and bills still due this month, from the schedules the person confirmed. */
+/** Pay or a bill this many days past its date is late, not over. */
+const lateDays = 7;
+
+/**
+ * Paychecks and bills still due this month. A confirmed schedule says which dates are unpaid. Pay or
+ * a bill nobody confirmed a calendar for goes by its next expected date, which moves on once the
+ * money is seen, as it does for Safe to spend.
+ */
 async function readComing(
   db: Database,
   tx: FinanceTransaction,
   userId: string,
-  range: { from: string; to: string },
-  savings: ReadonlySet<string>,
+  month: { from: string; through: string; today: string },
+  streams: readonly (typeof financeIncomeStreams.$inferSelect)[],
+  obligations: readonly (typeof financeRecurringObligations.$inferSelect)[],
+  accounts: ReadonlyMap<string, typeof financeAccounts.$inferSelect>,
   at: Date,
 ) {
   const { listFinanceRecurringOccurrences } = createFinanceRecurringOccurrenceService({
     db,
     now: () => at,
   });
-  const page = await listFinanceRecurringOccurrences(userId, range, tx).catch((error: unknown) => {
-    // Schedules that can't be read leave the month's own figures standing.
-    if (error instanceof AppError && error.code === "conflict") return null;
-    throw error;
-  });
+  const late = addDays(month.today, -lateDays);
+  const from = late > month.from ? late : month.from;
+  const page = await listFinanceRecurringOccurrences(userId, { from, to: month.through }, tx).catch(
+    (error: unknown) => {
+      // Schedules that can't be read leave the month's own figures standing.
+      if (error instanceof AppError && error.code === "conflict") return null;
+      throw error;
+    },
+  );
   if (!page) return null;
-  const waiting = page.occurrences
-    .filter(
-      (row) =>
-        row.inCurrentSchedule &&
-        (row.matchState === "expected" || row.matchState === "partially_matched") &&
-        row.currencyCode === "USD" &&
-        !!row.remainingExpectedCents &&
-        !savings.has(row.source.id),
-    )
-    .map((row) => ({
-      kind: row.source.kind,
-      name: row.displayName,
-      date: row.localDate,
-      cents: row.remainingExpectedCents ?? 0,
-    }))
-    .sort((a, b) => a.date.localeCompare(b.date));
+  // An account left out of the plan takes its pay and bills with it. A copy left behind by a
+  // reconnection doesn't: that money moves through the new one.
+  const counts = (accountId: string | null) => {
+    const account = accountId ? accounts.get(accountId) : undefined;
+    return (
+      !account || account.includeInPlanning || !!account.syncErrorCode?.endsWith("_disconnected")
+    );
+  };
+  // Interest is counted when it arrives, and money set aside is not a bill.
+  const pay = streams.filter(
+    (row) =>
+      row.status === "active" && counts(row.accountId) && !isBankInterestDeposit(row.displayName),
+  );
+  const bills = obligations.filter(
+    (row) => row.status === "active" && counts(row.accountId) && row.kind !== "savings",
+  );
+  const dated = new Map([...pay, ...bills].map((row) => [row.id, row]));
+  // A date before the next expected one has been paid.
+  const stillDue = (id: string, date: string) =>
+    date >= month.today || date >= (dated.get(id)?.nextExpectedDate ?? month.today);
+  const confirmed = page.occurrences.flatMap((row) =>
+    row.inCurrentSchedule &&
+    (row.matchState === "expected" || row.matchState === "partially_matched") &&
+    row.currencyCode === "USD" &&
+    row.remainingExpectedCents &&
+    dated.has(row.source.id) &&
+    stillDue(row.source.id, row.localDate)
+      ? [
+          {
+            kind: row.source.kind,
+            name: row.displayName,
+            date: row.localDate,
+            cents: row.remainingExpectedCents,
+          },
+        ]
+      : [],
+  );
+  const open = new Set(
+    page.unavailableSources.flatMap((row) =>
+      row.reason === "unconfirmed_schedule" ? [row.source.id] : [],
+    ),
+  );
+  const expected = (
+    row: (typeof pay)[number] | (typeof bills)[number],
+    datesOf: (next: string) => readonly string[] | null,
+  ) => {
+    const cents = row.expectedAmount;
+    const next = row.nextExpectedDate;
+    if (!open.has(row.id) || !cents || !next || next < from || next > month.through) return [];
+    if ((row.sourceCurrencyCode ?? accounts.get(row.accountId ?? "")?.currencyCode) !== "USD")
+      return [];
+    return (datesOf(next) ?? [next]).map((date) => ({ name: row.displayName, date, cents }));
+  };
+  const byDate = (a: { date: string }, b: { date: string }) => a.date.localeCompare(b.date);
   const of = (kind: string) =>
-    waiting.filter((row) => row.kind === kind).map(({ kind: _, ...row }) => row);
-  return { paychecks: of("income"), bills: of("obligation") };
+    confirmed.filter((row) => row.kind === kind).map(({ kind: _, ...row }) => row);
+  return {
+    paychecks: [
+      ...of("income"),
+      ...pay.flatMap((row) =>
+        expected(row, (next) =>
+          payDatesThrough(next, row.cadence, row.payCalendarDays, month.through),
+        ),
+      ),
+    ].sort(byDate),
+    bills: [
+      ...of("obligation"),
+      ...bills.flatMap((row) =>
+        expected(row, (next) =>
+          financeSetupOccurrencesBetween(
+            next,
+            row.cadence,
+            next,
+            addDays(month.through, 1),
+            row.dueAnchorDate,
+          ),
+        ),
+      ),
+    ].sort(byDate),
+  };
 }
 
 /**
@@ -252,6 +329,7 @@ export function createFinanceMonthsService({
       };
       const projected = await loadFinanceSpendingEvidence(tx, userId, at.toISOString(), scope, {
         accounts: all,
+        goneLinks: true,
       })
         .then((evidence) => projectFinanceMonth(evidence, scope, facts))
         .catch((error: unknown) => {
@@ -342,8 +420,10 @@ export function createFinanceMonthsService({
         db,
         tx,
         userId,
-        { from: today, to: month.through },
-        new Set(obligations.flatMap((row) => (row.kind === "savings" ? row.id : []))),
+        { from: month.from, through: month.through, today },
+        streams,
+        obligations,
+        new Map(all.map((account) => [account.id, account])),
         at,
       );
       if (!coming) continue;
@@ -364,7 +444,7 @@ export function createFinanceMonthsService({
         outCents,
         keptCents: outCents === null ? null : inCents - outCents,
       };
-      month.notes = comingNotes(month.expected);
+      month.notes = comingNotes(month.expected, today);
     }
     return financeMonthsSchema.parse({
       asOf: today,

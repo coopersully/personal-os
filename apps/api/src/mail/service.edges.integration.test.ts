@@ -236,9 +236,129 @@ describe.sequential("mail service edge cases", () => {
       code: "invalid_request",
       message: "The draft conversation must belong to the selected Mail account.",
     });
-    await expect(service.deleteDraft(who.userId, randomUUID())).rejects.toMatchObject({
+    await expect(
+      service.deleteDraft(who.userId, randomUUID(), current.toISOString()),
+    ).rejects.toMatchObject({
       code: "not_found",
     });
+  });
+
+  it("guards stale discards and agent Undo with the original saved revision", async () => {
+    const who = await person();
+    const input = {
+      accountId: who.accountId,
+      body: "Original",
+      subject: "Travel",
+      cc: [],
+      to: [],
+      clientRequestId: randomUUID(),
+    };
+    const actor = { actorId: randomUUID(), actorType: "agent" as const };
+    const first = await service.createDraft(who.userId, input, actor);
+    const [action] = await client.db
+      .select()
+      .from(mailHandledActions)
+      .where(eq(mailHandledActions.draftId, first.id));
+    const undo = () =>
+      service.undoRecapItem(
+        who.userId,
+        { kind: "drafted", id: required(action).id },
+        who.context("undo"),
+      );
+    const fresh = await service.updateDraft(who.userId, first.id, {
+      ...input,
+      body: "Reserved by phone",
+      expectedUpdatedAt: first.updatedAt,
+    });
+    await service.createDraft(who.userId, input, actor);
+    await expect(service.deleteDraft(who.userId, first.id, first.updatedAt)).rejects.toMatchObject({
+      code: "conflict",
+    });
+    await expect(undo()).rejects.toMatchObject({ code: "conflict" });
+    await expect(
+      service.deleteDraft((await person()).userId, first.id, fresh.updatedAt),
+    ).rejects.toMatchObject({ code: "not_found" });
+    expect(await service.listDrafts(who.userId)).toEqual([fresh]);
+    await service.deleteDraft(who.userId, first.id, fresh.updatedAt);
+    await expect(undo()).resolves.toMatchObject({ undone: true });
+    const second = await service.createDraft(
+      who.userId,
+      { ...input, clientRequestId: randomUUID() },
+      actor,
+    );
+    const [created] = await client.db
+      .select()
+      .from(mailHandledActions)
+      .where(eq(mailHandledActions.draftId, second.id));
+    await service.undoRecapItem(
+      who.userId,
+      { kind: "drafted", id: required(created).id },
+      who.context("undo-original"),
+    );
+    expect(await service.listDrafts(who.userId)).toEqual([]);
+  });
+
+  it.each(["discard", "undo"])("only one of a simultaneous edit and %s can win", async (action) => {
+    const who = await person();
+    const input = { accountId: who.accountId, body: "Original", subject: "Update", cc: [], to: [] };
+    const draft = await service.createDraft(who.userId, input, {
+      actorId: randomUUID(),
+      actorType: "agent",
+    });
+    const [recap] = await client.db
+      .select()
+      .from(mailHandledActions)
+      .where(eq(mailHandledActions.draftId, draft.id));
+    const [edited, removed] = await Promise.allSettled([
+      service.updateDraft(who.userId, draft.id, {
+        ...input,
+        body: "New text",
+        expectedUpdatedAt: draft.updatedAt,
+      }),
+      action === "discard"
+        ? service.deleteDraft(who.userId, draft.id, draft.updatedAt)
+        : service.undoRecapItem(
+            who.userId,
+            { kind: "drafted", id: required(recap).id },
+            who.context("undo-race"),
+          ),
+    ]);
+    if (edited.status === "fulfilled") {
+      expect(removed).toMatchObject({ status: "rejected", reason: { code: "conflict" } });
+      expect(await service.listDrafts(who.userId)).toEqual([edited.value]);
+    } else {
+      expect(removed.status).toBe("fulfilled");
+      expect(edited.reason.code).toMatch(/^(conflict|not_found)$/);
+      expect(await service.listDrafts(who.userId)).toEqual([]);
+    }
+  });
+
+  it("does not infer permission to delete a legacy recap draft without its original version", async () => {
+    const who = await person();
+    const draft = await service.createDraft(who.userId, {
+      accountId: who.accountId,
+      body: "Has no recorded revision",
+      subject: "Legacy",
+      cc: [],
+      to: [],
+    });
+    const [action] = await client.db
+      .insert(mailHandledActions)
+      .values({
+        userId: who.userId,
+        draftId: draft.id,
+        kind: "drafted",
+        handledAt: current,
+      })
+      .returning();
+    await expect(
+      service.undoRecapItem(
+        who.userId,
+        { kind: "drafted", id: required(action).id },
+        who.context("undo-legacy"),
+      ),
+    ).rejects.toMatchObject({ code: "conflict" });
+    expect(await service.listDrafts(who.userId)).toEqual([draft]);
   });
 
   it("refuses to send a reply whose conversation was deleted", async () => {

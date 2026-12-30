@@ -68,6 +68,7 @@ it.each(["main", "feature", "active-settings"])(
         // Later additive columns start empty on existing rows.
         before.map((row) => ({
           active_reminder: false,
+          task_deadline_intent: null,
           task_occurrence_date: null,
           task_recurrence: null,
           task_series_content: null,

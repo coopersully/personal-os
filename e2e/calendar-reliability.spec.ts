@@ -1,0 +1,105 @@
+import { expect, test } from "@playwright/test";
+import { signInAs } from "./session.js";
+
+test("calendar keeps its axes, an hour of usable timeline and the event that opened detail", async ({
+  page,
+}) => {
+  test.setTimeout(100_000);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signInAs(page, "demo-full");
+  await page.goto("/calendar?view=week&follow=0");
+  const pane = page.locator("[data-calendar-grid] [data-workspace-scroll]");
+  const events = pane.getByTestId("calendar-timeline-event");
+  await expect(events.first()).toBeVisible({ timeout: 30_000 });
+  const rail = pane.getByTestId("calendar-home-time-rail");
+  await pane.evaluate((node) => {
+    node.scrollLeft = node.scrollWidth;
+  });
+  await expect
+    .poll(() => rail.evaluate((node) => node.getBoundingClientRect().left))
+    .toBeGreaterThanOrEqual(0);
+  const opened = events.last();
+  await opened.evaluate((element) => element.scrollIntoView({ inline: "end", block: "center" }));
+  const scroll = () => pane.evaluate((node) => [node.scrollLeft, node.scrollTop]);
+  const position = await scroll();
+  await opened.click();
+  await page.getByRole("button", { name: "Close event" }).first().click();
+  await expect(opened).toBeFocused();
+  await expect.poll(scroll).toEqual(position);
+  // Width inside a lane matters even when the full page does not overflow.
+  await expect
+    .poll(() =>
+      events.evaluateAll((buttons) =>
+        buttons.every((button) => {
+          const time = button.querySelector("span > span");
+          return (
+            button.scrollHeight <= button.clientHeight &&
+            (!time || time.scrollWidth <= time.clientWidth)
+          );
+        }),
+      ),
+    )
+    .toBe(true);
+  for (const viewport of [
+    { width: 844, height: 390 },
+    { width: 320, height: 568 },
+  ]) {
+    await page.setViewportSize(viewport);
+    for (const comparison of [false, true]) {
+      if (comparison) await page.getByRole("button", { name: "Add comparison zone" }).click();
+      const height = await rail.evaluate((el) => el.getBoundingClientRect().height / 24);
+      await expect
+        .poll(() =>
+          rail.evaluate((el) => {
+            const scroll = el.closest("[data-workspace-scroll]");
+            const header = el.previousElementSibling;
+            if (!scroll || !header) return 0;
+            return (
+              Math.min(scroll.getBoundingClientRect().bottom, window.innerHeight) -
+              header.getBoundingClientRect().bottom
+            );
+          }),
+        )
+        .toBeGreaterThanOrEqual(height);
+      await expect
+        .poll(() =>
+          page.evaluate(() =>
+            Math.max(
+              document.documentElement.scrollWidth - innerWidth,
+              document.documentElement.scrollHeight - innerHeight,
+            ),
+          ),
+        )
+        .toBeLessThanOrEqual(0);
+      if (viewport.width === 844) {
+        const navigation = page.getByRole("navigation", { name: "Workspace navigation" });
+        const account = navigation.getByRole("button", { name: "Account menu" });
+        await account.scrollIntoViewIfNeeded();
+        await expect(account).toBeInViewport({ ratio: 1 });
+        await expect.poll(() => navigation.evaluate((node) => node.scrollTop)).toBeGreaterThan(0);
+      }
+      const arrows = await page
+        .getByRole("toolbar", { name: "Calendar week navigation" })
+        .getByRole("button", { name: /^(Previous|Next) week$/ })
+        .evaluateAll((buttons) => buttons.map((b) => b.getBoundingClientRect().top));
+      expect(arrows).toHaveLength(2);
+      expect(arrows[0]).toBe(arrows[1]);
+      if (comparison) await page.getByRole("button", { name: "Remove comparison" }).click();
+    }
+  }
+  await page.getByRole("button", { name: "Month", exact: true }).click();
+  await expect(page.getByRole("toolbar", { name: "Calendar month navigation" })).toBeVisible();
+  await pane.evaluate((node) => {
+    node.scrollTop = node.scrollHeight;
+  });
+  await expect
+    .poll(() =>
+      pane.evaluate((node) =>
+        Math.abs(
+          (node.firstElementChild?.getBoundingClientRect().top ?? 0) -
+            node.getBoundingClientRect().top,
+        ),
+      ),
+    )
+    .toBeLessThan(1);
+});

@@ -113,6 +113,15 @@ describe("MCP shows the agent everything the app shows", () => {
       expect(queue.structuredContent).toMatchObject({ result: { nextOffset: 50, total: 120 } });
       expect(api.getFinanceReviewQueuePage).toHaveBeenCalledWith({ limit: 50, offset: 50 });
       await client.callTool({
+        name: "get_finance_review_queue",
+        arguments: { transactionId: id, offset: 100 },
+      });
+      expect(api.getFinanceReviewQueuePage).toHaveBeenLastCalledWith({
+        limit: 50,
+        offset: 100,
+        transactionId: id,
+      });
+      await client.callTool({
         name: "list_attention_items",
         arguments: { domain: "finances", offset: 100 },
       });

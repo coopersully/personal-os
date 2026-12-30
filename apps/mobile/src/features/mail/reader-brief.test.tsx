@@ -35,6 +35,8 @@ vi.mock("./composer", () => ({ MailComposer: () => <p>Composer</p> }));
 vi.mock("./message-body", () => ({
   MailMessageBody: ({ source }: { source: string }) => <p>{source}</p>,
 }));
+// The device may be away from home. Keep the calendar clock fixed for these Chicago examples.
+vi.mock("../calendar/data", () => ({ useCalendarScope: () => ({ timeZone: "America/Chicago" }) }));
 vi.mock("../calendar/event-editor", () => ({
   FoundEventSheet: (props: NonNullable<typeof h.sheet>) => {
     h.sheet = props;

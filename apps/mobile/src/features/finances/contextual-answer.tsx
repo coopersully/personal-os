@@ -1,4 +1,3 @@
-import { isConflict } from "@personal-os/api-client";
 import type { FinanceAnswer, FinanceContextualQuestion } from "@personal-os/domain";
 import { randomUUID } from "expo-crypto";
 import { router } from "expo-router";
@@ -100,10 +99,7 @@ function ContextAnswer({
       }
     } catch (error) {
       if (!current()) return void dismissToast(id);
-      // A rejected retry says nothing about the earlier send, which may have been recorded.
-      // Only the server retiring that operation as failed settles it.
-      const settled = !retrying || (isConflict(error) && /previously failed/i.test(error.message));
-      if (settled && confirmedRejection(error)) {
+      if (confirmedRejection(error, retrying)) {
         // A rejected operation id cannot be reused; the next send is a new operation.
         command.current = null;
         setUnconfirmed(false);

@@ -1,6 +1,7 @@
 import {
   type Database,
   financeAccounts,
+  financeCategories,
   type financeIncomeStreams,
   financeMerchants,
   type financeRecurringObligations,
@@ -271,8 +272,15 @@ export function createFinanceRecords(options: Options) {
     const transactionIds = rows.map((item) => item.id);
     const allocations = transactionIds.length
       ? await executor
-          .select()
+          .select({ allocation: financeTransactionAllocations, name: financeCategories.name })
           .from(financeTransactionAllocations)
+          .leftJoin(
+            financeCategories,
+            and(
+              eq(financeTransactionAllocations.categoryId, financeCategories.id),
+              eq(financeTransactionAllocations.userId, financeCategories.userId),
+            ),
+          )
           .where(inArray(financeTransactionAllocations.transactionId, transactionIds))
           .orderBy(
             financeTransactionAllocations.transactionId,
@@ -280,9 +288,11 @@ export function createFinanceRecords(options: Options) {
           )
       : [];
     const allocationsByTransaction = new Map<string, FinanceTransactionAllocation[]>();
-    for (const allocation of allocations) {
+    for (const { allocation, name } of allocations) {
       const items = allocationsByTransaction.get(allocation.transactionId) ?? [];
-      items.push(transactionAllocation(allocation));
+      const part = transactionAllocation(allocation);
+      if (name && allocation.state === "active") part.categoryName = name;
+      items.push(part);
       allocationsByTransaction.set(allocation.transactionId, items);
     }
     return rows.map((item) => {

@@ -109,6 +109,13 @@ export function localDateToIso(date: LocalDate): string {
     .padStart(2, "0")}-${date.day.toString().padStart(2, "0")}`;
 }
 
+/** A real calendar day written as `YYYY-MM-DD`. */
+export function isLocalDate(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const parsed = new Date(`${value}T12:00:00Z`);
+  return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+}
+
 /** Parses the ISO calendar-date format emitted by `localDateToIso`. */
 export function parseLocalDate(value: string): LocalDate {
   const [year, month, day] = value.split("-").map(Number);
@@ -229,4 +236,63 @@ export function daysInRange(from: string, through: string): number {
 /** The ISO calendar date where a person is, now or at `instant`. */
 export function dateIn(timeZone: string, instant = new Date()): string {
   return localDateToIso(localDateAt(instant, timeZone));
+}
+
+const wallTimeCache = new Map<string, readonly string[]>();
+
+/** Exact instants for a wall minute, ordered earliest first; a skipped minute has none. */
+export function wallTimeChoices(date: string, time: string, timeZone: string): readonly string[] {
+  const key = `${timeZone}/${date}/${time}`;
+  const cached = wallTimeCache.get(key);
+  if (cached) return cached;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) return [];
+  const day = parseLocalDate(date);
+  if (localDateToIso(addLocalDays(day, 0)) !== date) return [];
+  const wanted =
+    Date.UTC(day.year, day.month - 1, day.day) +
+    (Number(time.slice(0, 2)) * 60 + Number(time.slice(3))) * 60_000;
+  const formatter = zoneFormatter("wall", timeZone, "en-CA", {
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  });
+  const wallMinute = (instant: number) => {
+    const parts = Object.fromEntries(
+      formatter.formatToParts(instant).map((part) => [part.type, part.value]),
+    );
+    return Date.UTC(
+      Number(parts.year),
+      Number(parts.month) - 1,
+      Number(parts.day),
+      Number(parts.hour),
+      Number(parts.minute),
+    );
+  };
+  const offsets = new Set<number>();
+  // Sample both sides of a transition, including half-hour changes and a skipped date.
+  for (let hours = -36; hours <= 36; hours += 6) {
+    const probe = wanted + hours * 3_600_000;
+    offsets.add(wallMinute(probe) - probe);
+  }
+  const choices = Object.freeze(
+    [...offsets]
+      .map((offset) => new Date(wanted - offset).toISOString())
+      .filter((instant) => {
+        return wallMinute(Date.parse(instant)) === wanted;
+      })
+      .sort(),
+  );
+  if (wallTimeCache.size >= 128) wallTimeCache.clear();
+  wallTimeCache.set(key, choices);
+  return choices;
+}
+/** Both dates and exact local clock readings share this one conversion. */
+export function localMinuteChoices(day: LocalDate, minute: number, timeZone: string) {
+  const clock = [Math.floor(minute / 60), minute % 60]
+    .map((n) => String(n).padStart(2, "0"))
+    .join(":");
+  return wallTimeChoices(localDateToIso(day), clock, timeZone);
 }

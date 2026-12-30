@@ -38,6 +38,7 @@ import {
 import { repairPreviewTtlMs } from "./account-repair-service.js";
 import { financeChallengeExpiryHours } from "./challenge-expiry.js";
 import { activeMissingFinancePersonFacts } from "./person-fact-recovery.js";
+import { accountsWithHistoryBlocks } from "./provider-history-gaps.js";
 
 type Options = {
   activityCutoff?: string;
@@ -316,13 +317,20 @@ export function createFinanceDiagnosticsService({
   }
 
   async function connectionHealth(userId: string): Promise<FinanceConnectionHealth> {
-    const { accounts, items } = await accountsFor(userId);
+    const { accounts: rows, items } = await accountsFor(userId);
     const at = now();
+    const accounts = await accountsWithHistoryBlocks(db, rows, at);
     return {
       asOf: at.toISOString(),
       connections: items.map((item) => {
         const linked = accounts.filter((account) => account.providerItemRecordId === item.id);
         const firstAccount = linked[0]?.id ?? null;
+        const gap = linked.find(
+          (row) =>
+            row.status === "connected" &&
+            row.syncErrorCode === "plaid_account_history_gap" &&
+            row.syncState === "blocked",
+        );
         const issue: FinanceConnectionHealth["connections"][number]["issue"] =
           item.syncRecovery === "reconnect"
             ? "reconnect_required"
@@ -332,7 +340,7 @@ export function createFinanceDiagnosticsService({
                   item.syncClaimExpiresAt !== null &&
                   item.syncClaimExpiresAt.getTime() < at.getTime() - 10 * 60_000
                 ? "stuck_claim"
-                : item.syncState === "blocked"
+                : item.syncState === "blocked" || gap
                   ? "blocked"
                   : item.syncState === "retrying"
                     ? "retrying"
@@ -358,9 +366,9 @@ export function createFinanceDiagnosticsService({
             firstAccount,
           ),
           blocked: step(
-            item.syncError ?? "nohmi needs to look at this connection.",
+            gap?.syncError ?? item.syncError ?? "nohmi needs to look at this connection.",
             null,
-            firstAccount,
+            gap?.id ?? firstAccount,
           ),
           retrying: step("nohmi is retrying automatically. No action needed yet.", null, null),
           never_synced: step("Start the first sync.", "sync_finance_accounts", firstAccount),
@@ -375,10 +383,10 @@ export function createFinanceDiagnosticsService({
           connectionId: item.id,
           institution: linked[0]?.institution ?? "Bank connection",
           accountIds: linked.map((account) => account.id),
-          syncState: item.syncState,
-          failureCode: item.syncErrorCode,
+          syncState: issue === "blocked" ? "blocked" : item.syncState,
+          failureCode: issue === "blocked" && gap ? gap.syncErrorCode : item.syncErrorCode,
           lastSuccessAt: item.lastSyncedAt?.toISOString() ?? null,
-          nextAttemptAt: item.nextSyncAt?.toISOString() ?? null,
+          nextAttemptAt: issue === "blocked" ? null : (item.nextSyncAt?.toISOString() ?? null),
           issue,
           nextStep,
         };

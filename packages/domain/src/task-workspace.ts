@@ -2,6 +2,7 @@ import { z } from "zod";
 import { idSchema, isoDateTimeSchema, paginationSchema } from "./common.js";
 import { reminderPrioritySchema, reminderSchema } from "./reminder.js";
 import { taskSchema } from "./task.js";
+import { taskGroupPreferenceSchema, taskSortPreferenceSchema } from "./workspace-settings.js";
 
 /** A read projection; Tasks and Reminders retain their own ownership and mutations. */
 export const taskWorkspaceQuerySchema = paginationSchema
@@ -26,20 +27,8 @@ export const taskWorkspaceQuerySchema = paginationSchema
     dueBefore: isoDateTimeSchema.optional(),
     scheduledAfter: isoDateTimeSchema.optional(),
     scheduledBefore: isoDateTimeSchema.optional(),
-    sort: z
-      .enum([
-        "auto",
-        "default",
-        "date",
-        "reserved",
-        "priority",
-        "newest",
-        "oldest",
-        "title",
-        "estimate",
-      ])
-      .default("default"),
-    group: z.enum(["none", "date", "list", "project"]).default("none"),
+    sort: z.enum(["auto", ...taskSortPreferenceSchema.options]).default("default"),
+    group: taskGroupPreferenceSchema.default("none"),
   })
   .superRefine((query, context) => {
     for (const [after, before] of [

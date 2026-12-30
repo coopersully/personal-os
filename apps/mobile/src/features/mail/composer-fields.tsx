@@ -16,6 +16,8 @@ import { separatorWidth } from "../../components/separator";
 import { SheetHeader } from "../../components/sheet-header";
 import { byDisplayName } from "../../lib/display-order";
 import { spacing, useTheme } from "../../theme";
+import { mailAvailability, senderLabel } from "./account-identity";
+import { MailAvailability } from "./availability";
 import {
   type DraftForm,
   MAIL_SUBJECT_LIMIT,
@@ -56,7 +58,9 @@ export function CompactComposer({
   const client = useQueryClient();
   const [ccOpen, setCcOpen] = useState(Boolean(form.cc));
   const [focused, setFocused] = useState<"to" | "cc" | null>(null);
-  const sendDisabled = pending || sendProblem(form) !== null;
+  const sender = accounts.find((account) => account.accountId === form.accountId);
+  const sendDisabled =
+    pending || !sender || !mailAvailability(sender).send || sendProblem(form) !== null;
   const completion = recipientCompletion(focused ? form[focused] : "");
   const term = completion.term.toLowerCase();
   const matches = new Map<string, MailAddress>();
@@ -201,6 +205,7 @@ export function CompactComposer({
         }
       />
       <KeyboardScrollView contentContainerStyle={{ flexGrow: 1, paddingHorizontal: spacing.page }}>
+        {sender && <MailAvailability accounts={accounts} sender={sender} />}
         {recipient("to", "To")}
         {ccOpen && recipient("cc", "Cc")}
         {accounts.length > 1 && !form.threadId ? (
@@ -212,7 +217,7 @@ export function CompactComposer({
             valueLabel={from}
             options={byDisplayName(accounts, (a) => a.email ?? a.label).map((a) => ({
               value: a.accountId,
-              label: a.email ?? a.label,
+              label: senderLabel(a),
               icon: "profile",
             }))}
             onChange={(accountId) => edit({ accountId })}

@@ -8,6 +8,7 @@ import {
   noteRecordHref,
   noteRecordKindLabels,
   parseNoteRecordHref,
+  storable,
 } from "./blocks.js";
 import { fitBlocks } from "./fit.js";
 import { htmlToBlocks } from "./html.js";
@@ -417,7 +418,11 @@ export function previousSibling(blocks: readonly NoteBlock[], index: number): No
 /** Splits off a leading title, for a page made from a whole document. */
 export function takeTitle(blocks: readonly NoteBlock[]): { title: string; blocks: NoteBlock[] } {
   const [first, ...rest] = blocks;
-  return first?.type === "heading" && first.level === 1
-    ? { title: plainInline(first.text).slice(0, 300), blocks: rest }
-    : { title: "", blocks: [...blocks] };
+  if (first?.type !== "heading" || first.level !== 1) return { title: "", blocks: [...blocks] };
+  const heading = plainInline(first.text);
+  // A shortened title is only a label. Keep the entire original heading in the document.
+  if (heading.length > noteLimits.title) {
+    return { title: storable(heading.slice(0, noteLimits.title)).trimEnd(), blocks: [...blocks] };
+  }
+  return { title: heading, blocks: rest };
 }

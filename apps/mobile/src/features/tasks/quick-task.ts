@@ -2,9 +2,10 @@ import type { TaskList } from "@personal-os/domain";
 import {
   addLocalDays,
   dateIn,
+  localClockAt,
   localDateAt,
-  localDateTimeToUtc,
-  localDateToIso,
+  localMinuteChoices,
+  parseLocalDate,
 } from "@personal-os/domain";
 import { type CaptureSuggestion, captureSuggestions } from "./capture-review";
 
@@ -31,6 +32,7 @@ export type QuickTask = {
   title: string;
   workDay?: string;
   dueAt?: string;
+  skippedTime?: boolean;
   estimateMinutes?: number;
   listId?: string;
   /** What to pass back in `ignored` when the person says a word was only a word. */
@@ -57,26 +59,25 @@ export function readQuickTask(
     found[hint.change.field] ??= hint;
   const clock = ignored.has(clockKey) ? null : clockHint(typed);
   const today = dateIn(timeZone, now);
-  const at = (date: string, minute: number) => {
-    const [year, month, day] = date.split("-").map(Number) as [number, number, number];
-    return localDateTimeToUtc({ year, month, day }, minute, timeZone);
-  };
   const deadline = found.dueAt?.change.value;
   let workDay = found.workDay?.change.value;
   let dueAt = deadline;
   if (clock) {
-    const day =
-      (deadline ? undefined : context.day) ??
-      workDay ??
-      (deadline ? dateIn(timeZone, new Date(deadline)) : undefined);
-    let when = at(day ?? today, clock.minute);
-    if (!day && when <= now) {
-      // "9am" typed in the evening means tomorrow morning.
-      const tomorrow = localDateToIso(addLocalDays(localDateAt(now, timeZone), 1));
-      when = at(tomorrow, clock.minute);
+    // A work day schedules the work, independently of an explicit due date.
+    const day = deadline ? dateIn(timeZone, new Date(deadline)) : (context.day ?? workDay);
+    const choices = localMinuteChoices(parseLocalDate(day ?? today), clock.minute, timeZone);
+    // A named day uses the first occurrence. For a clock alone, take the next occurrence,
+    // even if that means the second instance of a repeated time later today.
+    dueAt = day ? choices[0] : choices.find((stamp) => Date.parse(stamp) > now.getTime());
+    if (
+      !day &&
+      !dueAt &&
+      (choices.length || (localClockAt(now, timeZone)?.minute ?? -1) >= clock.minute)
+    ) {
+      const tomorrow = addLocalDays(localDateAt(now, timeZone), 1);
+      dueAt = localMinuteChoices(tomorrow, clock.minute, timeZone)[0];
     }
-    dueAt = when.toISOString();
-    if (!deadline) workDay ??= dateIn(timeZone, when);
+    if (!deadline && dueAt) workDay ??= dateIn(timeZone, new Date(dueAt));
   }
   const spans = [...Object.values(found).map(({ hint }) => hint), ...(clock ? [clock] : [])].sort(
     (a, b) => b.start - a.start,
@@ -91,6 +92,7 @@ export function readQuickTask(
     title: rest || typed.trim(),
     workDay,
     dueAt,
+    ...(clock && !dueAt ? { skippedTime: true } : {}),
     estimateMinutes: found.estimate && Number(found.estimate.change.value),
     listId: found.listId?.change.value,
     keys: {

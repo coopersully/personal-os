@@ -23,9 +23,12 @@ function dashboard(
       coverage: "complete",
       netCents: bins.reduce((sum, bin) => sum + bin.netCents, 0),
       contributions: [],
-      bins: bins.map((bin) => ({ future: false, ...bin })),
+      bins: bins.map((bin) => ({ future: false, coverage: "complete", ...bin })),
     },
     groups: [],
+    accounts: [],
+    currency: { supported: "USD", unsupported: [] },
+    source: { freshness: "current", lastSyncedAt: null, reasons: [] },
     ...overrides,
   } as unknown as FinanceSpendingDashboard;
 }
@@ -45,7 +48,7 @@ it("draws net refunds below a midpoint and marks future days", () => {
       name: "Daily net spending: purchases above the midpoint, net refunds and adjustments below",
     }),
   ).toBeVisible();
-  expect(screen.getByTitle(/Mar 3, 2026: \$0\.00 · Future date/)).toBeInTheDocument();
+  expect(screen.getByTitle(/Mar 3, 2026: Unavailable · Future date/)).toBeInTheDocument();
   const refund = screen.getByTitle(/Mar 2, 2026: -\$10\.00$/).firstElementChild as HTMLElement;
   expect(refund).toHaveClass("top-1/2");
   expect(refund.style.height).toBe("12.5%");

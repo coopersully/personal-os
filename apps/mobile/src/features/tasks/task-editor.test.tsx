@@ -9,6 +9,7 @@ vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
   return createRequire(`${process.cwd()}/package.json`)("react");
 });
+vi.mock("./date-field", () => import("./date-field.web"));
 vi.mock("./goal-line", () => ({ TaskGoalLine: () => null }));
 vi.mock("../notes/about", () => ({ NotesAbout: () => null }));
 const h = vi.hoisted(() => ({
@@ -60,15 +61,18 @@ vi.mock("react-native", () => {
     TextInput: ({
       value,
       onChangeText,
+      onBlur,
       accessibilityLabel,
     }: {
       value?: string;
       onChangeText?: (text: string) => void;
+      onBlur?: () => void;
       accessibilityLabel?: string;
     }) => (
       <input
         aria-label={accessibilityLabel}
         value={value ?? ""}
+        onBlur={onBlur}
         onChange={(event) => onChangeText?.(event.target.value)}
       />
     ),
@@ -267,6 +271,32 @@ it("reviews a move again when another list is chosen after the preview", async (
   );
 });
 
+it("never previews or creates a repeating task from a missing local minute", async () => {
+  h.params = { kind: "task" };
+  h.record = undefined;
+  render(<TaskEditorScreen />);
+  type("Title", "Water plants");
+  press("More options");
+  type("Due by", "2027-03-14T02:30");
+  press("Repeat, Never");
+  press("Every day");
+  expect(screen.getByText(/The clock skips that time/)).toBeVisible();
+  expect(screen.queryByText(/Every day. Next/)).toBeNull();
+  expect(screen.getByRole("button", { name: "Add task" })).toBeDisabled();
+  expect(h.api.createTask).not.toHaveBeenCalled();
+  type("Due by", "2027-03-14T03:30");
+  expect(screen.queryByText(/The clock skips that time/)).toBeNull();
+  press("Add task");
+  await waitFor(() =>
+    expect(h.api.createTask).toHaveBeenCalledWith(
+      expect.objectContaining({
+        dueAt: "2027-03-14T07:30:00.000Z",
+        recurrence: expect.objectContaining({ frequency: "daily", startsOn: "2027-03-14" }),
+      }),
+    ),
+  );
+});
+
 it.each([
   ["Repeat every", "0", "Repeat every needs a whole number from 1 to 366."],
   ["Estimate (minutes)", "2", "Estimate needs a whole number of minutes from 5 to 1,440."],
@@ -279,8 +309,14 @@ it.each([
   press("Repeat, Never");
   press("Every day");
   type(label, wrong);
-  press("Add task");
-  await waitFor(() => expect(h.error).toHaveBeenCalledWith(message));
+  if (label === "Repeat every") {
+    fireEvent.blur(screen.getByLabelText(label));
+    expect(screen.getByText(message)).toBeVisible();
+    expect(screen.getByRole("button", { name: "Add task" })).toBeDisabled();
+  } else {
+    press("Add task");
+    await waitFor(() => expect(h.error).toHaveBeenCalledWith(message));
+  }
   expect(h.api.createTask).not.toHaveBeenCalled();
   // Nothing was sent, so there is no creation to retry and the field can still be changed.
   expect(screen.queryByRole("button", { name: /Retry the same/ })).not.toBeInTheDocument();

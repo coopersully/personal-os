@@ -14,7 +14,7 @@ import {
 import { useQueryClient } from "@tanstack/react-query";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useRef, useState } from "react";
-import { Platform, View } from "react-native";
+import { View } from "react-native";
 import { actionToast } from "../../components/action-toast";
 import { editorDismissOptions } from "../../components/editor-header";
 import { DetailsBody } from "../../components/forms/details-body";
@@ -28,7 +28,6 @@ import { useAuth } from "../auth/context";
 import { CalendarsPage } from "../calendar/calendars-page";
 import { useScreenSender } from "../mail/rules";
 import { MailPushSettings } from "../notifications/finance-push-provider";
-import { isDesktopHost } from "../shell/desktop-host";
 import { TaskPreferencesScreen } from "../tasks/preferences";
 import {
   Action,
@@ -50,6 +49,7 @@ import {
   mailRuleConditionSummary,
   useMailRuleDisable,
 } from "./mail-rule-preview";
+import { canManageNotifications } from "./notification-support";
 import { useWorkspacePreferenceQueue } from "./preferences-hook";
 import { SettingsActionRow, SettingsDetailRow, SettingsRow } from "./settings-row";
 import {
@@ -380,6 +380,7 @@ function LeftoverChoice({
   if (!goals.data && (goals.isPending || goals.isError))
     return (
       <State
+        resource="goals"
         loading={goals.isPending}
         retry={goals.isError ? () => void goals.refetch() : undefined}
       />
@@ -635,6 +636,7 @@ function GuidanceEditor({ initial }: { initial: DomainProfile }) {
                 />
               ) : (
                 <State
+                  resource="calendar sources"
                   loading={calendarSources.isPending}
                   retry={calendarSources.isError ? () => void calendarSources.refetch() : undefined}
                 />
@@ -725,15 +727,14 @@ function GuidanceEditor({ initial }: { initial: DomainProfile }) {
           />
         </Section>
       </FormBody>
-      <FormSaveSpace />
-      <FormSave disabled={!dirty || action.pending} onPress={save} />
+      <FormSave footer disabled={!dirty || action.pending} onPress={save} />
     </View>
   );
 }
 
 function WorkspaceSettingsScreen({ workspace }: { workspace: Exclude<Workspace, "tasks"> }) {
-  // The iPhone and desktop apps have notification settings; a browser only offers the download.
-  const notifies = Platform.OS !== "web" || isDesktopHost();
+  // Only installed devices have notification settings.
+  const notifies = canManageNotifications();
   const settings = useSettingsResource(`workspace-${workspace}`, (api) =>
     api.getWorkspaceSettings(workspace),
   );
@@ -748,6 +749,7 @@ function WorkspaceSettingsScreen({ workspace }: { workspace: Exclude<Workspace, 
           <WorkspacePreferencesEditor key={workspace} initial={settings.data} />
         ) : (
           <State
+            resource={`${workspace} settings`}
             loading={settings.isPending}
             retry={settings.isError ? () => void settings.refetch() : undefined}
           />
@@ -783,6 +785,7 @@ function WorkspaceSettingsScreen({ workspace }: { workspace: Exclude<Workspace, 
           />
         ) : (
           <State
+            resource={`${workspace} guidance`}
             loading={guidance.isPending}
             retry={guidance.isError ? () => void guidance.refetch() : undefined}
             empty="No agent guidance has been configured for this workspace."
@@ -886,6 +889,7 @@ function ScreenedSenders() {
       ))}
       {!senders.data && (
         <State
+          resource="Mail senders"
           loading={senders.isPending}
           retry={senders.isError ? () => void senders.refetch() : undefined}
         />
@@ -911,6 +915,7 @@ function MailRules() {
       ))}
       {!rules.data && (
         <State
+          resource="Mail rules"
           loading={rules.isPending}
           retry={rules.isError ? () => void rules.refetch() : undefined}
         />
@@ -970,6 +975,7 @@ function MailRuleDetails({ id }: { id: string | undefined }) {
         </>
       ) : (
         <State
+          resource="Mail rules"
           loading={rules.isPending}
           retry={rules.isError ? () => void rules.refetch() : undefined}
           empty="This Mail rule is no longer available."
@@ -995,6 +1001,7 @@ function CalendarSources() {
       ))}
       {!calendars.data && (
         <State
+          resource="calendars"
           loading={calendars.isPending}
           retry={calendars.isError ? () => void calendars.refetch() : undefined}
         />
@@ -1084,6 +1091,7 @@ function CalendarSourceDetails({ id }: { id: string | undefined }) {
         </>
       ) : (
         <State
+          resource="calendar details"
           loading={calendars.isPending}
           retry={calendars.isError ? () => void calendars.refetch() : undefined}
           empty="This calendar is no longer available."
@@ -1113,6 +1121,7 @@ function TaskSettings() {
             />
           ) : guidance.isError || guidance.isPending ? (
             <State
+              resource="task guidance"
               loading={guidance.isPending}
               retry={guidance.isError ? () => void guidance.refetch() : undefined}
             />
@@ -1166,6 +1175,7 @@ function GuidanceLoader({ domain }: { domain: string }) {
   if (!profile.data)
     return (
       <State
+        resource="guidance"
         loading={profile.isPending && valid}
         retry={profile.isError ? () => void profile.refetch() : undefined}
         empty="No guidance is configured for this workspace."

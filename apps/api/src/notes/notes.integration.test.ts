@@ -154,6 +154,61 @@ describe.sequential("notes", () => {
     expect(await list({}, as("user", 1))).toEqual([]);
   });
 
+  it("orders old pins before the first offset, keeping search relevance independent", async () => {
+    const old = await create({ title: "Agenda" });
+    await update(old.id, { pinned: true });
+    later(1);
+    await database.db.insert(notePages).values(
+      Array.from({ length: 100 }, (_, i) => ({
+        userId: as().principal.userId,
+        title: `Agenda ${i}`,
+        updatedAt: clock,
+      })),
+    );
+    const front = await service().list(as().principal, noteListQuerySchema.parse({}));
+    expect(front.pages[0]?.id).toBe(old.id);
+    expect(front.nextOffset).toBe(100);
+    const tail = await list({ offset: 100 });
+    expect(new Set([...front.pages.map((p) => p.title), ...tail]).size).toBe(101);
+    expect(await list({ q: "Agenda", limit: 1 })).not.toContain("Agenda");
+    await update(old.id, { pinned: false });
+    expect((await service().get(as().principal, old.id)).pinnedAt).toBeNull();
+  });
+
+  it("matches every accepted search word, including the thirteenth", async () => {
+    const q = "agenda march april may june july august september october november december january";
+    await create({ title: "Planning", markdown: q });
+    expect(await list({ q })).toEqual(["Planning"]);
+    expect(await list({ q: q + "  Reykjavik" })).toEqual([]);
+    await create({ title: "Reykjavik", markdown: q });
+    expect(await list({ q: q + "  Reykjavik" })).toEqual(["Reykjavik"]);
+  });
+
+  it("rejects new ambiguous choice labels but keeps legacy IDs readable and repairable", async () => {
+    const field = {
+      id: "owner",
+      type: "select" as const,
+      name: "Owner",
+      options: [
+        { id: "a", name: "Maria" },
+        { id: "b", name: " maria " },
+      ],
+    };
+    expect(createNoteInputSchema.safeParse({ fields: [field] }).success).toBe(false);
+    expect(updateNoteInputSchema.safeParse({ fields: [field] }).success).toBe(false);
+    const page = await create({ kind: "collection" });
+    await database.db
+      .update(notePages)
+      .set({ fields: [field] })
+      .where(eq(notePages.id, page.id));
+    const child = await create({ parentId: page.id, properties: { owner: "b" } });
+    expect((await service().get(as().principal, page.id)).fields).toEqual([field]);
+    await update(page.id, {
+      fields: [{ ...field, options: [field.options[0], { id: "b", name: "Maria C." }] }],
+    });
+    expect((await service().get(as().principal, child.id)).properties.owner).toBe("b");
+  });
+
   it("saves from the revision it started at, and refuses a stale one", async () => {
     const page = await create({ title: "A", blocks: [text("a", "one")] });
     const saved = await save(page.id, {

@@ -116,7 +116,16 @@ describe("Mail routes", () => {
         })
       ).status,
     ).toBe(200);
-    expect((await request(`/v1/mail/drafts/${id}`, { method: "DELETE" })).status).toBe(204);
+    expect((await request(`/v1/mail/drafts/${id}`, { method: "DELETE" })).status).toBe(400);
+    expect(mail.deleteDraft).not.toHaveBeenCalled();
+    expect(
+      (
+        await request(`/v1/mail/drafts/${id}?expectedUpdatedAt=${thread.updatedAt}`, {
+          method: "DELETE",
+        })
+      ).status,
+    ).toBe(204);
+    expect(mail.deleteDraft).toHaveBeenCalledWith(id, id, thread.updatedAt);
     expect(
       (
         await request("/v1/mail/send", {

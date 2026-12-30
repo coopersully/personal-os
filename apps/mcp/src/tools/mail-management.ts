@@ -7,6 +7,7 @@ import {
   createMailDraftInputSchema,
   createMailObligationInputSchema,
   createMailStewardshipFeedbackInputSchema,
+  deleteMailDraftQuerySchema,
   idSchema,
   mailObligationStateSchema,
   previewMailResponseBriefInputSchema,
@@ -82,12 +83,12 @@ export function registerMailManagementTools(server: McpServer, api: PersonalOsAp
     {
       title: "Delete mail draft",
       description:
-        "Delete an editable draft. Sent or uncertain deliveries cannot be deleted through this operation. Requires mail:write.",
-      inputSchema: { draftId: idSchema },
+        "Delete only the reviewed editable revision. Pass its updatedAt as expectedUpdatedAt. If the draft changed, review it again before discarding. Requires mail:write.",
+      inputSchema: deleteMailDraftQuerySchema.extend({ draftId: idSchema }),
     },
-    async ({ draftId }) =>
+    async ({ draftId, expectedUpdatedAt }) =>
       apiResult(async () => {
-        await api.deleteMailDraft(draftId);
+        await api.deleteMailDraft(draftId, expectedUpdatedAt);
         return { deleted: true };
       }),
   );

@@ -228,7 +228,10 @@ other page moved or went away for it.
   shows its exact totals and what made it different. Tapping it again, or Average, goes back.
 - **In, Out and Kept** are the only three totals. Out equals Spending for the same dates, pending charges
   included and refunds taken off. Refunds, paybacks and moves between accounts are never income. Money
-  moved to savings or investments counts as kept.
+  moved to savings or investments counts as kept, and interest is never a paycheck.
+- **Still to come** this month is unpaid pay and bills, from confirmed calendars or else the next expected
+  date. One that is late stays for a week and says when it was due.
+  An account left out of the plan takes its pay and bills with it.
 - **The average covers up to six finished months.** A month is finished on the 4th of the next one. This
   month, a month before the history starts, a month with a gap and a month that doesn't add up are shown
   and left out of it, with the reason in words.
@@ -798,6 +801,13 @@ confirmed and suspected totals describe only their disclosed eligible subset. Mi
 never becomes USD. Service identity and price history remain unknown; merchant names prove neither.
 
 ### Goal progress and hypothetical scenarios
+
+In setup and the goal editor, retrying an uncertain save with unchanged input in the same open
+form reuses its request key. This applies to new goals and edits. A refused retry leaves the
+original result unknown unless the server confirms that the original request failed. A different
+payload cannot use that key, and reopening the form starts a new request. Each goal in a batch
+keeps its own key. A deadline may be blank, but a supplied date must be a real calendar day,
+as in a custom Spending range.
 
 Wealth distinguishes legacy progress from a person's confirmed progress, including an explicitly
 confirmed zero. Confirmation records currency and as-of date against the current goal version;

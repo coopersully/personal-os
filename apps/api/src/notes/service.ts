@@ -25,6 +25,7 @@ import {
   noteBlocksSchema,
   type noteListQuerySchema,
   noteRecords,
+  noteSearchTerms,
   noteText,
   noteValueProblem,
   noteViewSchema,
@@ -324,7 +325,7 @@ export function createNotesService({ db, now }: { db: Database; now: () => Date 
       principal: Principal,
       query: z.output<typeof noteListQuerySchema>,
     ): Promise<NoteList> {
-      const terms = (query.q ?? "").split(/\s+/).filter(Boolean).slice(0, 12);
+      const terms = noteSearchTerms(query.q);
       const matches = terms.map(
         (term) =>
           sql`(${notePages.title} ilike ${likePattern(term)} or ${notePages.searchText} ilike ${likePattern(term)})`,
@@ -335,7 +336,15 @@ export function createNotesService({ db, now }: { db: Database; now: () => Date 
           ? [asc(sql`lower(${notePages.title})`), asc(notePages.id)]
           : query.view === "trash"
             ? [desc(notePages.trashedAt), asc(notePages.id)]
-            : [desc(notePages.updatedAt), asc(notePages.id)];
+            : [
+                // The sidebar and Recent share this page. Pin before LIMIT so even an
+                // old pin stays visible. Searches keep their own relevance order.
+                ...(query.view === "recent" && !terms.length && !query.parentId
+                  ? [desc(isNotNull(notePages.pinnedAt))]
+                  : []),
+                desc(notePages.updatedAt),
+                asc(notePages.id),
+              ];
       const rows = await db
         .select({ ...summaryColumns, childCount: childCount(principal) })
         .from(notePages)

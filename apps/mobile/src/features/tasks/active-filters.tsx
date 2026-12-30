@@ -9,6 +9,7 @@ import { activeFilters } from "./presentation";
 import { Action } from "./ui";
 
 const labels: Record<string, string> = {
+  view: "When",
   kind: "Type",
   status: "Status",
   priority: "Priority",

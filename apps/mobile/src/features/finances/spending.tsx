@@ -1,4 +1,5 @@
 import { ApiClientError } from "@personal-os/api-client";
+import { spendingCoverage } from "@personal-os/client-features/finance";
 import type {
   FinanceSpendingQuery,
   FinanceSpendingReferenceFilter,
@@ -28,11 +29,19 @@ import type { RowAction } from "../../components/row-action-button";
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { radius, spacing, useTheme, workspaceColor } from "../../theme";
 import { useCategoryIcon } from "./category-look";
-import { categoryLabel } from "./category-presentation";
+import { categoryLabel, transactionCategoryLabel } from "./category-presentation";
 import { useFinance, useFinanceRead } from "./data";
 import { useManualCreation } from "./manual-creation";
 import { openMonths } from "./months-data";
-import { financeLabel, formatLocalDate, formatMoney, recordAmount } from "./presentation";
+import {
+  dateRangeLabel,
+  financeLabel,
+  formatLocalDate,
+  formatMoney,
+  recordAmount,
+  reviewStatus,
+  transactionAmount,
+} from "./presentation";
 import {
   IconTile,
   iconTone,
@@ -132,7 +141,7 @@ function TransactionRows({
       {[
         ...rows.map((item) => {
           const chosen = !!selection?.includes(item.id);
-          const icon = categoryIcon(item.category ?? "Uncategorized");
+          const icon = categoryIcon(transactionCategoryLabel(item));
           const income = item.direction === "income";
           return (
             <HeldSheetRow
@@ -145,13 +154,17 @@ function TransactionRows({
                 // State is written out, so it is not carried by the glyph or color alone.
                 selection ? (chosen ? "Selected" : "Not selected") : null,
                 formatLocalDate(item.date),
-                categoryLabel(item.category),
+                transactionCategoryLabel(item),
                 item.pending ? "Pending" : null,
-                item.needsReview ? "Needs a look" : null,
+                item.hasOpenReview === undefined
+                  ? item.needsReview
+                    ? "Needs a look"
+                    : null
+                  : reviewStatus(item),
               ]
                 .filter(Boolean)
                 .join(" · ")}
-              value={`${item.direction === "expense" ? "−" : income ? "+" : ""}${recordAmount(item.amount, item.currencyCode)}`}
+              value={transactionAmount(item)}
               income={income}
               leading={
                 chosen ? (
@@ -644,22 +657,22 @@ export function Transactions({
                       held={!selection}
                       onSelect={startWith && (() => startWith(item.id))}
                       title={item.merchant}
-                      icon={chosen ? "check" : categoryIcon(item.category ?? "Uncategorized")}
+                      icon={chosen ? "check" : categoryIcon(transactionCategoryLabel(item))}
                       subtitle={[
                         // State is written out, so it is not carried by the glyph or colour alone.
                         selection ? (chosen ? "Selected" : "Not selected") : null,
                         formatLocalDate(item.date),
-                        categoryLabel(item.category),
+                        transactionCategoryLabel(item),
                         item.matchingCategoryAmount === undefined
                           ? null
                           : "Category share " +
                             recordAmount(item.matchingCategoryAmount, item.currencyCode),
                         item.pending ? "Pending" : null,
-                        item.needsReview ? "Needs review" : null,
+                        reviewStatus(item),
                       ]
                         .filter(Boolean)
                         .join(" · ")}
-                      value={`${item.direction === "expense" ? "−" : item.direction === "income" ? "+" : ""}${recordAmount(item.amount, item.currencyCode)}`}
+                      value={transactionAmount(item)}
                       onPress={
                         selection
                           ? bulk.pending
@@ -978,6 +991,8 @@ function SpendingVisit({ origin }: { origin: FinanceSpendingQuery | null }) {
     ) : (
       <SpendingRhythm dashboard={query.data} weekStartsOn={saved.weekStartsOn} onOpen={open} />
     ));
+  const coverage = query.data && spendingCoverage(query.data);
+  const statementGap = query.data?.source.historyGaps?.find((gap) => gap.statementSupported);
   const basis = query.data && (
     <Copy secondary>
       {financeLabel(query.data.snapshot.coverage)} coverage ·{" "}
@@ -1100,7 +1115,7 @@ function SpendingVisit({ origin }: { origin: FinanceSpendingQuery | null }) {
     if (mode === "Statements")
       return (
         <SheetPage>
-          <StatementCoverage />
+          <StatementCoverage gap={statementGap} />
         </SheetPage>
       );
     if (mode === "Transactions")
@@ -1138,6 +1153,10 @@ function SpendingVisit({ origin }: { origin: FinanceSpendingQuery | null }) {
       >
         {usesSaved}
         {customDates}
+        {coverage?.messages.map((message) => (
+          <SheetNote key={message}>{message}</SheetNote>
+        ))}
+        {statementGap && <StatementCoverage gap={statementGap} />}
         {waiting ? (
           <ReadState query={waiting}>{null}</ReadState>
         ) : problem ? null : (
@@ -1203,17 +1222,29 @@ function SpendingVisit({ origin }: { origin: FinanceSpendingQuery | null }) {
           {query.data && saved && request && (
             <>
               <Metric
-                label={
-                  request.scope.from === request.scope.through
-                    ? formatLocalDate(request.scope.from)
-                    : `${formatLocalDate(request.scope.from)} – ${formatLocalDate(request.scope.through)}`
+                label={dateRangeLabel(
+                  request.scope.from,
+                  request.scope.through,
+                  today?.slice(0, 4),
+                  " – ",
+                )}
+                value={
+                  coverage?.amountCents == null
+                    ? "Unavailable"
+                    : formatMoney(coverage.amountCents / 100, "USD")
                 }
-                value={formatMoney(query.data.snapshot.netCents / 100, "USD")}
-                hint={spendingBasisLine(saved)}
+                hint={
+                  coverage?.amountCents != null && !coverage.complete
+                    ? `Partial total · ${spendingBasisLine(saved)}`
+                    : spendingBasisLine(saved)
+                }
               >
-                {view === "List" && <SpendingChart bins={query.data.snapshot.bins} />}
+                {view === "List" && <SpendingChart dashboard={query.data} />}
               </Metric>
               {basis}
+              {coverage?.messages.map((message) => (
+                <Copy key={message}>{message}</Copy>
+              ))}
               {opened ||
                 (view === "List" ? (
                   <SpendingList
@@ -1230,7 +1261,7 @@ function SpendingVisit({ origin }: { origin: FinanceSpendingQuery | null }) {
           )}
         </ReadState>
       ) : null}
-      {mode === "Summary" && <StatementCoverage />}
+      {mode === "Summary" && <StatementCoverage gap={statementGap} />}
     </FinanceScreen>
   );
 }

@@ -1,0 +1,4 @@
+ALTER TABLE "tasks_workspace_settings" DROP CONSTRAINT "tasks_workspace_settings_sort_check";--> statement-breakpoint
+ALTER TABLE "tasks_workspace_settings" DROP CONSTRAINT "tasks_workspace_settings_group_check";--> statement-breakpoint
+ALTER TABLE "tasks_workspace_settings" ADD CONSTRAINT "tasks_workspace_settings_sort_check" CHECK ("tasks_workspace_settings"."task_sort" IN ('default', 'date', 'deadline', 'reserved', 'priority', 'newest', 'oldest', 'title', 'estimate'));--> statement-breakpoint
+ALTER TABLE "tasks_workspace_settings" ADD CONSTRAINT "tasks_workspace_settings_group_check" CHECK ("tasks_workspace_settings"."task_group" IN ('none', 'date', 'deadline', 'list', 'project'));

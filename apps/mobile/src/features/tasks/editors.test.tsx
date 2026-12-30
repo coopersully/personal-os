@@ -1483,8 +1483,7 @@ it("previews the next three dates of a new repeat and saves it", async () => {
     screen.getByText("Every month. Next: Sun, Jan 31; Sun, Feb 28; Wed, Mar 31."),
   ).toBeVisible();
   fireEvent.change(screen.getByLabelText("Repeat every"), { target: { value: "0" } });
-  fireEvent.click(save());
-  await waitFor(() => expect(h.error).toHaveBeenCalled());
+  expect(save()).toBeDisabled();
   expect(h.api.updateTask).not.toHaveBeenCalled();
   fireEvent.change(screen.getByLabelText("Repeat every"), { target: { value: "1" } });
   fireEvent.click(save());
@@ -1497,6 +1496,35 @@ it("previews the next three dates of a new repeat and saves it", async () => {
       startsOn: "2027-01-31",
       timeZone: h.timezone,
     },
+  });
+});
+it("keeps a custom weekday repeat editable after an out-of-range interval", async () => {
+  h.params = { kind: "task", id: garden.id };
+  h.record = {
+    ...existingTask(),
+    recurrence: {
+      endsOn: null,
+      basis: "calendar",
+      frequency: "weekly",
+      startsOn: "2026-12-01",
+      interval: 1,
+      timeZone: h.timezone,
+      weekdays: [1, 3, 5],
+      minuteOfDay: null,
+      skippedDates: [],
+    },
+  };
+  render(<TaskEditorScreen />);
+  const field = screen.getByLabelText("Repeat every");
+  fireEvent.change(field, { target: { value: "367" } });
+  expect(field).toHaveValue("367");
+  expect(save()).toBeDisabled();
+  expect(h.api.updateTask).not.toHaveBeenCalled();
+  fireEvent.change(field, { target: { value: "366" } });
+  fireEvent.click(save());
+  await waitFor(() => expect(h.api.updateTask).toHaveBeenCalledTimes(1));
+  expect(h.api.updateTask.mock.calls[0]?.[1]).toMatchObject({
+    recurrence: { interval: 366, weekdays: [1, 3, 5] },
   });
 });
 it("leaves an unchanged repeat out of a save", async () => {
@@ -1513,8 +1541,14 @@ it("leaves an unchanged repeat out of a save", async () => {
     minuteOfDay: null,
     skippedDates: [],
   };
-  h.record = { ...existingTask(), recurrence };
+  h.record = {
+    ...existingTask(),
+    recurrence,
+    dueAt: "2026-12-01T11:30:00Z",
+    deadlineNeedsReview: true,
+  };
   render(<TaskEditorScreen />);
+  expect(screen.getByText(/Check the due time for future repeats/)).toBeVisible();
   expect(screen.getByRole("button", { name: "Repeat, Days after done" })).toBeVisible();
   expect(screen.getByLabelText("Repeat every")).toHaveValue("3");
   fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Renamed" } });

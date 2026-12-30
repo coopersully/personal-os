@@ -53,6 +53,7 @@ import {
   useTodayData,
   workspaceName,
 } from "./live-data";
+import { supportsLocalWeather } from "./location-support";
 import { DailyChecklist, NeedsYou, TomorrowTasks, todayDecisions } from "./needs-you";
 import { TodayRitualCard } from "./ritual-card";
 import { useTodaySetup } from "./setup-data";
@@ -492,6 +493,7 @@ export default function TodayHome() {
   };
   const { width } = useWindowDimensions();
   const phone = Platform.OS !== "web";
+  const localWeather = supportsLocalWeather();
   const zone = glance?.timeZone ?? timezone ?? "UTC";
   // Nothing is blurred here: the day under the two lines is what the page is for. The words below
   // follow the day, so only its date says which summary was dismissed.
@@ -625,17 +627,31 @@ export default function TodayHome() {
               {sky.source === "time" ? (
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel="Use current location for the Today sky"
-                  accessibilityHint="Requests foreground location for local weather; saved-location weather or a time-based sky remains available."
-                  disabled={atmosphere.busy}
-                  onPress={() => void atmosphere.requestLocation()}
+                  accessibilityLabel={
+                    localWeather
+                      ? "Use current location for the Today sky"
+                      : "Edit saved city for weather"
+                  }
+                  accessibilityHint={
+                    localWeather
+                      ? "Requests foreground location for local weather."
+                      : "Opens Profile to change your saved location."
+                  }
+                  disabled={localWeather && atmosphere.busy}
+                  onPress={() =>
+                    localWeather
+                      ? void atmosphere.requestLocation()
+                      : router.push("/settings/profile")
+                  }
                   hitSlop={{ top: 14, bottom: 12 }}
                 >
                   <Text
                     maxFontSizeMultiplier={1.6}
                     style={{ color: sky.secondary, fontSize: 14, fontWeight: "500" }}
                   >
-                    {[...today, "Use local weather"].filter(Boolean).join(" · ")}
+                    {[...today, localWeather ? "Use local weather" : "Edit saved city"]
+                      .filter(Boolean)
+                      .join(" · ")}
                   </Text>
                 </Pressable>
               ) : (

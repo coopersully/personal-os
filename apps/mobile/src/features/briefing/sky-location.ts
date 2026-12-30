@@ -1,9 +1,12 @@
 import type { WeatherCoordinates } from "@personal-os/domain";
 
+import { Platform } from "react-native";
+import { supportsLocalWeather } from "./location-support";
 export type SkyLocation = { granted: boolean; coordinates?: WeatherCoordinates };
 /** No background tracking. A bounded, coarse foreground fix; never retain coordinates. */
 export async function readSkyLocation(request = false, signal?: AbortSignal): Promise<SkyLocation> {
-  if (signal?.aborted) return { granted: false };
+  if (signal?.aborted || (Platform.OS === "web" && (!request || !supportsLocalWeather())))
+    return { granted: false };
   const Location = await import("expo-location");
   const permission = request
     ? await Location.requestForegroundPermissionsAsync()

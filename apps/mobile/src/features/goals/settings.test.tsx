@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
+import { ApiClientError } from "@personal-os/api-client";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { GoalEditorScreen, GoalsSettingsScreen } from "./settings";
 
+vi.mock("expo-crypto", () => ({ randomUUID: () => crypto.randomUUID() }));
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
   return createRequire(`${process.cwd()}/package.json`)("react");
@@ -42,6 +44,7 @@ vi.mock("../auth/context", () => ({
     session: {
       epoch: () => 1,
       api: () => ({
+        listGoals: async () => h.records,
         updateGoal: h.update,
         createGoal: h.create,
         deleteGoal: h.remove,
@@ -174,7 +177,10 @@ it("retains failed draft, sends only edited fields, delivers Sonner and retries"
   expect(h.back).not.toHaveBeenCalled();
   fireEvent.click(screen.getByText("Save changes"));
   await waitFor(() => expect(h.success).toHaveBeenCalled());
-  expect(h.update).toHaveBeenLastCalledWith("goal", { title: "Swim daily" });
+  expect(h.update).toHaveBeenLastCalledWith("goal", {
+    expectedUpdatedAt: goal.updatedAt,
+    title: "Swim daily",
+  });
   expect(h.back).toHaveBeenCalledOnce();
 });
 it.each([
@@ -199,7 +205,7 @@ it("requires permanent delete confirmation", async () => {
   fireEvent.click(screen.getByText("Delete goal"));
   expect(h.remove).not.toHaveBeenCalled();
   act(() => h.buttons.find((b) => b.text === "Delete")?.onPress?.());
-  await waitFor(() => expect(h.remove).toHaveBeenCalledWith("goal"));
+  await waitFor(() => expect(h.remove).toHaveBeenCalledWith("goal", goal.updatedAt));
 });
 it("blocks duplicate saves and dirty navigation until discard", async () => {
   let finish: () => void = () => {};
@@ -267,7 +273,12 @@ for (const kind of ["goal", "motive"]) {
     ];
     view.rerender(<GoalEditorScreen />);
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
-    await waitFor(() => expect(h.update).toHaveBeenCalledWith(base.id, { title: "Local title" }));
+    await waitFor(() =>
+      expect(h.update).toHaveBeenCalledWith(base.id, {
+        ...(kind === "goal" ? { expectedUpdatedAt: goal.updatedAt } : {}),
+        title: "Local title",
+      }),
+    );
     expect(h.back).toHaveBeenCalledOnce();
   });
 }
@@ -283,7 +294,13 @@ for (const kind of ["goal", "motive"]) {
     await waitFor(() => expect(h.back).toHaveBeenCalled());
     expect(h.create).toHaveBeenCalledWith(
       kind === "goal"
-        ? { title: "New personal record", description: null, targetDate: null, progress: 0 }
+        ? {
+            id: expect.any(String),
+            title: "New personal record",
+            description: null,
+            targetDate: null,
+            progress: 0,
+          }
         : { title: "New personal record", detail: null },
     );
   });
@@ -381,6 +398,7 @@ it("saves edited goal planning fields and pause together as one minimal patch", 
   fireEvent.click(screen.getByText("Save changes"));
   await waitFor(() => expect(h.back).toHaveBeenCalled());
   expect(h.update).toHaveBeenCalledWith("goal", {
+    expectedUpdatedAt: goal.updatedAt,
     description: "Pool twice weekly",
     targetDate: "2026-12-31",
     progress: 40,
@@ -420,5 +438,141 @@ it("locks all goal draft inputs during save and reopens them with the submitted 
   fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Corrected title" } });
   fireEvent.click(screen.getByText("Save changes"));
   await waitFor(() => expect(h.back).toHaveBeenCalled());
-  expect(h.update).toHaveBeenLastCalledWith("goal", { title: "Corrected title" });
+  expect(h.update).toHaveBeenLastCalledWith("goal", {
+    expectedUpdatedAt: goal.updatedAt,
+    title: "Corrected title",
+  });
+});
+
+it("reuses the goal ID and payload after an unconfirmed create", async () => {
+  h.params = { kind: "goal", id: "" };
+  h.create.mockRejectedValueOnce(new TypeError("Network request failed"));
+  render(<GoalEditorScreen />);
+  fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Run" } });
+  fireEvent.click(screen.getByText("Save changes"));
+  await waitFor(() => expect(h.error).toHaveBeenCalled());
+  fireEvent.click(screen.getByText("Save changes"));
+  await waitFor(() => expect(h.back).toHaveBeenCalled());
+  expect(h.create.mock.calls[0]?.[0].id).toMatch(/^[a-f0-9-]{36}$/);
+  expect(h.create.mock.calls[1]).toEqual(h.create.mock.calls[0]);
+});
+it("reapplies only the local change when an unconfirmed creation was edited elsewhere", async () => {
+  h.params = { kind: "goal", id: "" };
+  h.create.mockRejectedValueOnce(new TypeError("Network request failed"));
+  render(<GoalEditorScreen />);
+  fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Run" } });
+  fireEvent.click(screen.getByText("Save changes"));
+  await waitFor(() => expect(h.error).toHaveBeenCalled());
+  const id = h.create.mock.calls[0]?.[0].id;
+  expect(id).toBeTruthy();
+  h.records = [
+    { ...goal, id, title: "Run", description: "Saturday", progress: 45, targetDate: "2027-01-22" },
+  ];
+  fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Run outside" } });
+  fireEvent.click(screen.getByText("Save changes"));
+  fireEvent.click(await screen.findByText("Review my edits"));
+  expect(screen.getByLabelText("Description")).toHaveValue("Saturday");
+  expect(screen.getByLabelText("Progress (%)")).toHaveValue("45");
+  fireEvent.click(screen.getByText("Save changes"));
+  await waitFor(() =>
+    expect(h.update).toHaveBeenCalledWith(id, {
+      title: "Run outside",
+      expectedUpdatedAt: goal.updatedAt,
+    }),
+  );
+  expect(h.create).toHaveBeenCalledTimes(1);
+});
+it("keeps a conflicting edit for review without overwriting unrelated progress", async () => {
+  h.update.mockRejectedValueOnce(
+    new ApiClientError({ status: 409, message: "Changed", code: "conflict" }),
+  );
+  render(<GoalEditorScreen />);
+  fireEvent.change(screen.getByLabelText("Description"), { target: { value: "Sunday" } });
+  h.records = [
+    { ...goal, description: "Saturday", progress: 45, updatedAt: "2026-11-12T00:00:00Z" },
+  ];
+  fireEvent.click(screen.getByText("Save changes"));
+  expect(await screen.findByText(/Saturday/)).toBeVisible();
+  expect(screen.getByLabelText("Description")).toHaveValue("Sunday");
+  fireEvent.click(screen.getByText("Review my edits"));
+  expect(screen.getByLabelText("Progress (%)")).toHaveValue("45");
+  expect(h.update).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByText("Save changes"));
+  await waitFor(() =>
+    expect(h.update).toHaveBeenLastCalledWith("goal", {
+      description: "Sunday",
+      expectedUpdatedAt: "2026-11-12T00:00:00Z",
+    }),
+  );
+});
+it("does not offer a no-op switch on a completed goal and can reopen by lowering progress", async () => {
+  h.records = [{ ...goal, status: "completed", progress: 100 }];
+  render(<GoalEditorScreen />);
+  expect(screen.queryByLabelText("Active")).toBeNull();
+  expect(screen.getByText("Save changes")).toBeDisabled();
+  fireEvent.change(screen.getByLabelText("Progress (%)"), { target: { value: "80" } });
+  fireEvent.click(screen.getByText("Save changes"));
+  await waitFor(() =>
+    expect(h.update).toHaveBeenCalledWith("goal", {
+      status: "active",
+      progress: 80,
+      expectedUpdatedAt: goal.updatedAt,
+    }),
+  );
+});
+
+it("keeps a deleted goal unavailable instead of treating the link as a new goal", () => {
+  h.records = [];
+  render(<GoalEditorScreen />);
+  expect(screen.getByText("Record unavailable.")).toBeVisible();
+  expect(screen.queryByText("Save changes")).toBeNull();
+});
+
+it("returns to the saved measurement when a different device started tracking a goal", async () => {
+  h.update.mockRejectedValueOnce(
+    new ApiClientError({ status: 409, message: "Changed", code: "conflict" }),
+  );
+  render(<GoalEditorScreen />);
+  fireEvent.change(screen.getByLabelText("Progress (%)"), { target: { value: "70" } });
+  h.records = [
+    {
+      ...goal,
+      progress: 50,
+      measure: { name: "Distance", unit: "km", baseline: 0, current: 5, target: 10 },
+    },
+  ];
+  fireEvent.click(screen.getByText("Save changes"));
+  expect(await screen.findByText(/5 of 10 km/)).toBeVisible();
+  fireEvent.click(screen.getByText("Use saved version"));
+  expect(screen.queryByLabelText("Progress (%)")).toBeNull();
+  expect(screen.getByText("Save changes")).toBeDisabled();
+  expect(h.update).toHaveBeenCalledOnce();
+});
+
+it("reviews a local pause, progress and deadline against the latest title before retry", async () => {
+  h.update.mockRejectedValueOnce(
+    new ApiClientError({ status: 409, message: "Changed", code: "conflict" }),
+  );
+  render(<GoalEditorScreen />);
+  fireEvent.change(screen.getByLabelText("Target date"), { target: { value: "2027-03-08" } });
+  fireEvent.change(screen.getByLabelText("Progress (%)"), { target: { value: "40" } });
+  fireEvent.click(screen.getByLabelText("Active"));
+  const updatedAt = "2026-11-12T00:00:00Z";
+  h.records = [{ ...goal, title: "New swim plan", progress: 35, updatedAt }];
+  fireEvent.click(screen.getByText("Save changes"));
+  fireEvent.click(await screen.findByText("Review my edits"));
+  expect(screen.getByLabelText("Title")).toHaveValue("New swim plan");
+  expect(screen.getByLabelText("Active")).not.toBeChecked();
+  expect(screen.getByLabelText("Progress (%)")).toHaveValue("40");
+  expect(screen.getByLabelText("Target date")).toHaveValue("2027-03-08");
+  expect(h.update).toHaveBeenCalledOnce();
+  fireEvent.click(screen.getByText("Save changes"));
+  await waitFor(() =>
+    expect(h.update).toHaveBeenLastCalledWith("goal", {
+      expectedUpdatedAt: updatedAt,
+      targetDate: "2027-03-08",
+      progress: 40,
+      status: "paused",
+    }),
+  );
 });

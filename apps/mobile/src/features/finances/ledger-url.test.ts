@@ -115,3 +115,23 @@ it("writes only what differs from the default, and reads back what it wrote", ()
   );
   expect(readLedger(href.slice(href.indexOf("?")))).toEqual({ ...ledger, search: "rent" });
 });
+
+it("preserves the selected currency through a shared URL and removes cleared filters", async () => {
+  const { ledgerParams } = await import("./ledger-url");
+  for (const amountCurrency of ["USD", "EUR"]) {
+    const view = { ...defaultLedger.view, minAmount: 50, maxAmount: 50, amountCurrency };
+    const state = { ...defaultLedger, view };
+    expect(readLedger(ledgerHref(state).split("?")[1] as string)).toEqual(state);
+    expect(ledgerParams(state)).toMatchObject({ minAmount: "50", maxAmount: "50", amountCurrency });
+  }
+  expect(readLedger("?amountCurrency=usd&maxAmount=2")).toBeNull();
+  expect(readLedger("?amountCurrency=USD")).toBeNull();
+  expect(ledgerParams(defaultLedger)).toMatchObject({
+    minAmount: undefined,
+    maxAmount: undefined,
+    amountCurrency: undefined,
+    accountId: undefined,
+    accountIds: undefined,
+    search: undefined,
+  });
+});

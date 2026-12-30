@@ -5,6 +5,7 @@ import {
   type Database,
   executionPolicySettings,
   financeAccounts,
+  financeActiveTransactions,
   financeChatMessages,
   financeContextRevisions,
   financeContextualQuestions,
@@ -955,6 +956,77 @@ describe("Finance conversation turn and presentation boundaries", () => {
     ]);
     expect((await f.service.history(owner)).messages[0]?.recordRefs).toEqual([
       { kind: "account", id: accountId, displayLabel: "Cash" },
+    ]);
+  });
+  it("presents signed movement and account context for each authorized transfer link", async () => {
+    const f = fixture();
+    const a = randomUUID(),
+      b = randomUUID(),
+      c = randomUUID();
+    const recordRefs = [a, b, c].map((id) => ({ kind: "transaction", id }));
+    f.rows.set(financeChatMessages, [message(1n, { recordRefs })]);
+    f.rows.set(financeActiveTransactions, [
+      {
+        id: a,
+        account: "Checking 77889900",
+        amount: 37500,
+        currencyCode: "USD",
+        direction: "transfer",
+        providerDirection: "expense",
+      },
+      {
+        id: b,
+        account: "Savings",
+        amount: 37500,
+        currencyCode: "USD",
+        direction: "transfer",
+        providerDirection: "income",
+      },
+    ]);
+    expect((await f.service.history(owner)).messages[0]?.recordRefs).toEqual([
+      { ...recordRefs[0], displayLabel: "Out · $375.00 · Checking ••" },
+      { ...recordRefs[1], displayLabel: "In · $375.00 · Savings" },
+      recordRefs[2],
+    ]);
+  });
+  it("keeps an unsigned transfer neutral and never attaches its label to another owner", async () => {
+    const f = fixture();
+    const id = randomUUID();
+    const recordRefs = [{ kind: "transaction", id }];
+    f.rows.set(financeChatMessages, [
+      message(1n, { recordRefs }),
+      message(2n, { recordRefs, userId: randomUUID() }),
+    ]);
+    f.rows.set(financeActiveTransactions, [
+      { id, account: "Cash", amount: 1500, currencyCode: null, direction: "transfer" },
+    ]);
+    const page = await f.service.history(owner);
+    expect(page.messages.map((row) => row.recordRefs)).toEqual([
+      [
+        {
+          kind: "transaction",
+          id,
+          displayLabel: "Direction unknown · 15.00 (currency unavailable) · Cash",
+        },
+      ],
+      recordRefs,
+    ]);
+  });
+
+  it("retains fractional amounts in chat links even for a zero-decimal currency", async () => {
+    const f = fixture();
+    const id = randomUUID();
+    f.rows.set(financeChatMessages, [message(1n, { recordRefs: [{ kind: "transaction", id }] })]);
+    f.rows.set(financeActiveTransactions, [
+      { id, account: "Cash", amount: 12345, currencyCode: "JPY", direction: "expense" },
+    ]);
+    const page = await f.service.history(owner);
+    expect(page.messages[0]?.recordRefs).toEqual([
+      {
+        kind: "transaction",
+        id,
+        displayLabel: expect.stringMatching(/^Out · JPY\s123\.45 · Cash$/),
+      },
     ]);
   });
   it("asks for a protocol upgrade when only an older-protocol capability exists", async () => {

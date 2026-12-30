@@ -1,5 +1,4 @@
 import type { FinanceGoal } from "@personal-os/domain";
-import { randomUUID } from "expo-crypto";
 import { useState } from "react";
 import { Text, View } from "react-native";
 import { useDirtyDismiss } from "../../components/forms/use-dirty-dismiss";
@@ -9,10 +8,11 @@ import { useRecordLook } from "../appearance/data";
 import { LookRow } from "../appearance/look-editor";
 import { useAuth } from "../auth/context";
 import { confirmedProgress } from "../finances/goal-progress";
+import { GoalConflict } from "../goals/conflict";
 import { BigInput, CreatePage, FieldLabel, MoreLine, SurfaceInput } from "./create-page";
 import { ChoiceRow, DateRow, InputRow } from "./create-rows";
 import { useTaskApi } from "./data";
-import { useGoalActions, useMoneyGoals, useToday } from "./goal-data";
+import { useGoalActions, useGoalEditor, useMoneyGoals, useToday } from "./goal-data";
 import {
   draftMeasure,
   type GoalDraft,
@@ -20,7 +20,6 @@ import {
   goalPace,
   goalReady,
   horizonOptions,
-  newGoal,
   priorityOptions,
 } from "./goal-logic";
 import { chipWrap, PageChip, RowGroup } from "./page-parts";
@@ -43,14 +42,15 @@ export function NewGoal() {
   const owner = useAuth().state.user?.id;
   const money = useMoneyGoals();
   const look = useRecordLook("goal", undefined);
-  const [id] = useState(randomUUID);
+  const editor = useGoalEditor();
+  const [connection, setConnection] = useState<{ goalId: string; fundId: string; name: string }>();
   const [test, setTest] = useState<Test>("amount");
   const [draft, setDraft] = useState<GoalDraft>(goalDraft);
   const [source, setSource] = useState("");
   const [more, setMore] = useState(false);
   const change = (patch: Partial<GoalDraft>) => setDraft((now) => ({ ...now, ...patch }));
   const dirty = !!source || look.drafted || JSON.stringify(draft) !== JSON.stringify(goalDraft());
-  const leave = useDirtyDismiss(dirty, action.pending);
+  const leave = useDirtyDismiss(dirty && !connection, action.pending);
 
   const measured = test === "amount" || test === "count";
   const funds =
@@ -74,28 +74,78 @@ export function NewGoal() {
     setTest(next);
     setSource("");
   };
+  const close = () => {
+    leave();
+    leaveTo("/tasks/goals");
+  };
+  const link = (goalId: string, fundId: string) =>
+    api.linkGoal(goalId, { kind: "finance_goal", targetId: fundId });
+
+  // Once creation is confirmed, only the selected connection can still need a retry.
+  if (connection)
+    return (
+      <CreatePage
+        title="Goal saved"
+        onClose={close}
+        action={{
+          label: "Retry connection",
+          disabled: action.pending,
+          onPress: () =>
+            void action.run("Connecting…", () => link(connection.goalId, connection.fundId), close),
+        }}
+      >
+        <Text style={{ color: t.ink, fontSize: 17 }}>
+          {`Couldn’t confirm the connection to ${connection.name}. You can retry here or close and check the goal later.`}
+        </Text>
+      </CreatePage>
+    );
+
   const save = () =>
     void action.run(
       "Saving…",
       async () => {
-        const goal = await api.createGoal(newGoal(id, values));
-        await look.saveFor(goal.id, {});
-        // The goal has a fixed id, so trying again connects it instead of making another.
-        return fund ? api.linkGoal(goal.id, { kind: "finance_goal", targetId: fund.id }) : goal;
+        const goal = await editor.save(values);
+        await look.saveFor(goal.id);
+        if (fund) {
+          try {
+            await link(goal.id, fund.id);
+          } catch {
+            return { goalId: goal.id, fundId: fund.id, name: fund.name };
+          }
+        }
       },
-      () => {
-        leave();
-        leaveTo("/tasks/goals");
-      },
+      (missing) => (missing ? setConnection(missing) : close()),
       undefined,
       () => ({ message: "Goal set" }),
     );
   return (
     <CreatePage
-      title="New goal"
+      title={editor.opened ? "Goal" : "New goal"}
       onClose={() => leaveTo("/tasks/goals")}
-      action={{ label: "Set goal", disabled: !ready || action.pending, onPress: save }}
+      action={{
+        label: editor.opened ? "Save changes" : "Set goal",
+        disabled: !ready || action.pending || !!editor.latest,
+        onPress: save,
+      }}
     >
+      {editor.latest && (
+        <GoalConflict
+          latest={editor.latest}
+          review={(record, keep) => {
+            const next = editor.review(record, keep, values);
+            const method = next.measured
+              ? next.unit === "$"
+                ? "amount"
+                : "count"
+              : next.targetDate
+                ? "date"
+                : "none";
+            setTest(method);
+            if (method !== "amount") setSource("");
+            setDraft(next);
+          }}
+        />
+      )}
       <View style={{ gap: 10 }}>
         <FieldLabel label="What do you want?" />
         <View style={{ flexDirection: "row" }}>

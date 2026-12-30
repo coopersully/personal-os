@@ -225,6 +225,7 @@ describe("Mail domain", () => {
     const gmail = mailAccountCapabilities("google", folders, access);
     expect(gmail).toEqual({
       read: "available",
+      markRead: "available",
       archive: "available",
       labels: "available",
       move: "available",
@@ -250,6 +251,8 @@ describe("Mail domain", () => {
         manage: "reconnect",
       }),
     ).toMatchObject({
+      read: "available",
+      markRead: "reconnect",
       archive: "reconnect",
       move: "reconnect",
       labels: "unavailable",

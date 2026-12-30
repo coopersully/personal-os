@@ -375,18 +375,30 @@ export function useDraftWrites() {
      * Deletes an unsent draft. Returns true only when the API confirms it is gone, which also
      * ends any lock on it: a draft that does not exist cannot be sent again.
      */
-    discard(draft: MailDraft) {
+    discard(draft: MailDraft, onConflict?: (newer: MailDraft) => void) {
       return run("Discarding draft…", async ({ done, failed }) => {
         try {
-          await api.deleteMailDraft(draft.id);
+          await api.deleteMailDraft(draft.id, draft.updatedAt);
           unmark(draft);
           done("Draft discarded");
           return true;
         } catch (error) {
+          if (status(error) === 409 && onConflict) {
+            const found = await find(draft.id).catch(() => null);
+            if (found && found.updatedAt !== draft.updatedAt && draftStage(found) === "editable") {
+              onConflict(found);
+              failed(
+                "This draft changed on another device. Review both versions before continuing.",
+              );
+              return false;
+            }
+          }
           failed(
-            mailWriteRejected(error)
-              ? "This draft can no longer be discarded."
-              : "Couldn’t confirm the draft was discarded. Check Drafts before trying again.",
+            status(error) === 409
+              ? "This draft changed or can no longer be discarded. Review the latest version in Drafts."
+              : mailWriteRejected(error)
+                ? "This draft can no longer be discarded."
+                : "Couldn’t confirm the draft was discarded. Check Drafts before trying again.",
           );
           return false;
         }

@@ -993,6 +993,7 @@ export function registerFinanceRoutes({
   app.get("/v1/finances/review", async (context) =>
     context.json(
       await finances.listReviewQueuePage(context.get("principal").userId, {
+        transactionId: idSchema.optional().parse(context.req.query("transactionId")),
         id: idSchema.optional().parse(context.req.query("id")),
         limit: financeTransactionQuerySchema.shape.limit.parse(context.req.query("limit") ?? 50),
         offset: pageOffset(context),

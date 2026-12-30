@@ -1,15 +1,15 @@
+import { spendingCoverage } from "@personal-os/client-features/finance";
 import type { FinanceSpendingDashboard } from "@personal-os/domain";
 import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { radius, spacing, useTheme, workspaceColor } from "../../theme";
 import { DateField } from "../tasks/date-field";
-
 import { useCategoryIcon } from "./category-look";
-import { formatLocalDate, formatMoney } from "./presentation";
+import { dateRangeLabel, formatMoney } from "./presentation";
+import { binValue, SpendingBars } from "./spending-chart";
 import {
   binLabel,
-  type SpendingBin,
   spendingBinStatus,
   spendingHourlyBins,
   spendingRhythmBins,
@@ -60,11 +60,7 @@ export function CustomRange({
       {problem && <Copy secondary>{problem}</Copy>}
       {problem && shown && (
         <Copy secondary>
-          {`Showing ${
-            shown.from === shown.through
-              ? formatLocalDate(shown.from)
-              : `${formatLocalDate(shown.from)} – ${formatLocalDate(shown.through)}`
-          } until these dates are corrected.`}
+          {`Showing ${dateRangeLabel(shown.from, shown.through, undefined, " – ")} until these dates are corrected.`}
         </Copy>
       )}
     </SettingsAccentProvider>
@@ -105,7 +101,7 @@ export function SpendingList({
             />
           ))
         ) : (
-          <Copy secondary>No spending in this period.</Copy>
+          <Copy secondary>{spendingCoverage(dashboard).emptyLabel}</Copy>
         )}
         {hidden > 1 && (
           <FinanceRow
@@ -121,38 +117,6 @@ export function SpendingList({
         </Copy>
       )}
     </>
-  );
-}
-
-function Bars({ bins }: { bins: readonly SpendingBin[] }) {
-  const t = useTheme();
-  const scale = Math.max(1, ...bins.map((bin) => Math.abs(bin.netCents)));
-  return (
-    <View
-      style={{ flexDirection: "row", alignItems: "flex-end", gap: bins.length > 14 ? 2 : 6 }}
-      accessibilityLabel="Spending over time"
-    >
-      {bins.map((bin) => (
-        <View
-          key={bin.date}
-          testID="trend-bar"
-          accessible
-          accessibilityLabel={`${binLabel(bin)}: ${money(bin.netCents)}, ${spendingBinStatus(bin)}`}
-          style={{ flex: 1, height: 96, justifyContent: "flex-end", alignItems: "center" }}
-        >
-          <View
-            style={{
-              width: "100%",
-              maxWidth: 40,
-              height: bin.future ? 2 : Math.max(3, (Math.abs(bin.netCents) / scale) * 96),
-              borderRadius: 4,
-              backgroundColor: bin.netCents < 0 ? t.information : workspaceColor(t, "finances"),
-              opacity: bin.future ? 0.15 : bin.provisional || bin.coverage !== "complete" ? 0.6 : 1,
-            }}
-          />
-        </View>
-      ))}
-    </View>
   );
 }
 
@@ -178,20 +142,24 @@ export function SpendingTrends({
 }) {
   const { grain, bins } = spendingTrendBins(dashboard);
   const shown = bins.filter((bin) => !bin.future);
-  const change = previous.data
-    ? dashboard.snapshot.netCents - previous.data.snapshot.netCents
-    : null;
+  const change =
+    previous.data &&
+    spendingCoverage(previous.data).amountCents !== null &&
+    spendingCoverage(dashboard).amountCents !== null
+      ? dashboard.snapshot.netCents - previous.data.snapshot.netCents
+      : null;
   // A comparison of incomplete or stale periods is stated as such, never as a firm difference.
   const qualified =
-    dashboard.snapshot.coverage !== "complete" ||
-    previous.data?.snapshot.coverage !== "complete" ||
+    !spendingCoverage(dashboard).complete ||
+    !previous.data ||
+    !spendingCoverage(previous.data).complete ||
     dashboard.source.freshness !== "current" ||
     previous.data?.source.freshness !== "current";
   return (
     <>
       <Card>
         <Copy secondary>{grain} spending</Copy>
-        <Bars bins={bins} />
+        <SpendingBars bins={bins} />
       </Card>
       <ReadState query={previous}>
         {previous.data && change !== null && (
@@ -216,7 +184,7 @@ export function SpendingTrends({
               title={binLabel(bin)}
               subtitle={spendingBinStatus(bin)}
               icon="history"
-              value={money(bin.netCents)}
+              value={binValue(bin)}
               onPress={
                 onOpen && bin.drillDown.transactionIds.length
                   ? () => onOpen(binLabel(bin), bin.date, bin.through)
@@ -237,6 +205,7 @@ type Block = {
   label: string;
   short: string;
   netCents: number;
+  value: string;
   future: boolean;
   status: string;
   /** Null when a block cannot honestly select transactions, as for an hour of the day. */
@@ -257,6 +226,7 @@ function rhythmBlocks(dashboard: FinanceSpendingDashboard, weekStartsOn: WeekSta
             ? bin.date.slice(0, 4)
             : binLabel({ date: bin.date, through: bin.date }),
       netCents: bin.netCents,
+      value: binValue(bin),
       future: bin.future,
       status: spendingBinStatus(bin),
       range: bin.drillDown.transactionIds.length ? { from: bin.date, through: bin.through } : null,
@@ -287,6 +257,7 @@ function rhythmBlocks(dashboard: FinanceSpendingDashboard, weekStartsOn: WeekSta
       label,
       short: label,
       netCents: hour.netCents,
+      value: hour.count || complete ? money(hour.netCents) : "Unavailable",
       future,
       status: hour.count
         ? `${money(hour.netCents)} recorded${complete ? "" : " · Incomplete hourly coverage"}`
@@ -304,6 +275,7 @@ function rhythmBlocks(dashboard: FinanceSpendingDashboard, weekStartsOn: WeekSta
       label: "Time not provided",
       short: "No time",
       netCents: untimedCents,
+      value: money(untimedCents),
       future: false,
       status: `${untimedCount} ${untimedCount === 1 ? "item" : "items"} · Purchase times not provided`,
       range: contributions.length ? { from: scope.from, through: scope.through } : null,
@@ -367,7 +339,7 @@ export function SpendingRhythm({
                 <Pressable
                   key={block.key}
                   accessibilityRole="button"
-                  accessibilityLabel={`${block.label}: ${money(block.netCents)}, ${block.status}`}
+                  accessibilityLabel={`${block.label}: ${block.value}, ${block.status}`}
                   accessibilityState={{ selected: block.key === chosen }}
                   onPress={() => setChosen(block.key)}
                   style={{
@@ -415,7 +387,7 @@ export function SpendingRhythm({
             title={selected.label}
             subtitle={selected.status}
             icon="history"
-            value={money(selected.netCents)}
+            value={selected.value}
             accessibilityHint={
               onOpen && selected.range ? "Shows the transactions behind this amount" : undefined
             }

@@ -1,4 +1,6 @@
-import { useEffect, useRef } from "react";
+import { usePreventRemove } from "expo-router";
+import { useEffect, useRef, useState } from "react";
+import { leavePage } from "../shell/leave-page";
 import type { ComposerFrameProps } from "./composer-frame";
 import { holdMailKeys } from "./keyboard";
 
@@ -18,6 +20,23 @@ export function ComposerFrame({
   onRequestClose,
   children,
 }: ComposerFrameProps) {
+  const [leaving, setLeaving] = useState(false);
+  // Browser traversal restores a stack snapshot. Expo restores the original history
+  // position if we decline, and repeat applies exactly the requested traversal.
+  usePreventRemove(!dismissible && !leaving, ({ data, repeat }) => {
+    const proceed = () => {
+      setLeaving(true);
+      repeat();
+    };
+    // Direct actions (including discard) have already passed through the composer.
+    if (
+      data.action.type === "RESET" ||
+      data.action.type === "GO_BACK" ||
+      data.action.type === "POP"
+    )
+      leavePage(proceed);
+    else proceed();
+  });
   const close = useRef(onRequestClose);
   close.current = onRequestClose;
   const region = useRef<HTMLDivElement>(null);
@@ -37,10 +56,17 @@ export function ComposerFrame({
     start?.focus();
     // A menu that opened this gives focus back to its button as it closes.
     const again = setTimeout(() => {
-      if (!region.current?.contains(document?.activeElement)) start?.focus();
+      if (document?.activeElement === before || document?.activeElement === document?.body)
+        start?.focus();
     }, 60);
     const listener = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.metaKey || event.ctrlKey || event.altKey) return;
+      if (
+        event.target instanceof HTMLElement &&
+        event.target.matches("input, textarea") &&
+        !region.current?.contains(event.target)
+      )
+        return;
       event.preventDefault();
       close.current();
     };
@@ -52,14 +78,6 @@ export function ComposerFrame({
       if (before && before !== document?.body && before.isConnected) before.focus();
     };
   }, []);
-  // A refresh or a closed tab passes no guard of ours, so the browser asks about unsaved text.
-  useEffect(() => {
-    if (dismissible) return;
-    const page = globalThis.window;
-    const ask = (event: BeforeUnloadEvent) => event.preventDefault();
-    page?.addEventListener("beforeunload", ask);
-    return () => page?.removeEventListener("beforeunload", ask);
-  }, [dismissible]);
   return (
     <div
       ref={region}

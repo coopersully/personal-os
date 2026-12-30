@@ -1,7 +1,11 @@
 import type { Goal, GoalLink } from "@personal-os/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { randomUUID } from "expo-crypto";
+import { useState } from "react";
 import { useAuth } from "../auth/context";
+import { conflictingGoal, useGoalCreation } from "../goals/conflict";
 import { useTaskAction, useTaskApi } from "./data";
+import { type GoalDraft, goalDraft, goalEdits, newGoal } from "./goal-logic";
 
 /** Pass `optional` where goals are a detail of another record, so a failed read stays quiet. */
 export function useGoals({ optional = false } = {}) {
@@ -25,6 +29,38 @@ export function useMoneyGoals() {
   });
 }
 
+/** Both Tasks editors keep the reviewed revision until the person chooses another one. */
+export function useGoalEditor(goal?: Goal) {
+  const api = useTaskApi();
+  const [newId] = useState(randomUUID);
+  const [opened, setOpened] = useState(goal);
+  const [latest, setLatest] = useState<Goal>();
+  const { intent, create } = useGoalCreation(setLatest);
+
+  async function save(draft: GoalDraft) {
+    try {
+      if (!opened) return await create(api, newGoal(newId, draft));
+      const edits = goalEdits(opened, draft);
+      if (!Object.keys(edits).length) return opened;
+      return await api.updateGoal(opened.id, { ...edits, expectedUpdatedAt: opened.updatedAt });
+    } catch (error) {
+      const saved = await conflictingGoal(error, opened?.id ?? newId, () => api.listGoals());
+      if (saved) setLatest(saved);
+      throw error;
+    }
+  }
+
+  function review(saved: Goal, keep: boolean, draft: GoalDraft) {
+    // A lost create response can hide later edits. Reapply only the fields changed since submission.
+    const baseline = opened ?? { ...saved, ...intent.current };
+    const edits = keep ? goalEdits(baseline, draft) : {};
+    setOpened(saved);
+    setLatest(undefined);
+    return goalDraft({ ...saved, ...edits });
+  }
+  return { opened, latest, review, save };
+}
+
 export function useGoalActions() {
   const api = useTaskApi();
   const client = useQueryClient();
@@ -36,6 +72,7 @@ export function useGoalActions() {
     settle();
     return done;
   };
+  // A parent replaces the previous one. Unlinking loses it, and relinking can overwrite a newer parent.
   const link = (goal: Goal, target: Pick<GoalLink, "kind" | "targetId">, title: string) =>
     run(
       "Connecting…",
@@ -43,7 +80,9 @@ export function useGoalActions() {
       undefined,
       undefined,
       () => ({ message: `${title} connected` }),
-      () => api.unlinkGoal(goal.id, { kind: target.kind, targetId: target.targetId }),
+      target.kind === "parent"
+        ? undefined
+        : () => api.unlinkGoal(goal.id, { kind: target.kind, targetId: target.targetId }),
     );
   const unlink = (goal: Goal, target: GoalLink) =>
     run(
@@ -52,7 +91,9 @@ export function useGoalActions() {
       undefined,
       undefined,
       () => ({ message: `${target.title} disconnected` }),
-      () => api.linkGoal(goal.id, { kind: target.kind, targetId: target.targetId }),
+      target.kind === "parent"
+        ? undefined
+        : () => api.linkGoal(goal.id, { kind: target.kind, targetId: target.targetId }),
     );
   return { pending: action.pending, run, link, unlink };
 }

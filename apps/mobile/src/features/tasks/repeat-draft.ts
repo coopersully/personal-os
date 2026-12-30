@@ -74,38 +74,36 @@ export function repeatDetails(date: string): Partial<Record<RepeatPreset, string
   };
 }
 
-/**
- * The rule the editor would save, or null for "Never". A "Custom" rule an agent set is kept as
- * it is unless the person picks a preset.
- */
-export function repeatRuleFrom(
-  draft: RepeatDraft,
-  context: RepeatContext,
-): TaskRecurrenceRule | null {
-  if (draft.preset === "never") return null;
-  const interval = Number(draft.interval);
-  const existing = context.existing ?? null;
-  if (draft.preset === "custom") {
-    return existing && Number.isInteger(interval) && interval >= 1
-      ? taskRecurrenceRuleSchema.parse({ ...existing, interval })
-      : existing;
-  }
-  const parsed = taskRecurrenceRuleSchema.safeParse({
-    ...PRESETS[draft.preset],
-    endsOn: existing?.endsOn ?? null,
-    interval,
-    skippedDates: existing?.skippedDates ?? [],
-    startsOn: repeatStart(context),
-    timeZone: existing?.timeZone ?? context.timeZone,
-  });
-  return parsed.success ? parsed.data : null;
-}
+export type RepeatCheck =
+  | { state: "disabled"; rule: null }
+  | { state: "invalid"; rule: null; problem: string }
+  | { state: "valid"; rule: TaskRecurrenceRule };
 
-/** True when the interval is not a whole number the rule accepts. */
-export function repeatIntervalInvalid(draft: RepeatDraft): boolean {
-  if (draft.preset === "never") return false;
-  const interval = Number(draft.interval);
-  return !Number.isInteger(interval) || interval < 1 || interval > 366;
+/** The preview and the save must agree, including while an interval is being typed. */
+export function checkRepeat(draft: RepeatDraft, context: RepeatContext): RepeatCheck {
+  if (draft.preset === "never") return { state: "disabled", rule: null };
+  const existing = context.existing;
+  const interval = /^\d+$/.test(draft.interval.trim()) ? Number(draft.interval) : Number.NaN;
+  const parsed = taskRecurrenceRuleSchema.safeParse(
+    draft.preset === "custom"
+      ? { ...existing, interval }
+      : {
+          ...PRESETS[draft.preset],
+          endsOn: existing?.endsOn ?? null,
+          interval,
+          skippedDates: existing?.skippedDates ?? [],
+          startsOn: repeatStart(context),
+          timeZone: existing?.timeZone ?? context.timeZone,
+        },
+  );
+  if (parsed.success) return { state: "valid", rule: parsed.data };
+  return {
+    state: "invalid",
+    problem: parsed.error.issues.some((issue) => issue.path[0] === "interval")
+      ? "Repeat every needs a whole number from 1 to 366."
+      : "Choose a valid repeat schedule.",
+    rule: null,
+  };
 }
 
 /** "Every 2 weeks. Next: Mon, Dec 28; Mon, Jan 11; Mon, Jan 25." */

@@ -490,7 +490,7 @@ it("explains empty selected data and unsupported source money without showing un
     return value;
   });
   mount("?accounts=&categories=&pending=0");
-  await screen.findByText("No spending in this selection");
+  await screen.findByText("Spending history is incomplete.");
   fireEvent.click(screen.getByRole("button", { name: "Spending breakdown" }));
   fireEvent.click(screen.getByText("Coverage and accounting details"));
   expect(screen.getByText(/Buckets unavailable; showing categories/)).toBeVisible();
@@ -674,6 +674,8 @@ it("opens the selected spending chart, breakdown, and qualifications from the to
   mount("?view=bubbles&period=custom&from=2020-01-01&through=2020-01-03&pending=1");
   await screen.findByText("Daily average");
   expect(screen.getByText("$3.00")).toBeVisible();
+  expect(screen.getByText("Partial average")).toBeVisible();
+  expect(screen.getByText("Partial total")).toBeVisible();
   expect(screen.getByText("3 days elapsed")).toBeVisible();
   expect(
     screen.getByRole("button", { name: "Inspect largest spending group: Groceries" }),

@@ -54,7 +54,11 @@ function Friends() {
   if (!friends.data)
     return (
       <DetailsBody refreshScope={["settings", "tasks"]}>
-        <State loading={friends.isPending} retry={() => void friends.refetch()} />
+        <State
+          resource="friends"
+          loading={friends.isPending}
+          retry={() => void friends.refetch()}
+        />
       </DetailsBody>
     );
   const { friends: people, blocked } = friends.data;
@@ -151,6 +155,7 @@ function FriendPage({ userId }: { userId: string }) {
       <DetailsBody refreshScope={["settings", "tasks"]}>
         <Stack.Screen options={{ title: "Friend" }} />
         <State
+          resource="friend details"
           loading={friends.isPending}
           retry={friends.isError ? () => void friends.refetch() : undefined}
           empty="You’re not friends with this person anymore."

@@ -12,7 +12,7 @@ import type { Workspace } from "./current-workspace";
  * The search a page does in its own list. Tasks and Accounts filter what they show, Mail and Notes
  * ask the server; `text` is undefined on every other page, which has nothing to filter.
  */
-export function usePageSearch(path: string, workspace: Workspace, isSettings = false) {
+export function usePageSearch(path: string, workspace: Workspace | undefined, isSettings = false) {
   const { state: auth, session } = useAuth();
   const isFinanceAccounts = path === "/finances/accounts";
   const {
@@ -23,7 +23,7 @@ export function usePageSearch(path: string, workspace: Workspace, isSettings = f
   // The browser task list keeps its search in the address, so links and reloads restore it.
   const isTaskAddress = Platform.OS === "web" && (path === "/tasks" || path === "/reminders");
   // Mail lists resolve the same session-bound reference and search on the server.
-  const isMail = !isSettings && workspace.id === "mail";
+  const isMail = !isSettings && workspace?.id === "mail";
   const browserMail = useBrowserMailSearch();
   const epoch = session.epoch?.();
   const privateSearch = usePrivateMailSearch(
@@ -36,7 +36,7 @@ export function usePageSearch(path: string, workspace: Workspace, isSettings = f
   const taskSearch = useTaskSearch();
   const noteSearch = useNoteSearch();
   const isNotes =
-    !isSettings && workspace.id === "notes" && path !== "/notes/page" && path !== "/notes/trash";
+    !isSettings && workspace?.id === "notes" && path !== "/notes/page" && path !== "/notes/trash";
   // The address settles after each keystroke, so the field shows what was typed until it does.
   const address = isFinanceAccounts
     ? accountSearch
@@ -51,7 +51,8 @@ export function usePageSearch(path: string, workspace: Workspace, isSettings = f
   }, [address]);
   // Planning the week, the agent's page and Decisions show no list to narrow.
   const isTasks =
-    workspace.id === "tasks" && !["/tasks/plan", "/tasks/agent", "/tasks/decisions"].includes(path);
+    workspace?.id === "tasks" &&
+    !["/tasks/plan", "/tasks/agent", "/tasks/decisions"].includes(path);
   const change = (value: string) => {
     const type = () => {
       if (address !== undefined) setTyped(value === address ? undefined : value);
@@ -77,7 +78,11 @@ export function usePageSearch(path: string, workspace: Workspace, isSettings = f
   };
   return {
     /** What the page's own search is about, in words. */
-    noun: isFinanceAccounts ? "accounts" : isSettings ? "settings" : workspace.label,
+    noun: isFinanceAccounts
+      ? "accounts"
+      : isSettings
+        ? "settings"
+        : (workspace?.label ?? "all workspaces"),
     text:
       address !== undefined
         ? (typed ?? address)

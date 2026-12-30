@@ -32,6 +32,7 @@ describe("email delivery", () => {
       body: JSON.stringify({
         from: "nohmi <hello@nohmi.example>",
         html: message.html,
+        reply_to: "support@nohmi.xyz",
         subject: message.subject,
         text: message.text,
         to: [message.to],

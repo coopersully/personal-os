@@ -150,5 +150,23 @@ it("counts an automatic investment as money kept, whoever holds it", () => {
   expect(
     recognize({ providerCategoryDetailed: "TRANSFER_OUT_ACCOUNT_TRANSFER" }).postedSpendCents,
   ).toBe(10_000);
+  // Filing it under Investments or Savings agrees with the bank, whatever kind of transfer it saw.
+  for (const providerCategoryDetailed of [
+    auto.providerCategoryDetailed,
+    "TRANSFER_OUT_ACCOUNT_TRANSFER",
+  ])
+    for (const category of ["Investments", "Savings"])
+      expect(
+        recognize({ providerCategoryDetailed, category, categorySource: "agent" }).postedSpendCents,
+      ).toBe(0);
+  // A purchase filed there is still a purchase, and a guess decides nothing.
+  const filed = { ...auto, providerCategoryDetailed: null, category: "Investments" };
+  expect(
+    isMoneyPutAway(
+      { ...filed, categorySource: "user", providerCategory: "GENERAL_SERVICES" },
+      savings,
+    ),
+  ).toBe(false);
+  expect(isMoneyPutAway(filed, savings)).toBe(false);
   expect(isMoneyPutAway(auto, { kind: "debt" })).toBe(false);
 });

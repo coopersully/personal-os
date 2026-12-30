@@ -7,6 +7,7 @@ import {
   type CSSProperties,
   type KeyboardEvent,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -77,7 +78,9 @@ export function BrowserCalendarGrid({
 }) {
   const base = useTheme();
   const t: GridTheme = { ...base, tint: workspaceColor(base, "calendar") };
-  const { timeZone } = useCalendarScope();
+  const { timeZone, owner, epoch } = useCalendarScope();
+  const toolbar = useRef<HTMLDivElement>(null);
+  const [compact, setCompact] = useState(false);
   const today = useToday(timeZone);
   const weekStart = useWeekStart();
   const layout = useCalendarLayoutPreferences();
@@ -90,6 +93,21 @@ export function BrowserCalendarGrid({
     [anchor, includeWeekends, view, weekStart],
   );
   const events = useCalendarEvents(days[0] ?? null, days.length);
+  const ready = !!(timeZone && anchor && today && days.length && layout.ready);
+  useLayoutEffect(() => {
+    const pane = toolbar.current?.parentElement;
+    if (!ready || !pane) return;
+    const measure = () =>
+      setCompact(
+        (pane.clientWidth > 0 && pane.clientWidth < 620) ||
+          (pane.clientHeight > 0 && pane.clientHeight < 470),
+      );
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(pane);
+    return () => observer.disconnect();
+  }, [ready]);
   const calendars = useCalendars();
   const writes = useEventWrites();
   const [pending, setPending] = useState<PendingMove | null>(null);
@@ -120,6 +138,7 @@ export function BrowserCalendarGrid({
         </p>
       </Frame>
     );
+  const scope = JSON.stringify([owner, epoch, view, timeZone, days.map(localDateToIso)]);
   const period = view === "Week" ? "week" : "month";
   const step = (direction: -1 | 1) => go({ day: calendarGridStep(period, anchor, direction) });
   const includesToday = days.some((day) => sameLocalDate(day, today));
@@ -183,7 +202,7 @@ export function BrowserCalendarGrid({
     if (event.altKey || event.ctrlKey || event.metaKey || event.defaultPrevented) return;
     if (/^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName) || target.isContentEditable) return;
     // Keys inside a dialog, such as the Calendars picker or a "+N" list, belong to it.
-    if (target.closest?.('[role="dialog"], [aria-modal="true"]')) return;
+    if (target.closest?.('dialog, [role="dialog"], [aria-modal="true"]')) return;
     const next = viewKeys[event.key];
     if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
       event.preventDefault();
@@ -197,58 +216,91 @@ export function BrowserCalendarGrid({
     }
   };
   return (
-    <Frame t={t} onKeyDown={onKeyDown}>
+    <Frame t={t} compact={compact} onKeyDown={onKeyDown}>
       <div
+        ref={toolbar}
         role="toolbar"
         aria-label={`Calendar ${period} navigation`}
-        style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8 }}
+        style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: compact ? 4 : 8 }}
       >
-        <h1 style={{ flex: "1 1 240px", margin: 0, color: t.ink, fontSize: 28, fontWeight: 700 }}>
-          {gridTitle(view, days, anchor)}
-        </h1>
-        <button
-          type="button"
-          aria-label={`Previous ${period}`}
-          style={iconButton(t)}
-          onClick={() => step(-1)}
+        <div
+          style={{
+            display: "flex",
+            flex: "1 1 300px",
+            minWidth: 0,
+            alignItems: "center",
+            gap: compact ? 0 : 8,
+          }}
         >
-          <Chevron direction="left" size="button" color={t.ink} />
-        </button>
-        <button
-          type="button"
-          aria-label={`Next ${period}`}
-          style={iconButton(t)}
-          onClick={() => step(1)}
-        >
-          <Chevron size="button" color={t.ink} />
-        </button>
-        <button
-          type="button"
-          aria-label="Go to today"
-          aria-disabled={includesToday && !destination.date ? true : undefined}
-          style={pill(t)}
-          onClick={() => go({ day: null })}
-        >
-          Today
-        </button>
-        <button type="button" style={pill(t)} onClick={() => setChoosing(true)}>
-          Choose calendars
-        </button>
-        {canAdd && (
+          <h1
+            style={{
+              flex: 1,
+              minWidth: 0,
+              margin: 0,
+              color: t.ink,
+              fontSize: compact ? 16 : 28,
+              fontWeight: 700,
+            }}
+          >
+            {gridTitle(view, days, anchor, compact)}
+          </h1>
           <button
             type="button"
-            style={{ ...pill(t), backgroundColor: t.tint, color: t.canvas }}
-            onClick={() => create(includesToday ? today : anchor)}
+            aria-label={`Previous ${period}`}
+            style={iconButton(t)}
+            onClick={() => step(-1)}
           >
-            New event
+            <Chevron direction="left" size="button" color={t.ink} />
           </button>
-        )}
+          <button
+            type="button"
+            aria-label={`Next ${period}`}
+            style={iconButton(t)}
+            onClick={() => step(1)}
+          >
+            <Chevron size="button" color={t.ink} />
+          </button>
+        </div>
+        <div
+          style={{ display: "flex", alignItems: "center", gap: compact ? 4 : 8, flexWrap: "wrap" }}
+        >
+          <button
+            type="button"
+            aria-label="Go to today"
+            aria-disabled={includesToday && !destination.date ? true : undefined}
+            style={pill(t)}
+            onClick={() => go({ day: null })}
+          >
+            Today
+          </button>
+          <button
+            type="button"
+            aria-label="Choose calendars"
+            style={pill(t)}
+            onClick={() => setChoosing(true)}
+          >
+            {compact ? "Calendars" : "Choose calendars"}
+          </button>
+          {canAdd && (
+            <button
+              type="button"
+              style={{ ...pill(t), backgroundColor: t.tint, color: t.canvas }}
+              onClick={() => create(includesToday ? today : anchor)}
+            >
+              New event
+            </button>
+          )}
+        </div>
       </div>
-      <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
+      <div
+        style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: compact ? 4 : 8 }}
+      >
         <fieldset
           aria-label="Calendar view"
           style={{
             display: "flex",
+            minWidth: 0,
+            maxWidth: "100%",
             margin: 0,
             padding: 2,
             border: 0,
@@ -265,7 +317,7 @@ export function BrowserCalendarGrid({
               style={{
                 ...reset,
                 minHeight: 32,
-                padding: "0 14px",
+                padding: compact ? "0 7px" : "0 14px",
                 borderRadius: 8,
                 color: option === view ? t.canvas : t.ink,
                 backgroundColor: option === view ? t.tint : "transparent",
@@ -315,6 +367,8 @@ export function BrowserCalendarGrid({
         </p>
       ) : view === "Week" ? (
         <WeekGrid
+          scope={scope}
+          compact={compact}
           t={t}
           days={days}
           today={today}
@@ -330,6 +384,7 @@ export function BrowserCalendarGrid({
         />
       ) : (
         <MonthGrid
+          scope={scope}
           t={t}
           days={days}
           today={today}
@@ -349,7 +404,9 @@ function Frame({
   t,
   children,
   onKeyDown,
+  compact = false,
 }: {
+  compact?: boolean;
   t: GridTheme;
   children: React.ReactNode;
   onKeyDown?: (event: KeyboardEvent<HTMLDivElement>) => void;
@@ -372,10 +429,11 @@ function Frame({
         outline: "none",
         display: "flex",
         flexDirection: "column",
-        gap: 12,
+        gap: compact ? 4 : 12,
+        minWidth: 0,
         flex: 1,
         minHeight: 0,
-        padding: "8px 16px 16px",
+        padding: compact ? "4px 8px" : "8px 16px 16px",
         fontFamily: gridFont,
         color: t.ink,
         backgroundColor: t.canvas,

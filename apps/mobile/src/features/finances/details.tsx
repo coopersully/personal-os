@@ -23,7 +23,14 @@ import { InstitutionLogo } from "./institution-logo";
 import { wholeMoney } from "./money-pictures";
 import { trackingStopped } from "./mutations";
 import { canLinkBank } from "./plaid-link";
-import { financeLabel, formatLocalDate, formatMoney, recordAmount } from "./presentation";
+import {
+  financeLabel,
+  formatLocalDate,
+  formatMoney,
+  recordAmount,
+  reviewEditsCategory,
+  transactionAmount,
+} from "./presentation";
 import { PushedPage } from "./pushed-page";
 import { IconTile, moneyTone, SheetRow, SheetSection } from "./sheet";
 import { Transactions } from "./spending";
@@ -347,7 +354,11 @@ export function FinanceTransactionDetail({ id }: { id: string }) {
   const t = useTheme();
   const query = useFinanceRead(["transaction", id], (api) => api.getFinanceTransaction(id), !!id);
   const accounts = useFinanceRead(["accounts"], (api) => api.listFinanceAccounts());
-  const reviews = useFinanceRead(["reviews"], (api) => api.getFinanceReviewQueue());
+  const reviews = useFinanceRead(
+    ["reviews", id],
+    (api) => api.getFinanceReviewQueue(50, undefined, id),
+    !!id,
+  );
   const item = query.data?.data;
   // One part is an ordinary categorized transaction, not a split.
   const splits = item && isSplit(item) ? activeAllocations(item) : [];
@@ -356,9 +367,10 @@ export function FinanceTransactionDetail({ id }: { id: string }) {
     (api) => api.getFinanceCategories(),
     splits.length > 0,
   );
-  const review = reviews.data?.find(
-    (entry) => entry.transaction.id === id && entry.status !== "resolved",
-  );
+  const openReviews =
+    reviews.data?.filter((entry) => entry.transaction.id === id && entry.status !== "resolved") ??
+    [];
+  const review = openReviews.find(reviewEditsCategory);
   const account = accounts.data?.accounts.find((entry) => entry.id === item?.accountId);
   return (
     <FinanceScreen title={item?.merchant ?? "Transaction"}>
@@ -376,7 +388,11 @@ export function FinanceTransactionDetail({ id }: { id: string }) {
           <>
             <Metric
               label={financeLabel(item.direction)}
-              value={recordAmount(item.amount, item.currencyCode)}
+              value={
+                item.direction === "transfer"
+                  ? transactionAmount(item)
+                  : recordAmount(item.amount, item.currencyCode)
+              }
               hint={item.pending ? "Pending" : "Posted"}
             />
             <ReadState query={reviews}>{null}</ReadState>
@@ -410,6 +426,21 @@ export function FinanceTransactionDetail({ id }: { id: string }) {
                 />
               </ReadState>
               <TransactionCategory key={item.id} item={item} review={review} />
+              {openReviews
+                .filter((entry) => entry.id !== review?.id)
+                .map((entry) => (
+                  <FinanceRow
+                    key={entry.id}
+                    title={financeLabel(entry.reason)}
+                    subtitle={entry.rationale ?? undefined}
+                    onPress={() =>
+                      router.push({
+                        pathname: "/finance-chat-reference",
+                        params: { kind: "review_case", id: entry.id },
+                      })
+                    }
+                  />
+                ))}
               {item.categoryRationale && (
                 <View style={{ paddingVertical: 12 }}>
                   <Copy secondary>{item.categoryRationale}</Copy>

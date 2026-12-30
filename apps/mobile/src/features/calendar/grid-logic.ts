@@ -16,15 +16,21 @@ const monthName = (day: LocalDate, style: "long" | "short" = "long") =>
   );
 
 /** The grid heading: "November 2026", or the week's span such as "November 29 – December 5, 2026". */
-export function gridTitle(view: "Week" | "Month", days: LocalDate[], anchor: LocalDate) {
+export function gridTitle(
+  view: "Week" | "Month",
+  days: LocalDate[],
+  anchor: LocalDate,
+  compact = false,
+) {
   if (view === "Month") return `${monthName(anchor)} ${anchor.year}`;
+  const month = (day: LocalDate) => monthName(day, compact ? "short" : "long");
   const first = days[0] ?? anchor;
   const last = days[days.length - 1] ?? anchor;
   if (first.year !== last.year)
-    return `${monthName(first)} ${first.day}, ${first.year} – ${monthName(last)} ${last.day}, ${last.year}`;
+    return `${month(first)} ${first.day}, ${first.year} – ${month(last)} ${last.day}, ${last.year}`;
   if (first.month !== last.month)
-    return `${monthName(first)} ${first.day} – ${monthName(last)} ${last.day}, ${last.year}`;
-  return `${monthName(first)} ${first.day} – ${last.day}, ${last.year}`;
+    return `${month(first)} ${first.day} – ${month(last)} ${last.day}, ${last.year}`;
+  return `${month(first)} ${first.day} – ${last.day}, ${last.year}`;
 }
 
 /** A day's label for a screen reader, with the year: "Tuesday, November 17, 2026". */
@@ -132,11 +138,17 @@ export function shiftedEventTimes(
   timeZone: string,
   days: number,
   minutes: number,
-): Pick<CalendarEvent, "startsAt" | "endsAt"> {
+) {
   const start = new Date(event.startsAt);
   const total = localMinuteAt(start, timeZone) + minutes;
   const day = addLocalDays(localDateAt(start, timeZone), days + Math.floor(total / 1440));
-  return calendarMovedTimes(event, day, ((total % 1440) + 1440) % 1440, timeZone);
+  return calendarMovedTimes(
+    event,
+    day,
+    ((total % 1440) + 1440) % 1440,
+    timeZone,
+    days * 1440 + minutes,
+  );
 }
 
 /** A move sent from the grid, drawn at its new time until the calendar is read again. */
@@ -186,6 +198,8 @@ export type PlacedEvent = DayEventLayout & {
   /** Pixels from the column's left edge, and the drawn width. */
   left: number;
   width: number;
+  /** The part of this lane a later overlapping event cannot obscure. */
+  labelWidth: number;
 };
 export type OverflowChip = {
   startMinute: number;
@@ -218,7 +232,8 @@ export function placeTimelineEvents(
     const lanes = Math.max(...group.map((layout) => layout.column)) + 1;
     if (lanes * minLaneWidth <= columnWidth) {
       const width = columnWidth / lanes;
-      for (const layout of group) placed.push({ ...layout, left: layout.column * width, width });
+      for (const layout of group)
+        placed.push({ ...layout, left: layout.column * width, width, labelWidth: width });
     } else {
       const area = Math.max(minLaneWidth, columnWidth - overflowChipWidth);
       const shown = Math.max(1, Math.floor(area / minLaneWidth));
@@ -246,7 +261,7 @@ export function placeTimelineEvents(
         const left = layout.column * step;
         // Every lane but the last reaches under the next one by half a step.
         const width = layout.column === shown - 1 ? area - left : Math.min(step * 1.5, area - left);
-        placed.push({ ...layout, left, width });
+        placed.push({ ...layout, left, width, labelWidth: step });
       }
       chips.push({
         startMinute: Math.min(...group.map((layout) => layout.startMinute)),

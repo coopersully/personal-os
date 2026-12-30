@@ -23,11 +23,12 @@ export function useGoalMenu(
   const setStatus = (status: Goal["status"], message: string) =>
     void action.run(
       "Saving…",
-      () => api.updateGoal(goal.id, { status }),
+      () => api.updateGoal(goal.id, { expectedUpdatedAt: goal.updatedAt, status }),
       done,
       undefined,
       () => ({ message }),
-      () => api.updateGoal(goal.id, { status: goal.status }),
+      (saved) =>
+        api.updateGoal(goal.id, { expectedUpdatedAt: saved.updatedAt, status: goal.status }),
     );
   const remove = () =>
     confirm(
@@ -36,7 +37,7 @@ export function useGoalMenu(
       () =>
         void action.run(
           "Deleting…",
-          () => api.deleteGoal(goal.id),
+          () => api.deleteGoal(goal.id, goal.updatedAt),
           done,
           undefined,
           () => ({ message: "Goal deleted" }),

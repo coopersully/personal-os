@@ -33,12 +33,23 @@ export function createFinanceTransactionLists(
   /** The open review queue with its total, so a capped page never hides held reviews. */
   async function listReviewQueuePage(
     userId: string,
-    { id, limit = 50, offset = 0 }: { id?: string | undefined; limit?: number; offset?: number },
+    {
+      id,
+      limit = 50,
+      offset = 0,
+      transactionId,
+    }: {
+      id?: string | undefined;
+      limit?: number;
+      offset?: number;
+      transactionId?: string | undefined;
+    },
   ): Promise<{ nextOffset: number | null; reviews: FinanceReviewCase[]; total: number }> {
     const categories = new Map((await existingCategories(userId)).map((item) => [item.id, item]));
     const where = and(
       eq(financeReviewCases.userId, userId),
       id ? eq(financeReviewCases.id, id) : undefined,
+      transactionId ? eq(financeReviewCases.transactionId, transactionId) : undefined,
       inArray(financeReviewCases.status, ["deferred", "open"]),
     );
     // One snapshot, so the page and its total always agree.
@@ -121,8 +132,18 @@ export function createFinanceTransactionLists(
     if (query.to) conditions.push(lte(ownerPostingDay(userId), query.to));
     if (query.pending !== undefined)
       conditions.push(eq(financeTransactions.pending, query.pending));
-    if (query.review === "needs_review") conditions.push(eq(financeTransactions.needsReview, true));
-    if (query.review === "resolved") conditions.push(eq(financeTransactions.needsReview, false));
+    // Upkeep can defer a question while keeping its flag. Enrichment can also open a case
+    // independently. Match either before paging without multiplying transactions by case count.
+    // Qualify the outer id explicitly. A single-table SELECT may otherwise strip table names.
+    const hasOpenReview = sql<boolean>`exists (
+      select 1 from ${financeReviewCases}
+      where ${financeReviewCases.transactionId} = ${financeTransactions}.${sql.identifier(financeTransactions.id.name)}
+        and ${financeReviewCases.userId} = ${userId}
+        and ${financeReviewCases.status} in ('open', 'deferred')
+    )`;
+    const needsReview = sql`(${financeTransactions.needsReview} or ${hasOpenReview})`;
+    if (query.review === "needs_review") conditions.push(needsReview);
+    if (query.review === "resolved") conditions.push(sql`not ${needsReview}`);
     const sortColumn =
       sortBy === "amount"
         ? sql`${financeTransactions.amount}`
@@ -151,6 +172,7 @@ export function createFinanceTransactionLists(
         row: ownerTransactionColumns(userId),
         displayName,
         manualEntry: manualEntryReceipt,
+        hasOpenReview,
       })
       .from(financeTransactions)
       .where(and(...conditions))
@@ -167,6 +189,7 @@ export function createFinanceTransactionLists(
     );
     items.forEach((item, index) => {
       item.manualEntry = page[index]?.manualEntry === true;
+      item.hasOpenReview = page[index]?.hasOpenReview === true;
       const share = shares?.get(item.id);
       if (share !== undefined) item.matchingCategoryAmount = Math.abs(share) / 100;
     });

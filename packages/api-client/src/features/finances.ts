@@ -223,17 +223,18 @@ function actionResult<T, Key extends string>(
   return "status" in response ? response : response[legacyKey];
 }
 
-function pageQuery(
-  input: { limit?: number; offset?: number },
-  id?: string,
-  status?: "all" | "pending",
-) {
-  const query = new URLSearchParams({
-    limit: String(input.limit ?? 50),
-    offset: String(input.offset ?? 0),
-  });
-  if (id !== undefined) query.set("id", id);
-  if (status !== undefined) query.set("status", status);
+type FinanceReviewQuery = {
+  limit?: number;
+  offset?: number;
+  reviewId?: string | undefined;
+  transactionId?: string | undefined;
+};
+
+function reviewQuery({ limit = 50, offset, reviewId, transactionId }: FinanceReviewQuery) {
+  const query = new URLSearchParams({ limit: String(limit) });
+  if (offset !== undefined) query.set("offset", String(offset));
+  if (reviewId !== undefined) query.set("id", reviewId);
+  if (transactionId !== undefined) query.set("transactionId", transactionId);
   return query.toString();
 }
 
@@ -1110,9 +1111,13 @@ export function createFinanceApi(request: FinanceRequest) {
       );
       return response.budgets;
     },
-    async getFinanceReviewQueue(limit = 50, id?: string): Promise<FinanceReviewCase[]> {
+    async getFinanceReviewQueue(
+      limit = 50,
+      id?: string,
+      transactionId?: string,
+    ): Promise<FinanceReviewCase[]> {
       const response = await request<{ reviews: FinanceReviewCase[] }>(
-        `/v1/finances/review?limit=${encodeURIComponent(limit)}${id === undefined ? "" : `&id=${encodeURIComponent(id)}`}`,
+        `/v1/finances/review?${reviewQuery({ limit, reviewId: id, transactionId })}`,
       );
       return response.reviews;
     },
@@ -1496,9 +1501,9 @@ export function createFinanceApi(request: FinanceRequest) {
       );
     },
     async getFinanceReviewQueuePage(
-      input: { limit?: number; offset?: number; reviewId?: string } = {},
+      input: FinanceReviewQuery = {},
     ): Promise<{ nextOffset: number | null; reviews: FinanceReviewCase[]; total: number }> {
-      return request(`/v1/finances/review?${pageQuery(input, input.reviewId)}`);
+      return request(`/v1/finances/review?${reviewQuery({ offset: 0, ...input })}`);
     },
     async listFinanceQuestions(
       limit = 50,

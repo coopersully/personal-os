@@ -252,10 +252,13 @@ test("an unconfirmed settings save says so above Save, keeps the edit and recove
   await main.getByRole("button", { name: "Load latest preferences", exact: true }).click();
   await expect(tags).toBeChecked({ checked: !before });
   await written(page, settings, "PATCH", () => save.click());
+  await closed(tags);
   await page.reload();
+  await page.goto("/settings?page=tasks");
   await expect(tags).toBeChecked({ checked: !before, timeout: 30_000 });
   await tags.click();
   await written(page, settings, "PATCH", () => save.click());
+  await closed(tags);
 });
 
 test("an event is created from its form and shows on its day", async ({ page }) => {

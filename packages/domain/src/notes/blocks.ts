@@ -3,6 +3,7 @@ import { idSchema } from "../common.js";
 
 /** Limits that keep one page quick to save, merge and draw on a phone. */
 export const noteLimits = {
+  title: 300,
   blocks: 2000,
   blockText: 20_000,
   cellText: 2000,

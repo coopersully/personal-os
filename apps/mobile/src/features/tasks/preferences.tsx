@@ -13,6 +13,7 @@ import { useTaskAction, useTaskApi, useTaskResources } from "./data";
 import { FormSave, FormSaveSpace } from "./form-save";
 import { SearchableChoice } from "./searchable-choice";
 import { Action, Choice, confirm, FormBody, NavigationRow, Section, State, ToggleRow } from "./ui";
+import { taskGroupOptions, taskOptionLabel, taskSortOptions } from "./view-options";
 export function TaskPreferencesScreen({ relatedSettings }: { relatedSettings?: ReactNode } = {}) {
   const { state, session } = useAuth();
   const resources = useTaskResources();
@@ -95,59 +96,14 @@ function Preferences({
             label="Sort"
             disabled={action.pending}
             value={draft.taskSort}
-            options={[
-              "default",
-              "date",
-              "reserved",
-              "priority",
-              "newest",
-              "oldest",
-              "title",
-              "estimate",
-            ].map((value) => ({
-              value,
-              label:
-                (
-                  {
-                    default: "Recommended",
-                    date: "Due date",
-                    reserved: "Reserved time",
-                    priority: "Priority",
-                    newest: "Newest first",
-                    oldest: "Oldest first",
-                    title: "Title (A–Z)",
-                    estimate: "Estimated duration",
-                    none: "None",
-                    list: "List",
-                    project: "Project",
-                  } as Record<string, string>
-                )[value] ?? value,
-            }))}
+            options={taskSortOptions}
             onChange={(value) => update("taskSort", value as typeof draft.taskSort)}
           />
           <Choice
             label="Group"
             disabled={action.pending}
             value={draft.taskGroup}
-            options={["none", "date", "list", "project"].map((value) => ({
-              value,
-              label:
-                (
-                  {
-                    default: "Recommended",
-                    date: "Due date",
-                    reserved: "Reserved time",
-                    priority: "Priority",
-                    newest: "Newest first",
-                    oldest: "Oldest first",
-                    title: "Title (A–Z)",
-                    estimate: "Estimated duration",
-                    none: "None",
-                    list: "List",
-                    project: "Project",
-                  } as Record<string, string>
-                )[value] ?? value,
-            }))}
+            options={taskGroupOptions}
             onChange={(value) => update("taskGroup", value as typeof draft.taskGroup)}
           />
           <Choice
@@ -260,6 +216,8 @@ function Preferences({
                         : "Inbox";
                     if (typeof value === "boolean") return value ? "On" : "Off";
                     if (Array.isArray(value)) return value.join(", ") || "None";
+                    if (key === "taskSort" || key === "taskGroup")
+                      return taskOptionLabel(String(value));
                     return wordLabel(String(value ?? "None"));
                   };
                   const summary = changes

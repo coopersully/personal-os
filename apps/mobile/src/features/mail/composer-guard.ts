@@ -7,6 +7,11 @@ export type ComposerGuard = (proceed: () => void, decline?: () => void) => void;
 
 const guards = new Set<ComposerGuard>();
 
+/** A saved draft or inline forward may be open without a compose or thread URL. */
+export function hasOpenComposer() {
+  return guards.size > 0;
+}
+
 /**
  * Registers the guard of a composer that lives inside an open conversation, such as a reply.
  * Anything that leaves that conversation asks it first. Returns the release.

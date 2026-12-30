@@ -107,7 +107,13 @@ test("Expo Mail reads a deep-linked conversation and saves a reply for review", 
     await page.goto("/mail?view=drafts");
     await expect(workspace.getByRole("button", { name: new RegExp(subject, "i") })).toBeVisible();
   } finally {
-    expect((await page.request.delete(`/v1/mail/drafts/${draft.id}`)).ok()).toBe(true);
+    expect(
+      (
+        await page.request.delete(`/v1/mail/drafts/${draft.id}`, {
+          params: { expectedUpdatedAt: draft.updatedAt },
+        })
+      ).ok(),
+    ).toBe(true);
   }
 });
 

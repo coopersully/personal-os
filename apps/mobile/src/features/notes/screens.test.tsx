@@ -220,6 +220,48 @@ describe("a page", () => {
     expect(h.setParams).toHaveBeenCalledWith(expect.objectContaining({ new: undefined }));
   });
 
+  it.each(["", "Trip to Lisbon"])(
+    "keeps the first line focused after leaving a new title %j",
+    async (text) => {
+      vi.useFakeTimers();
+      try {
+        const view = open(uuid(1), { new: "1" });
+        await act(() => vi.advanceTimersByTimeAsync(0));
+        const field = screen.getByLabelText("Title");
+        field.focus();
+        if (text) await type("Title", text);
+        fireEvent.keyDown(field, { key: "Enter" });
+        const line = screen.getByLabelText(/Start writing/);
+        expect(line).toHaveFocus();
+        await act(() => vi.advanceTimersByTimeAsync(100));
+        expect(line).toHaveFocus();
+        await leave(view);
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
+
+  it("recovers initial title focus only once, even if the title is cleared", async () => {
+    vi.useFakeTimers();
+    try {
+      const view = open(uuid(1), { new: "1" });
+      await act(() => vi.advanceTimersByTimeAsync(0));
+      const field = screen.getByLabelText("Title");
+      field.blur();
+      await act(() => vi.advanceTimersByTimeAsync(100));
+      expect(field).toHaveFocus();
+      await type("Title", "Trip");
+      await type("Title", "");
+      field.blur();
+      await act(() => vi.advanceTimersByTimeAsync(100));
+      expect(field).not.toHaveFocus();
+      await leave(view);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("starts writing from the title and the empty space", async () => {
     h.server.add(notePage(1, { blocks: [] }));
     const view = open(uuid(1));
@@ -675,6 +717,18 @@ describe("a collection", () => {
     await press("Add choice");
     await type("Choice", "Booked");
     await press("Add choice");
+    const nextChoice = screen.getAllByLabelText("Choice")[1] as HTMLInputElement;
+    fireEvent.change(nextChoice, { target: { value: " booked " } });
+    expect(screen.getByText("Give each choice a different name.")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Done" })).toBeDisabled();
+    await choose("Type, One choice", "Words", "radio");
+    expect(screen.getByRole("button", { name: "Done" })).toBeEnabled();
+    await choose("Type, Words", "One choice", "radio");
+    expect(screen.getByRole("button", { name: "Done" })).toBeDisabled();
+    fireEvent.change(screen.getAllByLabelText("Choice")[1] as HTMLInputElement, {
+      target: { value: "" },
+    });
+    expect(screen.queryByText("Give each choice a different name.")).toBeNull();
     await act(async () => {
       fireEvent.click(screen.getAllByRole("button", { name: "Remove choice" })[0] as HTMLElement);
     });

@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { View } from "react-native";
+import { useEffect, useId, useRef, useState } from "react";
+import { Text, View } from "react-native";
 import { useTheme } from "../../theme";
 import { SettingLabel } from "../settings-row-content";
 import { formRow } from "./form-rows";
@@ -12,8 +12,14 @@ export function PlanningPicker({
   onChange,
   mode,
   disabled = false,
+  error,
 }: PlanningPickerProps) {
   const t = useTheme();
+  const field = useRef<HTMLInputElement>(null);
+  const issueId = useId();
+  useEffect(() => {
+    if (error) field.current?.focus();
+  }, [error]);
   // What is being typed. Typing 2027 passes through the years 2, 20 and 202, which are real dates.
   const [draft, setDraft] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -23,6 +29,9 @@ export function PlanningPicker({
       <SettingLabel style={{ flex: 0, flexGrow: 1, flexBasis: "auto" }}>{label}</SettingLabel>
       <input
         key={attempt}
+        ref={field}
+        aria-invalid={!!error}
+        aria-describedby={error ? issueId : undefined}
         aria-label={label}
         type={mode}
         value={draft ?? value}
@@ -53,6 +62,15 @@ export function PlanningPicker({
           opacity: disabled ? 0.4 : 1,
         }}
       />
+      {error && (
+        <Text
+          nativeID={issueId}
+          accessibilityRole="alert"
+          style={{ width: "100%", color: t.destructive }}
+        >
+          {error}
+        </Text>
+      )}
     </View>
   );
 }

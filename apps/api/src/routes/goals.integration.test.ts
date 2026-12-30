@@ -185,12 +185,17 @@ describe.sequential("goal fields and links", { timeout: 30_000 }, () => {
       linksComplete: true,
     });
     // A retry with the same id finds the goal it already created.
-    expect((await api.create({ id })).id).toBe(id);
+    expect((await api.create({ id, horizon: "year", reviewCadence: "monthly" })).id).toBe(id);
     expect((await api.send("POST", "/v1/goals", { id, title: "Other" })).status).toBe(409);
     expect(await api.list()).toHaveLength(1);
 
     const measure = { name: "Longest run", unit: "km", baseline: 2, current: 6, target: 10 };
-    const change = (body: unknown) => api.send("PATCH", `/v1/goals/${id}`, body);
+    let expectedUpdatedAt = goal.updatedAt;
+    const change = async (body: object) => {
+      const result = await api.send("PATCH", `/v1/goals/${id}`, { expectedUpdatedAt, ...body });
+      if (result.status === 200) expectedUpdatedAt = result.body.goal.updatedAt;
+      return result;
+    };
     expect((await change({ measure })).body.goal).toMatchObject({ measure, progress: 50 });
     expect((await change({ progress: 90 })).status).toBe(400);
     expect((await change({ measure: { ...measure, current: 9.99 } })).body.goal.progress).toBe(99);
@@ -205,6 +210,75 @@ describe.sequential("goal fields and links", { timeout: 30_000 }, () => {
     });
   });
 
+  it("deduplicates concurrent creates by the original intent and rejects reuse after deletion", async () => {
+    const userId = await person();
+    const api = session(userId);
+    const id = randomUUID();
+    const intent = {
+      id,
+      title: "Swim",
+      description: "Saturday",
+      progress: 10,
+      targetDate: "2027-02-10",
+    };
+    const [a, b] = await Promise.all([api.create(intent), api.create(intent)]);
+    expect(a).toEqual(b);
+    const path = `/v1/goals/${id}`;
+    expect((await api.send("PATCH", path, { description: "Sunday" })).status).toBe(400);
+    expect((await api.send("DELETE", path)).status).toBe(400);
+    const updated = await api.send("PATCH", path, {
+      expectedUpdatedAt: a.updatedAt,
+      description: "Sunday",
+    });
+    expect(updated.status).toBe(200);
+    expect((await api.create(intent)).description).toBe("Sunday");
+    for (const change of [
+      { description: "Sunday" },
+      { progress: 11 },
+      { targetDate: null },
+      { measure: { target: 5 } },
+    ])
+      expect((await api.send("POST", "/v1/goals", { ...intent, ...change })).status).toBe(409);
+    expect((await session(await person()).send("POST", "/v1/goals", intent)).status).toBe(409);
+    const events = await database.db
+      .select()
+      .from(auditEvents)
+      .where(and(eq(auditEvents.entityId, id), eq(auditEvents.action, "goal.created")));
+    expect(events).toHaveLength(1);
+    expect(
+      (await api.send("DELETE", path + "?expectedUpdatedAt=" + encodeURIComponent(a.updatedAt)))
+        .status,
+    ).toBe(409);
+    expect(
+      (
+        await api.send(
+          "DELETE",
+          path + "?expectedUpdatedAt=" + encodeURIComponent(updated.body.goal.updatedAt),
+        )
+      ).status,
+    ).toBe(204);
+    expect((await api.send("POST", "/v1/goals", intent)).status).toBe(409);
+    expect(await api.list()).toHaveLength(0);
+    expect((await api.create({ ...intent, id: randomUUID() })).title).toBe("Swim");
+  });
+  it("serializes competing edits and rebases only independent fields", async () => {
+    const api = session(await person());
+    const goal = await api.create();
+    const patch = (fields: object) =>
+      api.send("PATCH", `/v1/goals/${goal.id}`, { expectedUpdatedAt: goal.updatedAt, ...fields });
+    const results = await Promise.all([
+      patch({ description: "Saturday", progress: 45 }),
+      patch({ description: "Sunday", progress: 50 }),
+    ]);
+    expect(results.map((result) => result.status).sort()).toEqual([200, 409]);
+    const winner = results.find((r) => r.status === 200)?.body.goal;
+    expect((await patch({ status: "paused" })).status).toBe(409);
+    expect((await patch({ measure: { target: 100 } })).status).toBe(409);
+    expect((await patch({ title: "Swim" })).status).toBe(200);
+    expect(await api.list()).toMatchObject([
+      { title: "Swim", description: winner.description, progress: winner.progress },
+    ]);
+  });
   it("links each kind of record once and shows counts, never money", async () => {
     const userId = await person();
     const api = session(userId);
@@ -268,7 +342,14 @@ describe.sequential("goal fields and links", { timeout: 30_000 }, () => {
       await database.db.select().from(taskProjects).where(eq(taskProjects.id, project.id)),
     ).toHaveLength(1);
     // Deleting the goal removes its links only.
-    expect((await api.send("DELETE", `/v1/goals/${goal.id}`)).status).toBe(204);
+    expect(
+      (
+        await api.send(
+          "DELETE",
+          `/v1/goals/${goal.id}?expectedUpdatedAt=${encodeURIComponent(goal.updatedAt)}`,
+        )
+      ).status,
+    ).toBe(204);
     expect(await database.db.select().from(goalLinks).where(eq(goalLinks.goalId, goal.id))).toEqual(
       [],
     );

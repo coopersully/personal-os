@@ -14,6 +14,7 @@ import { editorActionsOptions } from "../../components/editor-header";
 import { PageProblems } from "../../components/feedback-places";
 import { FloatingAdd } from "../../components/floating-add";
 import { useHeaderRoom } from "../../components/header-room";
+import { dragDismissMode } from "../../components/keyboard-dismiss";
 import { Modal } from "../../components/modal";
 import {
   PageRefreshIndicator,
@@ -34,7 +35,7 @@ import { usePeople, useSharedProject, useSharedProjectNames } from "../sharing/d
 import { ProjectShareBar } from "../sharing/project-bar";
 import { ActiveFilters } from "./active-filters";
 import { useContainerActions } from "./container-actions";
-import { projectAcceptsNewWork } from "./container-directory";
+import { projectAcceptsNewWork, projectDisplayNames } from "./container-directory";
 import { useContainerOption } from "./container-options";
 import {
   actWithUndo,
@@ -75,7 +76,7 @@ import {
   State,
   styles,
 } from "./ui";
-import { buildViewOptions } from "./view-options";
+import { buildViewOptions, taskOptionLabel } from "./view-options";
 
 /** What a pull rereads on a Tasks page. */
 const taskReads = ["tasks"];
@@ -201,10 +202,16 @@ export function TaskListScreen({
   // The row and its chip name a selection from this one place: the record's name when the
   // directory has it (archived and trashed included), otherwise "Unavailable".
   const selectedList = resources.lists.data?.find((row) => row.id === filters.listId);
+  const projectNames = projectDisplayNames(
+    resources.lists.data ?? [],
+    resources.projects.data ?? [],
+  );
   const selectedProject = resources.projects.data?.find((row) => row.id === filters.projectId);
   const selectedNames = {
     listId: filters.listId ? (selectedList?.name ?? "Unavailable") : undefined,
-    projectId: filters.projectId ? (selectedProject?.name ?? "Unavailable") : undefined,
+    projectId: filters.projectId
+      ? (projectNames.get(filters.projectId) ?? "Unavailable")
+      : undefined,
   };
   // A selection that is not on offer, or cannot be read, still appears as the row's value.
   const currentChoice = (key: "listId" | "projectId", offered: { id: string }[]) => {
@@ -327,7 +334,6 @@ export function TaskListScreen({
       ? archivedPage
       : null;
   const listNames = new Map((resources.lists.data ?? []).map((row) => [row.id, row.name]));
-  const projectNames = new Map((resources.projects.data ?? []).map((row) => [row.id, row.name]));
   // A task assigned to you from someone else's Project names that Project, not their List.
   const sharedNames = useSharedProjectNames();
   const without = (current: Partial<TaskWorkspaceQuery>, keys: (keyof TaskWorkspaceQuery)[]) => {
@@ -486,7 +492,9 @@ export function TaskListScreen({
     <Text style={{ color: t.secondary, marginRight: "auto" }}>
       {total === null ? "" : itemCount(total)}
       {` · ${menuChoices.find((choice) => choice.key === "sort")?.options.find((option) => option.value === query.sort)?.label ?? "Recommended"}`}
-      {query.group && query.group !== "none" ? ` · Grouped by ${query.group}` : ""}
+      {query.group && query.group !== "none"
+        ? ` · Grouped by ${taskOptionLabel(query.group).toLowerCase()}`
+        : ""}
     </Text>
   );
   const plainHeader = (
@@ -660,7 +668,7 @@ export function TaskListScreen({
         data={items}
         keyExtractor={itemKey}
         keyboardShouldPersistTaps="handled"
-        keyboardDismissMode="on-drag"
+        keyboardDismissMode={dragDismissMode()}
         {...room.scroll}
         contentContainerStyle={{
           paddingHorizontal: spacing.page,
@@ -702,7 +710,7 @@ export function TaskListScreen({
             query.group === "list"
               ? resources.lists.data?.find((list) => list.id === item.groupKey)?.name
               : query.group === "project"
-                ? resources.projects.data?.find((project) => project.id === item.groupKey)?.name
+                ? projectNames.get(item.groupKey)
                 : item.groupKey;
           const toggle = () =>
             setSelected((keys) =>
@@ -733,7 +741,11 @@ export function TaskListScreen({
                   accessibilityRole="header"
                   style={{ color: t.secondary, marginTop: 16, marginBottom: 8 }}
                 >
-                  {groupTitle === "none" || !groupTitle ? "Ungrouped" : groupTitle}
+                  {groupTitle === "none" || !groupTitle
+                    ? query.group === "deadline"
+                      ? "No due date"
+                      : "Ungrouped"
+                    : groupTitle}
                 </Text>
               )}
               <TaskRow
@@ -842,7 +854,10 @@ export function TaskListScreen({
                     value={filters.projectId ?? ""}
                     options={[
                       anyContainer("Any project"),
-                      ...projectChoices.map((row) => containerOption("project", row)),
+                      ...projectChoices.map((row) => ({
+                        ...containerOption("project", row),
+                        label: projectNames.get(row.id) ?? row.name,
+                      })),
                       ...currentChoice("projectId", projectChoices),
                     ]}
                     onChange={(value) => chooseContainer("projectId", value)}

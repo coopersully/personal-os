@@ -1,4 +1,8 @@
-import type { FinanceProviderTransactionEvidence, FinanceTransaction } from "@personal-os/domain";
+import {
+  type FinanceProviderTransactionEvidence,
+  type FinanceTransaction,
+  financeMovementDirection,
+} from "@personal-os/domain";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/api";
 import { Button } from "@/components/ui/button";
@@ -22,7 +26,7 @@ type Source = Pick<
 // Transfers are stored as magnitudes. Never derive the sign from the display
 // amount, a merchant string, a suggested category, or the other account.
 export function recordedDirection(tx?: Source) {
-  return tx?.providerDirection ?? (tx?.direction === "transfer" ? undefined : tx?.direction);
+  return tx ? (financeMovementDirection(tx) ?? undefined) : undefined;
 }
 
 export function matchedSource(

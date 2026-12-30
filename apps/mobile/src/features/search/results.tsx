@@ -4,6 +4,7 @@ import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from "react-nat
 import { DropdownSurface } from "../../components/dropdown";
 import { FilterChip } from "../../components/filter-chip";
 import { Icon } from "../../components/icons";
+import { dragDismissMode } from "../../components/keyboard-dismiss";
 import { RecordRow } from "../../components/record-row";
 import { wordLabel } from "../../presentation-words";
 import { useTheme, workspaceColor } from "../../theme";
@@ -36,7 +37,7 @@ export function WorkspaceSearchResults({
     <DropdownSurface style={styles.results}>
       <ScrollView
         keyboardShouldPersistTaps="handled"
-        keyboardDismissMode="on-drag"
+        keyboardDismissMode={dragDismissMode()}
         contentContainerStyle={styles.content}
       >
         <View style={styles.toolbar}>

@@ -1190,3 +1190,18 @@ it("finds notes from a page of Notes that has no list of its own", async () => {
   expect(screen.getByText("notes matching plan")).toBeInTheDocument();
   expect(screen.queryByText("Include archive")).toBeNull();
 });
+it.each([
+  ["/messages", "Messages"],
+  ["/reviews", "Decisions"],
+])("identifies %s separately from global search", async (path, label) => {
+  h.path = path;
+  h.searchWorkspace.mockImplementation(async (workspace) => page(workspace));
+  render(<Shell />);
+  await act(async () => {});
+  expect(screen.getByRole("button", { name: "Switch workspace, " + label })).toBeVisible();
+  fireEvent.change(screen.getByLabelText("Search all workspaces"), {
+    target: { value: "dentist" },
+  });
+  await screen.findByRole("heading", { name: "Mail" });
+  expect(h.searchWorkspace.mock.calls.map((call) => call[0])).toContain("tasks");
+});

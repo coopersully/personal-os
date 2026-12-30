@@ -484,6 +484,34 @@ describe.sequential("shared task workspace PostgreSQL projection", () => {
     }
   });
 
+  it("uses only deadlines for due date order and groups, through cursor boundaries", async () => {
+    await insert("Reservation only", {
+      kind: "task",
+      scheduledAt: new Date("2027-01-02T16:00:00Z"),
+    });
+    await insert("Later", {
+      kind: "task",
+      scheduledAt: new Date("2027-01-03T16:00:00Z"),
+      dueAt: new Date("2027-01-08T16:00:00Z"),
+    });
+    await insert("Earlier", { kind: "task", dueAt: new Date("2027-01-05T02:00:00Z") });
+    await insert("Undated", { kind: "task" });
+    const options = { sort: "deadline", group: "deadline", limit: 1 };
+    const first = await list(options);
+    expect(first.items[0]).toMatchObject({ record: { title: "Earlier" }, groupKey: "2027-01-04" });
+    await expect(
+      list({ ...options, sort: "date", cursor: first.nextCursor }),
+    ).rejects.toMatchObject({ code: "invalid_request" });
+    const second = await list({ ...options, cursor: first.nextCursor });
+    expect(second.items[0]).toMatchObject({ record: { title: "Later" }, groupKey: "2027-01-08" });
+    const last = await list({ ...options, limit: 2, cursor: second.nextCursor });
+    expect(last.items.map((i) => i.groupKey)).toEqual(["none", "none"]);
+    expect((await list({ sort: "deadline" })).items.slice(0, 2).map((i) => i.record.title)).toEqual(
+      ["Earlier", "Later"],
+    );
+    expect((await list({ sort: "date" })).items[0]?.record.title).toBe("Reservation only");
+  });
+
   it("sorts and paginates reserved time independently of due dates, with null reservations last", async () => {
     await insert("Due yesterday, reserved next week", {
       kind: "task",

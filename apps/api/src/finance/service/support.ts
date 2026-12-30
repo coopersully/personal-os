@@ -201,6 +201,7 @@ export function transactionFilterConditions(
     FinanceTransactionQuery,
     | "accountId"
     | "accountIds"
+    | "amountCurrency"
     | "categoryId"
     | "categoryIds"
     | "flow"
@@ -244,6 +245,9 @@ export function transactionFilterConditions(
         query.flow === "in" ? "income" : query.flow === "out" ? "expense" : "transfer",
       ),
     );
+  // A missing source unit cannot establish a match, even for the default currency.
+  if (query.amountCurrency)
+    conditions.push(eq(financeTransactions.currencyCode, query.amountCurrency));
   // Whole cents. Compare magnitudes, so a range never depends on how a provider signed it.
   if (query.minAmount !== undefined)
     conditions.push(

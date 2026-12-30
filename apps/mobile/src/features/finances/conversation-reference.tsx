@@ -13,7 +13,8 @@ import { BudgetReviewPhone, refreshReferenceData, useBudgetReview } from "./budg
 import { useCategoryIcon } from "./category-look";
 import { ContextualQuestionReference } from "./contextual-answer";
 import { useFinance, useFinanceRead } from "./data";
-import { financeLabel, formatMoney } from "./presentation";
+import { financeLabel, formatMoney, reviewEditsCategory } from "./presentation";
+import { TransactionCategory } from "./transaction-category";
 import { Card, Copy, FinanceRow, FinanceScreen, ReadState, Section } from "./ui";
 
 export function FinanceConversationReference() {
@@ -352,21 +353,39 @@ function BatchReference({ id }: { id: string }) {
 function CaseReference({ id }: { id: string }) {
   const query = useFinanceRead(["chat-case", "review_case", id], async (api) => {
     const [review] = await api.getFinanceReviewQueue(1, id);
-    return review?.id === id
-      ? { text: financeLabel(review.reason), transactionId: review.transaction.id }
-      : null;
+    return review?.id === id ? review : null;
   });
   return (
     <FinanceScreen title="Review case">
       <ReadState query={query}>
         {query.data ? (
           <>
-            <Copy>{query.data.text}</Copy>
-            {query.data.transactionId ? (
+            <Copy>{financeLabel(query.data.reason)}</Copy>
+            {query.data.rationale && <Copy secondary>{query.data.rationale}</Copy>}
+            {reviewEditsCategory(query.data) && (
+              <TransactionCategory item={query.data.transaction} review={query.data} />
+            )}
+            {query.data.reason === "possible_reimbursement" && (
+              <FinanceRow
+                title="Review reimbursements"
+                onPress={() =>
+                  router.push({ pathname: "/finance-reviews", params: { view: "reimbursements" } })
+                }
+              />
+            )}
+            {query.data.reason === "possible_duplicate" && (
+              <FinanceRow
+                title="Ledger checks"
+                onPress={() =>
+                  router.push({ pathname: "/finance-reviews", params: { view: "checks" } })
+                }
+              />
+            )}
+            {query.data.transaction.id ? (
               <FinanceRow
                 title="View transaction"
                 onPress={() => {
-                  const transactionId = query.data?.transactionId;
+                  const transactionId = query.data?.transaction.id;
                   if (transactionId)
                     router.push({
                       pathname: "/finance-transaction",

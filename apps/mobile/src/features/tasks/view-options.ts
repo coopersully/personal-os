@@ -1,33 +1,38 @@
-import type { TaskWorkspaceQuery } from "@personal-os/domain";
+import {
+  type TaskWorkspaceQuery,
+  taskGroupPreferenceSchema,
+  taskSortPreferenceSchema,
+} from "@personal-os/domain";
 import type { OptionsMenuProps } from "./options-menu";
+
+const labels: Record<string, string> = {
+  auto: "Auto",
+  today: "Today & overdue",
+  default: "Recommended",
+  open_and_completed: "Open & completed",
+  date: "Planning date",
+  deadline: "Due date",
+  reserved: "Reserved time",
+  newest: "Newest first",
+  oldest: "Oldest first",
+  title: "Title (A–Z)",
+  estimate: "Estimated duration",
+  dated: "Has a due date",
+  none: "None",
+  any: "Any",
+  all: "All",
+};
+export const taskOptionLabel = (value: string) =>
+  labels[value] ?? value.replaceAll("_", " ").replace(/^./, (c) => c.toUpperCase());
+const options = (values: readonly string[]) =>
+  values.map((value) => ({ value, label: taskOptionLabel(value) }));
+export const taskSortOptions = options(taskSortPreferenceSchema.options);
+export const taskGroupOptions = options(taskGroupPreferenceSchema.options);
+
 export function buildViewOptions(
   query: Partial<TaskWorkspaceQuery>,
   scope: Partial<TaskWorkspaceQuery> = {},
 ): OptionsMenuProps["choices"] {
-  const options = (values: string[]) =>
-    values.map((value) => ({
-      value,
-      label:
-        (
-          {
-            auto: "Auto",
-            today: "Today & overdue",
-            default: "Recommended",
-            open_and_completed: "Open & completed",
-            date: "Due date",
-            reserved: "Reserved time",
-            newest: "Newest first",
-            oldest: "Oldest first",
-            title: "Title (A–Z)",
-            estimate: "Estimated duration",
-            dated: "Has a due date",
-            none: "None",
-            any: "Any",
-            all: "All",
-            archived: "Archived",
-          } as Record<string, string>
-        )[value] ?? value.replaceAll("_", " ").replace(/^./, (c) => c.toUpperCase()),
-    }));
   return [
     ...(scope.view === "all" && !scope.listId && !scope.projectId
       ? [
@@ -95,24 +100,14 @@ export function buildViewOptions(
       label: "Sort by",
       value: query.sort ?? "default",
       section: "presentation",
-      options: options([
-        "auto",
-        "default",
-        "date",
-        "reserved",
-        "priority",
-        "newest",
-        "oldest",
-        "title",
-        "estimate",
-      ]),
+      options: [...options(["auto"]), ...taskSortOptions],
     },
     {
       key: "group",
       label: "Group by",
       value: query.group ?? "none",
       section: "presentation",
-      options: options(["none", "date", "list", "project"]),
+      options: taskGroupOptions,
     },
   ];
 }

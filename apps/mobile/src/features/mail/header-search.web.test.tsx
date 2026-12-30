@@ -6,15 +6,20 @@ import { useBrowserMailSearch } from "./header-search.web";
 const h = vi.hoisted(() => ({
   href: "/mail" as string | undefined,
   leave: vi.fn(),
+  hasComposer: vi.fn(() => false),
+  setParams: vi.fn(),
   navigate: vi.fn(),
 }));
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
   return createRequire(`${process.cwd()}/package.json`)("react");
 });
-vi.mock("expo-router", () => ({ useUnstableGlobalHref: () => h.href }));
+vi.mock("expo-router", () => ({
+  router: { setParams: h.setParams },
+  useUnstableGlobalHref: () => h.href,
+}));
 vi.mock("../shell/navigate", () => ({ shellNavigate: h.navigate }));
-vi.mock("./composer-guard", () => ({ leaveConversation: h.leave }));
+vi.mock("./composer-guard", () => ({ hasOpenComposer: h.hasComposer, leaveConversation: h.leave }));
 
 beforeEach(() => vi.clearAllMocks());
 
@@ -45,3 +50,27 @@ it("asks a half-written reply first, and drops the move once the page has change
   move();
   expect(h.navigate).not.toHaveBeenCalled();
 });
+
+it("keeps a saved draft without a compose parameter mounted during a search", () => {
+  h.href = "/mail?view=drafts";
+  h.hasComposer.mockReturnValueOnce(true);
+  const { result } = renderHook(() => useBrowserMailSearch());
+  result.current?.change(() => "~mail-search-saved");
+  expect(h.setParams).toHaveBeenCalledWith({ q: "~mail-search-saved" });
+  expect(h.navigate).not.toHaveBeenCalled();
+  expect(h.leave).not.toHaveBeenCalled();
+});
+
+it.each(["?compose=new", "?thread=11111111-1111-4111-8111-111111111111&compose=reply"])(
+  "edits only the list search beside %s",
+  (params) => {
+    h.href = `/mail${params}`;
+    const { result } = renderHook(() => useBrowserMailSearch());
+    result.current?.change(() => "~mail-search-one");
+    expect(h.setParams).toHaveBeenCalledWith({ q: "~mail-search-one" });
+    result.current?.change(() => "");
+    expect(h.setParams).toHaveBeenLastCalledWith({ q: undefined });
+    expect(h.leave).not.toHaveBeenCalled();
+    expect(h.navigate).not.toHaveBeenCalled();
+  },
+);

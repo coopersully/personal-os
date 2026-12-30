@@ -15,7 +15,7 @@ import { useMailDecisionCount } from "../decisions/mail-asking";
 import { useAssistantBadge } from "../finances/conversation-unread";
 import { useMailAccounts } from "../mail/data";
 import { noteTitle, useNotes } from "../notes/queries";
-import { containerDirectory } from "../tasks/container-directory";
+import { containerDirectory, projectDisplayNames } from "../tasks/container-directory";
 import { useTaskResources } from "../tasks/data";
 import { browseScopes, useItemCounts } from "../tasks/navigation-counts";
 import { leavePage } from "./leave-page";
@@ -187,6 +187,7 @@ function TasksSidebar() {
   const [today, all, upcoming, history, trash] = useItemCounts([...taskScopes]);
   const lists = resources.lists.data ?? [];
   const projects = resources.projects.data ?? [];
+  const projectNames = projectDisplayNames(lists, projects);
   const sort = resources.settings.data?.preferences.taskContainerSort;
   const open = (mode: "lists" | "projects") =>
     containerDirectory({ mode, status: "active", search: "", sort, lists, projects })
@@ -231,7 +232,7 @@ function TasksSidebar() {
           <SidebarRow
             key={record.id}
             owner="tasks"
-            label={record.name}
+            label={projectNames.get(record.id) ?? record.name}
             icon="project"
             href={hrefOf(record)}
           />

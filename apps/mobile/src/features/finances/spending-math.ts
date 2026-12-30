@@ -4,8 +4,8 @@ import type {
   FinanceSpendingDrillDown,
   FinanceSpendingScope,
 } from "@personal-os/domain";
-import { addDays, dateIn, daysInRange } from "@personal-os/domain";
-import { formatMoney } from "./presentation";
+import { addDays, dateIn, daysInRange, isLocalDate } from "@personal-os/domain";
+import { dateRangeLabel, formatMoney } from "./presentation";
 
 /**
  * Period, comparison and bin arithmetic for Spending. These mirror the web rules so the same
@@ -16,10 +16,6 @@ export type WeekStart = "sunday" | "monday";
 
 const date = (value: string) => new Date(`${value}T12:00:00Z`);
 const iso = (value: Date) => value.toISOString().slice(0, 10);
-
-export function isCalendarDay(value: string) {
-  return /^\d{4}-\d{2}-\d{2}$/.test(value) && iso(date(value)) === value;
-}
 
 /** The account's current calendar month as the API's `YYYY-MM` value. */
 export const spendingMonth = (timezone: string, now = new Date()) =>
@@ -46,7 +42,7 @@ export function spendingRange(
 
 /** A custom range the API accepts: real days, in order, within its 3660-day limit. */
 export function customRangeProblem(from: string, through: string) {
-  if (!isCalendarDay(from) || !isCalendarDay(through)) return "Choose a start and an end date.";
+  if (!isLocalDate(from) || !isLocalDate(through)) return "Choose a start and an end date.";
   if (from > through) return "The start date must be on or before the end date.";
   if (daysInRange(from, through) > 3660) return "Choose a range of ten years or less.";
   return null;
@@ -320,16 +316,5 @@ export function weekdayOffset(day: string, weekStartsOn: WeekStart) {
 }
 
 export function binLabel(bin: { date: string; through: string }) {
-  // A range that leaves the current year names it, so two Januaries are never confused.
-  const year = bin.date.slice(0, 4) !== bin.through.slice(0, 4);
-  const format = (value: string) =>
-    date(value).toLocaleDateString("en-US", {
-      month: "short",
-      day: "numeric",
-      ...(year ? { year: "numeric" } : {}),
-      timeZone: "UTC",
-    });
-  return bin.date === bin.through
-    ? format(bin.date)
-    : `${format(bin.date)} – ${format(bin.through)}`;
+  return dateRangeLabel(bin.date, bin.through, undefined, " – ");
 }

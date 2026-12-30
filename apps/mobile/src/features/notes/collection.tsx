@@ -9,7 +9,7 @@ import { spacing, touchTarget, useTheme, withAlpha } from "../../theme";
 import { RowGroup } from "../tasks/page-parts";
 import { Action } from "../tasks/ui";
 import { useNoteChanges } from "./data";
-import { boardColumns, sortPages, valueWords } from "./field-logic";
+import { boardColumns, labeledChoices, sortPages, valueWords } from "./field-logic";
 import { FieldsSheet } from "./fields";
 import { NoteIcon } from "./look";
 import { NoteRow } from "./note-rows";
@@ -405,7 +405,7 @@ function BoardCard({
     {
       id: "column",
       title: "Move to",
-      items: [...(field.options ?? []), { id: "none", name: `No ${field.name.toLowerCase()}` }].map(
+      items: [...labeledChoices(field), { id: "none", name: `No ${field.name.toLowerCase()}` }].map(
         ({ id, name }) => {
           const value = id === "none" ? null : id;
           return {

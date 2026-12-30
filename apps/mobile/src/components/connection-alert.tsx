@@ -1,214 +1,89 @@
 import {
   type ConnectionProblem,
   type ConnectionProblemWorkspace,
+  connectionProblemGap,
   connectionProblemReason,
-  connectionProblemSince,
-  connectionProblemTitle,
 } from "@personal-os/domain";
 import { router } from "expo-router";
-import { useState } from "react";
-import { Image, Pressable, Text, useWindowDimensions, View, type ViewStyle } from "react-native";
+import { Image, Pressable, Text, useWindowDimensions, View } from "react-native";
 import { useShownTimeZone } from "../features/calendar/shown-zone";
 import { canLinkBank } from "../features/finances/plaid-link";
 import { markOnLight } from "../features/settings/provider-mark";
 import { leavePage } from "../features/shell/leave-page";
-import { mixed, spacing, useTheme, withAlpha } from "../theme";
+import { mixed, useTheme } from "../theme";
 import { useConnectionProblems } from "./connection-problems";
 import { connectionRepair } from "./connection-repair";
-import { Icon, type IconName } from "./icons";
+import { Icon } from "./icons";
 import { Arrived } from "./motion";
 
 /** The strong red of the light theme, on both themes: white words stay readable on it. */
-const alarm = { ground: "#ba2944", tile: "#ffffff" };
+const alarm = "#ba2944";
 /** The dark theme's warning color. The light one is a brown made for text, dull as a ground. */
 const amber = "#efbe6a";
-const tileSize = 46;
-/** From this width the button stands beside the words. */
-const wideCard = 480;
+/** From this text size the button goes below the words, which would be cut short beside it. */
+const largeText = 1.35;
 
-const glyphs: Record<ConnectionProblemWorkspace, IconName> = {
-  mail: "mail",
-  calendar: "calendar",
-  finances: "finances",
-};
 const marks: Partial<Record<ConnectionProblem["provider"], string>> = {
   google: "google",
   icloud: "apple",
 };
 
-function useWords() {
-  const zone = useShownTimeZone();
-  return (problem: ConnectionProblem) => {
-    // Banks sign in through Plaid, which only the iPhone app has.
-    const elsewhere = problem.provider === "plaid" && problem.fix === "reconnect" && !canLinkBank();
-    return {
-      detail: [
-        connectionProblemReason(problem),
-        connectionProblemSince(problem, zone, new Date()),
-        elsewhere && "Reconnect it in nohmi on your iPhone.",
-      ]
-        .filter(Boolean)
-        .join(" "),
-      button: problem.fix === "reconnect" && !elsewhere ? "Reconnect" : "See account",
-    };
-  };
-}
-
-function Tile({ problem, size = tileSize }: { problem: ConnectionProblem; size?: number }) {
+/** Who stopped: the provider's mark, with the break in its corner. */
+function Tile({
+  problem,
+  ground,
+  ink,
+}: {
+  problem: ConnectionProblem;
+  ground: string;
+  ink: string;
+}) {
   const mark = markOnLight(marks[problem.provider] ?? "");
-  const glyph = size * 0.54;
   return (
     <View
       style={{
-        width: size,
-        height: size,
-        borderRadius: size * 0.28,
+        width: 36,
+        height: 36,
+        borderRadius: 10,
         borderCurve: "continuous",
         alignItems: "center",
         justifyContent: "center",
-        backgroundColor: alarm.tile,
+        backgroundColor: "#ffffff",
       }}
     >
       {mark ? (
-        <Image source={mark} resizeMode="contain" style={{ width: glyph, height: glyph }} />
+        <Image source={mark} resizeMode="contain" style={{ width: 20, height: 20 }} />
       ) : (
-        <Icon
-          name={problem.provider === "plaid" ? "finances" : "mail"}
-          size={glyph}
-          color="#18181b"
-        />
+        <Icon name={problem.provider === "plaid" ? "finances" : "mail"} size={20} color="#18181b" />
       )}
-    </View>
-  );
-}
-
-/** Dots that run up to the break from one side. */
-function Dots({ color, away = false }: { color: string; away?: boolean }) {
-  return (
-    <View style={{ flexDirection: away ? "row-reverse" : "row", gap: 5 }}>
-      {[1, 0.65, 0.3].map((opacity) => (
-        <View
-          key={opacity}
-          style={{ width: 5, height: 5, borderRadius: 3, backgroundColor: color, opacity }}
-        />
-      ))}
-    </View>
-  );
-}
-
-/** Where things come from, the break, and the workspaces they no longer reach. */
-function BrokenLink({
-  problem,
-  only,
-  color,
-  mark,
-}: {
-  problem: ConnectionProblem;
-  only: ConnectionProblemWorkspace | undefined;
-  /** The dots, and the ground the break sits on. */
-  color: string;
-  mark: string;
-}) {
-  const t = useTheme();
-  const workspaces = only ? [only] : problem.workspaces;
-  return (
-    <View
-      accessible={false}
-      accessibilityElementsHidden
-      importantForAccessibility="no-hide-descendants"
-      aria-hidden
-      style={{ flexDirection: "row", alignItems: "center", gap: 9 }}
-    >
-      <Tile problem={problem} />
-      <Dots color={color} />
       <View
         style={{
-          width: 34,
-          height: 34,
-          borderRadius: 17,
+          position: "absolute",
+          right: -5,
+          bottom: -5,
+          width: 18,
+          height: 18,
+          borderRadius: 9,
           alignItems: "center",
           justifyContent: "center",
-          backgroundColor: color,
+          backgroundColor: ground,
         }}
       >
         <Icon
           name={problem.fix === "reconnect" ? "disconnected" : "refresh"}
-          size={19}
-          color={mark}
+          size={13}
+          color={ink}
         />
       </View>
-      <Dots color={color} away />
-      {workspaces.map((workspace) => (
-        <View
-          key={workspace}
-          style={{
-            width: tileSize,
-            height: tileSize,
-            borderRadius: tileSize * 0.28,
-            borderCurve: "continuous",
-            alignItems: "center",
-            justifyContent: "center",
-            backgroundColor: t[workspace],
-            borderWidth: 2,
-            borderColor: withAlpha(alarm.tile, 0.9),
-          }}
-        >
-          <Icon name={glyphs[workspace]} size={24} color={t.white} />
-        </View>
-      ))}
     </View>
-  );
-}
-
-function RepairButton({
-  problem,
-  label,
-  fill,
-  ink,
-  wide,
-}: {
-  problem: ConnectionProblem;
-  label: string;
-  /** It stands beside the words, not below them. */
-  wide: boolean;
-  fill: string;
-  ink: string;
-}) {
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={`${label}: ${problem.name}`}
-      onPress={() =>
-        leavePage(() =>
-          router.push(
-            connectionRepair({
-              provider: problem.provider,
-              accountId: problem.financeAccountId ?? problem.id,
-              reconnect: label === "Reconnect",
-            }),
-          ),
-        )
-      }
-      style={({ pressed }) => ({
-        minHeight: 46,
-        borderRadius: 23,
-        paddingHorizontal: 22,
-        alignItems: "center",
-        justifyContent: "center",
-        alignSelf: wide ? "center" : "flex-end",
-        backgroundColor: fill,
-        opacity: pressed ? 0.75 : 1,
-      })}
-    >
-      <Text style={{ color: ink, fontSize: 16, fontWeight: "700" }}>{label}</Text>
-    </Pressable>
   );
 }
 
 /**
  * The one alert for a connection that stopped bringing things in. It leaves only when the
  * connection works again, so it has no X: what is missing can't be seen any other way. Red waits
- * for the person; amber is trouble nohmi keeps trying to get past.
+ * for the person; amber is trouble nohmi keeps trying to get past. Because it stays, it is one short
+ * row, however many connections are broken: the next one takes its place when the first is fixed.
  */
 export function ConnectionAlert({
   workspace,
@@ -219,120 +94,101 @@ export function ConnectionAlert({
   after?: number;
 }) {
   const t = useTheme();
-  const words = useWords();
+  const zone = useShownTimeZone();
   const { problems } = useConnectionProblems(workspace);
-  const window = useWindowDimensions();
-  const [width, setWidth] = useState(window.width);
-  // Measured, because a wrapping row on iPhone squeezes the words instead of moving the button.
-  const wide = width >= wideCard && window.fontScale <= 1.2;
-  const beside = (gap: number): ViewStyle =>
-    wide ? { flexDirection: "row", alignItems: "center", gap } : { gap };
-  const [first] = problems;
-  if (!first) return null;
-  const urgent = problems.some((problem) => problem.fix === "reconnect");
+  const stacked = useWindowDimensions().fontScale >= largeText;
+  const problem = problems.find(({ fix }) => fix === "reconnect") ?? problems[0];
+  if (!problem) return null;
+  const urgent = problem.fix === "reconnect";
+  // Banks sign in through Plaid, which only the iPhone app has.
+  const elsewhere = urgent && problem.provider === "plaid" && !canLinkBank();
+  const button = urgent && !elsewhere ? "Reconnect" : "See account";
   const look = urgent
-    ? {
-        ground: alarm.ground,
-        ink: t.white,
-        quiet: withAlpha(t.white, 0.88),
-        line: withAlpha(t.white, 0.22),
-        link: t.white,
-        mark: alarm.ground,
-        fill: t.white,
-        onFill: "#9b1f37",
-      }
+    ? { ground: alarm, ink: t.white, quiet: t.white, fill: t.white, onFill: "#9b1f37" }
     : {
         ground: mixed(t.canvas, amber, t.dark ? 0.24 : 0.5),
         ink: t.ink,
         quiet: mixed(t.canvas, t.ink, 0.8),
-        line: withAlpha(t.ink, 0.12),
-        link: t.warning,
-        mark: t.dark ? t.canvas : t.white,
         fill: t.primary,
         onFill: t.onPrimary,
       };
-  const title = connectionProblemTitle(problems, workspace);
-  const single = problems.length === 1;
+  const gap = connectionProblemGap(problem, zone, new Date(), workspace);
+  const more = problems.length > 1 ? `+${problems.length - 1} more` : "";
   return (
     <Arrived
       accessibilityRole="alert"
-      onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}
       style={{
+        flexDirection: stacked ? "column" : "row",
+        alignItems: stacked ? "stretch" : "center",
+        gap: 12,
         backgroundColor: look.ground,
-        borderRadius: 24,
+        borderRadius: 18,
         borderCurve: "continuous",
-        padding: 18,
+        paddingVertical: 10,
+        paddingHorizontal: 12,
         marginBottom: after,
-        gap: spacing.lg,
       }}
     >
-      {single && <BrokenLink problem={first} only={workspace} color={look.link} mark={look.mark} />}
-      {/* The button joins the words on a wide page, and goes below them on a phone. */}
-      <View style={beside(14)}>
-        <View style={{ ...(wide && { flex: 1 }), gap: 4 }}>
+      <View
+        style={{
+          ...(!stacked && { flex: 1 }),
+          flexDirection: "row",
+          alignItems: "center",
+          gap: 13,
+        }}
+      >
+        <Tile problem={problem} ground={look.ground} ink={look.ink} />
+        <View
+          accessible
+          accessibilityLabel={[
+            `${gap.missing}.`,
+            connectionProblemReason(problem),
+            `${gap.since}.`,
+            more,
+          ]
+            .filter(Boolean)
+            .join(" ")}
+          style={{ flex: 1 }}
+        >
           <Text
-            accessibilityRole="header"
-            style={{
-              color: look.ink,
-              fontSize: 22,
-              lineHeight: 27,
-              fontWeight: "700",
-              letterSpacing: -0.4,
-            }}
+            numberOfLines={2}
+            style={{ color: look.ink, fontSize: 16, lineHeight: 20, fontWeight: "700" }}
           >
-            {title}
+            {gap.missing}
           </Text>
-          {single && (
-            <Text style={{ color: look.quiet, fontSize: 16, lineHeight: 22 }}>
-              {words(first).detail}
-            </Text>
-          )}
+          <Text numberOfLines={1} style={{ color: look.quiet, fontSize: 14, lineHeight: 19 }}>
+            {elsewhere ? "Fix on your iPhone" : `${gap.since} · ${more || problem.name}`}
+          </Text>
         </View>
-        {single && (
-          <RepairButton
-            problem={first}
-            label={words(first).button}
-            fill={look.fill}
-            ink={look.onFill}
-            wide={wide}
-          />
-        )}
       </View>
-      {!single &&
-        problems.map((problem) => {
-          const { detail, button } = words(problem);
-          return (
-            <View
-              key={problem.id}
-              style={{
-                ...beside(12),
-                paddingTop: spacing.lg,
-                borderTopWidth: 1,
-                borderTopColor: look.line,
-              }}
-            >
-              <View
-                style={{
-                  flexDirection: "row",
-                  gap: 12,
-                  ...(wide && { flex: 1 }),
-                }}
-              >
-                <Tile problem={problem} size={38} />
-                <Text style={{ flex: 1, color: look.ink, fontSize: 16, lineHeight: 22 }}>
-                  {detail}
-                </Text>
-              </View>
-              <RepairButton
-                problem={problem}
-                label={button}
-                fill={look.fill}
-                ink={look.onFill}
-                wide={wide}
-              />
-            </View>
-          );
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`${button}: ${problem.name}`}
+        hitSlop={{ top: 10, bottom: 10, left: 6, right: 12 }}
+        onPress={() =>
+          leavePage(() =>
+            router.push(
+              connectionRepair({
+                provider: problem.provider,
+                accountId: problem.financeAccountId ?? problem.id,
+                reconnect: button === "Reconnect",
+              }),
+            ),
+          )
+        }
+        style={({ pressed }) => ({
+          minHeight: 36,
+          borderRadius: 18,
+          paddingHorizontal: 14,
+          alignItems: "center",
+          justifyContent: "center",
+          alignSelf: stacked ? "flex-end" : "center",
+          backgroundColor: look.fill,
+          opacity: pressed ? 0.75 : 1,
         })}
+      >
+        <Text style={{ color: look.onFill, fontSize: 15, fontWeight: "700" }}>{button}</Text>
+      </Pressable>
     </Arrived>
   );
 }

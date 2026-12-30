@@ -67,18 +67,24 @@ export function connectionProblemReason({
     : `${providerNames[provider]} stopped letting nohmi into ${name}.`;
 }
 
-/** "Nothing new since 2:14 PM", "since yesterday", "since Dec 5". */
-export function connectionProblemSince(
-  { lastWorkedAt }: Pick<ConnectionProblem, "lastWorkedAt">,
+/** "No new email" and "Since 2:14 PM", short enough for one row on a phone. */
+export function connectionProblemGap(
+  { workspaces, lastWorkedAt }: Pick<ConnectionProblem, "workspaces" | "lastWorkedAt">,
   timeZone: string,
   now: Date,
-): string {
-  if (!lastWorkedAt) return "Nothing has come in yet.";
+  /** On a workspace's own page, only what that workspace is missing. */
+  only?: ConnectionProblemWorkspace,
+): { missing: string; since: string } {
+  const names = workspaceOrder
+    .filter((workspace) => (only ? workspace === only : workspaces.includes(workspace)))
+    .map((workspace) => missing[workspace]);
+  const gap = { missing: `No new ${names.join(" or ")}`, since: "Nothing yet" };
+  if (!lastWorkedAt) return gap;
   const at = new Date(lastWorkedAt);
   // A connection can break overnight, so the time keeps its AM or PM.
   const clock = new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit", timeZone });
-  const day = dayWords(at, now, timeZone).trim();
-  return `Nothing new since ${day || clock.format(at).replace(/\s/g, " ")}.`;
+  const when = dayWords(at, now, timeZone).trim() || clock.format(at).replace(/\s/g, " ");
+  return { ...gap, since: `Since ${when}` };
 }
 
 /** The notification's words. It passes through Apple, so it names no address and no bank. */

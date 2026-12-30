@@ -925,7 +925,7 @@ it("lets the alert for a broken connection speak for its calendars", async () =>
     },
   ]);
   mount(<CalendarRoute />);
-  expect(await screen.findByText("New events aren’t arriving")).toBeVisible();
+  expect(await screen.findByText("No new events")).toBeVisible();
   expect(screen.queryByText(/may be out of date/)).toBeNull();
   expect(screen.queryByTestId("page-summary")).toBeNull();
 });

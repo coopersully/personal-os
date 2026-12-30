@@ -333,7 +333,8 @@ export const mailListQuerySchema = z.object({
   /**
    * Applies the plain Mail rules to the inbox: `sorted` hides receipts and newsletters and brings
    * back unanswered threads; `filed` lists only what the rules filed; `all` lists every inbox
-   * conversation, whatever rules, lists or agents did with it, except from blocked senders.
+   * conversation, whatever rules, lists or agents did with it and whoever sent it, plus starred and
+   * waiting ones that were archived.
    */
   rules: mailListRulesSchema.optional(),
   /** With `rules: "filed"`, only what was filed as this kind. */

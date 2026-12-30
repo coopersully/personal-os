@@ -43,6 +43,7 @@ import {
   type FinanceSafeChange,
   financeActionKindSchema,
   financeActionReviewSchema,
+  financeCategoryLabel,
   financeConversationCausalClaimSchema,
   financeMaintenanceCandidateItemDraftSchema,
   financeProviderSourceActionInputSchema,
@@ -1083,7 +1084,7 @@ export function createFinanceActionService({
           changes.push({
             entityId: item.id,
             entityType: "finance_transaction",
-            summary: `Categorize ${item.merchant} as ${category.name}.`,
+            summary: `Categorize ${item.merchant} as ${financeCategoryLabel(category.name)}.`,
           });
           if (!preview || decision.learnMerchant !== "always") continue;
           const scope = preview({

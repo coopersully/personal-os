@@ -18,7 +18,8 @@
 - Finances asks a person only what a person can answer. Questions about record ids or a fresh read stay with
   the agent and leave the decisions, counts and notifications. An uncategorized charge comes with a suggested
   category, from what the person did with the same merchant, or offers a category to pick.
-- Mail's All shows every conversation. Main is what the rules kept in front and Updates (was Filed) is the
+- Mail's All shows every conversation, also from screened-out senders and starred or waiting ones that
+  were archived. Main is what the rules kept in front and Updates (was Filed) is the
   rest. Views and lists share one row of chips, and the folder and account pickers are gone: every connected
   inbox always shows. `list_mail` takes `rules: all`. See the [checklist](../issues/clear-decisions.md).
 

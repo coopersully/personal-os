@@ -107,7 +107,7 @@ export function registerMailTools(server: McpServer, api: PersonalOsApiClient) {
         rules: mailListRulesSchema
           .optional()
           .describe(
-            "Apply the plain inbox rules: sorted hides receipts and newsletters and brings back conversations the user answered last 3 to 14 days ago; filed lists only what the rules filed; all lists every inbox conversation, including those on a list or waiting on others. Omit for the provider inbox.",
+            "Apply the plain inbox rules: sorted hides receipts and newsletters and brings back conversations the user answered last 3 to 14 days ago; filed lists only what the rules filed; all lists every inbox conversation from every sender, plus starred ones and ones waiting on others even when archived. Omit for the provider inbox.",
           ),
         filing: mailFilingSchema
           .optional()
@@ -335,7 +335,7 @@ export function registerMailTools(server: McpServer, api: PersonalOsApiClient) {
         readOnlyHint: true,
       },
       description:
-        "List senders the user let in or screened out, newest answer first. Screened-out senders are hidden from the sorted inbox; their mail is not deleted.",
+        "List senders the user let in or screened out, newest answer first. Screened-out senders are hidden from the sorted inbox (Main) but still listed with rules all; their mail is not deleted.",
       inputSchema: z.object({}),
       title: "List screened mail senders",
     },

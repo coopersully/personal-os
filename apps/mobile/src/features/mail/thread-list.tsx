@@ -358,6 +358,7 @@ export function MailThreadList({
         mergeMailPages(threads.data?.pages),
         triage.changes,
         scopeTarget(scope),
+        everything,
       ).filter(inSelectedInbox);
   // The reader follows the listed conversation, so its actions act on the current state.
   const open =

@@ -19,6 +19,7 @@ import { byDisplayName } from "../../lib/display-order";
 import { spacing, useTheme } from "../../theme";
 import { accountKindLabel, accountStructure, accountsInOrder } from "./account-kind";
 import { useBankLink } from "./bank-link";
+import { categoryLabel } from "./category-presentation";
 import { useCurrentSession } from "./current-session";
 import { useFinance } from "./data";
 import { InstitutionLogo } from "./institution-logo";
@@ -421,7 +422,7 @@ export function AccountStep({
   // A card is for spending: money moving in or between accounts isn't a purpose.
   const purposeOptions = categories
     .filter((category) => category.group !== "Financial")
-    .filter((category) => !query || category.name.toLowerCase().includes(query))
+    .filter((category) => !query || categoryLabel(category.name).toLowerCase().includes(query))
     .sort((a, b) => purposeRank(a) - purposeRank(b))
     .slice(0, 8);
   const chosenPurpose = categories.find((category) => category.id === answer.purposeCategoryId);
@@ -518,7 +519,10 @@ export function AccountStep({
           <Chips
             options={[
               { key: "", label: "A mix" },
-              ...purposeOptions.map((category) => ({ key: category.id, label: category.name })),
+              ...purposeOptions.map((category) => ({
+                key: category.id,
+                label: categoryLabel(category.name),
+              })),
             ]}
             selected={answer.purposeCategoryId ?? ""}
             onSelect={(key) => set({ purposeCategoryId: key || null })}

@@ -19,7 +19,7 @@ export function senderFace(
     reason: sender.name?.trim()
       ? `It’s their first email to you, from ${sender.address}.`
       : "It’s their first email to you.",
-    effect: "Screened out mail skips your inbox. Nothing is deleted.",
+    effect: "Screened out mail skips Main. It’s still in All.",
     detail: `${who}. ${words}`,
     picture: (
       <LetterPicture leading={<SenderAvatar from={sender} size={24} />} from={who} words={words} />

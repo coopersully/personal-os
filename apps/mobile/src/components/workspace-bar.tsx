@@ -15,10 +15,9 @@ import { workspaceSettingsPath } from "../features/settings/navigation";
 import { useWorkspaceAccess } from "../navigation/access";
 import { leaveTo } from "../navigation/leave-to";
 import { useStablePan } from "../navigation/use-stable-pan";
-import { openMainApp, workspaceApp } from "../navigation/workspace-app";
+import { workspaceApp } from "../navigation/workspace-app";
 import { useWorkspaceMotion } from "../navigation/workspace-motion";
 import { useTheme } from "../theme";
-import { actionToast } from "./action-toast";
 import { Chevron } from "./chevron";
 import { useMenuWorkspaces, type Workspace, workspaceAt } from "./current-workspace";
 import {
@@ -43,6 +42,7 @@ import {
 } from "./header-page";
 import { type HeaderPlace, headerPlaces } from "./header-places";
 import { Icon } from "./icons";
+import { openNohmi } from "./open-nohmi";
 import { usePageSearch } from "./page-search";
 import type { RowAction } from "./row-action-button";
 import { RowActions } from "./row-actions";
@@ -131,11 +131,7 @@ export function WorkspaceBar({ sky, place }: { sky: HeaderSky; place?: HeaderPla
             id: "header-nohmi",
             label: "Open nohmi",
             icon: "home" as const,
-            onPress: () =>
-              void openMainApp().then(
-                (opened) =>
-                  opened || actionToast("Couldn’t open nohmi").error("Check that it’s installed."),
-              ),
+            onPress: () => void openNohmi(),
           },
         ]
       : [

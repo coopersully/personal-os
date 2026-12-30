@@ -195,6 +195,8 @@ export function withMailChanges(
   rows: MailThreadSummary[],
   changes: ReadonlyMap<string, MailChange>,
   target: string,
+  /** All keeps a starred conversation after it is archived. */
+  everything = false,
 ) {
   if (!changes.size) return rows;
   return rows.flatMap((thread) => {
@@ -203,7 +205,12 @@ export function withMailChanges(
     const { snoozedUntil, ...fields } = change;
     if (target === "starred" && fields.starred === false) return [];
     if (snoozedUntil !== undefined && !!snoozedUntil !== (target === "snoozed")) return [];
-    if (fields.mailboxIds && leftMailTarget(target, thread.mailboxIds, fields.mailboxIds))
+    const starred = fields.starred ?? thread.starred;
+    if (
+      fields.mailboxIds &&
+      !(everything && starred) &&
+      leftMailTarget(target, thread.mailboxIds, fields.mailboxIds)
+    )
       return [];
     return [{ ...thread, ...fields, ...(snoozedUntil ? { snoozedUntil } : {}) }];
   });

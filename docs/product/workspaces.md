@@ -217,7 +217,7 @@ thirty days no longer does. One mass email, whose text offers a way to unsubscri
 starred or not. A conversation the person wrote last in is listed under "Waiting on" for fourteen
 days; it is never put back in the inbox. **Not expecting a reply** takes it off, with Undo, until
 someone writes again. One status line at the top of the inbox reads like “3 need a reply, 2 waiting on others, 41
-handled today”. **All** shows every conversation, **Main** what the rules kept in front and **Updates** what they
+handled today”. **All** shows every conversation from every sender, starred and waiting ones included, **Main** what the rules kept in front and **Updates** what they
 filed. **Move to Main** keeps a conversation in Main from then on, with Undo. Nothing changes at the provider. Agents read the same counts with
 `get_mail_rule_summary` and change the same setting with `keep_mail_in_inbox`. `clear_mail_need` is "Not expecting a reply" for
 agents.
@@ -235,7 +235,7 @@ The one toast offers Undo. An email with no text shows its files in place of an 
 
 The first mail from someone the person has never corresponded with asks one yes/no question on
 Mail's Decisions page: “Let Pat in?”. It is swipeable and has Undo. Screen out keeps that
-sender out of the sorted inbox without deleting any mail; the answer can be reversed under
+sender out of Main without deleting any mail; it stays in All; the answer can be reversed under
 Settings → Mail → New senders. People the person has written to, addresses whose first message is
 older than fourteen days and machine-style senders are never screened. Screening is a plain rule
 and works with no agent connected. Agents read the same card with `get_mail_sender_screening`,

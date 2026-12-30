@@ -275,7 +275,8 @@ describe.sequential("managed Mail", () => {
     const waiting = required(lists.find((l) => l.kind === "waiting"));
     const agent = { ...owner, actorType: "agent" as const };
     await service.managed.link(agent, waiting.id, msg.id);
-    expect((await service.navigationCounts(owner.userId)).all).toBe(0);
+    // All counts it still; Main leaves it to its list.
+    expect((await service.navigationCounts(owner.userId)).all).toBe(1);
     expect(
       await service.listThreads(owner.userId, { mailboxRole: "inbox", limit: 10 }),
     ).toHaveLength(0);
@@ -307,7 +308,10 @@ describe.sequential("managed Mail", () => {
     expect((await service.managed.link(agent, custom.id, msg.id)).read).toBe(true);
     const quiet = await service.managed.upsert(agent, thread.id, { ...input, category: "receipt" });
     expect((await service.managed.state(owner.userId)).decisions).not.toContainEqual(quiet);
-    expect((await service.navigationCounts(owner.userId)).all).toBe(0);
+    expect((await service.navigationCounts(owner.userId)).all).toBe(1);
+    expect(
+      await service.listThreads(owner.userId, { mailboxRole: "inbox", limit: 10 }),
+    ).toHaveLength(0);
     await service.managed.upsert(agent, thread.id, {
       ...input,
       consequential: true,

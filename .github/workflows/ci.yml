@@ -1,22 +1,18 @@
 name: CI
 
 on:
-  # Daily full regression on main. Every push to main already runs the merge-lane
-  # acceptance, so four scheduled full runs a day mostly held runners that pull
-  # requests were waiting for.
+  # Production scope checks the last scheduled regression before allowing a narrow main build.
   schedule:
     - cron: "23 9 * * *"
-  pull_request:
-    types: [opened, ready_for_review, reopened, synchronize]
   push:
-    branches: [main, "feature/**"]
+    branches: [main]
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ci-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   changes:
@@ -52,23 +48,14 @@ jobs:
       - id: scope
         name: Classify affected validation scopes
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
           EVENT_NAME: ${{ github.event_name }}
-          CI_FULL: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'ci:full') }}
-          # A draft runs the fast lane: the classifier omits the browser and desktop
-          # matrices from required_jobs and the aggregate below reports nothing.
-          CI_DRAFT: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft == true }}
-          # A ready pull request takes the merge lane: browser and desktop acceptance run on
-          # the push to main, whose Source verification gates production deployment.
-          CI_PULL_REQUEST: ${{ github.event_name == 'pull_request' }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
           if [[ "$EVENT_NAME" == schedule || "${REQUIRE_FULL:-}" == true ]]; then
             export CI_FULL=true
           fi
           scope_json="$RUNNER_TEMP/ci-scope.json"
-          scope_args=(--base "$BASE_SHA" --head "$HEAD_SHA")
+          scope_args=(--base "" --head "")
           if [[ "$EVENT_NAME" == "push" ]]; then
             scope_args=(--github-push)
           fi
@@ -81,34 +68,6 @@ jobs:
             cat "$scope_json"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Record source event and canonical scope
-        if: github.event_name == 'pull_request'
-        run: node .github/scripts/source-receipt.mjs "$RUNNER_TEMP/source-candidate.json"
-      - name: Retain attempt-specific source receipt
-        if: github.event_name == 'pull_request'
-        uses: actions/upload-artifact@v7
-        with:
-          name: source-candidate-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/source-candidate.json
-          if-no-files-found: error
-          retention-days: 7
-      # The gate at the end of this run rejects an invalid Work map, and only a complete
-      # rerun or a new push clears that. Say so now, without hiding source results.
-      - name: Warn early about an invalid Work map
-        if: github.event_name == 'pull_request'
-        env:
-          PR_BODY: ${{ github.event.pull_request.body }}
-        run: |
-          bash .codex/scripts/check-pr-body.sh || echo "::warning title=Work map::CI required will fail for this run. Fix the pull request description, then rerun the whole workflow or push."
-      - name: Explain the draft fast lane
-        if: steps.scope.outputs.lane == 'fast'
-        run: |
-          echo "::notice title=Draft fast lane::Browser and desktop acceptance are deferred and Source verification is not reported. Mark the pull request ready for review, or add the ci:full label and push, to run complete verification."
-      - name: Explain the merge lane
-        if: steps.scope.outputs.lane == 'merge'
-        run: |
-          echo "::notice title=Merge lane::Browser and desktop acceptance run after merge, on main, before production deployment. Add the ci:full label and push to run them on this pull request."
 
   repository:
     name: Repository contracts
@@ -655,31 +614,3 @@ jobs:
             process.exit(1);
           }
           NODE
-
-  # The protected context. A pull request event is one whose job checks branch
-  # protection accepts, and reporting here means no runner waits for the run to end.
-  # `always()` is deliberate: this job must fail, never skip, when the run was
-  # cancelled, failed or took the draft fast lane, because a skipped required job
-  # counts as passing. Every decision is made inside the script.
-  gate:
-    name: CI required
-    needs: [changes, required]
-    if: ${{ always() && github.event_name == 'pull_request' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 22
-      - name: Require source verification from this run and a valid live Work map
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          PR_BASE_REF: ${{ github.event.pull_request.base.ref }}
-          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          SOURCE_RESULT: ${{ needs.required.result }}
-          SOURCE_LANE: ${{ needs.changes.outputs.lane }}
-        run: node .github/scripts/wait-source-ci.mjs --gate

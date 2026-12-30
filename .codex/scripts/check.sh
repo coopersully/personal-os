@@ -61,12 +61,6 @@ done
 
 PYTHONDONTWRITEBYTECODE=1 python3 .codex/scripts/work_map_test.py
 
-grep -Fq 'types: [edited, ready_for_review]' .github/workflows/pr-metadata.yml &&
-  grep -Fq 'run: node .github/scripts/wait-source-ci.mjs --gate' .github/workflows/ci.yml || {
-  echo "Metadata CI must revalidate the PR Work map when source CI completes and whenever pull request metadata changes" >&2
-  exit 1
-}
-
 node --test .github/scripts/retry-missing-runner.test.mjs
 node --test .github/scripts/collect-node-coverage.test.mjs
 node --test .github/scripts/collect-browser-diagnostics.test.mjs

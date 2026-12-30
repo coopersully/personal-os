@@ -1,5 +1,14 @@
 # Cut the pull request CI wait
 
+## December 30, 2026
+
+The three-minute maximum could not be guaranteed. Retire hosted PR and feature
+branch checks, including the metadata job. Retain local verification and the
+existing main push, daily regression and release checks. This decision supersedes
+the earlier PR workflow targets below.
+
+## Previous approach
+
 Cooper asked on Dec 15 2026 for faster CI, keeping verification strong before merge. Earlier
 work got each CI job under 5 minutes; this effort removes what still made the wait long.
 

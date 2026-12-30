@@ -452,7 +452,9 @@ function EventForm({
         />
       )}
       {repeatedTime("end")}
-      {!blocked && <TimeCheck span={span} allDay={draft.allDay} self={event} timeZone={timeZone} />}
+      {!blocked && (draft.allDay || span) && (
+        <TimeCheck span={span} allDay={draft.allDay} self={event} timeZone={timeZone} />
+      )}
     </>
   );
   const notes = (

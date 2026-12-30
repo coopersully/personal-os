@@ -38,6 +38,8 @@ therefore be top-aligned on a project card and vertically centered in a Project 
 - Rows always sit inside a `Section`/`Group`. `SectionNote` owns explanatory or read-only copy in a
   group (secondary, ink or warning), `SectionItem` gives a content row such as `RecordRow` the
   group's side padding, and `SectionFootnote` sets copy under the group it explains.
+  A group's title and footnote start on the group's edge, never indented to its rows. Rows passed in a
+  fragment get the same seams as any other row.
 - `insetRow` is the same row for a surface that already pads its sides, such as a finance card.
   When a shared row component (`EnumChoice`, `Field`, `ToggleRow`) sits in such a surface, wrap it
   in `PaddedSurfaceRows` so it lines up with the surface's other rows instead of indenting twice.

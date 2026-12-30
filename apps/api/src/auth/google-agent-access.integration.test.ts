@@ -128,7 +128,10 @@ describe.sequential("closing Google data to agents", { timeout: 30_000 }, () => 
     await connect({ calendar: true, mail: true, provider: "google" });
     const token = await agent(broad);
     for (const path of closedPaths) expect(await status(open, token, path), path).toBe(200);
-    expect(await access(open, token)).toEqual({ grantedScopes: broad.toSorted() });
+    expect(await access(open, token)).toEqual({
+      grantedScopes: broad.toSorted(),
+      turnedOff: ["finances", "notes", "storage", "memory", "texting"],
+    });
   });
 
   it("closes Mail, Calendar and Activity to an agent and leaves the rest", async () => {
@@ -149,6 +152,7 @@ describe.sequential("closing Google data to agents", { timeout: 30_000 }, () => 
     expect(await access(closed, token)).toEqual({
       grantedScopes: ["reminders:read", "tasks:read", "tasks:write"],
       withheldWorkspaces: ["mail", "calendar"],
+      turnedOff: ["finances", "notes", "storage", "memory", "today", "texting"],
     });
   });
 

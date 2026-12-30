@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { HeaderCircle, headerTone } from "../../components/header-circle";
-import { useTheme } from "../../theme";
+import { spacing, touchTarget, useTheme } from "../../theme";
 import { SignIn } from "./sign-in";
 import { noteSignIn } from "./tour-memory";
 import { Welcome } from "./welcome";
@@ -16,7 +16,8 @@ export default function SignInEntry() {
   if (!signingIn) return <Welcome onSignIn={() => setSigningIn(true)} />;
   return (
     <View style={{ flex: 1 }}>
-      <SignIn />
+      {/* The keyboard pushes the form up, and it must stop below the way back. */}
+      <SignIn top={insets.top + 6 + touchTarget + spacing.sm} />
       <View style={{ position: "absolute", left: 18, top: insets.top + 6 }}>
         <HeaderCircle
           icon="chevron"

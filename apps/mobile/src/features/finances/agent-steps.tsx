@@ -9,7 +9,7 @@ import { randomUUID } from "expo-crypto";
 import { useRef, useState } from "react";
 import { Switch, TextInput, View } from "react-native";
 import { actionToast } from "../../components/action-toast";
-import { Action, Actions, formRow } from "../../components/forms/form-rows";
+import { Action, Actions, formRow, Group } from "../../components/forms/form-rows";
 import { PaddedSurfaceRows } from "../../components/forms/section-content";
 import { RowPressable } from "../../components/row-pressable";
 import { SettingsAccentProvider, useSettingsAccent } from "../../components/settings-accent";
@@ -205,111 +205,101 @@ export function FinanceAgentStepsScreen() {
         </Copy>
         <ReadState query={query}>
           {data && (
-            <Card rows>
-              <PaddedSurfaceRows>
-                {data.steps.map((step) => {
-                  const editing = open === step.id;
-                  const reworded = draft.text.trim();
-                  const changed =
-                    step.kind === "added"
-                      ? reworded !== step.text || draft.title.trim() !== step.title
-                      : reworded !== step.text;
-                  return (
-                    <View key={step.id}>
-                      <StepRow
-                        step={step}
-                        open={editing}
-                        pending={pending}
-                        onOpen={() => openRow(step)}
-                        onToggle={(enabled) =>
-                          void save(
-                            step.kind === "added"
-                              ? withAdded(overlay, step.id, { enabled })
-                              : withDefault(overlay, step, { enabled }),
-                          )
-                        }
-                      />
-                      {editing && step.locked && (
+            <Group>
+              {data.steps.map((step) => {
+                const editing = open === step.id;
+                const reworded = draft.text.trim();
+                const changed =
+                  step.kind === "added"
+                    ? reworded !== step.text || draft.title.trim() !== step.title
+                    : reworded !== step.text;
+                return (
+                  <View key={step.id}>
+                    <StepRow
+                      step={step}
+                      open={editing}
+                      pending={pending}
+                      onOpen={() => openRow(step)}
+                      onToggle={(enabled) =>
+                        void save(
+                          step.kind === "added"
+                            ? withAdded(overlay, step.id, { enabled })
+                            : withDefault(overlay, step, { enabled }),
+                        )
+                      }
+                    />
+                    {editing && step.locked && (
+                      <Wording label={`${step.title} wording`} value={step.text} editable={false} />
+                    )}
+                    {editing && !step.locked && (
+                      <>
+                        {step.kind === "added" && (
+                          <TextRow
+                            label="Title"
+                            value={draft.title}
+                            maxLength={TITLE_MAX}
+                            editable={!pending}
+                            onChangeText={(title) => setDraft((value) => ({ ...value, title }))}
+                          />
+                        )}
                         <Wording
                           label={`${step.title} wording`}
-                          value={step.text}
-                          editable={false}
+                          value={draft.text}
+                          editable={!pending}
+                          onChange={(text) => setDraft((value) => ({ ...value, text }))}
                         />
-                      )}
-                      {editing && !step.locked && (
-                        <>
+                        <Actions>
                           {step.kind === "added" && (
-                            <TextRow
-                              label="Title"
-                              value={draft.title}
-                              maxLength={TITLE_MAX}
-                              editable={!pending}
-                              onChangeText={(title) => setDraft((value) => ({ ...value, title }))}
+                            <Action
+                              label="Delete"
+                              destructive
+                              disabled={pending}
+                              onPress={() =>
+                                void save(withAdded(overlay, step.id, null), () => setOpen(null))
+                              }
                             />
                           )}
-                          <Wording
-                            label={`${step.title} wording`}
-                            value={draft.text}
-                            editable={!pending}
-                            onChange={(text) => setDraft((value) => ({ ...value, text }))}
-                          />
-                          <Actions>
-                            {step.kind === "added" && (
-                              <Action
-                                label="Delete"
-                                destructive
-                                disabled={pending}
-                                onPress={() =>
-                                  void save(withAdded(overlay, step.id, null), () => setOpen(null))
-                                }
-                              />
-                            )}
-                            {step.kind === "default" && step.reworded && (
-                              <Action
-                                label="Use nohmi's wording"
-                                disabled={pending}
-                                onPress={() =>
-                                  void save(withDefault(overlay, step, { text: null }), () =>
-                                    setOpen(null),
-                                  )
-                                }
-                              />
-                            )}
+                          {step.kind === "default" && step.reworded && (
                             <Action
-                              label="Cancel"
+                              label="Use nohmi's wording"
                               disabled={pending}
-                              onPress={() => setOpen(null)}
-                            />
-                            <Action
-                              label="Save"
-                              disabled={
-                                pending ||
-                                !reworded ||
-                                (step.kind === "added" && !draft.title.trim()) ||
-                                !changed
-                              }
                               onPress={() =>
-                                void save(
-                                  step.kind === "added"
-                                    ? withAdded(overlay, step.id, {
-                                        title: draft.title.trim(),
-                                        text: reworded,
-                                      })
-                                    : withDefault(overlay, step, {
-                                        text: reworded === step.defaultText ? null : reworded,
-                                      }),
-                                  () => setOpen(null),
+                                void save(withDefault(overlay, step, { text: null }), () =>
+                                  setOpen(null),
                                 )
                               }
                             />
-                          </Actions>
-                        </>
-                      )}
-                    </View>
-                  );
-                })}
-              </PaddedSurfaceRows>
-            </Card>
+                          )}
+                          <Action label="Cancel" disabled={pending} onPress={() => setOpen(null)} />
+                          <Action
+                            label="Save"
+                            disabled={
+                              pending ||
+                              !reworded ||
+                              (step.kind === "added" && !draft.title.trim()) ||
+                              !changed
+                            }
+                            onPress={() =>
+                              void save(
+                                step.kind === "added"
+                                  ? withAdded(overlay, step.id, {
+                                      title: draft.title.trim(),
+                                      text: reworded,
+                                    })
+                                  : withDefault(overlay, step, {
+                                      text: reworded === step.defaultText ? null : reworded,
+                                    }),
+                                () => setOpen(null),
+                              )
+                            }
+                          />
+                        </Actions>
+                      </>
+                    )}
+                  </View>
+                );
+              })}
+            </Group>
           )}
           {data && open === "new" && (
             <Card rows>

@@ -295,7 +295,8 @@ export const sendTextMessageInputSchema = z.object({
   replyToMessageIds: z.array(idSchema).max(25).optional(),
   body: z.string().trim().min(1).max(1_600),
   contentKind: textContentKindSchema.default("concise"),
-  conversationReceipt: z.string().min(1),
+  /** Proof of what the sender read. Without it, an unread text from the person stops the send. */
+  conversationReceipt: z.string().min(1).optional(),
   exceptionalLengthToken: z.string().min(1).optional(),
   lengthReviewToken: z.string().min(1).optional(),
   necessity: z.string().trim().min(1).max(240).optional(),

@@ -55,7 +55,6 @@ export function SectionFootnote({ children }: PropsWithChildren) {
         color: t.secondary,
         fontSize: 13,
         lineHeight: 18,
-        marginHorizontal: spacing.lg,
         marginTop: -spacing.md,
         marginBottom: spacing.xl,
       }}

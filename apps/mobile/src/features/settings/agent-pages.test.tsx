@@ -223,7 +223,7 @@ describe("One app", () => {
     show(<AgentAppScreen />);
     expect(await level("Mail: Change")).toBeChecked();
     expect(await level("Calendar: Off")).toBeChecked();
-    expect(screen.queryByRole("radio", { name: "Texting: Off" })).toBeNull();
+    expect(await level("Texting: Off")).toBeChecked();
     fireEvent.click(await level("Mail: Change"));
     expect(h.api.changeAgentAccess).not.toHaveBeenCalled();
     fireEvent.click(await level("Tasks: Change"));
@@ -232,6 +232,14 @@ describe("One app", () => {
     );
     fireEvent.click(await button("Mail"));
     expect(h.router.push).toHaveBeenLastCalledWith("/settings/agents/upkeep?agent=mail");
+  });
+
+  it("turns texting on for an app that never had it", async () => {
+    show(<AgentAppScreen />);
+    fireEvent.click(await level("Texting: Change"));
+    await waitFor(() =>
+      expect(h.api.changeAgentAccess).toHaveBeenCalledWith("claude", { texting: "change" }),
+    );
   });
 
   it("goes back to the saved choice when a change fails", async () => {

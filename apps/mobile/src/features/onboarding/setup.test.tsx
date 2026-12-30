@@ -404,7 +404,7 @@ it("connects iCloud on its own page", async () => {
   expect(screen.getByLabelText("App-specific password")).toHaveFocus();
   press("Create one at Apple");
   expect(h.openApple).toHaveBeenCalledOnce();
-  type("App-specific password", "abcd-efgh-ijkl-mnop");
+  type("App-specific password", "xxxx-xxxx-xxxx-xxxx");
   h.api.connectICloud.mockRejectedValueOnce(refuse(400, "no"));
   press("Connect iCloud");
   expect(await screen.findByText(/Check the email and the app-specific password/)).toBeVisible();

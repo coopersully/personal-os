@@ -21,16 +21,13 @@ const h = vi.hoisted(() => ({
   },
   grid: undefined as
     | undefined
-    | { view: string; includeWeekends: boolean; destination: Record<string, unknown> },
-  navigate: vi.fn(),
-  screen: undefined as
-    | undefined
     | {
         view: string;
-        day: unknown;
-        setDay: (day: unknown) => void;
-        setView: (view: string) => void;
+        includeWeekends: boolean;
+        destination: Record<string, unknown>;
+        navigate: (href: string) => void;
       },
+  navigate: vi.fn(),
 }));
 vi.mock("@personal-os/web/renderer", () => ({
   useRendererLocation: () => ({ pathname: "/calendar", search: h.search }),
@@ -77,46 +74,35 @@ vi.mock("./ui", async () => {
   const { createContext } = await import("react");
   return { CalendarEventNavigation: createContext((_: unknown) => {}) };
 });
-vi.mock("./workspace", () => ({
-  CalendarScreen: ({ browser }: { browser: NonNullable<typeof h.screen> }) => {
-    h.screen = browser;
-    const open = useContext(CalendarEventNavigation);
-    return (
-      <button type="button" onClick={() => open({ id } as never)}>
-        open row
-      </button>
-    );
-  },
-}));
-
 beforeEach(() => {
   h.navigate.mockReset();
-  h.screen = undefined;
   h.grid = undefined;
   h.width = 1280;
   h.preferences = { ready: true, calendarView: "auto", showWeekends: true };
 });
 afterEach(cleanup);
 
-it("enters on the written date and view and keeps grid options through every change", () => {
-  h.search = "?date=2026-11-17&view=agenda&weekends=0&follow=0";
-  render(<BrowserCalendar />);
-  expect(h.screen?.view).toBe("Agenda");
-  expect(h.screen?.day).toEqual({ year: 2026, month: 11, day: 17 });
-  h.screen?.setView("Week");
-  expect(h.navigate).toHaveBeenLastCalledWith(
-    "/calendar?view=week&date=2026-11-17&follow=0&weekends=0",
-  );
-  h.screen?.setDay({ year: 2026, month: 11, day: 18 });
-  expect(h.navigate).toHaveBeenLastCalledWith(
-    "/calendar?view=agenda&date=2026-11-18&follow=0&weekends=0",
-  );
-  h.screen?.setDay(null);
-  expect(h.navigate).toHaveBeenLastCalledWith("/calendar?view=agenda&weekends=0");
-  fireEvent.click(screen.getByText("open row"));
-  expect(h.navigate).toHaveBeenLastCalledWith(
-    `/calendar?view=agenda&date=2026-11-17&event=${id}&follow=0&weekends=0`,
-  );
+it("draws every view in the one frame, with the date and options of its address", () => {
+  for (const view of ["day", "agenda", "next", "week", "month"]) {
+    h.search = `?date=2026-11-17&view=${view}&weekends=0&follow=0`;
+    const page = render(<BrowserCalendar />);
+    expect(h.grid?.view.toLowerCase()).toBe(view);
+    expect(h.grid?.includeWeekends).toBe(false);
+    expect(h.grid?.destination).toEqual({
+      family: "calendar",
+      view,
+      date: "2026-11-17",
+      weekends: false,
+      follow: false,
+    });
+    fireEvent.click(screen.getByText(/^grid/));
+    expect(h.navigate).toHaveBeenLastCalledWith(
+      `/calendar?view=${view}&date=2026-11-17&event=${id}&follow=0&weekends=0`,
+    );
+    page.unmount();
+  }
+  h.grid?.navigate("/calendar?view=week");
+  expect(h.navigate).toHaveBeenLastCalledWith("/calendar?view=week");
 });
 
 it("shows a linked event from the search link and closes it into the grid at that date", () => {
@@ -143,7 +129,7 @@ it("opens bare Calendar on the week grid when wide and Next when narrow, and a d
   wide.unmount();
   h.width = 390;
   const bare = render(<BrowserCalendar />);
-  expect(h.screen?.view).toBe("Next");
+  expect(h.grid?.view).toBe("Next");
   h.width = 1280;
   // The address is not rewritten: reload keeps following the preference.
   expect(h.navigate).not.toHaveBeenCalled();
@@ -155,7 +141,7 @@ it("opens bare Calendar on the week grid when wide and Next when narrow, and a d
   view.unmount();
   h.width = 400;
   render(<BrowserCalendar />);
-  expect(h.screen?.view).toBe("Day");
+  expect(h.grid?.view).toBe("Day");
 });
 
 it("follows the account's stored layout and weekends until the address names its own", () => {
@@ -179,7 +165,7 @@ it("waits for the preference before choosing a layout, and opens a written one a
   view.unmount();
   h.search = "?view=agenda";
   const agenda = render(<BrowserCalendar />);
-  expect(h.screen?.view).toBe("Agenda");
+  expect(h.grid?.view).toBe("Agenda");
   agenda.unmount();
   // A grid with no written weekends waits too, so it does not redraw without them.
   h.search = "?view=week";

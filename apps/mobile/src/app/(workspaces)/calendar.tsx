@@ -1,1 +1,1 @@
-export { CalendarScreen as default } from "../../features/calendar/workspace";
+export { PhoneCalendar as default } from "../../features/calendar/phone-calendar";

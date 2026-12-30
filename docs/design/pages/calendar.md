@@ -8,6 +8,31 @@ event without losing the shape of the day.
 Calendar stays bounded to the viewport across all view modes. When narrow app chrome grows taller,
 the calendar takes the remaining height and scrolls its own timeline rather than extending the page.
 
+## One frame, five views
+
+In the browser and on the Mac, Day, Agenda, Next, Week and Month share one frame, `BrowserCalendarGrid`.
+Where older sections below describe a view differently, this section wins.
+
+- **Nothing moves between views.** The title, the line under it, the arrows, Today, New event and the view
+  switch keep their places, and every view fills the same full width. No view has a reading column of its own.
+- **The line under the title always names today.** Day says “Today”, “Tomorrow · Today is Wednesday, Dec 30” or
+  “In 10 days · …”; a view of many days says “Today is Wednesday, Dec 30”.
+- **One mark for a day everywhere** (`dayMark`): today is Calendar's blue, as a ring until it is the day on screen;
+  the day on screen is filled, in ink when it isn't today. Week and Month also wash today's column or cell in
+  the same blue. The iPhone's week strip and the date picker use the same marks.
+- **Today is a place, not a trick.** The button stays put and goes quiet when today is already on screen.
+- **The grid never stops short.** Day and Week draw all 24 hours, and hours grow until midnight reaches the bottom
+  of a tall page. An empty day, a first load and hidden calendars still draw the grid; what is wrong is said
+  above it. Month draws only the weeks that touch the month, each an equal share of the page, and lists as many
+  events in a cell as fit. Days of the months around it are quieter, never blocked out.
+- Day sits under its week, with a dot on each day that has something. Its tasks and reminders are one line
+  in the all-day lane, “5 due, show”.
+- A narrow page opens Week at the day being looked at, and shortens titles instead of cutting them off.
+- The time now is said in the hour rail, beside its line.
+
+On iPhone, Day also runs to midnight. Today opens at now, another day at 8 AM or its first event, with “Earlier
+hours” one tap away. Today sits beside the title whenever another day is open.
+
 ## Agenda timeline
 
 Agenda on iPhone, the browser and the Mac is one component, `AgendaDays`. Next draws the rest of today
@@ -130,8 +155,8 @@ and verify matching computed backgrounds and column alignment in both themes.
 - Vertical day separation remains visible. Horizontal rules communicate time,
   not card boundaries. Week timelines alternate between two subtle
   neutral row-style surfaces so adjacent days read as distinct tiles. Today
-  overrides that alternation with a restrained tint from the current-time
-  accent.
+  overrides that alternation with a restrained tint of Calendar's
+  blue.
 - The pinned week bar keeps weekday and date labels on its opaque navigation
   surface. Immediately below that label row, a per-day downward fade inherits
   the corresponding column surface, so alternating and current-day tints flow

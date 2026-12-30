@@ -23,7 +23,7 @@ calendar. The rules are in [Calendar](../design/pages/calendar.md#agenda-timelin
 
 - [x] Focused tests cover meals, work hours, repeating events, folding, midnight and events that last days.
 - [x] Looked at in a browser with fixture data at desktop width in light and phone width in dark.
-- [ ] Full checks and merge.
+- [x] Full checks and merge.
 - [ ] Seen on an iPhone build that has it.
 
 ## Left as it was

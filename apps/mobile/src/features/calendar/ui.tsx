@@ -1,11 +1,8 @@
 import type { Calendar, CalendarEvent, LocalDate } from "@personal-os/domain";
 import { router } from "expo-router";
 import { createContext, type PropsWithChildren } from "react";
-import { Platform, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { View } from "react-native";
 import { Copy as SharedCopy } from "../../components/copy";
-import { FormSave } from "../../components/forms/form-save";
-import { Segments as SharedSegments } from "../../components/segments";
 import { eventPlace, eventTimeLabel, fallbackEventColor } from "./logic";
 import { rememberOccurrence } from "./opened-occurrence";
 
@@ -58,36 +55,3 @@ export function Copy({ children }: PropsWithChildren) {
 }
 
 export { SectionTitle } from "../../components/copy";
-
-export function Segments<T extends string>(props: {
-  value: T;
-  options: readonly T[];
-  onChange: (value: T) => void;
-}) {
-  return <SharedSegments stretch {...props} />;
-}
-
-/** Calendar's capture button: the shared floating plus, lifted clear of the native tab bar. */
-export function AddEventButton({ onPress }: { onPress: () => void }) {
-  const insets = useSafeAreaInsets();
-  return (
-    <View
-      pointerEvents="box-none"
-      style={{
-        position: "absolute",
-        left: 0,
-        right: 0,
-        bottom: Platform.OS === "ios" ? 96 - Math.max(insets.bottom, 16) : 0,
-      }}
-    >
-      <FormSave
-        workspace="calendar"
-        keyboardOffset={0}
-        label="Add event"
-        icon="add"
-        disabled={false}
-        onPress={onPress}
-      />
-    </View>
-  );
-}

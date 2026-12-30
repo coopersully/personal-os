@@ -4,8 +4,9 @@ import type { DayEventLayout } from "./logic";
 const gapWorthShowing = 60;
 
 /**
- * The hours the iPhone's day draws. Today opens at now: finished hours are left out until asked
- * for, unless something from them is still on.
+ * The hours the iPhone's day draws, always down to midnight. Today opens at now: finished hours are
+ * left out until asked for, unless something from them is still on. Another day opens at 8 AM or its
+ * first event, with the hours before that one tap away.
  */
 export function phoneHours(
   layouts: readonly DayEventLayout[],
@@ -13,12 +14,8 @@ export function phoneHours(
   earlier: boolean,
 ) {
   const first = Math.min(8, ...layouts.map((layout) => Math.floor(layout.startMinute / 60)));
-  const last = Math.max(
-    20,
-    ...layouts.map((layout) => Math.ceil(layout.endMinute / 60)),
-    minuteNow === null ? 0 : Math.ceil(minuteNow / 60),
-  );
-  if (minuteNow === null) return { startHour: first, endHour: last, folded: false };
+  if (minuteNow === null)
+    return { startHour: earlier ? 0 : first, endHour: 24, folded: !earlier && first > 0 };
   const running = layouts.filter(
     (layout) => layout.startMinute <= minuteNow && layout.endMinute > minuteNow,
   );
@@ -26,13 +23,7 @@ export function phoneHours(
     Math.floor(minuteNow / 60),
     ...running.map((layout) => Math.floor(layout.startMinute / 60)),
   );
-  const folded = !earlier && now > first;
-  return {
-    startHour: folded ? now : Math.min(first, now),
-    // Late in the evening there is still an hour of day to see.
-    endHour: Math.min(24, Math.max(last, now + 2)),
-    folded,
-  };
+  return { startHour: earlier ? 0 : now, endHour: 24, folded: !earlier && now > 0 };
 }
 
 /** How tall an hour is, and the least time an event is drawn for so that its name fits. */

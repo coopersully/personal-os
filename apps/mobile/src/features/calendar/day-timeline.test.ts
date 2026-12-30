@@ -18,14 +18,21 @@ const layout = (startMinute: number, endMinute: number, extra = {}) => ({
   columns: 1,
 });
 
-it("opens today at now, and any other day at its start", () => {
+it("draws every day down to midnight, opening today at now and any other day at its start", () => {
   const events = [layout(420, 480), layout(630, 690)];
-  expect(phoneHours(events, null, false)).toEqual({ startHour: 7, endHour: 20, folded: false });
-  expect(phoneHours(events, 580, false)).toEqual({ startHour: 9, endHour: 20, folded: true });
-  expect(phoneHours(events, 580, true)).toEqual({ startHour: 7, endHour: 20, folded: false });
+  expect(phoneHours(events, null, false)).toEqual({ startHour: 7, endHour: 24, folded: true });
+  expect(phoneHours([], null, false)).toEqual({ startHour: 8, endHour: 24, folded: true });
+  expect(phoneHours([], null, true)).toEqual({ startHour: 0, endHour: 24, folded: false });
+  expect(phoneHours([layout(0, 60)], null, false)).toEqual({
+    startHour: 0,
+    endHour: 24,
+    folded: false,
+  });
+  expect(phoneHours(events, 580, false)).toEqual({ startHour: 9, endHour: 24, folded: true });
+  expect(phoneHours(events, 580, true)).toEqual({ startHour: 0, endHour: 24, folded: false });
   expect(phoneHours(events, 640, false).startHour).toBe(10);
   expect(phoneHours([layout(540, 800)], 700, false).startHour).toBe(9);
-  expect(phoneHours([], 300, false)).toEqual({ startHour: 5, endHour: 20, folded: false });
+  expect(phoneHours([], 20, false)).toEqual({ startHour: 0, endHour: 24, folded: false });
   expect(phoneHours([], 1420, false)).toEqual({ startHour: 23, endHour: 24, folded: true });
 });
 

@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { PropsWithChildren, ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import CalendarRoute from "../../app/(workspaces)/calendar";
+import { BrowserCalendar } from "../../../test/browser-calendar";
 
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
@@ -179,12 +179,11 @@ const settings = (showTasksAndReminders: boolean, revision = 3) => ({
 let client: QueryClient;
 function mount(node: ReactNode) {
   client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
-  const view = render(<QueryClientProvider client={client}>{node}</QueryClientProvider>);
-  // Calendar opens on Next; tasks and reminders sit beside events in Day and Agenda.
-  const day = view.queryAllByRole("button", { name: "Day" })[0];
-  if (day) fireEvent.click(day);
-  return view;
+  return render(<QueryClientProvider client={client}>{node}</QueryClientProvider>);
 }
+/** Day counts what is due among its all-day events, and lists it on a tap. */
+const listDue = async (count: number) =>
+  fireEvent.click(await screen.findByRole("button", { name: `${count} due, show` }));
 const toggle = () => screen.getByRole("switch", { name: "Show tasks and reminders" });
 
 beforeEach(() => {
@@ -212,7 +211,7 @@ afterEach(() => {
 });
 
 it("keeps tasks and reminders hidden while the saved choice is off, then shows the day's beside its events", async () => {
-  mount(<CalendarRoute />);
+  mount(<BrowserCalendar search="?view=day" />);
   expect(await screen.findByText("Standup")).toBeVisible();
   await waitFor(() => expect(toggle()).not.toBeDisabled());
   expect(toggle()).toHaveAttribute("aria-checked", "false");
@@ -221,6 +220,8 @@ it("keeps tasks and reminders hidden while the saved choice is off, then shows t
 
   fireEvent.click(toggle());
   await waitFor(() => expect(toggle()).toHaveAttribute("aria-checked", "true"));
+  expect(screen.queryByText("Send the report")).toBeNull();
+  await listDue(2);
   expect(await screen.findByText("Send the report")).toBeVisible();
   expect(screen.getByText("Take vitamins")).toBeVisible();
   // Only items due on the day on screen.
@@ -238,7 +239,8 @@ it("keeps tasks and reminders hidden while the saved choice is off, then shows t
 
 it("shows them at once when the saved choice is on", async () => {
   h.api.getWorkspaceSettings.mockResolvedValue(settings(true));
-  mount(<CalendarRoute />);
+  mount(<BrowserCalendar search="?view=day" />);
+  await listDue(2);
   expect(await screen.findByText("Send the report")).toBeVisible();
   expect(toggle()).toHaveAttribute("aria-checked", "true");
   fireEvent.click(toggle());
@@ -251,7 +253,8 @@ it("shows them at once when the saved choice is on", async () => {
 
 it("re-reads tasks and reminders when the page is pulled to refresh", async () => {
   h.api.getWorkspaceSettings.mockResolvedValue(settings(true));
-  mount(<CalendarRoute />);
+  // Agenda is the list that pulls; Day's own grid scrolls instead.
+  mount(<BrowserCalendar search="?view=agenda" />);
   await screen.findByText("Send the report");
   // Completed or moved somewhere else since.
   h.api.listTaskWorkspace.mockResolvedValue({ items: [pills], nextCursor: null, total: 1 });
@@ -262,7 +265,7 @@ it("re-reads tasks and reminders when the page is pulled to refresh", async () =
 
 it("puts the choice back with one Sonner error when it cannot be saved", async () => {
   h.api.updateWorkspaceSettings.mockRejectedValue(new Error("offline"));
-  mount(<CalendarRoute />);
+  mount(<BrowserCalendar search="?view=day" />);
   await screen.findByText("Standup");
   await waitFor(() => expect(toggle()).not.toBeDisabled());
   fireEvent.click(toggle());
@@ -275,7 +278,8 @@ it("puts the choice back with one Sonner error when it cannot be saved", async (
 
 it("completes and opens the same Tasks records", async () => {
   h.api.getWorkspaceSettings.mockResolvedValue(settings(true));
-  mount(<CalendarRoute />);
+  mount(<BrowserCalendar search="?view=day" />);
+  await listDue(2);
   await screen.findByText("Take vitamins");
   fireEvent.click(screen.getByRole("checkbox", { name: "Complete Take vitamins" }));
   await waitFor(() =>
@@ -303,7 +307,8 @@ it("shows them by default when the account has never chosen", async () => {
     revision: 0,
     preferences: { weekStartsOn: "sunday" },
   });
-  mount(<CalendarRoute />);
+  mount(<BrowserCalendar search="?view=day" />);
+  await listDue(2);
   expect(await screen.findByText("Send the report")).toBeVisible();
   expect(toggle()).toHaveAttribute("aria-checked", "true");
   fireEvent.click(toggle());
@@ -332,7 +337,8 @@ it("reopens a completed task and opens a read-only record as read-only", async (
     total: 2,
   });
   h.api.reopenTask.mockResolvedValue({ ...report.record, lifecycle: "open", revision: 5 });
-  mount(<CalendarRoute />);
+  mount(<BrowserCalendar search="?view=day" />);
+  await listDue(2);
   await screen.findByText("Old report");
   fireEvent.click(screen.getByRole("button", { name: /^Open task: Old report/ }));
   expect(h.push).toHaveBeenCalledWith({

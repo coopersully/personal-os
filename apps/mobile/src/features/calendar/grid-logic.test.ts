@@ -9,6 +9,7 @@ import {
   placeTimelineEvents,
   resizedEventTimes,
   shiftedEventTimes,
+  todayLine,
   withPendingMove,
 } from "./grid-logic";
 import type { DayEventLayout } from "./logic";
@@ -26,6 +27,26 @@ it("titles a week inside a month, across months and across years, and a month", 
     "Dec 27, 2026 – Jan 2, 2027",
   );
   expect(gridTitle("Month", [], d(2027, 2, 1))).toBe("February 2027");
+});
+
+it("leaves the year out of a narrow title only when today already tells it", () => {
+  const today = d(2026, 12, 30);
+  const week = (from: ReturnType<typeof d>, to: ReturnType<typeof d>) =>
+    gridTitle("Week", [from, to], from, today);
+  expect(week(d(2026, 12, 27), d(2027, 1, 2))).toBe("Dec 27 – Jan 2");
+  expect(week(d(2026, 12, 13), d(2026, 12, 19))).toBe("Dec 13 – 19");
+  expect(week(d(2027, 12, 26), d(2028, 1, 1))).toBe("Dec 26, 2027 – Jan 1, 2028");
+  expect(week(d(2027, 2, 7), d(2027, 2, 13))).toBe("Feb 7 – 13, 2027");
+});
+
+it("always names today, and how far off the day on screen is", () => {
+  const today = d(2026, 12, 30);
+  expect(todayLine(today, today)).toBe("Today");
+  expect(todayLine(null, today)).toBe("Today is Wednesday, Dec 30");
+  expect(todayLine(d(2026, 12, 31), today)).toBe("Tomorrow · Today is Wednesday, Dec 30");
+  expect(todayLine(d(2026, 12, 29), today)).toBe("Yesterday · Today is Wednesday, Dec 30");
+  expect(todayLine(d(2027, 1, 9), today)).toBe("In 10 days · Today is Wednesday, Dec 30");
+  expect(todayLine(d(2026, 12, 20), today)).toBe("10 days ago · Today is Wednesday, Dec 30");
 });
 
 it("draws a pending move until the calendar is read again after it settles", () => {

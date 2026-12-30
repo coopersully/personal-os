@@ -178,7 +178,11 @@ vi.mock("../../theme", () => ({
     secondary: "#626268",
     destructive: "#ba2944",
     warning: "#89501b",
+    canvas: "#ffffff",
+    white: "#ffffff",
   }),
+  mixed: (under: string) => under,
+  touchTarget: 44,
   workspaceColor: () => "#202024",
   spacing: { lg: 16, md: 12, xs: 4 },
 }));
@@ -458,7 +462,7 @@ const openAccount = async (
       <ConnectionAccountScreen />
     </MobileDataProvider>,
   );
-  await screen.findByText("Sync now");
+  await screen.findByText("Disconnect account");
   expect(screen.queryByRole("button", { name: `Account ${label}, ${emailOrProvider}` })).toBeNull();
   expect(screen.getByText(label)).toBeTruthy();
 };
@@ -473,14 +477,12 @@ const enroll = async () => {
   fireEvent.click(screen.getByText("Send verification code"));
   await screen.findByLabelText("Verification code");
 };
-it("reconnects only the current Google services after confirmation and reports browser rejection honestly", async () => {
+it("reconnects only the current Google services and reports browser rejection honestly", async () => {
   h.resources.connectors = [account()];
   h.open.mockRejectedValueOnce(new Error("No browser"));
   const view = show(<ConnectionsSettingsScreen />);
   await openAccount(view, "google", "Sample Google", "fixture@nohmi.test");
   fireEvent.click(screen.getByText("Reconnect in browser"));
-  expect(h.api.getGoogleAuthorizationUrl).not.toHaveBeenCalled();
-  await confirm();
   await waitFor(() =>
     expect(h.api.getGoogleAuthorizationUrl).toHaveBeenCalledWith({
       accountId: "google",
@@ -491,6 +493,32 @@ it("reconnects only the current Google services after confirmation and reports b
   await waitFor(() => expect(h.error).toHaveBeenCalled());
   expect(h.success).not.toHaveBeenCalled();
   expect(screen.queryByText("No browser")).toBeNull();
+});
+it("leads a signed-out account with one button, and waits for the browser to finish", async () => {
+  h.params = { id: "google" };
+  const signedOut = {
+    ...account(),
+    lastSyncedAt: "2026-12-05T16:11:00.000Z",
+    health: { state: "reconnect", message: "Google authorization is no longer valid." },
+  };
+  h.resources.connectors = [signedOut];
+  show(<ConnectionAccountScreen />);
+  expect(await screen.findByText("Google signed nohmi out")).toBeTruthy();
+  expect(screen.getByText("No new email since Dec 5.")).toBeTruthy();
+  expect(screen.queryByText("Sync now")).toBeNull();
+  expect(screen.getAllByRole("button", { name: /econnect/ })).toHaveLength(1);
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    fireEvent.click(screen.getByRole("button", { name: "Reconnect in browser" }));
+    expect(await screen.findByText("Finish in your browser")).toBeTruthy();
+    expect(h.open).toHaveBeenCalledWith("https://accounts.google.com/fixture");
+    h.resources.connectors = [{ ...account(), capabilities: undefined }];
+    await act(() => vi.advanceTimersByTimeAsync(4_100));
+    expect(await screen.findByText("Sync now")).toBeTruthy();
+    expect(screen.queryByText("Finish in your browser")).toBeNull();
+  } finally {
+    vi.useRealTimers();
+  }
 });
 it("confirms pending/settled sync outcomes and named disconnect without treating cancellation as mutation", async () => {
   h.resources.connectors = [account()];
@@ -643,7 +671,6 @@ it("supports X folder recovery, sync and explicit browser reconnect/disconnect u
     }),
   );
   fireEvent.click(screen.getByText("Reconnect X in browser"));
-  await confirm();
   await waitFor(() => expect(h.open).toHaveBeenCalledWith("https://x.com/fixture"));
   fireEvent.click(screen.getByText("Disconnect X"));
   await confirm();
@@ -1012,10 +1039,10 @@ it("prefills iCloud reconnect identity/services and submits only its chosen capa
   ];
   h.api.connectICloud.mockResolvedValue({ accountId: "icloud", email: "alex@icloud.com" });
   const view = show(<ConnectionsSettingsScreen />);
-  expect(screen.queryByText("Update iCloud credentials")).toBeNull();
+  expect(screen.queryByText("Update iCloud password")).toBeNull();
   await openAccount(view, "google", "Sample Google", "alex@icloud.com");
-  await screen.findByText("Update iCloud credentials");
-  fireEvent.click(screen.getByText("Update iCloud credentials"));
+  await screen.findByText("Update iCloud password");
+  fireEvent.click(screen.getByText("Update iCloud password"));
   expect((screen.getByLabelText("Apple Account") as HTMLInputElement).value).toBe(
     "alex@icloud.com",
   );
@@ -1106,9 +1133,8 @@ it("does not expose protected account data after sign-out and tolerates unknown 
   await openAccount(view, "unknown", "Other provider", "future");
   expect(screen.getByText("future")).toBeTruthy();
   expect(screen.getByText("No services enabled")).toBeTruthy();
-  expect(screen.getByText("Needs attention")).toBeTruthy();
   expect(screen.getByText("Reconnect required")).toBeTruthy();
-  expect(screen.getByRole("button", { name: "Sync now" })).toBeDisabled();
+  expect(screen.queryByRole("button", { name: "Sync now" })).toBeNull();
   expect(screen.queryByText("Reconnect in browser")).toBeNull();
 });
 it("validates iCloud identity and service choices before transport, retaining the entered secure draft", async () => {
@@ -1239,7 +1265,6 @@ it("uses actual selected Google services and does not attempt connection when no
   fireEvent.click(screen.getByLabelText("Mail"));
   expect(h.api.getGoogleAuthorizationUrl).not.toHaveBeenCalled();
   fireEvent.click(screen.getByText("Continue in browser"));
-  await confirm();
   await waitFor(() =>
     expect(h.api.getGoogleAuthorizationUrl).toHaveBeenCalledWith({
       returnTo: "/settings?section=connections",
@@ -1311,27 +1336,27 @@ it("closes Google setup through native dismissal and header while preventing eit
       }),
   );
   fireEvent.click(screen.getByText("Continue in browser"));
-  act(() => h.confirmation?.());
   await waitFor(() => expect(h.api.getGoogleAuthorizationUrl).toHaveBeenCalledOnce());
   act(() => h.modalDismiss?.());
   fireEvent.click(screen.getByText("Close sheet"));
-  expect(screen.getByText("Continue in browser")).toBeTruthy();
+  expect(screen.getByText("Close sheet")).toBeTruthy();
   await act(async () => finish("https://accounts.google.com/fixture"));
   await waitFor(() => expect(h.open).toHaveBeenCalled());
   act(() => h.modalDismiss?.());
   expect(screen.queryByText("Continue in browser")).toBeNull();
 });
 it.each([
-  ["syncing", "Syncing"],
-  ["retrying", "Retrying"],
-  ["failed", "Needs attention"],
-])("shows real connector health %s and provider identity fallback", async (state, label) => {
+  ["syncing", "Checking now", false],
+  ["retrying", "Trying again", true],
+  ["service_attention", "Trying again", true],
+])("shows real connector health %s and provider identity fallback", async (state, label, says) => {
   h.params = { id: "google" };
   h.resources.connectors = [
     {
       ...account(),
       label: "",
       email: null,
+      capabilities: {},
       health: { state, message: "Provider reports its current health" },
       lastSyncedAt: "2026-11-01T12:00:00Z",
     },
@@ -1339,14 +1364,15 @@ it.each([
   show(<ConnectionAccountScreen />);
   await screen.findByText(label);
   expect(screen.getAllByText("google").length).toBeGreaterThan(0);
-  expect(screen.getByText("Provider reports its current health")).toBeTruthy();
+  // Trouble says what it is; a check under way needs no explaining.
+  expect(!!screen.queryByText("Provider reports its current health")).toBe(says);
   expect(screen.queryByText("Never")).toBeNull();
   expect(h.api.syncConnector).not.toHaveBeenCalled();
 });
 it("keeps ready provider health metadata and handles a removed selected account", async () => {
   h.params = { id: "google" };
   h.resources.connectors = [
-    { ...account(), label: "", health: { state: "ready", message: "Up to date" } },
+    { ...account(), label: "", capabilities: {}, health: { state: "ready", message: null } },
   ];
   const view = show(<ConnectionAccountScreen />);
   await screen.findByText("Up to date");
@@ -1448,7 +1474,6 @@ it.each([
     h.resources.connectors = [{ ...account(), mailEnabled, calendarEnabled }];
     show(<ConnectionAccountScreen />);
     fireEvent.click(await screen.findByText("Reconnect in browser"));
-    await confirm();
     await waitFor(() =>
       expect(h.api.getGoogleAuthorizationUrl).toHaveBeenCalledWith({
         accountId: "google",
@@ -1464,7 +1489,6 @@ it("requests only Mail scope when Calendar is deselected during new Google setup
   fireEvent.click(screen.getByText("Connect Google"));
   fireEvent.click(screen.getByLabelText("Calendar"));
   fireEvent.click(screen.getByText("Continue in browser"));
-  await confirm();
   await waitFor(() =>
     expect(h.api.getGoogleAuthorizationUrl).toHaveBeenCalledWith({
       returnTo: "/settings?section=connections",

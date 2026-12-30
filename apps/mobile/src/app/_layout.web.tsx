@@ -1,6 +1,8 @@
 import { Navigator } from "expo-router";
 import { useState } from "react";
+import { QuestionDialog } from "../components/question-dialog";
 import { ExpoBrowserShell } from "../features/shell/browser-shell";
+import { isDesktopHost } from "../features/shell/desktop-host";
 import { openLinksInSystemBrowser } from "../features/shell/desktop-links";
 import {
   DesktopOverlay,
@@ -37,6 +39,7 @@ export default function WebRootLayout() {
           {entry.owner === "expo" ? <RoutePreload /> : null}
           <ExpoBrowserShell entry={entry}>
             <WebRootSlot />
+            {isDesktopHost() && <QuestionDialog />}
           </ExpoBrowserShell>
         </DesktopStartup>
       ) : (

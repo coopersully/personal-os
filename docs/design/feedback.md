@@ -59,8 +59,16 @@ one alert that is loud, and the one without an X: it leaves when the connection 
 - It stays, so it is short: one row of about 60 points, never a block or a list. With several broken
   connections it shows one, those the person can fix first, and counts the rest (“+1 more”).
 - **Reconnect** opens the page that repairs that connection and starts the repair there.
+- The account's own page starts with the same red or amber card and one button. Everything under it stays
+  quiet: no second warning color, and nothing that looks like a button without being one.
 - The iPhone gets one notification each time a connection breaks. See
   [the push contract](../engineering/external-boundary-reliability.md#ios-finance-push-delivery).
+
+## Asking “Are you sure?”
+
+Ask through `confirm` or `Alert` (`apps/mobile/src/components/alert.ts`), never `window.confirm`. The Mac
+app's web view shows no confirmation box and answers no by itself, so the button looks dead. There,
+`QuestionDialog` asks instead. Don't ask before opening the browser: the button already says so.
 
 ## How a toast looks and behaves
 

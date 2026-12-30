@@ -4,7 +4,7 @@ import type { PropsWithChildren } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ConnectionAccountScreen, ConnectionsSettingsScreen } from "./connections";
 import { GlobalNotificationPolicyScreen, NotificationsSettingsScreen } from "./notifications";
-import { openOutside } from "./open-outside";
+import { openOutside, openSignIn } from "./open-outside";
 import { TextingSettingsScreen } from "./texting";
 
 vi.mock("react", async () => {
@@ -19,6 +19,7 @@ const h = vi.hoisted(() => ({
   workspaces: undefined as string[] | undefined,
   resources: {} as Record<string, unknown>,
   pending: false,
+  desktop: true,
   navigate: vi.fn(),
   modalDismiss: undefined as (() => void) | undefined,
   allowSwipeDismissal: undefined as boolean | undefined,
@@ -45,6 +46,7 @@ const h = vi.hoisted(() => ({
 vi.mock("../../components/forms/details-body", () => ({
   DetailsBody: ({ children }: PropsWithChildren) => <div>{children}</div>,
 }));
+vi.mock("../shell/desktop-host", () => ({ isDesktopHost: () => h.desktop }));
 vi.mock("../auth/context", () => ({
   useOptionalAuth: () => null,
   useAuth: () => ({
@@ -356,22 +358,20 @@ beforeEach(() => {
     },
   };
 });
-it("hands Google authorization to the browser only after explicit confirmation and refreshes on return", async () => {
+it("hands Google authorization to the browser only when asked and refreshes on return", async () => {
   h.api.getGoogleAuthorizationUrl.mockResolvedValue("https://accounts.google.com/oauth");
   render(<ConnectionsSettingsScreen />);
   expect(h.api.getGoogleAuthorizationUrl).not.toHaveBeenCalled();
   fireEvent.click(screen.getByText("Connect Google"));
   expect(h.api.getGoogleAuthorizationUrl).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByText("Continue in browser"));
-  expect(h.api.getGoogleAuthorizationUrl).not.toHaveBeenCalled();
-  await act(async () => h.confirmation?.());
+  await act(async () => fireEvent.click(screen.getByText("Continue in browser")));
   expect(h.api.getGoogleAuthorizationUrl).toHaveBeenCalledWith({
     returnTo: "/settings?section=connections",
     services: ["mail", "calendar"],
   });
   expect(h.open).toHaveBeenCalledWith("https://accounts.google.com/oauth");
   expect(h.success).toHaveBeenCalledWith({
-    unseen: "Browser opened. Come back to nohmi from there to finish.",
+    unseen: "Finish in your browser, then come back to nohmi.",
   });
   act(() =>
     h.listeners.forEach((listener) => {
@@ -379,6 +379,20 @@ it("hands Google authorization to the browser only after explicit confirmation a
     }),
   );
   expect(h.refetch).toHaveBeenCalled();
+});
+it("signs in through this tab in a browser, which would block a new window", async () => {
+  const assign = vi.fn();
+  vi.stubGlobal("window", { location: { assign } });
+  h.desktop = false;
+  try {
+    await openSignIn("https://accounts.google.com/oauth");
+    await expect(openSignIn("http://accounts.google.com")).rejects.toThrow();
+  } finally {
+    h.desktop = true;
+    vi.unstubAllGlobals();
+  }
+  expect(assign).toHaveBeenCalledExactlyOnceWith("https://accounts.google.com/oauth");
+  expect(h.open).not.toHaveBeenCalled();
 });
 it("rejects non-HTTPS authorization handoffs", async () => {
   await expect(openOutside("file:///etc/passwd")).rejects.toThrow();

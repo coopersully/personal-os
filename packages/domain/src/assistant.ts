@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { agentAccessAreas } from "./agent-access-choice.js";
 import { agentAccountSchema } from "./agent-account.js";
 import { accessScopeSchema } from "./auth.js";
 import { idSchema, isoDateTimeSchema, semanticVersionSchema } from "./common.js";
@@ -285,6 +286,8 @@ export const personalOsAgentContextSchema = z.object({
     grantedScopes: z.array(accessScopeSchema),
     /** Workspaces this server closes to every agent; granting access again does not open them. */
     withheldWorkspaces: z.array(withheldWorkspaceSchema).optional(),
+    /** Parts of nohmi the person has not given this app, and could. */
+    turnedOff: z.array(z.enum(agentAccessAreas)).optional(),
   }),
   generatedAt: isoDateTimeSchema,
   identity: z.object({

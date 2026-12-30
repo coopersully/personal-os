@@ -8,7 +8,7 @@ import {
 import { z } from "zod";
 import { registerFinancePresentationResources } from "./presentation-resources.js";
 import { availableToolNames } from "./tool-catalog.js";
-import { turnedOffAreas, turnedOffHint } from "./tool-listing.js";
+import { turnedOffHint } from "./tool-listing.js";
 import { apiResult } from "./tool-result.js";
 
 type DiscoveryOptions = {
@@ -50,7 +50,7 @@ export function registerPersonalOsContextTool(server: McpServer, options: Discov
     async () =>
       apiResult(async () => {
         const context = await options.api.getPersonalOsContext();
-        const off = turnedOffAreas(options.scopes, context.access?.withheldWorkspaces);
+        const off = context.access?.turnedOff ?? [];
         return {
           ...context,
           mcp: {

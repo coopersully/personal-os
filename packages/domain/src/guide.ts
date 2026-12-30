@@ -379,7 +379,7 @@ export const guidePages: Record<GuideTopic, GuidePage> = {
       "send_text_message texts the person in one call. Use it when they asked for a text or can’t wait to see something.",
       "If they texted since the last text to them, call read_text_conversation first and send with its conversationReceipt.",
       "get_texting_connection says whether a phone is connected. Only the person can confirm a number or undo STOP.",
-      "One short message, no greeting. A refused repeat means it was already sent.",
+      "One short message, no greeting. A refused repeat means it already went out or is on its way.",
       "To alert them about work in nohmi, prefer create_attention_item. It doesn’t use up a text.",
     ],
   },

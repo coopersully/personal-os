@@ -10,6 +10,10 @@ texting as an ordinary nohmi tool, with the same permissions as Memory and the w
 - [x] `get_nohmi_context` and `find_nohmi_tools` name the parts of nohmi that are off for a connection and
       where the person turns them on.
 - [x] A Texting page in the guide people and agents share.
+- [x] The hourly and daily caps are counted under the lock, so texts sent at once can't pass them.
+- [ ] Follow-up, older than this work: raising any access of a connection that holds the exact Tasks or
+      Calendar upkeep grant ends that grant's write limits (`routes/support.ts`). Texting is one more
+      way to do that.
 - [ ] After deployment, text Cooper's phone from an ordinary connection. This needs his number confirmed
       again (disconnected December 18) and Texting turned on for that app.
 

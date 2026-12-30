@@ -1,5 +1,5 @@
 import { textInboundClaims, textingConnections, textMessages } from "@personal-os/database";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { encryptJson } from "../../apps/api/src/security.js";
 import { createMcpWorkspaceFixture, type WorkspaceFixture } from "./fixture.js";
 
@@ -123,25 +123,43 @@ describe("Texting provider boundary through MCP", () => {
 
     const again = await send("Your package arrived");
     expect(again.isError).toBe(true);
-    expect(JSON.stringify(again)).toContain("just sent");
+    expect(JSON.stringify(again)).toContain("already went out");
 
     const [connection] = await f.db
       .select()
       .from(textingConnections)
       .where(eq(textingConnections.userId, f.owner.id));
-    await f.db.insert(textMessages).values({
-      userId: f.owner.id,
-      connectionId: connection!.id,
-      direction: "inbound",
-      status: "delivered",
-      body: "Which package?",
-      occurredAt: new Date(Date.now() + 60 * 60_000),
-      occurredAtSource: "provider",
-    });
+    const inbound = async (body: string, claimed: boolean) => {
+      const [row] = await f.db
+        .insert(textMessages)
+        .values({
+          userId: f.owner.id,
+          connectionId: connection!.id,
+          direction: "inbound",
+          status: "delivered",
+          body,
+          // Twilio's own time, from before the text above: the webhook came late.
+          occurredAt: new Date("2026-10-11T15:00:00Z"),
+          occurredAtSource: "provider",
+        })
+        .returning();
+      if (claimed)
+        await f.db.insert(textInboundClaims).values({
+          userId: f.owner.id,
+          connectionId: connection!.id,
+          messageId: row!.id,
+          consentEpoch: connection!.consentEpoch,
+        });
+    };
+    await inbound("START", false);
+    expect((await send("It is on the porch")).isError).not.toBe(true);
+    sendMessage.mockClear();
+
+    await inbound("Which package?", true);
     const unread = await send("The blue one");
     expect(unread.isError).toBe(true);
     expect(JSON.stringify(unread)).toContain("Read the conversation");
-    expect(sendMessage).toHaveBeenCalledOnce();
+    expect(sendMessage).not.toHaveBeenCalled();
 
     const read = await client.callTool({ name: "read_text_conversation", arguments: {} });
     const { conversationReceipt } = (
@@ -149,7 +167,20 @@ describe("Texting provider boundary through MCP", () => {
     ).result;
     const answered = await send("The blue one", { conversationReceipt });
     expect(answered.isError, JSON.stringify(answered)).not.toBe(true);
-    expect(sendMessage).toHaveBeenCalledTimes(2);
+    expect(sendMessage).toHaveBeenCalledOnce();
+  });
+  it("keeps the cap when many texts are sent at once", async () => {
+    const { client } = await f.connectAgent(["texting:read", "texting:write"]);
+    const results = await Promise.all(
+      Array.from({ length: 8 }, (_, index) =>
+        client.callTool({ name: "send_text_message", arguments: { body: `Update ${index}` } }),
+      ),
+    );
+    expect(results.some((result) => result.isError)).toBe(true);
+    const sent = await f.db.query.textMessages.findMany({
+      where: and(eq(textMessages.userId, f.owner.id), eq(textMessages.direction, "outbound")),
+    });
+    expect(sent.length).toBeLessThanOrEqual(6);
   });
   it("gives an app that may only read texts no way to send one", async () => {
     const { client } = await f.connectAgent(["texting:read"]);

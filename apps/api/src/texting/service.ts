@@ -594,24 +594,28 @@ export function createTextingService(options: Options) {
     connectionId: string,
     body: string,
   ) {
-    const [latest] = await tx
-      .select({ direction: textMessages.direction })
+    // Ordinary texts carry a claim; STOP, START and HELP don't. Both sides are ordered by when nohmi
+    // stored them, so a webhook that arrives late still counts as unread.
+    const [unread] = await tx
+      .select({ id: textMessages.id })
       .from(textMessages)
+      .innerJoin(textInboundClaims, eq(textInboundClaims.messageId, textMessages.id))
       .where(
         and(
           eq(textMessages.connectionId, connectionId),
-          or(
-            smsOutbound,
-            and(
-              eq(textMessages.direction, "inbound"),
-              eq(textMessages.occurredAtSource, "provider"),
-            ),
-          ),
+          eq(textMessages.occurredAtSource, "provider"),
+          sql`NOT EXISTS (
+            SELECT 1 FROM text_messages answer
+            WHERE answer.connection_id = ${textMessages.connectionId}
+              AND answer.direction = 'outbound'
+              AND answer.sender_kind IS DISTINCT FROM 'system'
+              AND answer.status NOT IN ('failed', 'undelivered')
+              AND answer.created_at > ${textMessages.createdAt}
+          )`,
         ),
       )
-      .orderBy(desc(textMessages.occurredAt), desc(textMessages.id))
       .limit(1);
-    if (latest?.direction === "inbound")
+    if (unread)
       throw new AppError(
         "conflict",
         "The person texted and nothing has gone back yet. Read the conversation, then send with its receipt.",
@@ -630,10 +634,14 @@ export function createTextingService(options: Options) {
       )
       .limit(1);
     if (repeated)
-      throw new AppError("conflict", "This exact text was just sent. Don't send it again.", {
-        messageId: repeated.id,
-        status: repeated.status,
-      });
+      throw new AppError(
+        "conflict",
+        "This exact text already went out or is on its way. Don't send it again; read the conversation for its status.",
+        {
+          messageId: repeated.id,
+          status: repeated.status,
+        },
+      );
   }
 
   async function send(principal: Principal, timeZone: string, input: SendTextMessageInput) {
@@ -709,19 +717,6 @@ export function createTextingService(options: Options) {
           predictedSegments: estimate.segments,
         },
       );
-    const dayAgo = new Date(now().getTime() - 24 * 60 * 60_000);
-    const recent = await options.db
-      .select()
-      .from(textMessages)
-      .where(
-        and(
-          eq(textMessages.userId, principal.userId),
-          smsOutbound,
-          gte(textMessages.createdAt, dayAgo),
-        ),
-      );
-    if (smsBudgetExceeded(recent, now(), estimate.segments))
-      throw new AppError("rate_limited", "Texting quota reached. Try again later.");
     const { createdMessage, phone, phoneFingerprint } = await options.db.transaction(async (tx) => {
       const [locked] = await tx
         .select()
@@ -736,6 +731,19 @@ export function createTextingService(options: Options) {
         );
       if (input.conversationReceipt) checkReceipt(input.conversationReceipt, locked);
       else await requireUnpromptedSend(tx, locked.id, `${prefix}${input.body}`);
+      // Counted under the lock, so sends at the same moment can't each see room for one more.
+      const recent = await tx
+        .select()
+        .from(textMessages)
+        .where(
+          and(
+            eq(textMessages.userId, principal.userId),
+            smsOutbound,
+            gte(textMessages.createdAt, new Date(now().getTime() - 24 * 60 * 60_000)),
+          ),
+        );
+      if (smsBudgetExceeded(recent, now(), estimate.segments))
+        throw new AppError("rate_limited", "Texting quota reached. Try again later.");
       const replyToMessageIds = input.replyToMessageIds ?? [];
       if (new Set(replyToMessageIds).size !== replyToMessageIds.length)
         throw new AppError("invalid_request", "Reply references must be distinct.");

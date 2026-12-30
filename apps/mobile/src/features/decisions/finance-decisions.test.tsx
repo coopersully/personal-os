@@ -212,14 +212,16 @@ it("keeps a failed chat decision visible everywhere, retries the same command, t
     proposedResolution: proposal,
   };
   h.getFinanceInbox.mockImplementation(async () => ({ data: resolved ? [] : [row] }));
-  h.getFinanceCategories.mockResolvedValue([{ id: proposal.categoryId, name: "Subscriptions" }]);
+  h.getFinanceCategories.mockResolvedValue([
+    { id: proposal.categoryId, name: "GENERAL_MERCHANDISE" },
+  ]); // A provider code reads as words.
   h.answerFinanceReview.mockRejectedValueOnce(Error("offline")).mockImplementation(async () => {
     resolved = true;
   });
   h.getFinanceReviewHistoryItem.mockImplementation(async () => ({
     status: resolved ? "resolved" : "open",
     revision: "1",
-    resolution: resolved ? { ...proposal, answer: "Use Subscriptions" } : null,
+    resolution: resolved ? { ...proposal, answer: "Use Shopping" } : null,
   }));
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const ref = createRef<FinanceDecisionReply>();
@@ -230,23 +232,21 @@ it("keeps a failed chat decision visible everywhere, retries the same command, t
       <FinanceDecisions replyRef={ref} />
     </QueryClientProvider>,
   );
-  await waitFor(() =>
-    expect(screen.getAllByText("File this under Subscriptions?")).toHaveLength(3),
-  );
+  await waitFor(() => expect(screen.getAllByText("File this under Shopping?")).toHaveLength(3));
   const captured = ref.current;
   await act(async () => {
     expect(await answerFinanceDecisionReply("accept", captured, ref.current)).toBe("unconfirmed");
   });
-  expect(screen.getAllByText("File this under Subscriptions?")).toHaveLength(3);
+  expect(screen.getAllByText("File this under Shopping?")).toHaveLength(3);
   expect(h.error).toHaveBeenCalled();
   await act(async () => {
     expect(await answerFinanceDecisionReply("yeah, use it", captured, ref.current)).toBe("applied");
   });
-  await waitFor(() => expect(screen.queryByText("File this under Subscriptions?")).toBeNull());
+  await waitFor(() => expect(screen.queryByText("File this under Shopping?")).toBeNull());
   expect(ref.current).toBeNull();
   expect(h.answerFinanceReview.mock.calls[0]).toEqual(h.answerFinanceReview.mock.calls[1]);
   expect(screen.queryByText("Filed under Groceries")).toBeNull();
-  expect(h.success).toHaveBeenCalledWith("Filed under Subscriptions", { id: "toast" });
+  expect(h.success).toHaveBeenCalledWith("Filed under Shopping", { id: "toast" });
 });
 
 function mountWorkspace(workspace: "finances" | "mail" | "tasks" | "calendar") {

@@ -5,7 +5,7 @@ import {
   financeReviewCases,
   financeTransactions,
 } from "@personal-os/database";
-import { inferFinanceAccountRole } from "@personal-os/domain";
+import { financeCategoryLabel, inferFinanceAccountRole } from "@personal-os/domain";
 import { and, eq, gte, inArray, isNotNull, isNull, lte, sql } from "drizzle-orm";
 import { ownerPostingDay, readFinancePlanningDate } from "./posting-day.js";
 
@@ -71,7 +71,7 @@ export function cardPurposeRationale(input: {
   category: string;
   purpose: string;
 }) {
-  return `Charged to ${input.accountName}, which is for ${input.purpose}, but sorted as ${input.category}.`;
+  return `Charged to ${input.accountName}, which is for ${financeCategoryLabel(input.purpose)}, but sorted as ${financeCategoryLabel(input.category)}.`;
 }
 
 /**

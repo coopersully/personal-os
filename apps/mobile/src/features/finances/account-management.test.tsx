@@ -836,12 +836,13 @@ it("asks whether an account the bank stopped sharing is closed and records the a
   // Reconnecting needs the iPhone build; this one says where to do it.
   expect(screen.queryByRole("button", { name: /^Reconnect:/ })).toBeNull();
   expect(screen.getByText(/To reconnect it, open nohmi on your iPhone/)).toBeTruthy();
-  // The browser build's Alert does nothing, so the browser's own confirmation asks.
-  const ask = vi.fn(() => false);
-  vi.stubGlobal("confirm", ask);
   press(/^It’s closed:/);
-  expect(ask).toHaveBeenCalledWith(expect.stringMatching(/^Is Closing ••2065 closed\?/));
-  ask.mockReturnValue(true);
+  expect(h.alert).toHaveBeenLastCalledWith(
+    "Is Closing ••2065 closed?",
+    expect.any(String),
+    expect.any(Array),
+  );
+  confirm("Cancel");
   expect(h.api.disconnectFinanceAccount).not.toHaveBeenCalled();
   const answer = async () => {
     await waitFor(() =>
@@ -851,6 +852,7 @@ it("asks whether an account the bank stopped sharing is closed and records the a
       ),
     );
     press(/^It’s closed:/);
+    confirm("It’s closed");
   };
   await answer();
   await waitFor(() =>
@@ -885,10 +887,6 @@ it("asks whether an account the bank stopped sharing is closed and records the a
 
 it("drops the answer's feedback after the screen closes", async () => {
   h.params = { id: linked.id };
-  vi.stubGlobal(
-    "confirm",
-    vi.fn(() => true),
-  );
   h.api.listFinanceAccounts.mockResolvedValue(accounts([droppedAccount]));
   for (const settle of ["resolve", "reject"] as const) {
     h.dismiss.mockClear();
@@ -896,6 +894,7 @@ it("drops the answer's feedback after the screen closes", async () => {
     h.api.disconnectFinanceAccount.mockReturnValueOnce(provider.promise);
     const view = mount(<FinanceAccountScreen />);
     fireEvent.click(await screen.findByRole("button", { name: /^It’s closed:/ }));
+    confirm("It’s closed");
     view.unmount();
     await act(async () =>
       settle === "resolve"

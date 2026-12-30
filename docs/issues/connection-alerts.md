@@ -25,6 +25,19 @@ be beautiful, easy to spot, not obtrusive for no reason, and stay until it is re
 - [x] The smaller Reconnect left in Mail, for a missing permission, is in Mail's color.
 - [x] Settings > Connections keeps an address on one line beside “Needs attention”.
 
+## Reconnecting
+
+Cooper, Dec 30: “super confusing. the desktop app also doesnt evne let you reconnect it in a browser. … everything
+is yellow but not clickable.”
+
+- [x] Every “Are you sure?” works in the Mac app. Its web view has no confirmation box and answered no to all
+  of them, so Reconnect, Disconnect and every other button that asks first did nothing.
+- [x] Reconnect opens the browser at once, without a question before it.
+- [x] The account page starts with what is wrong, since when, why, and one button. While the browser is open it
+  says what to choose there, and it updates by itself.
+- [x] Mail and Calendar show once each, in a quiet color. Sync now is hidden while signed out.
+- [ ] Press Reconnect in the installed Mac app after its next build.
+
 ## Evidence
 
 - `connection-problems.integration.test.ts`: what counts, one alert per break, quiet hours, ceilings, taps.

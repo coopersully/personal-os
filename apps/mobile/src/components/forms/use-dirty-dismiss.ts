@@ -1,14 +1,9 @@
 import { usePreventRemove } from "expo-router";
 import { useState } from "react";
-import { Alert, Platform } from "react-native";
 import { useLeaveGuard } from "../../features/shell/leave-guard";
+import { Alert } from "../alert";
 
 export function askToDiscard(discard: () => void) {
-  // React Native Web has no Alert dialog: the browser asks instead.
-  if (Platform.OS === "web") {
-    if (globalThis.confirm("Discard changes?\n\nYour unsaved changes will be lost.")) discard();
-    return;
-  }
   Alert.alert("Discard changes?", "Your unsaved changes will be lost.", [
     { text: "Keep editing", style: "cancel" },
     {

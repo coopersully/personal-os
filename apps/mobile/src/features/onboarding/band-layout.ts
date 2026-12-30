@@ -23,7 +23,8 @@ export type BandPlace = {
 
 export const foldedBand = 58;
 const gap = 8;
-const lowest = 84;
+/** Any lower and a drawing runs into its words. The page scrolls instead. */
+const lowest = 116;
 /** Each header's place in the pile: how far down, how far across, and how far it is turned. */
 const pile = {
   mail: [58, -26, -7],

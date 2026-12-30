@@ -5,7 +5,7 @@ import { Linking, View } from "react-native";
 import { actionToast } from "../../components/action-toast";
 import { plainReason } from "../../lib/plain-reason";
 import { useAuth } from "../auth/context";
-import { setRitualEnabled, useMorningBriefingChange } from "../briefing/setup-data";
+import { turnOnRitual, useMorningBriefingChange } from "../briefing/setup-data";
 import { readSkyLocation } from "../briefing/sky-location";
 import { alertPermissionChanged } from "../notifications/events";
 import { useFinancePush } from "../notifications/finance-push-provider";
@@ -321,8 +321,7 @@ export function BriefingStep({
       change.mutate({ enabled: true, minute });
       void (async () => {
         for (const kind of ["morning", "night"] as const)
-          if (checkIns[kind])
-            await setRitualEnabled(session.api(), kind, true, user.planningTimezone);
+          if (checkIns[kind]) await turnOnRitual(session.api(), kind, user.planningTimezone);
       })().catch((error: unknown) =>
         actionToast("Couldn’t turn on your check-ins").error(plainReason(error)),
       );

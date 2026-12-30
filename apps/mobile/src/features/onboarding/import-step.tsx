@@ -113,7 +113,7 @@ export function ImportStep({
           {services.length > 0 && (
             <SourceRow
               key="google"
-              mark={<ProviderMark brand="google" decorative />}
+              mark={<ProviderMark brand="google" decorative onLight />}
               title="Google"
               detail={
                 google
@@ -132,7 +132,7 @@ export function ImportStep({
           {services.length > 0 && (
             <SourceRow
               key="icloud"
-              mark={<ProviderMark brand="icloud" decorative />}
+              mark={<ProviderMark brand="icloud" decorative onLight />}
               title="iCloud"
               detail={icloud ? accountLine(icloud) : named(services)}
               state={icloud ? "done" : "idle"}

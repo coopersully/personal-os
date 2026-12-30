@@ -19,7 +19,7 @@ const codeTitle = "Your nohmi code";
 export function Letter({ code }: { code?: string | undefined }) {
   const open = code !== undefined;
   return (
-    <Enter drop order={1} style={{ alignItems: "center", marginTop: 4 }}>
+    <Enter drop order={1} style={{ alignItems: "center", marginTop: "auto", marginBottom: -22 }}>
       <Svg width={300} height={192} viewBox="0 0 390 250" aria-hidden>
         <Circle cx={195} cy={190} r={188} fill={white} opacity={0.04} />
         <Circle cx={195} cy={190} r={160} fill={white} opacity={0.05} />

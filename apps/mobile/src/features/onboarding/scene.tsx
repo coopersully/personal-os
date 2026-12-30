@@ -86,7 +86,7 @@ function useStage() {
   const framed = window.width > 600;
   const width = framed ? 430 : window.width;
   const height = framed ? Math.min(window.height - 48, 860) : window.height;
-  return { framed, width, height, insets: framed ? { top: 12, bottom: 0 } : insets };
+  return { framed, width, height, ground: window.height, insets: framed ? { top: 12, bottom: 0 } : insets };
 }
 
 export type Bands = {
@@ -120,7 +120,7 @@ export function Scene({
   close?: (() => void) | undefined;
 }>) {
   const t = useTheme();
-  const { framed, width, height, insets } = useStage();
+  const { framed, width, height, ground, insets } = useStage();
   const scale = height / drawnHeight;
   const [page, setPage] = useState<{ sheet: number | null; words: number }>({
     sheet: null,
@@ -163,7 +163,10 @@ export function Scene({
       style={
         framed
           ? { width, height, borderRadius: 32, borderCurve: "continuous", overflow: "hidden" }
-          : { flex: 1 }
+          : // A browser page is as tall as its content unless told otherwise.
+            Platform.OS === "web"
+            ? { height }
+            : { flex: 1 }
       }
     >
       <KeyboardAvoidingView
@@ -333,7 +336,7 @@ export function Scene({
       {framed ? (
         <View
           style={{
-            flex: 1,
+            height: ground,
             alignItems: "center",
             justifyContent: "center",
             backgroundColor: "#0c0c10",

@@ -2,6 +2,7 @@ import { ExtensionStorage } from "@bacons/apple-targets";
 import Constants from "expo-constants";
 import { CryptoDigestAlgorithm, digestStringAsync, randomUUID } from "expo-crypto";
 import * as SecureStore from "expo-secure-store";
+import { workspaceApp } from "../../navigation/workspace-app";
 import { clearRitualLiveActivity } from "./ritual-live-activity";
 
 // The session handoff to the iPhone widgets and Siri. The Swift reader is
@@ -13,7 +14,8 @@ const identityKey = "mailGlanceIdentity";
 
 function groups() {
   const ios = Constants.expoConfig?.ios;
-  if (!ios?.bundleIdentifier || !ios.appleTeamId) return null;
+  // The widgets belong to the main app, so only it hands them the session.
+  if (workspaceApp || !ios?.bundleIdentifier || !ios.appleTeamId) return null;
   return {
     appGroup: `group.${ios.bundleIdentifier}`,
     keychainGroup: `${ios.appleTeamId}.${ios.bundleIdentifier}`,

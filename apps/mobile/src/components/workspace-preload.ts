@@ -4,6 +4,7 @@ import { useEffect, useRef } from "react";
 import { AppState } from "react-native";
 import { useWorkspaceAccess } from "../navigation/access";
 import { readOwner } from "../navigation/on-screen";
+import { workspaceApp } from "../navigation/workspace-app";
 import { type WorkspaceName, workspaceOrder } from "../navigation/workspace-order";
 import { motion } from "../theme";
 
@@ -12,7 +13,8 @@ const quiet = 600;
 
 /**
  * Loads the other workspaces before they are opened, one at a time and only while nothing else is
- * loading, so most switches have nothing to wait for. Only those the account may open.
+ * loading, so most switches have nothing to wait for. Only those the account may open. An app that is
+ * one workspace has no switches.
  */
 export function usePreloadedWorkspaces(active: WorkspaceName) {
   const client = useQueryClient();
@@ -20,6 +22,7 @@ export function usePreloadedWorkspaces(active: WorkspaceName) {
   const latest = useRef({ active, access });
   latest.current = { active, access };
   useEffect(() => {
+    if (workspaceApp) return;
     const left = new Set<WorkspaceName>(workspaceOrder);
     let settled = false;
     const timer = setInterval(() => {

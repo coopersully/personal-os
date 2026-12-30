@@ -104,6 +104,40 @@ describe("native human sessions", () => {
     expect(t.saved()).toBeNull();
     expect(t.states.at(-1)?.status).toBe("signedOut");
   });
+  it("takes up a newer sign-in from another nohmi app instead of erasing it", async () => {
+    const t = setup("sess-old");
+    t.fetch.mockResolvedValueOnce(ok({ user }));
+    await t.session.restore();
+    await t.storage.write("sess-new");
+    t.fetch.mockResolvedValueOnce(denied()).mockResolvedValueOnce(ok({ user }));
+    await t.session.revalidate();
+    expect(t.saved()).toBe("sess-new");
+    expect(t.states.at(-1)?.status).toBe("signedIn");
+    const sent = new Headers(t.fetch.mock.calls.at(-1)?.[1]?.headers);
+    expect(sent.get("authorization")).toBe("Session sess-new");
+  });
+  it("signs in when another nohmi app has, and keeps that session while offline", async () => {
+    const t = setup();
+    await t.session.restore();
+    await t.session.revalidate();
+    expect(t.fetch).not.toHaveBeenCalled();
+    await t.storage.write("sess-new");
+    t.fetch.mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce(ok({ user }));
+    await expect(t.session.revalidate()).rejects.toThrow("offline");
+    expect(t.saved()).toBe("sess-new");
+    expect(t.states.at(-1)?.status).toBe("signedOut");
+    await t.session.revalidate();
+    expect(t.states.at(-1)?.status).toBe("signedIn");
+  });
+  it("forgets a session from another nohmi app that the server refuses too", async () => {
+    const t = setup();
+    await t.session.restore();
+    await t.storage.write("sess-ended");
+    t.fetch.mockResolvedValueOnce(denied());
+    await t.session.revalidate();
+    expect(t.saved()).toBeNull();
+    expect(t.states.at(-1)?.status).toBe("signedOut");
+  });
   it("does not authenticate if Keychain persistence fails; revokes the issued token", async () => {
     const t = setup();
     t.storage.write.mockRejectedValueOnce(new Error("keychain unavailable"));

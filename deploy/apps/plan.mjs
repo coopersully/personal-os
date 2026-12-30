@@ -47,6 +47,17 @@ export function canInstallPhone({ locked, waitingMs }) {
   return locked || waitingMs >= 30 * minute;
 }
 
+/**
+ * The workspace apps still to put on the phone. One that was there before and is gone now was
+ * deleted by its owner, so it does not come back.
+ */
+export function missingApps(apps, builds, buildNumber, placed = []) {
+  return apps.filter(
+    ({ workspace }) =>
+      builds[workspace] !== buildNumber && (builds[workspace] || !placed.includes(workspace)),
+  );
+}
+
 /** The phone went out of reach mid-command, which says nothing about the build. */
 export function lostConnection(error) {
   return (

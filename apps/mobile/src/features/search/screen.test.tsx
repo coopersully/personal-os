@@ -19,6 +19,7 @@ const h = vi.hoisted(() => ({
   user: { id: "owner" } as { id?: string; workspaces?: string[] },
   params: {} as { q?: string; page?: string },
   scope: [] as string[],
+  workspaceApp: null as string | null,
   search: {
     groups: [] as Group[],
     searching: false,
@@ -55,6 +56,11 @@ vi.mock("@tanstack/react-query", () => ({
   },
 }));
 vi.mock("../../components/icons", () => ({ Icon: () => null }));
+vi.mock("../../navigation/workspace-app", () => ({
+  get workspaceApp() {
+    return h.workspaceApp;
+  },
+}));
 vi.mock("../auth/context", () => ({
   useAuth: () => ({
     state: { user: h.user },
@@ -113,6 +119,7 @@ const press = (name: string | RegExp) => fireEvent.click(screen.getByRole("butto
 beforeEach(() => {
   h.user = { id: "owner" };
   h.params = {};
+  h.workspaceApp = null;
   Object.assign(h.search, { groups: [], searching: false, includeArchived: true });
   h.memories = undefined;
   h.draft.text = "";
@@ -323,4 +330,14 @@ it("keeps a Finances account's search in Finances", () => {
   expect(h.scope).toEqual(["finances"]);
   expect(h.memoryQuery.enabled).toBe(false);
   expect(screen.queryByRole("heading", { name: "Do" })).toBeNull();
+});
+
+it("stays inside an app that is one workspace", () => {
+  h.workspaceApp = "mail";
+  h.params = { q: "mail" };
+  render(<Search />);
+  expect(h.scope).toEqual(["mail"]);
+  expect(h.memoryQuery.enabled).toBe(false);
+  expect(screen.getByRole("button", { name: /^Mail settings/ })).toBeVisible();
+  expect(screen.queryByRole("button", { name: /Notifications|Add task/ })).toBeNull();
 });

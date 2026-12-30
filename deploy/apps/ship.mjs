@@ -6,6 +6,7 @@ import {
   existsSync,
   mkdirSync,
   openSync,
+  readdirSync,
   readFileSync,
   renameSync,
   rmSync,
@@ -25,6 +26,7 @@ import {
   lostAppleConnection,
   lostConnection,
   maximumAttempts,
+  missingApps,
   nextStep,
   recordFailure,
   recordLostConnection,
@@ -42,6 +44,8 @@ const files = {
 const desktopId = "app.personal-os.desktop";
 const phoneId = "app.personal-os.mobile";
 const minute = 60_000;
+/** Which revision the archive in the worktree holds, for the workspace apps made from it. */
+const archiveRecord = "build/archive.json";
 
 const readJson = (path, fallback) =>
   existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : fallback;
@@ -185,11 +189,34 @@ async function buildPhone(config, revision) {
     cwd: mobile,
     env: { PERSONAL_OS_IOS_JOBS: "8" },
   });
+  writeFileSync(join(mobile, archiveRecord), JSON.stringify({ revision, buildNumber: number }));
   return { revision, since: Date.now(), buildNumber: number };
 }
 
-/** Signs the archive the last build left. Returns false while Apple is out of reach; it is kept. */
-async function signPhone(config, waiting) {
+/**
+ * Mail, Calendar and the others as apps of their own: copies of the iPhone app just built, so they
+ * take minutes. The copying is the revision's own script (apps/mobile/scripts/workspace-apps.mjs).
+ */
+async function buildWorkspaces(config, revision) {
+  const mobile = join(config.worktree, "apps/mobile");
+  const record = readJson(join(mobile, archiveRecord));
+  if (!record || (record.revision !== revision && appsChanged(config, record.revision, revision)))
+    throw new Error("The iPhone app they are copied from was not built.");
+  for (const workspace of config.workspaceApps)
+    await build(process.execPath, ["scripts/workspace-apps.mjs", workspace], { cwd: mobile });
+  return {
+    revision,
+    since: Date.now(),
+    buildNumber: record.buildNumber,
+    apps: config.workspaceApps.map((workspace) => ({ workspace })),
+  };
+}
+
+/**
+ * Signs an archive and stages it to install. Returns its path, or null while Apple is out of reach;
+ * the archive is kept.
+ */
+async function signArchive(config, waiting, archive, name) {
   const mobile = join(config.worktree, "apps/mobile");
   // Release testing keeps production push notifications, which a development export would break.
   const options = join(mobile, "build/DeviceExport.plist");
@@ -207,7 +234,7 @@ async function signPhone(config, waiting) {
       [
         "-exportArchive",
         "-archivePath",
-        "build/nohmi.xcarchive",
+        `build/${archive}.xcarchive`,
         "-exportOptionsPlist",
         options,
         "-exportPath",
@@ -219,20 +246,23 @@ async function signPhone(config, waiting) {
   } catch (error) {
     if (!error.appleUnreachable) throw error;
     Object.assign(waiting, recordLostConnection(waiting, Date.now()));
-    say(`iPhone app: can't reach Apple to sign it (${waiting.lost}). Keeping the build.`);
+    say(`${name}: can't reach Apple to sign it (${waiting.lost}). Keeping the build.`);
     if (waiting.lost === 5)
-      notify(
-        "The iPhone app is built, but Apple can't sign it. Check that Xcode is still signed in.",
-      );
-    return false;
+      notify(`${name} is built, but Apple can't sign it. Check that Xcode is still signed in.`);
+    return null;
   }
-  const staged = join(home, "waiting/nohmi.ipa");
+  const staged = join(home, `waiting/${archive}.ipa`);
   mkdirSync(join(home, "waiting"), { recursive: true });
-  read("/bin/cp", [join(output, "nohmi.ipa"), staged]);
-  // The wait for a locked phone, and its own retries, start now.
-  Object.assign(waiting, { path: staged, since: Date.now(), lost: 0, retryAt: 0 });
-  return true;
+  const [exported] = readdirSync(output).filter((file) => file.endsWith(".ipa"));
+  read("/bin/cp", [join(output, exported ?? "nohmi.ipa"), staged]);
+  if (archive !== "nohmi")
+    rmSync(join(mobile, `build/${archive}.xcarchive`), { recursive: true, force: true });
+  return staged;
 }
+
+/** The wait for a locked phone, and its own retries, start once signing is done. */
+const signed = (waiting, more) =>
+  Object.assign(waiting, { ...more, since: Date.now(), lost: 0, retryAt: 0 });
 
 const macExecutable = "/Applications/nohmi.app/Contents/MacOS/";
 const macProcesses = () =>
@@ -296,20 +326,38 @@ function devicectl(...args) {
   }
 }
 
-const phoneBuild = (config) =>
-  devicectl("device", "info", "apps", "--device", config.phone, "--bundle-id", phoneId).apps?.[0]
+const phoneBuild = (config, id = phoneId) =>
+  devicectl("device", "info", "apps", "--device", config.phone, "--bundle-id", id).apps?.[0]
     ?.bundleVersion;
+
+/** Whether the phone's passcode is on, or null while the phone is out of reach. */
+function phoneLocked(config) {
+  try {
+    return devicectl("device", "info", "lockState", "--device", config.phone).passcodeRequired;
+  } catch {
+    return null;
+  }
+}
+
+/** Keeps a finished build whose install lost the phone. Any other error is thrown again. */
+function keepForLater(error, waiting, name) {
+  if (!lostConnection(error)) throw error;
+  Object.assign(waiting, recordLostConnection(waiting, Date.now()));
+  say(`${name}: lost the phone while installing (${waiting.lost}). Keeping the build.`);
+  if (waiting.lost === 5) notify(`${name} is built, but the phone keeps dropping the connection.`);
+  return false;
+}
 
 /** Returns false while Apple or the phone is out of reach, or the phone is in use: not a failure. */
 async function installPhone(config, waiting) {
   if (Date.now() < (waiting.retryAt ?? 0)) return false;
-  if (!waiting.path && !(await signPhone(config, waiting))) return false;
-  let locked;
-  try {
-    locked = devicectl("device", "info", "lockState", "--device", config.phone).passcodeRequired;
-  } catch {
-    return false;
+  if (!waiting.path) {
+    const path = await signArchive(config, waiting, "nohmi", "iPhone app");
+    if (!path) return false;
+    signed(waiting, { path });
   }
+  const locked = phoneLocked(config);
+  if (locked === null) return false;
   try {
     // An install whose connection dropped may have finished on the phone anyway.
     if (waiting.lost && phoneBuild(config) === waiting.buildNumber) return true;
@@ -319,18 +367,47 @@ async function installPhone(config, waiting) {
       throw new Error("The phone does not report the new build.");
     return true;
   } catch (error) {
-    if (!lostConnection(error)) throw error;
-    Object.assign(waiting, recordLostConnection(waiting, Date.now()));
-    say(`iPhone app: lost the phone while installing (${waiting.lost}). Keeping the build.`);
-    if (waiting.lost === 5)
-      notify("The iPhone app is built, but the phone keeps dropping the connection.");
-    return false;
+    return keepForLater(error, waiting, "iPhone app");
+  }
+}
+
+/** The same for the workspace apps, which arrive together. */
+async function installWorkspaces(config, waiting, placed) {
+  const name = targets.workspaces.name;
+  if (Date.now() < (waiting.retryAt ?? 0)) return false;
+  for (const app of waiting.apps) {
+    if (app.path) continue;
+    const path = await signArchive(config, waiting, `nohmi-${app.workspace}`, name);
+    if (!path) return false;
+    signed(app, { path });
+    signed(waiting);
+  }
+  const locked = phoneLocked(config);
+  if (locked === null) return false;
+  const id = (workspace) => `app.personal-os.${workspace}`;
+  try {
+    const builds = Object.fromEntries(
+      waiting.apps.map(({ workspace }) => [workspace, phoneBuild(config, id(workspace))]),
+    );
+    const missing = missingApps(waiting.apps, builds, waiting.buildNumber, placed);
+    if (missing.length && !canInstallPhone({ locked, waitingMs: Date.now() - waiting.since }))
+      return false;
+    for (const { workspace, path } of missing) {
+      devicectl("device", "install", "app", "--device", config.phone, path);
+      if (phoneBuild(config, id(workspace)) !== waiting.buildNumber)
+        throw new Error(`The phone does not report the new ${workspace} app.`);
+    }
+    return true;
+  } catch (error) {
+    return keepForLater(error, waiting, name);
   }
 }
 
 const targets = {
   mac: { name: "Mac app", build: buildMac, install: (_config, waiting) => installMac(waiting) },
   phone: { name: "iPhone app", build: buildPhone, install: installPhone },
+  // After the iPhone app, whose archive they are copied from.
+  workspaces: { name: "Workspace apps", build: buildWorkspaces, install: installWorkspaces },
 };
 
 async function pass() {
@@ -341,6 +418,7 @@ async function pass() {
   const state = readJson(files.state, {});
   let prepared = false;
   for (const [key, target] of Object.entries(targets)) {
+    if (key === "workspaces" && !config.workspaceApps?.length) continue;
     let app = state[key] ?? {};
     const save = (next) => {
       app = next;
@@ -374,15 +452,17 @@ async function pass() {
         }
         save({ ...app, waiting: await target.build(config, revision) });
       }
-      if (await target.install(config, app.waiting)) {
+      if (await target.install(config, app.waiting, app.placed)) {
         const { waiting, failure: _failure, ...rest } = app;
         save({
           ...rest,
           installed: revision,
           installedAt: new Date().toISOString(),
           ...(waiting.buildNumber ? { buildNumber: waiting.buildNumber } : {}),
+          ...(waiting.apps ? { placed: waiting.apps.map(({ workspace }) => workspace) } : {}),
         });
-        rmSync(waiting.path, { recursive: true, force: true });
+        for (const { path } of waiting.apps ?? [waiting])
+          rmSync(path, { recursive: true, force: true });
         say(`${target.name}: installed ${revision.slice(0, 8)}.`);
       } else {
         save(app);

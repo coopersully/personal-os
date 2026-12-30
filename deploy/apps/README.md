@@ -21,6 +21,14 @@ iPhone and the installed Mac app are there; the Mac Mini has none of them.
    misses a notification asks to check that Xcode is still signed in.
 6. A revision that fails twice shows a Mac notification and waits for the next merge.
 
+## Workspace apps
+
+Mail, Tasks, Calendar, Finances and Notes can each be on the iPhone as an app of their own. After the
+iPhone app is built, `apps/mobile/scripts/workspace-apps.mjs` copies its archive once per workspace and
+gives the copy its name, icon and bundle ID (`app.personal-os.mail`). They are signed and installed the
+same way, with the same build number. One the owner deletes from the phone does not come back; remove
+it from `placed` in `state.json` to install it again.
+
 Each iPhone build has its own number, such as `24.20261225.485`: the day and minute it was built, UTC.
 
 ## Operate
@@ -43,6 +51,8 @@ changing them. `config.json` (mode 0600) is private and not in the repository:
 - `apiOrigin`: the hosted API origin.
 - `worktree`: a detached worktree used by nothing else. Its generated changes are discarded.
 - `phone`: the paired iPhone's device identifier.
+- `workspaceApps`: which of `mail`, `tasks`, `calendar`, `finances` and `notes` to install as their own
+  apps. Leave it out for none.
 - `macSigning`: the `PERSONAL_OS_*` signing variables `embed-widgets.sh` requires. Keep the two
   provisioning profiles beside this file, not in a temporary directory.
 

@@ -27,10 +27,14 @@ const currentDirectory = dirname(fileURLToPath(import.meta.url));
 const migrationsFolder =
   process.env.MIGRATIONS_DIR ?? resolve(currentDirectory, "../../../packages/database/migrations");
 
-await migrateDatabase(database.db, migrationsFolder);
-await sealLegacySignupPhones(database.db, config.encryptionKey);
-await purgeWaitlistChallenges(database.db, new Date());
-
+// Temporary HTTP replicas serve requests during a gateway handoff. The
+// canonical instance alone owns schema initialization and scheduled work.
+const httpOnly = process.env.NOHMI_HTTP_ONLY === "1";
+if (!httpOnly) {
+  await migrateDatabase(database.db, migrationsFolder);
+  await sealLegacySignupPhones(database.db, config.encryptionKey);
+  await purgeWaitlistChallenges(database.db, new Date());
+}
 let lastFixtureDay: string | undefined;
 async function refreshLocalDemo(): Promise<void> {
   if (!qaFixtureClockEnabled(process.env, config.databaseUrl)) return;
@@ -50,7 +54,7 @@ async function refreshLocalDemo(): Promise<void> {
     );
   }
 }
-await refreshLocalDemo();
+if (!httpOnly) await refreshLocalDemo();
 
 const app = createApp({
   config,
@@ -59,116 +63,136 @@ const app = createApp({
   runtimeLifecycle,
 });
 const server = serve({ fetch: app.fetch, port: config.port });
-runtimeLifecycle.startBackgroundTask("startup-native-push", async () => {
-  await app.dispatchNativePush();
-});
-const scheduler = setInterval(() => {
-  runtimeLifecycle.startBackgroundTask("waitlist-expiry", async () => {
-    await purgeWaitlistChallenges(database.db, new Date()).catch(() => {
-      // Never log the error itself: a database error can echo stored contact details.
-      process.stderr.write("[personal-os] waitlist expiry purge failed\n");
-      throw new Error("Waitlist expiry purge failed.");
-    });
+const stopJobs = httpOnly ? () => {} : scheduleJobs();
+function scheduleJobs() {
+  runtimeLifecycle.startBackgroundTask("startup-native-push", async () => {
+    await app.dispatchNativePush();
   });
-  runtimeLifecycle.startBackgroundTask("local-demo-fixtures", refreshLocalDemo);
-  runtimeLifecycle.startBackgroundTask("knowledge-purge", dispatchKnowledgePurge);
-  runtimeLifecycle.startBackgroundTask("account-email", dispatchAccountEmails);
-  runtimeLifecycle.startBackgroundTask("credential-revocation", dispatchCredentialRevocations);
-  runtimeLifecycle.startBackgroundTask("scheduled-connector-sync", async () => {
+  const scheduler = setInterval(() => {
+    runtimeLifecycle.startBackgroundTask("waitlist-expiry", async () => {
+      await purgeWaitlistChallenges(database.db, new Date()).catch(() => {
+        // Never log the error itself: a database error can echo stored contact details.
+        process.stderr.write("[personal-os] waitlist expiry purge failed\n");
+        throw new Error("Waitlist expiry purge failed.");
+      });
+    });
+    runtimeLifecycle.startBackgroundTask("local-demo-fixtures", refreshLocalDemo);
+    runtimeLifecycle.startBackgroundTask("knowledge-purge", dispatchKnowledgePurge);
+    runtimeLifecycle.startBackgroundTask("account-email", dispatchAccountEmails);
+    runtimeLifecycle.startBackgroundTask("credential-revocation", dispatchCredentialRevocations);
+    runtimeLifecycle.startBackgroundTask("scheduled-connector-sync", async () => {
+      await app.syncDueConnectors().catch(() => {
+        process.stderr.write("[personal-os] scheduled connector sync failed\n");
+        throw new Error("Scheduled connector sync failed.");
+      });
+    });
+    runtimeLifecycle.startBackgroundTask("scheduled-cloud-storage", async () => {
+      await app.runCloudStorage().catch((error: unknown) => {
+        process.stderr.write(jobFailureLine("Cloud storage pass", error));
+        throw error;
+      });
+    });
+    runtimeLifecycle.startBackgroundTask("scheduled-mail-rule-dispatch", async () => {
+      await app.dispatchDueMailRuleWork().catch((error: unknown) => {
+        process.stderr.write(jobFailureLine("scheduled Mail rule dispatch", error));
+        throw error;
+      });
+    });
+    runtimeLifecycle.startBackgroundTask("scheduled-mail-maintenance", dispatchMailMaintenance);
+    runtimeLifecycle.startBackgroundTask("scheduled-mail-ingest-outbox", dispatchMailIngestOutbox);
+    runtimeLifecycle.startBackgroundTask("scheduled-finance-sync", dispatchFinanceSync);
+    runtimeLifecycle.startBackgroundTask(
+      "scheduled-finance-account-repair",
+      dispatchAccountRepairs,
+    );
+    runtimeLifecycle.startBackgroundTask(
+      "scheduled-finance-maintenance",
+      dispatchFinanceMaintenance,
+    );
+    runtimeLifecycle.startBackgroundTask(
+      "scheduled-finance-month-close",
+      dispatchFinanceMonthClose,
+    );
+    runtimeLifecycle.startBackgroundTask("scheduled-finance-backfill", dispatchFinanceBackfill);
+    runtimeLifecycle.startBackgroundTask(
+      "scheduled-finance-setup-integrity",
+      dispatchFinanceSetupIntegrity,
+    );
+  }, 60_000);
+  const textingScheduler = setInterval(() => {
+    runtimeLifecycle.startBackgroundTask("scheduled-native-push", async () => {
+      await app.dispatchNativePush();
+    });
+    runtimeLifecycle.startBackgroundTask("scheduled-texting-recovery", dispatchTextingRecovery);
+    runtimeLifecycle.startBackgroundTask(
+      "scheduled-finance-channel-outbox",
+      dispatchFinanceChannelOutbox,
+    );
+    runtimeLifecycle.startBackgroundTask("scheduled-finance-mail-scan", dispatchFinanceMailScans);
+    runtimeLifecycle.startBackgroundTask(
+      "scheduled-finance-notifications",
+      dispatchFinanceNotifications,
+    );
+  }, 30_000);
+  runtimeLifecycle.startBackgroundTask("startup-connector-sync", async () => {
     await app.syncDueConnectors().catch(() => {
-      process.stderr.write("[personal-os] scheduled connector sync failed\n");
-      throw new Error("Scheduled connector sync failed.");
+      process.stderr.write("[personal-os] startup connector sync failed\n");
+      throw new Error("Startup connector sync failed.");
     });
   });
-  runtimeLifecycle.startBackgroundTask("scheduled-cloud-storage", async () => {
-    await app.runCloudStorage().catch((error: unknown) => {
-      process.stderr.write(jobFailureLine("Cloud storage pass", error));
-      throw error;
-    });
-  });
-  runtimeLifecycle.startBackgroundTask("scheduled-mail-rule-dispatch", async () => {
+  runtimeLifecycle.startBackgroundTask("icloud-mail-idle-supervisor", () =>
+    app.superviseICloudMail(),
+  );
+  runtimeLifecycle.startBackgroundTask("startup-mail-rule-dispatch", async () => {
     await app.dispatchDueMailRuleWork().catch((error: unknown) => {
       process.stderr.write(jobFailureLine("scheduled Mail rule dispatch", error));
       throw error;
     });
   });
-  runtimeLifecycle.startBackgroundTask("scheduled-mail-maintenance", dispatchMailMaintenance);
-  runtimeLifecycle.startBackgroundTask("scheduled-mail-ingest-outbox", dispatchMailIngestOutbox);
-  runtimeLifecycle.startBackgroundTask("scheduled-finance-sync", dispatchFinanceSync);
-  runtimeLifecycle.startBackgroundTask("scheduled-finance-account-repair", dispatchAccountRepairs);
-  runtimeLifecycle.startBackgroundTask("scheduled-finance-maintenance", dispatchFinanceMaintenance);
-  runtimeLifecycle.startBackgroundTask("scheduled-finance-month-close", dispatchFinanceMonthClose);
-  runtimeLifecycle.startBackgroundTask("scheduled-finance-backfill", dispatchFinanceBackfill);
-  runtimeLifecycle.startBackgroundTask(
-    "scheduled-finance-setup-integrity",
-    dispatchFinanceSetupIntegrity,
-  );
-}, 60_000);
-const textingScheduler = setInterval(() => {
-  runtimeLifecycle.startBackgroundTask("scheduled-native-push", async () => {
-    await app.dispatchNativePush();
+  runtimeLifecycle.startBackgroundTask("startup-mail-maintenance", dispatchMailMaintenance);
+  runtimeLifecycle.startBackgroundTask("startup-mail-search-index", async () => {
+    try {
+      const result = await ensureMailSearchIndex(database.pool, runtimeLifecycle.signal);
+      if (result === "built") process.stdout.write("[personal-os] Mail search index built.\n");
+    } catch (error) {
+      if (error !== runtimeLifecycle.signal.reason)
+        process.stderr.write(jobFailureLine("Mail search index", error));
+      throw error;
+    }
   });
-  runtimeLifecycle.startBackgroundTask("scheduled-texting-recovery", dispatchTextingRecovery);
+  runtimeLifecycle.startBackgroundTask("startup-finance-sync", dispatchFinanceSync);
+  runtimeLifecycle.startBackgroundTask("startup-finance-account-repair", dispatchAccountRepairs);
+  runtimeLifecycle.startBackgroundTask("startup-finance-maintenance", dispatchFinanceMaintenance);
+  runtimeLifecycle.startBackgroundTask("startup-finance-backfill", dispatchFinanceBackfill);
+  runtimeLifecycle.startBackgroundTask("startup-texting-recovery", dispatchTextingRecovery);
   runtimeLifecycle.startBackgroundTask(
-    "scheduled-finance-channel-outbox",
+    "startup-finance-channel-outbox",
     dispatchFinanceChannelOutbox,
   );
-  runtimeLifecycle.startBackgroundTask("scheduled-finance-mail-scan", dispatchFinanceMailScans);
+  runtimeLifecycle.startBackgroundTask("startup-finance-mail-scan", dispatchFinanceMailScans);
   runtimeLifecycle.startBackgroundTask(
-    "scheduled-finance-notifications",
+    "startup-finance-notifications",
     dispatchFinanceNotifications,
   );
-}, 30_000);
-runtimeLifecycle.startBackgroundTask("startup-connector-sync", async () => {
-  await app.syncDueConnectors().catch(() => {
-    process.stderr.write("[personal-os] startup connector sync failed\n");
-    throw new Error("Startup connector sync failed.");
-  });
-});
-runtimeLifecycle.startBackgroundTask("icloud-mail-idle-supervisor", () =>
-  app.superviseICloudMail(),
-);
-runtimeLifecycle.startBackgroundTask("startup-mail-rule-dispatch", async () => {
-  await app.dispatchDueMailRuleWork().catch((error: unknown) => {
-    process.stderr.write(jobFailureLine("scheduled Mail rule dispatch", error));
-    throw error;
-  });
-});
-runtimeLifecycle.startBackgroundTask("startup-mail-maintenance", dispatchMailMaintenance);
-runtimeLifecycle.startBackgroundTask("startup-mail-search-index", async () => {
-  try {
-    const result = await ensureMailSearchIndex(database.pool, runtimeLifecycle.signal);
-    if (result === "built") process.stdout.write("[personal-os] Mail search index built.\n");
-  } catch (error) {
-    if (error !== runtimeLifecycle.signal.reason)
-      process.stderr.write(jobFailureLine("Mail search index", error));
-    throw error;
-  }
-});
-runtimeLifecycle.startBackgroundTask("startup-finance-sync", dispatchFinanceSync);
-runtimeLifecycle.startBackgroundTask("startup-finance-account-repair", dispatchAccountRepairs);
-runtimeLifecycle.startBackgroundTask("startup-finance-maintenance", dispatchFinanceMaintenance);
-runtimeLifecycle.startBackgroundTask("startup-finance-backfill", dispatchFinanceBackfill);
-runtimeLifecycle.startBackgroundTask("startup-texting-recovery", dispatchTextingRecovery);
-runtimeLifecycle.startBackgroundTask(
-  "startup-finance-channel-outbox",
-  dispatchFinanceChannelOutbox,
-);
-runtimeLifecycle.startBackgroundTask("startup-finance-mail-scan", dispatchFinanceMailScans);
-runtimeLifecycle.startBackgroundTask("startup-finance-notifications", dispatchFinanceNotifications);
-runtimeLifecycle.startBackgroundTask("knowledge-purge", dispatchKnowledgePurge);
-runtimeLifecycle.startBackgroundTask(
-  "startup-finance-setup-integrity",
-  dispatchFinanceSetupIntegrity,
-);
-runtimeLifecycle.startBackgroundTask(
-  "startup-finance-ledger-integrity",
-  dispatchFinanceLedgerIntegrity,
-);
-runtimeLifecycle.startBackgroundTask(
-  "startup-finance-cashflow-insights",
-  dispatchFinanceCashflowInsights,
-);
+  runtimeLifecycle.startBackgroundTask("knowledge-purge", dispatchKnowledgePurge);
+  runtimeLifecycle.startBackgroundTask(
+    "startup-finance-setup-integrity",
+    dispatchFinanceSetupIntegrity,
+  );
+  runtimeLifecycle.startBackgroundTask(
+    "startup-finance-ledger-integrity",
+    dispatchFinanceLedgerIntegrity,
+  );
+  runtimeLifecycle.startBackgroundTask(
+    "startup-finance-cashflow-insights",
+    dispatchFinanceCashflowInsights,
+  );
+
+  return () => {
+    clearInterval(scheduler);
+    clearInterval(textingScheduler);
+  };
+}
 
 async function dispatchAccountRepairs(): Promise<void> {
   try {
@@ -354,8 +378,7 @@ async function shutdown(signal: NodeJS.Signals): Promise<void> {
       closeHttpServer: () => closeNodeHttpServer(server),
       lifecycle: runtimeLifecycle,
       stopScheduling: () => {
-        clearInterval(scheduler);
-        clearInterval(textingScheduler);
+        stopJobs();
         app.quiesceTextingRecovery();
       },
       timeoutMs: config.apiShutdownTimeoutMs,

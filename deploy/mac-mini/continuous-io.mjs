@@ -2,16 +2,8 @@ import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import {
-  assertPrepared,
-  assertWritersStopped,
-  backup,
-  loadRuntime,
-  pruneBackups,
-  run,
-  start,
-  stop,
-} from "./commands.mjs";
+import { assertPrepared, backup, loadRuntime, pruneBackups, run, stop } from "./commands.mjs";
+import { replaceApps, retire, route, warm } from "./rolling.mjs";
 import { privateFile } from "./safety.mjs";
 
 const repositoryUrl = "https://github.com/coopersully/personal-os.git";
@@ -189,11 +181,26 @@ export function controllerIO(repository, overrides = {}) {
       }
     },
     stop,
-    writersStopped: assertWritersStopped,
     backup,
+    postBackup: (runtime) => backup(runtime, true),
     pruneBackups,
-    start,
-    publish: (runtime) => runtime.compose(["up", "-d", "--wait", "tunnel"], { timeout: 180_000 }),
+    warm,
+    route,
+    replaceApps,
+    retire,
+    schemaCompatible: async (from, to) => {
+      const changed = await git([
+        "diff",
+        "--name-only",
+        from,
+        to,
+        "--",
+        "packages/database/migrations",
+        "packages/database/src/baseline-migrations.ts",
+        "packages/database/src/client.ts",
+      ]);
+      return !changed;
+    },
     containers: async (runtime) => {
       const ids = (
         await runtime.docker([

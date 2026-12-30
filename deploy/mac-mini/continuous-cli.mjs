@@ -37,6 +37,8 @@ try {
           updatedAt: state.updatedAt,
           completedAt: state.completedAt,
           error: state.error,
+          failedPhase: state.failedPhase,
+          postBackupError: state.postBackupError,
           cleanupError: state.cleanupError,
           retentionError: state.retentionError,
           backupRetentionError: state.backupRetentionError,

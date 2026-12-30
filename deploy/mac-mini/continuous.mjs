@@ -168,7 +168,7 @@ export async function tick(configPath, io, now = Date.now()) {
     let runtime = io.load(configPath);
     const state = readState(root, runtime.config.revision);
     const save = () => {
-      state.updatedAt = new Date(now).toISOString();
+      state.updatedAt = new Date(io.now?.() ?? now).toISOString();
       writePrivate(join(root, "continuous-state.json"), JSON.stringify(state, null, 2));
     };
     if (!["idle", "building"].includes(state.phase) || state.deployed !== runtime.config.revision) {
@@ -225,6 +225,11 @@ export async function tick(configPath, io, now = Date.now()) {
         save();
         return;
       }
+      if (!(await io.schemaCompatible(state.deployed, candidate))) {
+        state.error = "schema-compatibility-review-required";
+        save();
+        return;
+      }
       // Select main only after acquiring the host slot. A busy branch may
       // advance while we build. Both pre-switch ancestry checks still apply.
       state.releaseEligibility = "local-main";
@@ -265,43 +270,43 @@ export async function tick(configPath, io, now = Date.now()) {
       save();
       return;
     }
-    // From this durable boundary onward any failure needs attended diagnosis.
-    // Never roll back configuration/schema or retry startup automatically.
-    state.phase = "quiescing";
+    // A consistent snapshot is mandatory before serving any candidate traffic.
+    // The prior release remains reachable for the entire dump and encryption.
+    const phase = (value) => {
+      state.phase = value;
+      save();
+    };
+    phase("snapshot");
+    try {
+      state.backup = await io.backup(runtime);
+      if (maintenance() || !(await stillOnMain(io, candidate))) {
+        if (maintenance()) await io.stop(runtime);
+        state.error = "candidate-superseded-or-maintenance";
+        phase("idle");
+        return;
+      }
+    } catch {
+      state.error = "online-backup-or-recheck-failed";
+      state.nextPollAt = (io.now?.() ?? now) + 15 * 60_000;
+      phase("idle");
+      return;
+    }
     state.previousConfig = runtime.config;
     state.nextConfig = next;
     state.error = null;
-    save();
     try {
-      await io.stop(runtime);
-      await io.writersStopped(runtime);
-      state.backup = await io.backup(runtime);
-      // No release/schema mutation has happened yet. A new main or failed Git
-      // recheck can safely resume the exact old release; maintenance keeps it
-      // intentionally stopped. Save the phase before any startup attempt.
-      let onMain;
-      try {
-        onMain = await stillOnMain(io, candidate);
-      } catch {
-        onMain = false;
-      }
-      if (maintenance() || !onMain) {
-        state.phase = "resuming-previous";
+      phase("warming");
+      await io.warm(runtime, next);
+      if (maintenance() || !(await stillOnMain(io, candidate))) {
+        await io.retire(runtime);
+        if (maintenance()) await io.stop(runtime);
         state.error = "candidate-superseded-or-maintenance";
-        save();
-        if (!maintenance()) {
-          await io.start(runtime);
-          if (maintenance()) await io.stop(runtime);
-          else {
-            await io.publish(runtime);
-            if (maintenance()) await io.stop(runtime);
-          }
-        }
-        state.phase = "idle";
-        save();
+        phase("idle");
         return;
       }
-      state.phase = "switching";
+      phase("routing-to-handoff");
+      await io.route(runtime, true);
+      phase("switching");
       const activation = JSON.parse(privateFile(join(root, "activation.json")));
       if (activation.revision !== state.deployed) throw new Error("Activation drift.");
       state.previousActivation = activation;
@@ -313,13 +318,13 @@ export async function tick(configPath, io, now = Date.now()) {
         JSON.stringify({ ...activation, revision: candidate }, null, 2),
       );
       runtime = io.load(configPath);
+      // The edge and database stay in place. The temporary replica has no
+      // schedulers. Only replace the three application containers.
+      await io.replaceApps(runtime);
+      phase("routing-to-primary");
+      await io.route(runtime, false);
       await io.check(runtime);
-      await io.start(runtime);
-      if (maintenance()) throw new Error("Maintenance requested during startup.");
-      await io.publish(runtime);
-      // A manual stop can signal maintenance while publication owns the lock.
-      // Honor it before completion; the successfully installed revision stays
-      // recorded, but its writers and ingress are intentionally stopped.
+      await io.retire(runtime);
       if (maintenance()) await io.stop(runtime);
       state.deployed = candidate;
       state.rollback = {
@@ -332,24 +337,31 @@ export async function tick(configPath, io, now = Date.now()) {
         state.bootstrapConsumed = true;
         delete state.adoption;
       }
-      state.phase = "idle";
+      state.phase = maintenance() ? "idle" : "post-snapshot";
       state.health = {};
       state.completedAt = new Date().toISOString();
       // Retain one completed transaction/backup for operator reconciliation.
       save();
     } catch {
-      state.phase = "blocked";
+      // Do not tear down the only healthy upstream on an ambiguous reload.
+      state.failedPhase = state.phase;
       state.error = "deployment-failed-attended-recovery-required";
-      save();
-      // An unsuccessful startup must not leave its Docker restart policy
-      // repeatedly attempting migrations while the controller reports blocked.
-      try {
-        await io.stop(runtime);
-      } catch {
-        state.cleanupError = "writers-stop-failed";
-        save();
-      }
+      phase("blocked");
+      if (maintenance()) await io.stop(runtime);
       return;
+    }
+    if (!maintenance()) {
+      try {
+        state.postBackup = await io.postBackup(runtime);
+        delete state.postBackupError;
+        state.phase = "idle";
+      } catch {
+        state.postBackupError = "post-switch-backup-failed";
+        state.error = state.postBackupError;
+        phase("blocked");
+        return;
+      }
+      save();
     }
     // The release is complete. Retention failure is recorded, never a reason
     // to block or roll back: the next reclaim retries it. Attended maintenance

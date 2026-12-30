@@ -8,3 +8,10 @@
 - [x] Exercise the burst, divergence, lock and recovery paths, including public gateway routing.
 
 After merge, verify the installed controller, local image provenance, backup and app, API and MCP responses on the production host.
+
+## Continuous availability
+
+- [x] Keep the original gateway and tunnel up while transitioning between healthy origins.
+- [x] Separate the request-only API from scheduler and migration ownership.
+- [x] Take the normal encrypted snapshot online and an additional recovery point after activation.
+- [x] Stop automatic promotion on unreviewed migration changes or ambiguous routing.

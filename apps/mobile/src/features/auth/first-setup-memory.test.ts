@@ -1,9 +1,5 @@
 import { beforeEach, expect, it, vi } from "vitest";
-import {
-  leaveSetup,
-  shouldOpenFinanceSetup,
-  shouldOpenSetup,
-} from "./first-setup-memory";
+import { leaveSetup, shouldOpenFinanceSetup, shouldOpenSetup } from "./first-setup-memory";
 
 const h = vi.hoisted(() => ({ stored: new Map<string, string>(), broken: false }));
 vi.mock("expo-secure-store", () => ({

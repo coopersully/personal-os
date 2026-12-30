@@ -37,13 +37,29 @@ function pageErrors(page: Page) {
 
 async function register(page: Page, email: string) {
   await page.getByLabel("Invitation code", { exact: true }).fill(await invitation(email));
-  await page.getByLabel("Name", { exact: true }).fill("Shell Person");
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await page.getByLabel("First name", { exact: true }).fill("Shell");
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
   await page.getByLabel("Email", { exact: true }).fill(email);
   await page.getByLabel("Password", { exact: true }).fill(password);
-  await page.getByLabel("Confirm password", { exact: true }).fill(password);
   await page.getByRole("button", { name: "Create account", exact: true }).click();
-  await expect(page).toHaveURL(/\/setup$/, { timeout: 30_000 });
-  await expect(page.getByRole("heading", { name: "Hi, Shell." })).toBeVisible();
+  // The same page goes on as setup, and asks for the code it just sent.
+  await expect(page.getByRole("heading", { name: "Type the code we sent" })).toBeVisible({
+    timeout: 30_000,
+  });
+  await expect(page).toHaveURL(/\/setup$/);
+}
+
+/** Puts off whatever waits for the person, up to the page with this heading. */
+async function skipTo(page: Page, name: string) {
+  const heading = page.getByRole("heading", { name });
+  // Putting it off comes before Continue, on the pages that offer it.
+  const later = page.getByRole("button", { name: /^(Later|Skip|Not now|Continue)$/ });
+  await expect(async () => {
+    if (await heading.isVisible()) return;
+    await later.first().click({ timeout: 1_000 });
+    await expect(heading).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: 20_000 });
 }
 
 async function signIn(page: Page, account: { email: string; password: string }) {
@@ -63,13 +79,13 @@ test("sign-in and registration link to each other and keep browser history", asy
   await page.goto("/login?next=%2Ftasks");
   await page.getByRole("link", { name: "Have an invite? Create an account" }).click();
   await expect(page).toHaveURL(/\/signup\?next=%2Ftasks$/);
-  await expect(page.getByLabel("Confirm password", { exact: true })).toBeVisible();
-  await page.getByRole("link", { name: "Already have an account? Sign in" }).click();
+  await expect(page.getByLabel("Invitation code", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Already have an account? Sign in" }).click();
   await expect(page).toHaveURL(/\/login\?next=%2Ftasks$/);
   await page.goBack();
   await expect(page).toHaveURL(/\/signup\?next=%2Ftasks$/);
   await page.reload();
-  await expect(page.getByLabel("Confirm password", { exact: true })).toBeVisible();
+  await expect(page.getByLabel("Invitation code", { exact: true })).toBeVisible();
   expect(errors).toEqual([]);
 });
 
@@ -81,39 +97,27 @@ test("a new account registers, resumes setup after a reload and finishes in Toda
   await page.goto("/signup");
   await register(page, `setup+${info.project.name}-${Date.now()}@example.com`);
 
-  let saved = savedSetup(page);
+  await skipTo(page, "What should nohmi look after?");
+  for (const name of ["Mail", "Finances"])
+    await page.getByRole("checkbox", { name: new RegExp(`^${name}`) }).click();
+  await expect(page.getByRole("checkbox", { name: /^Calendar/ })).toBeChecked();
+  const saved = savedSetup(page);
   await page.getByRole("button", { name: "Continue", exact: true }).click();
   await saved;
-  await expect(page.getByRole("heading", { name: "What should nohmi help with?" })).toBeFocused();
-  const progress = page.getByRole("progressbar", { name: "Setup progress" });
-  await expect(progress).toHaveAttribute("aria-valuenow", "2");
-  await expect(progress).toHaveAttribute("aria-valuetext", /^Step 2 of [0-9]+$/);
-  // Finances alone needs no provider or verified email, so setup can finish in this browser.
-  for (const name of ["Calendar", "Mail", "Tasks", "Finances"])
-    await page
-      .getByRole("checkbox", { name, exact: true })
-      .setChecked(name === "Finances", { timeout: 5_000 });
-  saved = savedSetup(page);
-  await page.getByRole("button", { name: "Continue", exact: true }).click();
-  await saved;
-  await expect(page.getByRole("heading", { name: "Connect the accounts you track" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Bring your things in" })).toBeFocused();
+  // Only what the chosen workspaces use.
+  await expect(page.getByText("Google", { exact: true })).toBeVisible();
+  await expect(page.getByText("Your bank", { exact: true })).toHaveCount(0);
 
   await page.reload();
-  await expect(page.getByRole("heading", { name: "Connect the accounts you track" })).toBeVisible({
+  await expect(page.getByRole("heading", { name: "Bring your things in" })).toBeVisible({
     timeout: 30_000,
   });
-  // Nothing was connected, so setup asks before moving on.
-  let question = "";
-  page.once("dialog", (dialog) => {
-    question = dialog.message();
-    return dialog.accept();
-  });
-  await page.getByRole("button", { name: "Continue", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Your workspace is ready." })).toBeFocused();
-  await expect(progress).toHaveAttribute("aria-valuenow", "4");
-  await expect(progress).toHaveAttribute("aria-valuemax", "4");
-  expect(question).toContain("You haven’t added a financial institution. Continue without one?");
-  await page.getByRole("button", { name: "Open today", exact: true }).click();
+  await skipTo(page, "You’re set up, Shell");
+  const progress = page.getByRole("progressbar", { name: "Setup progress" });
+  const last = await progress.getAttribute("aria-valuemax");
+  await expect(progress).toHaveAttribute("aria-valuenow", last ?? "");
+  await page.getByRole("button", { name: "Open Today", exact: true }).click();
   await expect(page).toHaveURL(/\/today$/, { timeout: 30_000 });
   // Setup is over: the address no longer leads back into it.
   await page.reload();
@@ -121,7 +125,7 @@ test("a new account registers, resumes setup after a reload and finishes in Toda
   expect(errors).toEqual([]);
 });
 
-test("a Google return lands in setup, and exiting setup opens Today", async ({ page }, info) => {
+test("a Google return lands in setup, which can still be finished", async ({ page }, info) => {
   test.setTimeout(120_000);
   const errors = pageErrors(page);
   await page.goto("/signup");
@@ -131,7 +135,10 @@ test("a Google return lands in setup, and exiting setup opens Today", async ({ p
     timeout: 30_000,
   });
   await expect(page).toHaveURL(/\/setup$/);
-  await page.getByRole("button", { name: "Exit setup", exact: true }).click();
+  await skipTo(page, "What should nohmi look after?");
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await skipTo(page, "You’re set up, Shell");
+  await page.getByRole("button", { name: "Open Today", exact: true }).click();
   await expect(page).toHaveURL(/\/today$/, { timeout: 30_000 });
   expect(errors).toEqual([]);
 });

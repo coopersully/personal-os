@@ -22,7 +22,7 @@ import {
   SwitchRow,
   TextButton,
 } from "./parts";
-import { Foot } from "./scene";
+import { Foot, useScene } from "./scene";
 
 /** What the person knows how to fix goes under the field; the rest is said above the button. */
 const codeProblem = (error: unknown) =>
@@ -120,6 +120,7 @@ export function PhoneStep({
   onNext: () => void;
 }) {
   const { session } = useAuth();
+  const { scale } = useScene();
   const [phone, setPhone] = useState("");
   const [agreed, setAgreed] = useState(false);
   const [problem, setProblem] = useState<string>();
@@ -175,8 +176,9 @@ export function PhoneStep({
       <Page
         title="Want to answer by text?"
         detail="nohmi can text you a question, and you reply."
-        art={<Texts />}
-        sheetAt={400}
+        // On a small phone the words someone agrees to matter more than the drawing.
+        art={scale > 0.85 && <Texts />}
+        sheetAt={scale > 0.85 ? 400 : 0}
       >
         <SceneField
           label="Phone number"

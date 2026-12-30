@@ -86,7 +86,13 @@ function useStage() {
   const framed = window.width > 600;
   const width = framed ? 430 : window.width;
   const height = framed ? Math.min(window.height - 48, 860) : window.height;
-  return { framed, width, height, ground: window.height, insets: framed ? { top: 12, bottom: 0 } : insets };
+  return {
+    framed,
+    width,
+    height,
+    ground: window.height,
+    insets: framed ? { top: 12, bottom: 0 } : insets,
+  };
 }
 
 export type Bands = {

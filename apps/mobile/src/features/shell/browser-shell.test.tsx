@@ -10,6 +10,7 @@ import { WorkspaceClearance } from "../../components/workspace-clearance";
 import type { CompactHeader } from "../../components/workspace-header";
 import { WebWorkspaceActive } from "../../navigation/web-workspace-slot";
 import { guardConversationComposer } from "../mail/composer-guard";
+import { setupOpened } from "../onboarding/draft";
 import { ExpoBrowserShell } from "./browser-shell";
 import type { DesktopAction } from "./desktop-host";
 import { useMacCompose } from "./mac-window";
@@ -68,6 +69,13 @@ vi.mock("expo-router", () => ({
   },
 }));
 vi.mock("sonner-native", () => ({ toast: h.toast }));
+vi.mock("react-native-svg", () => import("../../../test/svg"));
+vi.mock("react-native-safe-area-context", () => ({
+  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+}));
+vi.mock("expo-linear-gradient", () => ({
+  LinearGradient: ({ children }: PropsWithChildren) => <div data-ground="setup">{children}</div>,
+}));
 vi.mock("./desktop-host", async (original) => ({
   ...(await original<typeof import("./desktop-host")>()),
   receiveDesktopActions: (handlers: NonNullable<typeof h.quick>) => {
@@ -329,11 +337,10 @@ it("draws registration in the shell under the same history, keeping the return t
       <p>routed screen</p>
     </ExpoBrowserShell>,
   );
-  expect(await screen.findByRole("heading", { name: "Redeem your invite code" })).toBeVisible();
+  expect(await screen.findByRole("heading", { name: "Got your invite?" })).toBeVisible();
   expect(screen.queryByRole("region", { name: "web host" })).toBeNull();
-  expect(screen.getByRole("navigation", { name: "About nohmi and policies" })).toBeVisible();
   // Back to sign-in adds a history entry too, keeping the target.
-  fireEvent.click(screen.getByRole("link", { name: "Already have an account? Sign in" }));
+  fireEvent.click(screen.getByRole("button", { name: "Already have an account? Sign in" }));
   expect(h.push).toHaveBeenLastCalledWith("/login?next=%2Ftasks");
   h.routes["/v1/auth/invitations/validate"] = () => json(200, { valid: true });
   h.routes["/v1/auth/register"] = () =>
@@ -344,43 +351,21 @@ it("draws registration in the shell under the same history, keeping the return t
   const enter = (label: string, value: string) =>
     fireEvent.change(screen.getByLabelText(label), { target: { value } });
   enter("Invitation code", "abcd1234");
-  enter("Name", "Sam Rivera");
+  fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+  await screen.findByRole("heading", { name: "What should nohmi call you?" });
+  enter("First name", "Sam");
+  fireEvent.click(screen.getByRole("button", { name: "Continue" }));
   enter("Email", "sam@example.test");
   enter("Password", "N3w-password!");
-  enter("Confirm password", "N3w-password!");
   fireEvent.click(screen.getByRole("button", { name: "Create account" }));
-  // The new account returns to its target; the shell then sends it on to setup.
+  // The new account returns to its target; the shell then sends it on to setup, over setup's own
+  // ground rather than the page that checks a session.
   await waitFor(() => expect(h.replace).toHaveBeenCalledWith("/tasks"));
-  expect(h.toast.loading).toHaveBeenCalledWith("Creating your account…");
+  expect(screen.queryByLabelText("Opening nohmi")).toBeNull();
+  expect(document.querySelector("[data-ground=setup]")).not.toBeNull();
   expect(h.toast.error).not.toHaveBeenCalled();
+  setupOpened();
   window.history.replaceState(null, "", "/");
-});
-
-it("explains an expired invitation beside its field before creating anything", async () => {
-  h.me = unauthorized;
-  h.path = "/signup";
-  h.routes["/v1/auth/invitations/validate"] = () => json(200, { valid: false });
-  h.routes["/v1/auth/register"] = () => {
-    throw new Error("must not register");
-  };
-  shell();
-  const code = await screen.findByLabelText("Invitation code");
-  fireEvent.change(code, { target: { value: "ABCD" } });
-  fireEvent.blur(code);
-  expect(await screen.findByText("Enter all eight characters from your invitation.")).toBeVisible();
-  fireEvent.change(code, { target: { value: "ABCD1234" } });
-  fireEvent.blur(code);
-  expect(await screen.findByText("This invitation is invalid or expired.")).toBeVisible();
-  fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Sam" } });
-  fireEvent.change(screen.getByLabelText("Email"), { target: { value: "sam@example.test" } });
-  fireEvent.change(screen.getByLabelText("Password"), { target: { value: "N3w-password!" } });
-  fireEvent.change(screen.getByLabelText("Confirm password"), {
-    target: { value: "N3w-password!" },
-  });
-  fireEvent.click(screen.getByRole("button", { name: "Create account" }));
-  expect(screen.getByLabelText("Invitation code")).toHaveFocus();
-  expect(h.toast.loading).not.toHaveBeenCalled();
-  expect(h.toast.error).not.toHaveBeenCalled();
 });
 
 it("confirms an email from its link with Sonner progress, then opens Today", async () => {
@@ -468,7 +453,7 @@ it("sends an unfinished account to setup, which the shell draws and saves on the
       emailVerified: true,
       setup: {
         status: "in_progress",
-        currentStep: "welcome",
+        currentStep: "workspaces",
         selectedWorkspaces: ["tasks"],
         ...overrides,
       } as User["setup"],
@@ -484,20 +469,18 @@ it("sends an unfinished account to setup, which the shell draws and saves on the
       <p>routed screen</p>
     </ExpoBrowserShell>,
   );
-  expect(await screen.findByRole("heading", { name: "Hi, Test." })).toBeVisible();
+  expect(
+    await screen.findByRole("heading", { name: "What should nohmi look after?" }),
+  ).toBeVisible();
   expect(screen.queryByRole("region", { name: "web host" })).toBeNull();
   expect(screen.queryByText("routed screen")).toBeNull();
+  expect(screen.getByRole("checkbox", { name: /^Tasks/ })).toBeChecked();
   fireEvent.click(screen.getByRole("button", { name: "Continue" }));
-  expect(
-    await screen.findByRole("heading", { name: "What should nohmi help with?" }),
-  ).toBeVisible();
-  expect(screen.getByRole("checkbox", { name: "Tasks" })).toHaveAttribute("aria-checked", "true");
-  // Leaving setup saves the dismissal first, then opens Today.
-  saved = setup({ status: "dismissed", currentStep: "workspaces" });
-  fireEvent.click(screen.getByRole("button", { name: "Exit setup" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Not now" }));
+  // Finishing saves first, then opens Today.
+  saved = setup({ status: "complete", currentStep: "ready" });
+  fireEvent.click(await screen.findByRole("button", { name: "Open Today" }));
   await waitFor(() => expect(h.replace).toHaveBeenCalledWith("/today"));
-  // A successful save is silent.
-  expect(h.toast.success).not.toHaveBeenCalled();
   expect(h.toast.error).not.toHaveBeenCalled();
 });
 

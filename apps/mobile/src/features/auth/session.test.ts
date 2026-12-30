@@ -40,6 +40,27 @@ describe("native human sessions", () => {
     expect(t.saved()).toBeNull();
     expect(t.states.at(-1)?.status).toBe("signedOut");
   });
+  it("signs in as the account an invitation made, and can check the invitation first", async () => {
+    const t = setup();
+    t.fetch
+      .mockResolvedValueOnce(ok({ valid: true }))
+      .mockResolvedValueOnce(ok({ challenge: "phone-challenge" }))
+      .mockResolvedValueOnce(ok({ sessionToken: "sess-made", user }));
+    expect(await t.session.invitationDetails("ABCD1234")).toEqual({ valid: true });
+    await t.session.verifyInvitationPhone("ABCD1234", "+12025550123");
+    // Neither starts a session.
+    expect(t.states).toEqual([]);
+    await t.session.register({
+      displayName: "Sam",
+      email: user.email,
+      inviteCode: "ABCD1234",
+      password: "LocalTestOnly123!",
+      planningTimezone: "UTC",
+    });
+    expect(t.fetch.mock.calls.at(-1)?.[0]).toBe("https://api.example.test/v1/auth/register");
+    expect(t.saved()).toBe("sess-made");
+    expect(t.states.at(-1)).toEqual({ status: "signedIn", user });
+  });
   it("revalidates a stored token before exposing an owner", async () => {
     const t = setup("sess-old");
     t.fetch.mockResolvedValueOnce(ok({ user }));

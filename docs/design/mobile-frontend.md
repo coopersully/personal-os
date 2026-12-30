@@ -235,8 +235,8 @@ meaning alone. Verify creation/editing, populated/empty/long content, modal canc
 navigation, dock dragging, filter clearing, conflicts and recovery. Never claim native
 visual acceptance from web preview or unit tests alone.
 
-On iPhone, one page right after sign-in asks for every permission nohmi uses, notifications and
-location, and Continue opens the iOS prompts (Cooper, December 23, 2026). It has no second button: the
+On iPhone, a new person is asked for notifications and location inside [setup](pages/setup.md), one page
+each. Anyone else gets one page right after sign-in that asks for whatever iOS has not asked yet, and Continue opens the iOS prompts (Cooper, December 23, 2026). It has no second button: the
 iOS prompt is where a person says no, as Apple's guidelines ask. Alerts for due tasks, Mail and
 Finances are on by default once iOS allows them; one the person turned off stays off, and a switch
 reads on only while iOS lets it through. Add any new permission to that page. Use standard OS
@@ -1487,13 +1487,12 @@ must enable controller-based status-bar appearance rather than suppress framewor
   `dayAndTime` when the exact time matters ("Tomorrow at 9:00 AM"). Never show a raw locale stamp or a
   timezone name the person did not ask for.
 
-### First-launch workspace tour
+### Workspace tour
 
-On iPhone, sign-in comes first. A new person sees the tour once, on a main page after the permissions
-page has closed. Someone who already used nohmi gets one notice that offers it instead, and Settings →
-Tour nohmi opens it at any time. Each page shows one workspace's own drawing in a small phone with
+The tour does not open by itself. [Setup](pages/setup.md) shows a new person the four workspaces, and
+Settings → Tour nohmi opens the tour at any time. On iPhone each page shows one workspace's own drawing in a small phone with
 made-up numbers, labeled as an example, and leaves out workspaces the account can't open. An X at the
-top right closes it. If the phone's storage fails, the tour does not appear by itself.
+top right closes it.
 
 In a browser and on the Mac, Settings → Tour nohmi introduces Agent Chat, Tasks, Calendar, Mail,
 Finances and Today. Its phone previews use light and dark sample captures at a fixed screen aspect ratio. Their source

@@ -47,6 +47,8 @@ vi.mock("react-native-safe-area-context", () => ({
 }));
 vi.mock("./connect-app", () => ({ ConnectAppScreen: () => null }));
 vi.mock("./account-setup", () => ({ AccountSetupScreen: () => null }));
+vi.mock("../onboarding/sign-up", () => ({ SignUp: () => null }));
+vi.mock("../onboarding/cover", () => ({ SetupCover: () => null }));
 vi.mock("./manager-pane", () => ({
   ManagerPaneProvider: ({ children }: PropsWithChildren) => <>{children}</>,
 }));

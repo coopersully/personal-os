@@ -127,7 +127,7 @@ export function ReadyStep({
         detail={
           briefing === null
             ? "You can change all of this in Settings."
-            : `Your first briefing comes tomorrow at ${formatMorningMinute(briefing)}.`
+            : `First briefing tomorrow at ${formatMorningMinute(briefing)}.`
         }
       />
       <Foot>

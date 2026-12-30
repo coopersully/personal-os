@@ -238,8 +238,9 @@ function AppleAccount({
   const connect = async () => {
     setChecked(true);
     if (!parsed.success) {
-      const first = parsed.error.issues[0]?.path[0];
-      return (first === "email" ? emailInput : passwordInput).current?.focus();
+      // The first field that is wrong, in the page's order.
+      const email = parsed.error.issues.some(({ path }) => path[0] === "email");
+      return (email ? emailInput : passwordInput).current?.focus();
     }
     const id = actionToast("Connecting…").loading();
     try {

@@ -7,7 +7,6 @@ import { Icon } from "../../components/icons";
 import { motionIsStill, Pop, playMotion } from "../../components/motion";
 import { NohmiMark } from "../../components/nohmi-mark";
 import { motion, withAlpha } from "../../theme";
-import { markOnLight } from "../settings/provider-mark";
 import { AppIcon, Enter } from "./parts";
 import { workspaceColor, workspaceName } from "./scene";
 
@@ -263,9 +262,13 @@ export function TodayCard({ hello, weather }: { hello: string; weather: string |
   );
 }
 
+const agentMarks = {
+  claude: require("../../../assets/providers/claude-large.png"),
+  codex: require("../../../assets/providers/codex-large.png"),
+};
+
 /** nohmi and the person's own agent, joined. */
 export function Joined({ host }: { host: "claude" | "codex" | "other" }) {
-  const mark = markOnLight(host);
   const tile = {
     width: 84,
     height: 84,
@@ -307,10 +310,10 @@ export function Joined({ host }: { host: "claude" | "codex" | "other" }) {
         ))}
       </View>
       <Enter key={host} drop style={tile}>
-        {mark ? (
-          <Image source={mark} resizeMode="contain" style={{ width: 48, height: 48 }} />
-        ) : (
+        {host === "other" ? (
           <Icon name="add" size={36} color={ink} />
+        ) : (
+          <Image source={agentMarks[host]} resizeMode="contain" style={{ width: 48, height: 48 }} />
         )}
       </Enter>
     </Enter>

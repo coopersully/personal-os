@@ -13,6 +13,8 @@ import {
   useState,
 } from "react";
 import { Chevron } from "../../components/chevron";
+import { ConnectionAlert } from "../../components/connection-alert";
+import { useConnectionProblems } from "../../components/connection-problems";
 import { PageProblems } from "../../components/feedback-places";
 import { useTheme, workspaceColor } from "../../theme";
 import {
@@ -109,6 +111,7 @@ export function BrowserCalendarGrid({
     return () => observer.disconnect();
   }, [ready]);
   const calendars = useCalendars();
+  const { problems } = useConnectionProblems("calendar");
   const writes = useEventWrites();
   const [pending, setPending] = useState<PendingMove | null>(null);
   const writeInFlight = useRef(false);
@@ -143,7 +146,13 @@ export function BrowserCalendarGrid({
   const step = (direction: -1 | 1) => go({ day: calendarGridStep(period, anchor, direction) });
   const includesToday = days.some((day) => sameLocalDate(day, today));
   const shown = calendars.data?.filter((calendar) => calendar.isSelected) ?? [];
-  const stale = shown.filter((calendar) => calendarFreshness(calendar, timeZone).attention);
+  const stale =
+    // The alert already speaks for every calendar behind a broken connection.
+    shown.filter(
+      (calendar) =>
+        calendarFreshness(calendar, timeZone).attention &&
+        !problems.some(({ id }) => id === calendar.accountId),
+    );
   const canAdd = !calendars.data || calendars.data.some((calendar) => calendar.isWritable);
   const create = (day: LocalDate, minute?: number) =>
     router.push({
@@ -351,6 +360,7 @@ export function BrowserCalendarGrid({
         )}
       </div>
       <PageProblems />
+      <ConnectionAlert workspace="calendar" />
       {events.isPending ? (
         <p role="progressbar" aria-label="Loading calendar" style={{ color: t.secondary }}>
           Loading calendar…

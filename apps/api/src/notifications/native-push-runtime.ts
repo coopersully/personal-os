@@ -1,12 +1,16 @@
 import { randomUUID } from "node:crypto";
-import type { Database } from "@personal-os/database";
+import { type Database, nativePushEvents } from "@personal-os/database";
 import {
   financeChallengeExpiredCode,
   morningBriefingDueDate,
   TODAY_MORNING_DEFAULT_MINUTE,
   TODAY_MORNING_GRACE_MINUTES,
 } from "@personal-os/domain";
-import { sql } from "drizzle-orm";
+import { and, eq, gte, like, sql } from "drizzle-orm";
+import {
+  connectionAlertCandidates,
+  findConnectionProblems,
+} from "../connectors/connection-problems.js";
 import { AppError } from "../errors.js";
 import { financePersonFactRelatedType } from "../finance/person-fact-questions.js";
 import { agentOnlyQuestion } from "../finance/person-question.js";
@@ -17,6 +21,11 @@ import { enqueueNativePushEvent, failedRunHandled } from "./native-push-service.
 
 /** Users examined per morning discovery pass. */
 const MORNING_PAGE = 100;
+const discoveryPath = {
+  morning: "today-briefing",
+  closing: "today-decision",
+  connection: "connection-problem",
+} as const;
 
 function failureFields(error: unknown) {
   return {
@@ -39,15 +48,19 @@ export function createNativePushRuntime(options: {
   let cursor: string | null = null;
   let closingCursor: string | null = null;
   let morningCursor: string | null = null;
-  const logFailure = (error: unknown, started: number, scope: "pass" | "user", closing = false) =>
+  let connectionCursor: string | null = null;
+  const logFailure = (
+    error: unknown,
+    started: number,
+    scope: "pass" | "user",
+    source: "morning" | "closing" | "connection" = "morning",
+  ) =>
     options.log?.({
       durationMs: Date.now() - started,
       ...failureFields(error),
-      event: closing
-        ? "native_push_closing_discovery_failed"
-        : "native_push_morning_discovery_failed",
+      event: `native_push_${source}_discovery_failed`,
       method: "SCHEDULER",
-      path: `/internal/native-push/${closing ? "today-decision" : "today-briefing"}/${scope}`,
+      path: `/internal/native-push/${discoveryPath[source]}/${scope}`,
       requestId: randomUUID(),
       status: 503,
     });
@@ -145,18 +158,79 @@ export function createNativePushRuntime(options: {
               });
           });
         } catch (error) {
-          logFailure(error, started, "user", true);
+          logFailure(error, started, "user", "closing");
         }
         closingCursor = owner.userId;
       }
       if (owners.length < MORNING_PAGE) closingCursor = null;
     } catch (error) {
       closingCursor = null;
-      logFailure(error, started, "pass", true);
+      logFailure(error, started, "pass", "closing");
+    }
+  }
+  /**
+   * One alert each time a connection breaks. It is the same incident until everything that was
+   * broken has worked again, and a second alert follows only when nohmi can no longer fix it alone.
+   */
+  async function discoverConnectionProblems(continuing: () => boolean) {
+    const started = Date.now();
+    try {
+      const at = now();
+      const owners = await connectionAlertCandidates(
+        options.db,
+        at,
+        connectionCursor,
+        MORNING_PAGE,
+      );
+      for (const userId of owners) {
+        if (!continuing()) return;
+        try {
+          await options.db.transaction(async (tx) => {
+            for (const problem of await findConnectionProblems(tx, userId, at)) {
+              const [told] = await tx
+                .select({ id: nativePushEvents.id })
+                .from(nativePushEvents)
+                .where(
+                  and(
+                    eq(nativePushEvents.userId, userId),
+                    eq(nativePushEvents.sourceType, "connection_problem"),
+                    eq(nativePushEvents.sourceId, problem.id),
+                    // Told to reconnect, the person needs no second alert that nohmi is trying.
+                    problem.fix === "reconnect"
+                      ? like(nativePushEvents.sourceRevision, "reconnect:%")
+                      : undefined,
+                    problem.workedAt
+                      ? gte(nativePushEvents.createdAt, problem.workedAt)
+                      : undefined,
+                  ),
+                )
+                .limit(1);
+              if (told) continue;
+              await enqueueNativePushEvent(tx, {
+                userId,
+                sourceId: problem.id,
+                kind: "attention",
+                sourceType: "connection_problem",
+                sourceRevision: `${problem.fix}:${problem.workedAt?.toISOString() ?? "never"}`,
+                createdAt: at,
+              });
+            }
+          });
+        } catch (error) {
+          logFailure(error, started, "user", "connection");
+        }
+        connectionCursor = userId;
+      }
+      if (owners.length < MORNING_PAGE) connectionCursor = null;
+    } catch (error) {
+      connectionCursor = null;
+      logFailure(error, started, "pass", "connection");
     }
   }
   return createTextingRecoveryRuntime(async (continuing) => {
     if (!options.enabled() || !continuing()) return;
+    await discoverConnectionProblems(continuing);
+    if (!continuing()) return;
     await discoverMorningSafely(continuing);
     if (options.closingChoices && continuing())
       await discoverClosingChoices(options.closingChoices, continuing);

@@ -136,6 +136,22 @@ describe("native Finance push", () => {
     expect(ports.api.getNativePushEvent).toHaveBeenCalledTimes(1);
     expect(ports.open).toHaveBeenCalledTimes(1);
   });
+  it("carries the broken connection an alert was about", async () => {
+    const { ports, push } = setup();
+    await push.change(true);
+    const connection = { provider: "google" as const, accountId: "account", reconnect: true };
+    vi.mocked(ports.api.getNativePushEvent).mockResolvedValue({
+      audience: "audience",
+      destination: "today",
+      connection,
+    });
+    await push.tap({ ...payload, kind: "today" });
+    expect(ports.open).toHaveBeenCalledWith("today", {
+      eventId: "event",
+      installationId: "installation",
+      connection,
+    });
+  });
   it("rejects server audience mismatch and failed authorization", async () => {
     const { ports, push } = setup();
     await push.change(true);

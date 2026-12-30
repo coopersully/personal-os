@@ -3,6 +3,7 @@ import {
   type CloudStorage,
   type ComputerOverview,
   type ComputerQuestion,
+  type ConnectionProblem,
   cloudProviderNames,
   shortClock,
   type TodayGlance,
@@ -17,6 +18,8 @@ import { useQueryClient } from "@tanstack/react-query";
 import { router, Stack } from "expo-router";
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Platform, Pressable, Text, useWindowDimensions, View } from "react-native";
+import { ConnectionAlert } from "../../components/connection-alert";
+import { useConnectionProblems } from "../../components/connection-problems";
 import { PageProblems } from "../../components/feedback-places";
 import { useWorkspaceHeader } from "../../components/header-page";
 import { Icon } from "../../components/icons";
@@ -352,7 +355,12 @@ function RestOfDay({ glance, schedule }: { glance: TodayGlance; schedule: TodayS
 const dismissedAlerts = new Set<string>();
 
 /** One source that fell behind at a time, until the person puts it away or it recovers. */
-function useSourceAlert(glance: TodayGlance | null | undefined, owner: Data["owner"]) {
+function useSourceAlert(
+  glance: TodayGlance | null | undefined,
+  owner: Data["owner"],
+  /** Broken connections have the page's own alert, which says more. */
+  broken: readonly ConnectionProblem[],
+) {
   const [, redraw] = useState(0);
   const sources = glance?.sources;
   // Once a source recovers, its next failure is new trouble even if it was never checked before.
@@ -365,7 +373,9 @@ function useSourceAlert(glance: TodayGlance | null | undefined, owner: Data["own
   const alert =
     glance &&
     todaySourceAlerts(glance.sources, glance.timeZone, new Date()).find(
-      ({ key }) => !dismissedAlerts.has(`${owner}:${key}`),
+      ({ key, workspace }) =>
+        !dismissedAlerts.has(`${owner}:${key}`) &&
+        !broken.some(({ workspaces }) => workspaces.some((name) => name === workspace)),
     );
   if (!alert) return null;
   return {
@@ -470,11 +480,12 @@ export default function TodayHome() {
     Platform.OS !== "web" && calendar !== "not_connected" && calendar !== "no_access",
   );
   const setupFlow = useTodaySetupFlow(glance ?? null);
-  const sourceAlert = useSourceAlert(glance, data.owner);
+  const { problems: broken } = useConnectionProblems();
+  const sourceAlert = useSourceAlert(glance, data.owner, broken);
   const setupDecisions = useSetupDecisions(glance ?? null, {
     ...setupFlow,
     // An order made while a source is behind isn't worth asking about yet.
-    askOrder: setupFlow.askOrder && !sourceAlert,
+    askOrder: setupFlow.askOrder && !sourceAlert && !broken.length,
   });
   const setupRead = useTodaySetup();
   // Finances says when a paycheck has goals waiting; only then are its questions read.
@@ -526,8 +537,10 @@ export default function TodayHome() {
     );
   const headline = glance
     ? todayHeadline(
-        // Computers or storage that couldn't be read may be asking something, so there is no all-clear.
-        (computers.isError || storage.isError) && glance.verdict.kind === "clear"
+        // Computers or storage that couldn't be read may be asking something, and a broken
+        // connection may be hiding something, so there is no all-clear.
+        (computers.isError || storage.isError || broken.length > 0) &&
+          glance.verdict.kind === "clear"
           ? { ...glance, verdict: { ...glance.verdict, kind: "stale" } }
           : glance,
         new Date(),
@@ -719,6 +732,7 @@ export default function TodayHome() {
           }}
         >
           <PageProblems />
+          <ConnectionAlert />
           {!glance && !data.loadFailed && <TodayLoading />}
           {data.loadFailed && !glance && (
             <TodayAlert

@@ -16,7 +16,7 @@ Ask in order. The first yes decides where it goes. If every answer is no, show n
 | 1 | Can they already see that it worked? | Nowhere. If it can be undone, go to question 5. | `actionToast("Goal saved").success({ id })` |
 | 2 | Is it still working? | On the button they pressed: “Saving…”. A long job shows its progress on its own page. A menu item or a swipe has no button, so after a second a toast says it. | `const id = actionToast("Saving goal…").loading()` |
 | 3 | Is something in the form wrong, or did its save fail? | Under the field if one field is wrong, otherwise just above the form’s button. | `.field("Email")`, `showInvalid(…)`, or `.error({ id })` |
-| 4 | Will it stay broken until they do something? | An alert on the page it affects, with the fix at the bottom right and an X at the top right. | `.problem({ id, action })`, then `dismissToast(id)` when it recovers |
+| 4 | Will it stay broken until they do something? | An alert on the page it affects, with the fix at the bottom right and an X at the top right. A broken connection has [its own](#when-a-connection-breaks), without an X. | `.problem({ id, action })`, then `dismissToast(id)` when it recovers |
 | 5 | Can they undo it, or did it happen out of sight? | A toast. | `.undoable(…)`, `.success({ id, action })`, or `.unseen()` |
 
 A tap that failed with no form around it is also a toast: its row has already gone back to how it
@@ -35,12 +35,30 @@ was, so nothing else would explain why.
 | The day ends before it starts | Above Save, because two fields are involved |
 | Save fails because the phone is offline | Above Save. Everything typed is still there |
 | A page could not load, or shows old data because a refresh failed | Alert on the page with **Retry** |
-| Mail needs to be reconnected | Alert on the page with **Settings** |
+| Mail, events or transactions stopped arriving | The connection alert, on every page that is missing something |
 | An invite link is copied, a reset email is sent | Toast. Nothing on the page changed |
 | Starring a message fails | Toast. The star has already gone back |
 | A background autosave succeeds | Nothing |
 | A background poll fails again | Nothing new. The alert is already there |
 | Something consequential is about to happen | None of these. Ask first with a confirmation |
+
+## When a connection breaks
+
+Something the person relies on may be missing, and nothing else on the page can show that. So this is the
+one alert that is loud, and the one without an X: it leaves when the connection works again.
+
+- The API decides what is broken (`apps/api/src/connectors/connection-problems.ts`), once, for the
+  notification and for every page. A sign-in that ended counts at once. Trouble that nohmi can get past by
+  itself counts after three failures in a row and half an hour without a success, and before that nobody
+  is told.
+- `ConnectionAlert` is the only way to draw it. It is the first thing under the drawing in Mail, Calendar
+  and Finances, and the first card on Today, above Decisions. Never add another notice about the same
+  connection beside it, and never let a summary lie over it.
+- Red with **Reconnect** when only the person can fix it. Amber with **See account** while nohmi keeps
+  trying. It says what isn’t arriving, who stopped it and since when.
+- **Reconnect** opens the page that repairs that connection and starts the repair there.
+- The iPhone gets one notification each time a connection breaks. See
+  [the push contract](../engineering/external-boundary-reliability.md#ios-finance-push-delivery).
 
 ## How a toast looks and behaves
 

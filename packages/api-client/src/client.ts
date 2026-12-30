@@ -3,6 +3,7 @@ import type {
   ConfirmEmailVerificationInput,
   ConnectICloudInput,
   ConnectImapInput,
+  ConnectionProblem,
   ConnectorAuthorizationOutcome,
   CreateAccessTokenInput,
   CreateInvitationInput,
@@ -53,6 +54,7 @@ import {
   type ConnectorSyncResult,
   type ConnectorSyncStatus,
   connectedAccountHealthSchema,
+  connectionProblemsSchema,
   connectorAuthorizationOutcomeSchema,
   connectorSyncResultSchema,
 } from "@personal-os/domain";
@@ -512,6 +514,11 @@ export function createApiClient(options: ClientOptions) {
     async listInvitations(): Promise<Invitation[]> {
       const response = await request<{ invitations: Invitation[] }>("/v1/invitations");
       return response.invitations;
+    },
+
+    /** Connections that stopped bringing anything in. Each stays here until it works again. */
+    async listConnectionProblems(): Promise<ConnectionProblem[]> {
+      return connectionProblemsSchema.parse(await request("/v1/connection-problems")).problems;
     },
 
     async listConnectors(): Promise<CalendarAccount[]> {

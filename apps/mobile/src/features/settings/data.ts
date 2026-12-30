@@ -180,7 +180,14 @@ export function useAccountsChanged(accounts: readonly { id: string }[] | undefin
   const client = useQueryClient();
   const owner = state.user?.id;
   const reread = () => {
-    for (const root of ["settings", "calendar", "mail", "decisions", "today"])
+    for (const root of [
+      "settings",
+      "calendar",
+      "mail",
+      "decisions",
+      "today",
+      "connection-problems",
+    ])
       void client.invalidateQueries({
         queryKey: [root, owner],
         predicate: ({ queryKey }) =>

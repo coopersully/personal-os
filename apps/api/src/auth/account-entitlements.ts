@@ -172,6 +172,9 @@ const lookPath = /^\/v1\/appearances(?:\/|$)/;
 /** The person's agents. The route returns only those of the workspaces the account can open. */
 const agentOverviewPath = /^\/v1\/agents\/overview$/;
 
+/** Broken connections. The read returns only those of the workspaces the account can open. */
+const problemsPath = /^\/v1\/connection-problems$/;
+
 /** Only reviewed, single-workspace paths can run for a restricted account. */
 export function requireEntitledRoute(
   principal: AuthenticatedPrincipal,
@@ -190,7 +193,10 @@ export function requireEntitledRoute(
       )
         return;
     } else if (financeRoutes.some((route) => route.test(path))) return;
-    else if (human && [devicePath, lookPath, agentOverviewPath].some((route) => route.test(path)))
+    else if (
+      human &&
+      [devicePath, lookPath, agentOverviewPath, problemsPath].some((route) => route.test(path))
+    )
       return;
   }
   throw new AppError("forbidden", "This operation is unavailable for this account.");

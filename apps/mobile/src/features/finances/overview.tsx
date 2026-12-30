@@ -3,6 +3,7 @@ import { spendingCoverage } from "@personal-os/client-features/finance";
 import { router } from "expo-router";
 import { View } from "react-native";
 import { AgentPortrait } from "../../components/agent-portrait";
+import { ConnectionAlert } from "../../components/connection-alert";
 import { hasPictures } from "../../components/picture-screen";
 import { byDisplayName } from "../../lib/display-order";
 import { balanceHint, balancesFor, balanceTotal } from "./balances";
@@ -253,6 +254,7 @@ function OverviewList() {
   );
   return (
     <FinanceScreen title="Overview" tabBar>
+      <ConnectionAlert workspace="finances" />
       <FinishFinanceSetup />
       <OverviewDecisions />
       <PaydayRow />

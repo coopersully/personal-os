@@ -908,6 +908,28 @@ it("never lays the summary over a warning that a calendar is out of date", async
   expect(screen.queryByTestId("page-summary")).toBeNull();
 });
 
+it("lets the alert for a broken connection speak for its calendars", async () => {
+  h.api.listEvents = vi.fn().mockResolvedValue([dinner]);
+  h.api.getCalendarToday = vi.fn().mockResolvedValue(answer([dinner]));
+  const stale = calendar("personal", "Personal", { lastSyncedAt: null });
+  h.api.listCalendars = vi.fn().mockResolvedValue([stale]);
+  h.api.listConnectionProblems = vi.fn().mockResolvedValue([
+    {
+      id: stale.accountId,
+      provider: "google",
+      name: "sam@example.com",
+      workspaces: ["calendar"],
+      fix: "reconnect",
+      lastWorkedAt: null,
+      financeAccountId: null,
+    },
+  ]);
+  mount(<CalendarRoute />);
+  expect(await screen.findByText("New events aren’t arriving")).toBeVisible();
+  expect(screen.queryByText(/may be out of date/)).toBeNull();
+  expect(screen.queryByTestId("page-summary")).toBeNull();
+});
+
 it("says what to do without calendars, a time zone, a connection or a fresh copy", async () => {
   h.api.listEvents = vi.fn().mockRejectedValue(new Error("offline"));
   const stale = calendar("work", "Work", { lastSyncedAt: null });

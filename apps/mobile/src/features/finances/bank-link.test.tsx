@@ -33,6 +33,7 @@ const h = vi.hoisted(() => ({
     },
   },
   params: {} as Record<string, string>,
+  setParams: vi.fn(),
   push: vi.fn(),
   navigate: vi.fn(),
   back: vi.fn(),
@@ -459,6 +460,16 @@ it("offers no bank connection outside the iPhone build", async () => {
   mount(<FinanceAccountScreen />);
   await screen.findByText("Updates are paused");
   expect(screen.queryByRole("button", { name: /Reconnect account/ })).toBeNull();
+});
+
+it("starts signing in by itself when an alert sent the person here", async () => {
+  h.params = { id: linked.id, reconnect: "1" };
+  h.api.listFinanceAccounts.mockResolvedValue(accounts([lapsed]));
+  mount(<FinanceAccountScreen />);
+  await waitFor(() => expect(h.api.getPlaidLinkToken).toHaveBeenCalledWith(linked.id, "ios"), {
+    timeout: 3000,
+  });
+  await finishLink("success");
 });
 
 it("signs in again for an account that needs it and verifies with the server", async () => {

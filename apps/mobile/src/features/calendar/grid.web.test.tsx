@@ -45,6 +45,7 @@ const event = (id: string, change: Partial<CalendarEvent>) =>
 const h = vi.hoisted(() => ({
   events: [] as unknown[],
   calendars: [] as unknown[] | undefined,
+  problems: [] as { id: string }[],
   pending: false,
   readError: false,
   resizeError: vi.fn(),
@@ -66,6 +67,10 @@ vi.mock("../../components/action-toast", () => ({
   }),
 }));
 vi.mock("expo-router", () => ({ router: { push: h.push } }));
+vi.mock("../../components/connection-alert", () => ({ ConnectionAlert: () => null }));
+vi.mock("../../components/connection-problems", () => ({
+  useConnectionProblems: () => ({ known: true, problems: h.problems }),
+}));
 vi.mock("../../theme", () => ({
   useTheme: () => ({
     ink: "#111111",

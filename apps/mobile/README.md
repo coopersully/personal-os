@@ -81,7 +81,8 @@ who wrote instead. iOS allows another picture only on a communication notificati
 nohmi icon in its corner. `targets/notifications` is the extension that dresses pushes before iOS
 shows them, and `modules/workspace-alerts` does the same for the due alerts the app schedules. Both
 need the Communication Notifications capability, which `app.config.ts` adds and automatic signing
-registers. `pnpm app-icons` draws the pictures. Delivery, privacy and limits are in
+registers. The Time Sensitive Notifications capability, for a broken connection, comes the same way.
+`pnpm app-icons` draws the pictures. Delivery, privacy and limits are in
 `docs/engineering/external-boundary-reliability.md`.
 
 ## Widgets and Siri

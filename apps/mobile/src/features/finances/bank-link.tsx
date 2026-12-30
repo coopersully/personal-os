@@ -8,6 +8,8 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { useEffect, useRef, useState } from "react";
 import { actionToast, dismissToast } from "../../components/action-toast";
+import { connectionProblemsKey } from "../../components/connection-problems";
+import { useRepairFromAlert } from "../../components/connection-repair";
 import { Action, Actions } from "../../components/forms/form-rows";
 import { hasPictures } from "../../components/picture-screen";
 import { relativeTime } from "../../components/when";
@@ -161,6 +163,7 @@ export function useBankLink() {
       if (mounted.current) setPending(false);
       // Accounts, status and freshness are re-read whatever the outcome was.
       void client.invalidateQueries({ queryKey: ["finances", owner] });
+      void client.invalidateQueries({ queryKey: connectionProblemsKey(owner) });
     }
   }
   async function resume(connectionId: string) {
@@ -240,7 +243,9 @@ export function needsBankSignIn(account: FinanceAccount) {
 /** Account page row: sign in again with the bank for an account that needs it. */
 export function ReconnectBank({ account }: { account: FinanceAccount }) {
   const link = useBankLink();
-  if (!canLinkBank() || !needsBankSignIn(account)) return null;
+  const wanted = canLinkBank() && needsBankSignIn(account);
+  useRepairFromAlert(wanted ? () => void link.start(account) : undefined);
+  if (!wanted) return null;
   if (hasPictures)
     return (
       <SheetRow

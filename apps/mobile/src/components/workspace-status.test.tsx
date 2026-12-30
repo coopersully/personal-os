@@ -5,7 +5,11 @@ import { renderHook, waitFor } from "@testing-library/react";
 import type { PropsWithChildren } from "react";
 import { expect, it, vi } from "vitest";
 
-const h = vi.hoisted(() => ({ glance: vi.fn(), workspaces: undefined as string[] | undefined }));
+const h = vi.hoisted(() => ({
+  glance: vi.fn(),
+  problems: vi.fn(async (): Promise<unknown[]> => []),
+  workspaces: undefined as string[] | undefined,
+}));
 vi.mock("../features/calendar/shown-zone", () => ({
   awayZone: () => "America/Chicago",
   useRereadInZone: vi.fn(),
@@ -14,7 +18,10 @@ vi.mock("expo-router", () => ({ Redirect: () => null }));
 vi.mock("../features/auth/context", () => ({
   useAuth: () => ({
     state: { user: { id: "owner", workspaces: h.workspaces } },
-    session: { api: () => ({ getTodayGlance: h.glance }) },
+    session: {
+      epoch: () => 0,
+      api: () => ({ getTodayGlance: h.glance, listConnectionProblems: h.problems }),
+    },
   }),
 }));
 vi.mock("../features/briefing/live-data", () => ({
@@ -124,6 +131,23 @@ it("reads Today's glance only while the switcher is open", async () => {
   expect(client.getQueryCache().find({ queryKey: ["today", "owner", "glance"] })).toBeDefined();
   // The phone's own clock sets the day and its times.
   expect(h.glance).toHaveBeenCalledWith("America/Chicago");
+});
+
+it("puts what isn't arriving before what the glance could count", async () => {
+  h.glance.mockResolvedValue(glance());
+  h.problems.mockResolvedValueOnce([{ id: "a", workspaces: ["mail"] }]);
+  const client = new QueryClient();
+  const view = renderHook(() => useWorkspaceStatuses(true), {
+    wrapper: ({ children }: PropsWithChildren) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    ),
+  });
+  await waitFor(() =>
+    expect(view.result.current).toMatchObject({
+      mail: "New email isn’t arriving",
+      tasks: "Nothing due",
+    }),
+  );
 });
 
 it("never asks for Today's glance on an account without Today", () => {

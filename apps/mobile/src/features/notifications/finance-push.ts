@@ -1,5 +1,5 @@
 import { ApiClientError } from "@personal-os/api-client";
-import type { NativePushEventDestination } from "@personal-os/domain";
+import type { NativePushConnection, NativePushEventDestination } from "@personal-os/domain";
 /** Native APNs lifecycle. Async results are fenced by owner and session epoch. */
 export interface FinancePushApi {
   registerNativePushDevice(input: {
@@ -18,6 +18,7 @@ export interface FinancePushApi {
     audience: string;
     destination: NativePushEventDestination["destination"];
     threadId?: string;
+    connection?: NativePushConnection;
   }>;
 }
 export interface FinancePushPorts {
@@ -38,7 +39,13 @@ export interface FinancePushPorts {
   clearPresented: () => Promise<void>;
   open: (
     destination: NativePushEventDestination["destination"],
-    event: { eventId: string; installationId: string; threadId?: string },
+    event: {
+      eventId: string;
+      installationId: string;
+      threadId?: string;
+      /** The one broken connection the alert was about. */
+      connection?: NativePushConnection;
+    },
   ) => void;
   update: (enabled: boolean) => void;
   environment: "sandbox" | "production";
@@ -193,6 +200,7 @@ export function createFinancePush(ports: FinancePushPorts) {
           eventId: payload.eventId,
           installationId,
           ...(target.threadId ? { threadId: target.threadId } : {}),
+          ...(target.connection ? { connection: target.connection } : {}),
         });
         return true;
       }),

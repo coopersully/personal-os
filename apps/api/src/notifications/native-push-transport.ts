@@ -4,7 +4,7 @@ import { connect } from "node:http2";
 export type NativePushProviderResult =
   "accepted" | "invalid_token" | "retryable" | "failed" | "uncertain";
 /** The workspace a notification belongs to; the iPhone shows that workspace's icon and name. */
-export type NativePushWorkspace = "finances" | "mail" | "today";
+export type NativePushWorkspace = "calendar" | "finances" | "mail" | "today";
 type NativePushRoute = {
   version: 1;
   kind: "finance" | "mail" | "today";
@@ -15,6 +15,8 @@ export type NativePushPayload = NativePushRoute & {
   aps: {
     alert: { title: string; body: string };
     sound: "default";
+    /** Shows at once through a Focus or a scheduled summary, where the person allows it. */
+    "interruption-level"?: "time-sensitive";
     /** Matched on the device by the iPhone Mail Focus filter; see MailFocus.swift. */
     "filter-criteria": NativePushFilterCriteria;
     /** Groups a workspace's notifications together in Notification Center. */
@@ -41,6 +43,8 @@ export type NativePushTransport = (input: {
   token: string;
   id: string;
   payload: NativePushPayload;
+  /** How long Apple keeps trying a phone that is off. An hour unless said otherwise. */
+  lifetimeSeconds?: number;
 }) => Promise<NativePushProviderResult>;
 
 export function classifyApnsResponse(status: number, reason?: string): NativePushProviderResult {
@@ -54,7 +58,7 @@ export function classifyApnsResponse(status: number, reason?: string): NativePus
 /** Transport errors, including timeout, cannot prove whether APNs accepted a request. */
 export function createApnsTransport(config: ApnsConfig): NativePushTransport {
   let cachedJwt: { value: string; created: number } | undefined;
-  return async ({ token, id, payload }) => {
+  return async ({ token, id, payload, lifetimeSeconds = 3600 }) => {
     if (!config.enabled) return "failed";
     const now = Math.floor(Date.now() / 1000);
     let jwt: string;
@@ -103,7 +107,7 @@ export function createApnsTransport(config: ApnsConfig): NativePushTransport {
             "apns-topic": config.topic,
             "apns-push-type": "alert",
             "apns-priority": "10",
-            "apns-expiration": String(now + 3600),
+            "apns-expiration": String(now + lifetimeSeconds),
             "apns-id": id,
             "content-type": "application/json",
           });

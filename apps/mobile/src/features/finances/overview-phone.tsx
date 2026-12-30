@@ -4,6 +4,8 @@ import {
   financeMonthName,
 } from "@personal-os/domain";
 import { router } from "expo-router";
+import { ConnectionAlert } from "../../components/connection-alert";
+import { useConnectionProblems } from "../../components/connection-problems";
 import { summaryArtHeight } from "../../components/picture";
 import { picturePalette } from "../../components/picture-palette";
 import { PictureScreen } from "../../components/picture-screen";
@@ -296,11 +298,13 @@ export function OverviewPicturePage() {
   const suggested = payday?.suggestedPaycheck;
   const months = useFinanceMonths();
   const finished = useMonthFinished();
+  const { problems } = useConnectionProblems("finances");
   const summary = usePictureSummary({
     workspace: "finances",
-    // The answer rests on the paycheck and on every account, so a question about those goes first.
+    // The answer rests on the paycheck and on every account, so a question about those goes first,
+    // and so does a bank that stopped sending.
     words:
-      suggested || payday?.changedPaycheck || dropped
+      suggested || payday?.changedPaycheck || dropped || problems.length
         ? null
         : words && finished
           ? {
@@ -361,6 +365,7 @@ export function OverviewPicturePage() {
       summary={summary}
       refreshScope={financeReads}
     >
+      <ConnectionAlert workspace="finances" />
       {glance.isError && <ReadState query={glance}>{null}</ReadState>}
       <FinishFinanceSetup />
       {tight && <WhatWouldHelp today={today} until={left.untilDate} short={-left.amountCents} />}

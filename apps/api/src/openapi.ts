@@ -3168,6 +3168,14 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           responses: { 200: { description: "Event trashed with restorable revisions" } },
         },
       },
+      "/v1/connection-problems": {
+        get: {
+          security,
+          responses: {
+            200: { description: "Connections that stopped bringing anything in, until they work" },
+          },
+        },
+      },
       "/v1/connectors": {
         get: { security, responses: { 200: { description: "Calendar connections" } } },
       },

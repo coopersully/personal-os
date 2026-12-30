@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { ConnectionProblem } from "./connection-problem.js";
 
 export const nativePushDeviceInputSchema = z
   .object({
@@ -29,6 +30,12 @@ export type NativePushEventDetail = {
   webPath: string;
   webUrl: string;
 };
+export type NativePushConnection = {
+  provider: ConnectionProblem["provider"];
+  /** The connected account, or a finance account at the bank. */
+  accountId: string;
+  reconnect: boolean;
+};
 export type NativePushEventDestination = {
   threadId?: string;
   destination:
@@ -40,5 +47,7 @@ export type NativePushEventDestination = {
     | "finance_activity"
     | "today";
   detail?: NativePushEventDetail;
+  /** The one broken connection an alert was about, for the page that repairs it. */
+  connection?: NativePushConnection;
   audience: string;
 };

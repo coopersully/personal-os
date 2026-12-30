@@ -6,6 +6,7 @@ import * as SecureStore from "expo-secure-store";
 import { createContext, type PropsWithChildren, useContext, useEffect, useState } from "react";
 import { AppState } from "react-native";
 import { actionToast, dismissToast } from "../../components/action-toast";
+import { connectionRepair } from "../../components/connection-repair";
 import { ownReason } from "../../lib/plain-reason";
 import { mobileApiOrigin, useAuth } from "../auth/context";
 import { originStorageScope } from "../auth/origin";
@@ -162,6 +163,7 @@ export function FinancePushProvider({ children }: PropsWithChildren) {
       open: (destination, event) => {
         if (destination === "today") {
           router.navigate("/");
+          if (event.connection) router.push(connectionRepair(event.connection));
           return;
         }
         if (destination === "mail_chat") {
@@ -179,7 +181,10 @@ export function FinancePushProvider({ children }: PropsWithChildren) {
           return;
         }
         if (destination === "finance_attention") {
-          router.push({ pathname: "/finance-notification", params: event });
+          router.push({
+            pathname: "/finance-notification",
+            params: { eventId: event.eventId, installationId: event.installationId },
+          });
           return;
         }
         router.push({

@@ -25,7 +25,12 @@ const h = vi.hoisted(() => ({
   readFails: false,
   register: vi.fn(async () => ({ audience: "audience" })),
   disable: vi.fn(async () => ({ disabled: true })),
-  target: vi.fn(async () => ({ audience: "audience", destination: "finance_chat" })),
+  target: vi.fn(
+    async (): Promise<Record<string, unknown>> => ({
+      audience: "audience",
+      destination: "finance_chat",
+    }),
+  ),
   token: vi.fn(async () => ({ type: "ios", data: "apple-token" })),
   permission: vi.fn(async () => ({ granted: true, canAskAgain: true })),
   request: vi.fn(),
@@ -448,6 +453,26 @@ it.each([
   await waitFor(() => expect(h.navigate).toHaveBeenCalledWith(route));
   expect(h.target).toHaveBeenCalledWith("event", "installation");
   expect(h.push).not.toHaveBeenCalled();
+});
+
+it("opens the repair of a broken connection over Today", async () => {
+  h.mailEnabled = true;
+  h.target.mockResolvedValue({
+    audience: "audience",
+    destination: "today",
+    connection: { provider: "google", accountId: "account", reconnect: true },
+  });
+  render(<Settings />);
+  await waitFor(() => expect(h.register).toHaveBeenCalled());
+  const data = { version: 1, kind: "today", eventId: "event", audience: "audience" };
+  await act(async () => h.response?.({ notification: { request: { content: { data } } } }));
+  await waitFor(() =>
+    expect(h.push).toHaveBeenCalledWith({
+      pathname: "/settings/connections/account",
+      params: { id: "account", reconnect: "1" },
+    }),
+  );
+  expect(h.navigate).toHaveBeenCalledWith("/");
 });
 it("toggles Mail alerts independently from Finance and confirms the change with Sonner", async () => {
   render(

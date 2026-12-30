@@ -7,6 +7,7 @@ import {
 import { router, useLocalSearchParams } from "expo-router";
 import { type ComponentProps, useState } from "react";
 import { View } from "react-native";
+import { ConnectionAlert } from "../../components/connection-alert";
 import { useWorkspaceHeader } from "../../components/header-page";
 import type { IconName } from "../../components/icons";
 import { hasPictures, PictureScreen } from "../../components/picture-screen";
@@ -165,6 +166,7 @@ function AccountList({ canAddAccount }: { canAddAccount: boolean }) {
   const { tab, setTab, query, visible, options, empty, structure } = useAccountTab();
   return (
     <FinanceScreen title="Accounts" tabBar>
+      <ConnectionAlert workspace="finances" />
       <Segments value={tab} options={options} onChange={setTab} />
       <ReadState query={query}>
         {empty || <AccountRows accounts={visible} structure={structure} />}
@@ -308,6 +310,7 @@ function AccountsPicturePage({ canAddAccount }: { canAddAccount: boolean }) {
       refreshScope={financeReads}
       picture={netWorthPicture(query.data, query.isError, history.data)}
     >
+      <ConnectionAlert workspace="finances" />
       {dropped[0] ? (
         <DroppedAccounts
           accounts={dropped}

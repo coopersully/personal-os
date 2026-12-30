@@ -18,6 +18,8 @@ import {
 } from "react-native";
 import { actionToast, dismissToast } from "../../components/action-toast";
 import { BackLink } from "../../components/back-link";
+import { ConnectionAlert } from "../../components/connection-alert";
+import { useConnectionProblems } from "../../components/connection-problems";
 import { PageProblems } from "../../components/feedback-places";
 import { Action, Actions } from "../../components/forms/form-rows";
 import { GlassSurface } from "../../components/glass-surface";
@@ -431,6 +433,7 @@ export function MailThreadList({
   /** The list's own controls scroll with it. Without a drawing the browser keeps them above it. */
   const flowing = phone || pictured;
   const [pane, setPane] = useState(0);
+  const connections = useConnectionProblems("mail");
   // Without an agent the drawing and the counts are the summary, once a day while someone waits.
   const overlay = usePageSummary({
     page: "mail",
@@ -438,6 +441,8 @@ export function MailThreadList({
     id: installed ? latestStatus?.writtenAt : new Date().toDateString(),
     ready:
       statusAvailable &&
+      // The summary would lie over the alert.
+      !connections.problems.length &&
       inbox &&
       !query &&
       everything &&
@@ -449,7 +454,7 @@ export function MailThreadList({
     atTop: () => place.current.offset <= 8,
   });
   // A search typed over it needs the page.
-  const statusOpen = overlay.open && statusAvailable && pictured;
+  const statusOpen = overlay.open && statusAvailable && pictured && !connections.problems.length;
   /** What an agent wrote about the inbox, if one has. */
   const written = (installed && latestStatus) || undefined;
   const need = glance.data?.counts.needReply ? glance.data.needsReply[0] : undefined;
@@ -970,6 +975,8 @@ export function MailThreadList({
                 {!pictured && (
                   <PageRefreshMark refreshing={refresh.refreshing} top={phone ? 0 : -spacing.sm} />
                 )}
+                {/* Mail that isn't arriving matters more than anything that did. */}
+                <ConnectionAlert workspace="mail" after={spacing.md} />
                 {phoneHead}
                 {!phone && pictured && filters}
                 {onBack && (
@@ -982,7 +989,10 @@ export function MailThreadList({
                 {/* In the browser the workspace header names the mailbox and holds search. */}
                 {!showLists && !browser && heading}
                 {!phone && counts}
-                <MailAvailability accounts={inScope} />
+                <MailAvailability
+                  accounts={inScope}
+                  broken={connections.known ? connections.problems : undefined}
+                />
                 {!emptyFilter && !list && localDrafts}
                 {scope.kind === "mailbox" && (
                   <Text style={{ color: t.secondary, fontSize: 13, marginTop: spacing.xs }}>

@@ -10,7 +10,8 @@ a question from Finances and one from Mail differ only in their color, picture a
 Ask these in order. The first no means it isn't a decision card.
 
 1. Can two short answers settle it? Otherwise it is a form or a question on its own page.
-2. Does it wait for the person? Something that broke is an [alert](feedback.md), under the stack.
+2. Does it wait for the person? Something that broke is an [alert](feedback.md), under the stack. Only a
+   [broken connection](feedback.md#when-a-connection-breaks) goes above it.
 3. Can one sentence ask it, with the suggested answer in it? “File it under Dining?”, never “Review”.
 4. Can a small picture show what it is about? Reuse one from `decision-pictures.tsx` first.
 5. Can the person answer it? A question about record ids or a fresh read is the agent's

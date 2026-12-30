@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import test from "node:test";
 import {
   candidateIdentity,
@@ -57,43 +57,17 @@ test("metadata cannot substitute for missing, pending, failed, or foreign source
 test("different integration base cannot reuse source evidence", () => {
   assert.equal(sourceDecision([run], "candidate", "new-base", 42), "failure");
 });
-test("metadata changes cannot cancel source CI, and protected gate requires both", () => {
-  const source = readFileSync(new URL("../workflows/ci.yml", import.meta.url), "utf8");
-  const metadata = readFileSync(new URL("../workflows/pr-metadata.yml", import.meta.url), "utf8");
-  assert.match(source, /types: \[opened, ready_for_review, reopened, synchronize\]/);
+test("hosted checks leave pull requests alone and preserve the main release trigger", () => {
+  const workflows = new URL("../workflows/", import.meta.url);
+  for (const file of readdirSync(workflows).filter((name) => /\.ya?ml$/.test(name))) {
+    const workflow = readFileSync(new URL(file, workflows), "utf8");
+    const triggers = workflow.split(/^on:\s*\n/m)[1]?.split(/^\S/m)[0] ?? "";
+    assert.doesNotMatch(triggers, /\bpull_request(?:_target)?\b/, file);
+  }
+  const source = readFileSync(new URL("ci.yml", workflows), "utf8");
+  assert.match(source, /^ {2}push:\n {4}branches: \[main\]$/m);
   assert.match(source, /name: Source verification/);
-  // An edit re-validates the Work map in its own workflow and never reruns source tests.
-  // Marking a draft ready reruns it, so a draft-era failure cannot outlive the draft.
-  assert.match(
-    metadata,
-    /^on:\n {2}pull_request:\n {4}types: \[edited, ready_for_review\]\n\npermissions:/m,
-  );
-  assert.match(metadata, /PR_EVENT_ACTION: \$\{\{ github.event.action \}\}/);
-  assert.match(metadata, /group: pr-metadata-/);
-  assert.match(metadata, /name: CI required/);
-  // Branch protection ignores job checks from dispatched runs and accepts a skipped
-  // required job, so neither workflow may dispatch the gate or let it skip.
-  for (const workflow of [source, metadata])
-    assert.doesNotMatch(workflow, /workflow_dispatch|workflow_run|gh workflow run/);
-  assert.doesNotMatch(metadata, /^\s+if:/m);
-  assert.match(metadata, /permissions:\n {2}contents: read\n {2}actions: read\n/);
-  // The source run reports the same context from its last job, which always runs.
-  const gate = source.split("\n  gate:\n")[1];
-  assert.ok(gate);
-  assert.match(gate, /^ {4}name: CI required$/m);
-  assert.match(gate, /^ {4}needs: \[changes, required\]$/m);
-  assert.match(gate, /^ {4}if: \$\{\{ always\(\) && github.event_name == 'pull_request' \}\}$/m);
-  assert.equal((gate.match(/^\s+if:/gm) ?? []).length, 1, "No step may skip inside the gate.");
-  assert.match(gate, /SOURCE_RESULT: \$\{\{ needs.required.result \}\}/);
-  assert.match(gate, /SOURCE_LANE: \$\{\{ needs.changes.outputs.lane \}\}/);
-  assert.match(gate, /run: node \.github\/scripts\/wait-source-ci\.mjs --gate\n/);
-  assert.doesNotMatch(gate, /continue-on-error|permissions:/);
-  assert.equal((source.match(/name: CI required/g) ?? []).length, 1);
-  assert.match(
-    readFileSync(new URL("./source-observation.mjs", import.meta.url), "utf8"),
-    /check-pr-body.sh/,
-  );
-  assert.match(metadata, /wait-source-ci.mjs/);
+  assert.doesNotMatch(source, /name: CI required|workflow_dispatch|workflow_run/);
 });
 
 test("another PR sharing the head cannot replace this PR's source evidence", () => {

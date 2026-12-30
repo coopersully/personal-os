@@ -547,16 +547,6 @@ test("bounded archive parser rejects traversal, multiple entries, bombs and dupl
   );
 });
 
-test("metadata makes one bounded observation with read-only permissions", () => {
-  const metadata = readFileSync(".github/workflows/pr-metadata.yml", "utf8");
-  assert.match(metadata, /actions: read/);
-  assert.doesNotMatch(metadata, /write|workflow_run|--collect/);
-  assert.match(metadata, /wait-source-ci.mjs/);
-  assert.match(metadata, /timeout-minutes: 5$/m);
-  assert.match(metadata, /PR_EVENT_UPDATED_AT: \$\{\{ github.event.pull_request.updated_at \}\}/);
-  assert.doesNotMatch(metadata, /continue-on-error|^\s+if:/m);
-});
-
 test("provider retry is bounded and malformed private payload stays out of errors", () => {
   const client = new SourceClient(repository, 42);
   let calls = 0;

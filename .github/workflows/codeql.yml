@@ -1,17 +1,7 @@
 name: CodeQL
 
-# Replaces CodeQL default setup, which scanned every language on every pull request.
-# Swift (macOS, 8-20 minutes) and Rust (8-13 minutes) were the slowest checks on
-# each pull request and held macOS runners that desktop jobs also need.
-#
-# - Pull requests scan JavaScript/TypeScript, Actions and Python. They finish
-#   alongside the Node test shards, so they do not lengthen the wait.
-# - Swift and Rust are scanned on every push to main that touches them, and on the
-#   weekly schedule with everything else. A finding there opens a code scanning alert
-#   on main for the next change to fix.
+# Scan main and retain the weekly full-language scan.
 on:
-  pull_request:
-    types: [opened, ready_for_review, reopened, synchronize]
   push:
     branches: [main]
   schedule:
@@ -22,8 +12,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: codeql-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: codeql-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   languages:

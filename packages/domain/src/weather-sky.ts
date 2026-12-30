@@ -8,6 +8,8 @@ export type RitualSkyAppearance = {
   top: SkyColor;
   horizon: SkyColor;
   cloud: SkyColor;
+  /** The nearest hill of a landscape under this sky. */
+  hill: SkyColor;
   celestial: "sun" | "moon";
   celestialX: number;
   celestialY: number;
@@ -18,11 +20,11 @@ export type RitualSkyAppearance = {
   topDark: boolean;
   bottomDark: boolean;
 };
-const night = { top: [20, 33, 65], horizon: [49, 65, 110] } as const;
-const dawn = { top: [143, 142, 224], horizon: [255, 207, 155] } as const;
-const day = { top: [117, 183, 224], horizon: [174, 215, 237] } as const;
-const sunset = { top: [129, 117, 191], horizon: [249, 156, 130] } as const;
-const twilight = { top: [54, 72, 137], horizon: [143, 137, 211] } as const;
+const night = { top: [20, 33, 65], horizon: [49, 65, 110], hill: [23, 33, 71] } as const;
+const dawn = { top: [143, 142, 224], horizon: [255, 207, 155], hill: [176, 124, 162] } as const;
+const day = { top: [117, 183, 224], horizon: [174, 215, 237], hill: [116, 172, 152] } as const;
+const sunset = { top: [129, 117, 191], horizon: [249, 156, 130], hill: [158, 104, 146] } as const;
+const twilight = { top: [54, 72, 137], horizon: [143, 137, 211], hill: [40, 45, 99] } as const;
 const clamp = (value: number, min = 0, max = 1) => Math.max(min, Math.min(max, value));
 export function mixSkyColor(a: SkyColor, b: SkyColor, amount: number): SkyColor {
   const t = clamp(amount);
@@ -97,6 +99,7 @@ export function resolveRitualSky({
   ];
   let top: SkyColor = polar && daylight ? day.top : night.top;
   let horizon: SkyColor = polar && daylight ? day.horizon : night.horizon;
+  let hill: SkyColor = polar && daylight ? day.hill : night.hill;
   if (!polar) {
     for (let i = 1; i < stops.length; i++) {
       const left = stops[i - 1];
@@ -106,6 +109,7 @@ export function resolveRitualSky({
         const t = (clock - left.at) / (right.at - left.at);
         top = mixSkyColor(left.palette.top, right.palette.top, t);
         horizon = mixSkyColor(left.palette.horizon, right.palette.horizon, t);
+        hill = mixSkyColor(left.palette.hill, right.palette.hill, t);
         break;
       }
     }
@@ -146,6 +150,11 @@ export function resolveRitualSky({
       condition === "storm" ? 0.8 : 0.65,
     );
     horizon = mixSkyColor(horizon, dark ? [63, 83, 109] : [167, 190, 203], 0.6);
+    // Snow lies on the hills; other weather only takes their color down.
+    hill =
+      condition === "snow"
+        ? mixSkyColor(hill, dark ? [104, 120, 160] : [240, 244, 249], dark ? 0.3 : 0.75)
+        : mixSkyColor(hill, dark ? [35, 47, 66] : [134, 156, 160], 0.5);
   }
   const progress = clamp((clock - rise) / (set - rise));
   const isDark = (color: SkyColor) => {
@@ -170,6 +179,7 @@ export function resolveRitualSky({
         : phase === "sunset"
           ? [255, 211, 175]
           : [255, 247, 230],
+    hill,
     celestial: daylight || phase === "dawn" || phase === "sunset" ? "sun" : "moon",
     celestialX: daylight || phase === "dawn" || phase === "sunset" ? 0.16 + progress * 0.68 : 0.78,
     celestialY: daylight ? 0.2 - Math.sin(progress * Math.PI) * 0.1 : 0.15,
@@ -192,8 +202,8 @@ function skyIsDark(color: SkyColor) {
 }
 const skyRgb = (color: SkyColor) => `rgb(${color.map(Math.round).join(",")})`;
 /**
- * The one ritual sky every client draws: a two-colour gradient with light haze.
- * No sun or moon disks, particles or dithering (rituals spec, decision 9).
+ * The one ritual sky every client draws: a two-colour gradient with light haze. Today's header in the
+ * Expo app adds the sun or moon, the weather and `hillColors`, far to near (December 30, 2026).
  */
 export function ritualSkyPresentation(now: number, timeZone: string, weather?: WeatherSnapshot) {
   const sky = resolveRitualSky({ now, timeZone, weather });
@@ -205,16 +215,26 @@ export function ritualSkyPresentation(now: number, timeZone: string, weather?: W
     wet ? mixSkyColor(sky.horizon, [142, 161, 183], night ? 0.15 : 0.5) : sky.horizon,
   );
   const textDark = skyIsDark(mixSkyColor(top, horizon, 0.35));
+  // Light words can reach down to the far hills, so those stay further from a bright horizon.
+  const away = textDark ? 0.35 : 0.75;
   return {
     ...sky,
     topColor: skyRgb(top),
     bottomColor: skyRgb(horizon),
     hazeColor: skyRgb(sky.cloud),
+    hillColors: [
+      skyRgb(mixSkyColor(sky.hill, horizon, away)),
+      skyRgb(mixSkyColor(sky.hill, horizon, away / 2)),
+      skyRgb(sky.hill),
+    ] as const,
     ink: textDark ? "#f8f8fc" : "#202024",
     secondary: textDark ? "#d0d6e8" : "#4f5360",
     /** Whether the sky is dark enough that text on it is light. */
     inkOnDark: textDark,
     chromeDark: skyIsDark(top),
+    /** How strongly clouds and fog show, so light words over them stay readable. */
+    cloudOpacity: textDark ? 0.16 : 0.62,
+    fogOpacity: textDark ? 0.2 : 0.85,
     hazeOpacity: sky.source === "weather" ? 0.12 + sky.cover * 0.38 : 0.1,
   };
 }

@@ -41,6 +41,10 @@ const h = vi.hoisted(() => ({
   api: {} as Record<string, ReturnType<typeof vi.fn>>,
   finished: null as { month: string; title: string; line: string; seen: () => void } | null,
   openMonths: vi.fn(),
+  storage: {
+    getItemAsync: vi.fn(async (_key: string): Promise<string | null> => null),
+    setItemAsync: vi.fn(async (_key: string, _value: string) => {}),
+  },
   toast: { loading: vi.fn(() => "toast-1"), success: vi.fn(), error: vi.fn(), dismiss: vi.fn() },
   sky: {} as {
     sky: {
@@ -188,6 +192,7 @@ vi.mock("../mail/recap-sheet", () => ({
 }));
 vi.mock("./today-hero", () => ({ TodayHeroBackdrop: () => null }));
 vi.mock("./sky-context", () => ({ useTodaySky: () => h.sky }));
+vi.mock("../../components/device-storage", () => h.storage);
 vi.mock("./live-data", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./live-data")>()),
   useTodayData: () => h.data,
@@ -647,7 +652,14 @@ it("lists what was handled as real rows, with Undo where it can be taken back", 
   });
   h.data = data(glance({ handledCount: 14, agentConnected: true }));
   mount();
-  expect(await screen.findByRole("heading", { name: "Handled for you" })).toBeVisible();
+  // Folded to a count of all of it until it is opened, which this device remembers.
+  const title = await screen.findByRole("button", { name: "Handled for you, 14" });
+  expect(title).toHaveAttribute("aria-expanded", "false");
+  expect(screen.queryByText(/emails handled|Book the vet/)).toBeNull();
+  fireEvent.click(title);
+  expect(title).toHaveAttribute("aria-expanded", "true");
+  const saved = ["personal-os.today.handled-open.v1", "true"] as const;
+  expect(h.storage.setItemAsync).toHaveBeenLastCalledWith(...saved);
   expect(screen.queryByText(/Yesterday’s|Undone/)).toBeNull();
   fireEvent.click(
     await screen.findByRole("button", {
@@ -748,6 +760,8 @@ it("raises one alert at a time for a source that fell behind, and the X puts it 
 });
 
 it("says when what was handled could not be read, and reads it again on request", async () => {
+  // Left open last time, so it opens by itself.
+  h.storage.getItemAsync.mockResolvedValueOnce("true");
   h.api.getMailRecap.mockRejectedValueOnce(new Error("offline"));
   h.data = data(glance({ handledCount: 2 }));
   mount();
@@ -809,7 +823,7 @@ it("rests a due ritual as a card that never opens by itself, and skips in one ta
   mount();
   const card = await ritualCard();
   // The streak is a quiet number: no warnings and no week strip.
-  expect(screen.getByText("Morning · 4-day streak")).toBeVisible();
+  expect(screen.getByText("2 left, any order · 4-day streak")).toBeVisible();
   expect(screen.getByRole("heading", { name: "“Task 1” is due." })).toBeVisible();
   expect(screen.getByText("Task 1")).toBeVisible();
   expect(screen.queryByRole("dialog")).toBeNull();
@@ -1258,11 +1272,12 @@ it.each(["web", "ios"] as const)("says once how last month went, on %s", (platfo
   }
 });
 
-it("keeps the iPhone briefing in one column: the checklist sits under the rest of today", () => {
+it("keeps the iPhone briefing in one column: the checklist sits above what needs you", () => {
   Platform.OS = "ios";
   try {
     h.data = data(
       glance({
+        needsYou: [item(1)],
         checklist: [
           {
             id: "task:a",
@@ -1278,6 +1293,8 @@ it("keeps the iPhone briefing in one column: the checklist sits under the rest o
     mount();
     expect(screen.queryByRole("heading", { name: "Coming up" })).toBeNull();
     expect(screen.getByRole("heading", { name: "Daily checklist" })).toBeVisible();
+    const titles = screen.getAllByRole("heading").map((title) => title.textContent);
+    expect(titles.indexOf("Daily checklist")).toBe(titles.indexOf("Needs you") - 1);
     fireEvent.click(screen.getByRole("button", { name: "Water plants" }));
     expect(h.open).toHaveBeenCalledWith("/tasks?task=a");
     expect(h.api.getTodayDashboard).not.toHaveBeenCalled();
@@ -1334,14 +1351,20 @@ it("names the iPhone day and shows the current weather instead of a location act
 
 it("uses the shared card position and revision and reflects the saved pin", async () => {
   h.api.updateTodayPreference = vi.fn(async () =>
-    resolveTodayDashboard("2026-12-07", 6, { tasks: { pin: 0 } }, defaultTodayComposition, false),
+    resolveTodayDashboard(
+      "2026-12-07",
+      6,
+      { schedule: { pin: 0 } },
+      defaultTodayComposition,
+      false,
+    ),
   );
   mount();
   fireEvent.click(await screen.findByRole("button", { name: "Cards" }));
-  fireEvent.click(screen.getByRole("button", { name: "Dock at 1 · Daily checklist" }));
-  await screen.findByRole("button", { name: "Unpin · Daily checklist" });
+  fireEvent.click(screen.getByRole("button", { name: "Pin here · Schedule" }));
+  await screen.findByRole("button", { name: "Unpin · Schedule" });
   expect(h.api.updateTodayPreference).toHaveBeenCalledWith({
-    card: "tasks",
+    card: "schedule",
     action: "pin",
     slot: 0,
     date: "2026-12-07",
@@ -1459,12 +1482,11 @@ describe("on iPhone", () => {
       sources: [{ workspace: "calendar", coverage: "covered", checkedAt: "2026-12-07T06:10:00Z" }],
     });
 
-  it("lists the rest of today in Calendar's own rows, under the day drawn in the sky", async () => {
+  it("lists the rest of today in Calendar's own rows, until pulled to read again", async () => {
     h.api.listCalendars = vi.fn(async () => [work]);
     h.api.getCalendarToday = vi.fn(async () => calendarToday());
     h.data = data(withCalendar());
     mount();
-    expect(screen.getByTestId("today-arc")).toBeInTheDocument();
     expect(screen.getByRole("progressbar", { name: "Loading your calendar" })).toBeVisible();
     fireEvent.click(await screen.findByRole("button", { name: "Lunch with Maya" }));
     expect(h.push).toHaveBeenCalled();
@@ -1475,31 +1497,20 @@ describe("on iPhone", () => {
     await waitFor(() => expect(h.api.getCalendarToday).toHaveBeenCalledTimes(2));
   });
 
-  it("puts the day in two lines on the page, which X takes away until the menu brings them back", async () => {
+  it("says the day under its name, on the sky, with nothing to dismiss", async () => {
     h.sky = { ...h.sky, sky: { ...h.sky.sky, source: "time" } };
-    mount();
-    expect(screen.getByRole("heading", { name: "Monday" })).toBeVisible();
-    const words = () => screen.getAllByRole("heading").map((title) => title.textContent);
-    await waitFor(() => expect(h.header?.close).toBeTruthy());
-    const shown = words();
-    act(() => h.header?.close?.onPress());
-    expect(words()).toEqual(shown.filter((_, index) => index !== 1));
-    expect(h.header?.close).toBeUndefined();
-    expect(h.header?.menu?.map(({ label }) => label)).toEqual([
-      "Show summary",
-      "Use local weather",
-    ]);
-    h.header?.menu?.[1]?.onPress();
-    expect(h.sky.requestLocation).toHaveBeenCalled();
-    act(() => h.header?.menu?.[0]?.onPress());
-    expect(words()).toEqual(shown);
-  });
-
-  it("puts the due ritual where the day is drawn", async () => {
     h.api.getCurrentRitual.mockResolvedValue(ritual(occurrence));
     mount();
-    expect(await ritualCard()).toBeVisible();
-    expect(screen.queryByTestId("today-arc")).toBeNull();
+    const card = await ritualCard();
+    const [day, sentence] = screen.getAllByRole("heading");
+    expect(day).toHaveTextContent("Monday");
+    expect(sentence).toHaveTextContent("Nothing needs you today.");
+    // The due ritual closes the header, after the words.
+    expect(sentence?.compareDocumentPosition(card)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(h.header?.close).toBeUndefined();
+    expect(h.header?.menu?.map(({ label }) => label)).toEqual(["Use local weather"]);
+    h.header?.menu?.[0]?.onPress();
+    expect(h.sky.requestLocation).toHaveBeenCalled();
   });
 
   it("falls back to the next event when Calendar can't be read, and spreads the money", async () => {

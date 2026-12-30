@@ -50,11 +50,9 @@ function WeatherTile() {
 
 export function BriefingBoard({
   schedule,
-  tasks,
   columns = false,
 }: {
   schedule: ReactNode;
-  tasks: ReactNode;
   /** Set the cards side by side, two to a row, in their saved order. */
   columns?: boolean;
 }) {
@@ -88,7 +86,9 @@ export function BriefingBoard({
     };
   }, []);
   const { slots, pinned, supported } = todayLayout(board.data);
-  const visible = slots.flatMap((card, slot) => (card ? [{ card, slot }] : []));
+  // The checklist has a fixed place above Needs you, so it is not a card to arrange here.
+  const cards = supported.filter((card) => card !== "tasks");
+  const visible = slots.flatMap((card, slot) => (card && card !== "tasks" ? [{ card, slot }] : []));
   async function save(change: CardChange) {
     if (!board.data || !owner || saving.current) return;
     saving.current = true;
@@ -133,7 +133,7 @@ export function BriefingBoard({
     );
   }
   const { weather } = useTodaySky();
-  const content = { tasks, schedule, weather: <WeatherTile /> };
+  const content = { schedule, weather: <WeatherTile /> };
   return (
     <>
       {board.data && (
@@ -149,7 +149,7 @@ export function BriefingBoard({
           </Pressable>
           {open && (
             <CardOptions title="Dashboard cards" close={() => setOpen(false)}>
-              {supported.map((card) => {
+              {cards.map((card) => {
                 const slot = slots.indexOf(card);
                 const pref = board.data?.preferences[card];
                 return (
@@ -190,11 +190,9 @@ export function BriefingBoard({
         }
       >
         {visible.map(({ card }) =>
-          (card === "weather" && !weather) ||
-          (card === "tasks" && !tasks) ||
-          (card === "schedule" && !schedule) ? null : (
+          (card === "weather" && !weather) || (card === "schedule" && !schedule) ? null : (
             <View key={card} style={columns && { flexBasis: "45%", flexGrow: 1, minWidth: 0 }}>
-              {card === "tasks" || card === "schedule" || card === "weather" ? (
+              {card === "schedule" || card === "weather" ? (
                 content[card]
               ) : (
                 <>

@@ -9,6 +9,7 @@ import { separatorWidth } from "../../components/separator";
 import { spacing, tabular, useTheme } from "../../theme";
 
 const GROUP_RADIUS = 20;
+const heading = { fontSize: 20, fontWeight: "700", letterSpacing: -0.2 } as const;
 
 export const workspaceIcon: Record<TodayGlanceWorkspace, IconName> = {
   tasks: "tasks",
@@ -22,6 +23,7 @@ export function TodaySection({
   title,
   aside,
   plain = false,
+  fold,
   children,
 }: PropsWithChildren<{
   title: string;
@@ -29,27 +31,55 @@ export function TodaySection({
   aside?: string | null;
   /** Leaves out the shared surface, for content with its own cards. */
   plain?: boolean;
+  /** Makes the title a button that shows and hides what is under it. */
+  fold?: { open: boolean; toggle: () => void };
 }>) {
   const t = useTheme();
+  const count = !!aside && (
+    <Text maxFontSizeMultiplier={1.6} style={[tabular, { color: t.secondary, fontSize: 15 }]}>
+      {aside}
+    </Text>
+  );
   return (
     <Arrive style={{ gap: 10 }}>
-      <View style={{ flexDirection: "row", alignItems: "baseline", gap: spacing.sm }}>
-        <View style={{ flex: 1 }}>
-          <Text
-            accessibilityRole="header"
-            maxFontSizeMultiplier={1.6}
-            style={{ color: t.ink, fontSize: 20, fontWeight: "700", letterSpacing: -0.2 }}
+      {fold ? (
+        <View accessibilityRole="header">
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={[title, aside].filter(Boolean).join(", ")}
+            accessibilityState={{ expanded: fold.open }}
+            aria-expanded={fold.open}
+            onPress={fold.toggle}
+            hitSlop={10}
+            style={({ pressed }) => ({
+              flexDirection: "row",
+              alignItems: "center",
+              gap: spacing.sm,
+              opacity: pressed ? 0.6 : 1,
+            })}
           >
-            {title}
-          </Text>
+            <Text maxFontSizeMultiplier={1.6} style={[heading, { color: t.ink, flex: 1 }]}>
+              {title}
+            </Text>
+            {count}
+            <Chevron direction={fold.open ? "up" : "down"} />
+          </Pressable>
         </View>
-        {!!aside && (
-          <Text maxFontSizeMultiplier={1.6} style={[tabular, { color: t.secondary, fontSize: 15 }]}>
-            {aside}
-          </Text>
-        )}
-      </View>
-      {plain ? (
+      ) : (
+        <View style={{ flexDirection: "row", alignItems: "baseline", gap: spacing.sm }}>
+          <View style={{ flex: 1 }}>
+            <Text
+              accessibilityRole="header"
+              maxFontSizeMultiplier={1.6}
+              style={[heading, { color: t.ink }]}
+            >
+              {title}
+            </Text>
+          </View>
+          {count}
+        </View>
+      )}
+      {fold && !fold.open ? null : plain ? (
         children
       ) : (
         <View

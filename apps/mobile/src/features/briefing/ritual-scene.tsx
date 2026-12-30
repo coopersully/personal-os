@@ -69,32 +69,22 @@ export function RitualScene({
   total,
   width,
   height,
-  card = false,
 }: {
   phase: RitualPhase;
   done: number;
   total: number;
   width: number;
   height: number;
-  /** The low, wide crop on Today's card. */
-  card?: boolean;
 }) {
   const p = ritualPalette(phase);
   const lit = useGlide(done);
-  // The card shows the band around the horizon, so its sun and stars sit lower.
-  const top = card ? 130 : 0;
-  const band = card ? 178 : scenePage.height;
   const sx = width / scenePage.width;
-  const sy = height / band;
+  const sy = height / scenePage.height;
   const px = (x: number) => x * sx;
-  const py = (y: number) => (y - top) * sy;
-  const sunY = card ? 262 - 74 * (total ? lit / total : 0) : sunHeight(total ? lit / total : 0);
-  const starY = (y: number) => (card ? 138 + (y - 100) * 0.5 : y);
-  // The card's title is wide, so its stars keep to the right third.
-  const starX = card ? 0.7 : 1;
-  const starPx = (x: number) => px(card ? 113 + x * starX : x);
-  const id = card ? "ritual-card" : "ritual";
-  const radius = card ? 27 : 38;
+  const py = (y: number) => y * sy;
+  const sunY = sunHeight(total ? lit / total : 0);
+  const id = "ritual";
+  const radius = 38;
   const reached = Math.floor(lit);
   return (
     <View
@@ -107,8 +97,8 @@ export function RitualScene({
         <Defs>
           <LinearGradient id={`${id}-sky`} x1="0" y1="0" x2="0" y2="1">
             <Stop offset="0" stopColor={p.top} />
-            <Stop offset={card ? 0.35 : 0.2} stopColor={p.middle} />
-            <Stop offset={card ? 0.8 : 0.42} stopColor={p.bottom} />
+            <Stop offset="0.2" stopColor={p.middle} />
+            <Stop offset="0.42" stopColor={p.bottom} />
           </LinearGradient>
           <LinearGradient id={`${id}-ground`} x1="0" y1="0" x2="0" y2="1">
             <Stop offset="0" stopColor={p.hills[2]} />
@@ -123,24 +113,16 @@ export function RitualScene({
         <Rect width={width} height={height} fill={`url(#${id}-sky)`} />
         {phase === "morning" ? (
           <>
-            <Circle
-              cx={px(card ? 314 : 300)}
-              cy={py(sunY)}
-              r={radius * 3}
-              fill={`url(#${id}-glow)`}
-            />
-            <Circle cx={px(card ? 314 : 300)} cy={py(sunY)} r={radius} fill={p.light} />
+            <Circle cx={px(300)} cy={py(sunY)} r={radius * 3} fill={`url(#${id}-glow)`} />
+            <Circle cx={px(300)} cy={py(sunY)} r={radius} fill={p.light} />
           </>
         ) : (
           <>
-            {!card &&
-              faint.map(([x, y, r]) => (
-                <Circle key={`${x}-${y}`} cx={px(x)} cy={py(y)} r={r} fill={p.ink} opacity={0.45} />
-              ))}
+            {faint.map(([x, y, r]) => (
+              <Circle key={`${x}-${y}`} cx={px(x)} cy={py(y)} r={r} fill={p.ink} opacity={0.45} />
+            ))}
             {reached > 1 && (
-              <G
-                transform={`translate(${starPx(0)} ${py(starY(0))}) scale(${sx * starX} ${sy * (card ? 0.5 : 1)})`}
-              >
+              <G transform={`scale(${sx} ${sy})`}>
                 <Path
                   d={starLine(reached)}
                   fill="none"
@@ -154,31 +136,17 @@ export function RitualScene({
               const on = Math.min(1, Math.max(0, lit - index));
               return (
                 <G key={`${x}-${y}`} opacity={0.55 + 0.45 * on}>
-                  {on > 0 && (
-                    <Circle
-                      cx={starPx(x)}
-                      cy={py(starY(y))}
-                      r={22 * on}
-                      fill={`url(#${id}-glow)`}
-                    />
-                  )}
-                  <Circle cx={starPx(x)} cy={py(starY(y))} r={2.2 + 2.3 * on} fill={p.light} />
+                  {on > 0 && <Circle cx={px(x)} cy={py(y)} r={22 * on} fill={`url(#${id}-glow)`} />}
+                  <Circle cx={px(x)} cy={py(y)} r={2.2 + 2.3 * on} fill={p.light} />
                 </G>
               );
             })}
           </>
         )}
-        <G transform={`translate(0 ${-top * sy}) scale(${sx} ${sy})`}>
-          {card ? (
-            <>
-              <Path d="M0 262C60 236 112 262 168 250S286 218 390 244V844H0Z" fill={p.hills[1]} />
-              <Path d="M0 284C54 262 150 274 214 264S330 258 390 274V844H0Z" fill={p.hills[2]} />
-            </>
-          ) : (
-            sceneHills.map((path, index) => (
-              <Path key={path} d={path} fill={index < 2 ? p.hills[index] : `url(#${id}-ground)`} />
-            ))
-          )}
+        <G transform={`scale(${sx} ${sy})`}>
+          {sceneHills.map((path, index) => (
+            <Path key={path} d={path} fill={index < 2 ? p.hills[index] : `url(#${id}-ground)`} />
+          ))}
         </G>
       </Svg>
     </View>

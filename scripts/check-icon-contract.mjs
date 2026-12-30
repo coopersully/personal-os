@@ -44,8 +44,9 @@ const nativeSvgAllowlist = new Set(
     "apps/mobile/src/features/briefing/today-hero.tsx",
     // The landscape a ritual happens on, its rating moons and its countdown ring.
     "apps/mobile/src/features/briefing/ritual-scene.tsx",
-    // The sun and the day's events at the foot of that sky.
-    "apps/mobile/src/features/briefing/today-arc.tsx",
+    // The weather and hills across Today's header, and how much of the due ritual is done.
+    "apps/mobile/src/features/briefing/sky-scene.tsx",
+    "apps/mobile/src/features/briefing/ritual-card.tsx",
     "apps/mobile/src/features/briefing/ritual-timer.tsx",
     // Sky gradient behind the Mail status.
     "apps/mobile/src/features/mail/status-backdrop.ios.tsx",

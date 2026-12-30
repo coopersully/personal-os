@@ -144,6 +144,10 @@ it("overlays changes in flight without touching the rows it was given", () => {
     ["label"],
     ["inbox"],
   ]);
+  // All keeps a starred conversation that was just archived.
+  const starred = rows.map((row) => ({ ...row, starred: true }));
+  expect(withMailChanges(starred, changes, "inbox", true)).toHaveLength(3);
+  expect(withMailChanges(starred, changes, "inbox")).toHaveLength(2);
   expect(rows[0].unread).toBe(true);
 });
 

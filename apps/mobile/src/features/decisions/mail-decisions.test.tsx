@@ -259,7 +259,7 @@ it("screens a sender out once, undoes it once, and brings the question back", as
   expect(h.toast.success).toHaveBeenCalledWith(
     "Sender screened out",
     expect.objectContaining({
-      description: "Mail from pat@new.example stays out of your inbox.",
+      description: "Mail from pat@new.example stays out of Main. It’s still in All.",
     }),
   );
   const [, options] = h.toast.success.mock.calls.at(-1) as unknown as [

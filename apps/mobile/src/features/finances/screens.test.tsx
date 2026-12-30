@@ -502,7 +502,11 @@ it("shows real amounts and source qualifications without a duplicate review read
   mount(<FinanceOverviewScreen />);
   expect(await screen.findByText("$42.00")).toBeTruthy();
   expect(tabBar()).toBe("true");
-  expect(screen.getByText("Partial total")).toBeTruthy();
+  // Days nobody checked against a statement are ordinary, and not worth a warning.
+  expect(screen.queryByText("Partial total")).toBeNull();
+  expect(screen.getByText("Needs update")).toBeTruthy();
+  // Nothing has changed yet, so there is no empty section saying so.
+  await waitFor(() => expect(screen.queryByText("What changed")).toBeNull());
   // Web Overview's same-named metric is posted-only; this basis must stay visible, not only in
   // the explanation sheet, and must match the request it labels.
   expect(screen.getByText("Your share · includes pending · refunds subtracted")).toBeTruthy();
@@ -515,7 +519,7 @@ it("shows real amounts and source qualifications without a duplicate review read
   fireEvent.click(screen.getByRole("button", { name: "About spent this month" }));
   expect(screen.getByText(/Your share of spending/)).toBeTruthy();
   expect(screen.getByText(/Only part of this month/)).toBeTruthy();
-  expect(screen.getByText("Some sources need an update.")).toBeTruthy();
+  expect(screen.getByText("Some accounts need an update.")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Close" }));
   expect(screen.queryByText(/Your share of spending/)).toBeNull();
   expect(h.api.getFinanceReviewQueue).not.toHaveBeenCalled();
@@ -902,13 +906,20 @@ it("distinguishes a proposal from an approved budget and retains assumptions/res
       rationale: "Save before discretionary spending",
       allocations: [{ key: "food", amount: 500, kind: "spending", description: "Food" }],
       resources: [
-        { key: "pay", inCurrentSchedule: true, description: "Salary", amount: 500, kind: "income" },
+        {
+          key: "take-home-pay",
+          inCurrentSchedule: true,
+          description: "Salary",
+          amount: 500,
+          kind: "income",
+        },
       ],
       assumptions: ["Income remains stable", "Income remains stable"],
     },
   });
   mount(<FinancePlanScreen />);
-  await screen.findByText("Proposal — not approved · v2");
+  await screen.findByText("Waiting for your approval");
+  expect(screen.getByText("Take home pay")).toBeTruthy();
   expect(screen.getByText("Salary")).toBeTruthy();
   expect(screen.getAllByText("Income remains stable")).toHaveLength(2);
 });
@@ -943,7 +954,7 @@ it("keeps expected bill and income signs and reports unconfirmed source schedule
   mount(<FinancePlanScreen />);
   await screen.findByText(/−\$500.00/);
   expect(screen.getByText("Unavailable")).toBeTruthy();
-  expect(await screen.findByText(/1 item needs a confirmed next date/)).toBeTruthy();
+  expect(await screen.findByText(/1 bill or paycheck isn’t here/)).toBeTruthy();
 });
 it("shows goals and suppresses untrustworthy wealth aggregates", async () => {
   h.params = { view: "Wealth" };
@@ -1464,9 +1475,11 @@ it.each(["active", "superseded"])(
       },
     });
     mount(<FinancePlanScreen />);
-    await screen.findByText(`${status === "active" ? "" : "Superseded · "}v3`);
-    expect(screen.getByText("reserve")).toBeTruthy();
+    await screen.findByText("reserve");
     expect(screen.getByText("salary")).toBeTruthy();
+    expect(!!screen.queryByText("Superseded")).toBe(status === "superseded");
+    // A version number means nothing to the person reading the plan.
+    expect(screen.queryByText(/v3/)).toBeNull();
     expect(screen.queryByText("Assumptions")).toBeNull();
   },
 );
@@ -1718,7 +1731,7 @@ it("keeps a short freshness warning visible and explains it in the sheet", async
   fireEvent.click(
     await screen.findByRole("button", { name: "Spent this month: Needs update. Show explanation" }),
   );
-  expect(screen.getByText("Source freshness hasn’t been confirmed.")).toBeTruthy();
+  expect(screen.getByText("nohmi can’t tell when your accounts last updated.")).toBeTruthy();
 });
 
 const completeCategoryEvidence = {
@@ -1812,7 +1825,8 @@ it.each([50, 125])(
     await screen.findByText(`${percent}%`);
     expect(screen.queryByText("v1")).toBeNull();
     expect(screen.queryByText(/Approved/)).toBeNull();
-    expect(screen.getByText("Partial total")).toBeTruthy();
+    expect(screen.queryByText("Partial total")).toBeNull();
+    expect(screen.getByText("Needs update")).toBeTruthy();
   },
 );
 
@@ -3232,7 +3246,8 @@ it("does not derive a budget percentage from an unqualified proposal", async () 
   h.api.getFinanceSpending.mockResolvedValue(spending);
   mount(<FinancePlanScreen />);
   await screen.findByText("$100.00");
-  expect(await screen.findByText("Unavailable")).toBeTruthy();
+  await waitFor(() => expect(h.api.getFinanceSpending).toHaveBeenCalled());
+  expect(screen.queryByText(/%$/)).toBeNull();
   expect(screen.queryByText("42%")).toBeNull();
 });
 
@@ -3680,10 +3695,10 @@ it.each([
       },
     });
     mount(<FinancePlanScreen />);
-    await screen.findByText("Unavailable");
-    expect(screen.queryByText("42%")).toBeNull();
-    expect(screen.getByText(/v4/)).toBeTruthy();
-    if (status === "superseded") expect(screen.getByText("Superseded · v4")).toBeTruthy();
+    await screen.findByText(/^Plan · /);
+    expect(screen.queryByText(/%$/)).toBeNull();
+    expect(screen.queryByText("Unavailable")).toBeNull();
+    if (status === "superseded") expect(screen.getByText("Superseded")).toBeTruthy();
   },
 );
 
@@ -3972,10 +3987,12 @@ it("explains unknown spending coverage and excludes foreign amounts from dollar 
   mount(<FinanceOverviewScreen />);
   fireEvent.click(await screen.findByRole("button", { name: "About spent this month" }));
   expect(
-    screen.getByText("Coverage hasn’t been confirmed. This total may be incomplete."),
+    screen.getByText(
+      "This adds up every charge your banks have sent. No bank statement has been checked against it.",
+    ),
   ).toBeTruthy();
   expect(screen.getByText("Other currencies are excluded from this dollar total.")).toBeTruthy();
-  expect(screen.getByText("Source freshness hasn’t been confirmed.")).toBeTruthy();
+  expect(screen.getByText("nohmi can’t tell when your accounts last updated.")).toBeTruthy();
 });
 
 it("explains when no accounts contribute to cash without turning the absence into zero", async () => {
@@ -3992,6 +4009,23 @@ it("explains when no accounts contribute to cash without turning the absence int
   fireEvent.click(await screen.findByRole("button", { name: "About cash" }));
   expect(screen.getByText("No accounts included.")).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Cash, $0.00" })).toBeNull();
+});
+
+it("asks about a charge and never about a move between the person's own accounts", async () => {
+  h.params = { view: "For you" };
+  const review = (id: string, merchant: string, reason: string) => ({
+    id,
+    reason,
+    rationale: null,
+    transaction: { ...transaction, id, merchant },
+  });
+  h.api.getFinanceReviewQueue.mockResolvedValue([
+    review("charge", "Corner Coffee", "unknown_merchant"),
+    review("move", "To Holiday Vault", "possible_transfer"),
+  ]);
+  mount(<FinanceAssistantScreen />);
+  await screen.findByText("Corner Coffee");
+  expect(screen.queryByText("To Holiday Vault")).toBeNull();
 });
 
 it("does not turn a blocked spending week into zero and offers statement repair", async () => {
@@ -4033,7 +4067,7 @@ it("shows unknown source coverage and empty spending without a misleading catego
   });
   mount(<FinanceSpendingScreen />);
   expect(await screen.findByText("Spending history is incomplete.")).toBeTruthy();
-  expect(screen.getByText(/freshness not confirmed.*other currencies excluded/)).toBeTruthy();
+  expect(screen.getByText("Other currencies are left out.")).toBeTruthy();
   expect(h.api.listFinanceSpendingTransactions).not.toHaveBeenCalled();
 });
 
@@ -4574,7 +4608,7 @@ it("qualifies an empty partial activity page and restarts the cursor when includ
       nextCursor: null,
     });
   mount(<FinanceAssistantScreen />);
-  await screen.findByText(/Some activity is missing/);
+  await screen.findByText("A few older changes can’t be shown.");
   expect(screen.queryByText("No recorded activity yet.")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: /Load more activity/ }));
   await screen.findByText("No entries in the available history.");

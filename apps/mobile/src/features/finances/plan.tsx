@@ -12,6 +12,7 @@ import { BudgetPlanDestinations } from "./budget-plan";
 import { FinanceCashflow } from "./cashflow";
 
 import { useCategoryIcon } from "./category-look";
+import { planLineName } from "./category-presentation";
 import { useFinance, useFinanceRead, useUpcoming } from "./data";
 import { FinanceGoals, GoalsSheet } from "./goals";
 import { netWorthPicture } from "./net-worth";
@@ -43,8 +44,8 @@ function Budget() {
       {budget.allocations.map((item) => (
         <FinanceRow
           key={item.key}
-          title={item.description ?? item.key}
-          subtitle={financeLabel(item.kind)}
+          title={planLineName(item.key)}
+          subtitle={item.description ?? financeLabel(item.kind)}
           value={formatMoney(item.amount, "USD")}
           icon={
             item.kind === "spending"
@@ -88,13 +89,13 @@ function Budget() {
             ) : (
               allocations
             )}
-            <Section title="Resources">
+            <Section title="Where it comes from">
               <Card>
                 {budget.resources.map((item) => (
                   <FinanceRow
                     key={item.key}
-                    title={item.description ?? item.key}
-                    subtitle={financeLabel(item.kind)}
+                    title={planLineName(item.key)}
+                    subtitle={item.description ?? financeLabel(item.kind)}
                     value={formatMoney(item.amount, "USD")}
                     icon="wallet"
                   />

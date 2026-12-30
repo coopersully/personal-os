@@ -874,7 +874,7 @@ describe.sequential("finance service", () => {
         .where(eq(financeTransactions.id, legacyManualTransaction.id)),
     ).resolves.toEqual([{ providerDirection: null }]);
     const syntheticCategories = await upgradeService.listCategories(upgradeUser.id);
-    expect(syntheticCategories).toHaveLength(20);
+    expect(syntheticCategories).toHaveLength(22);
     expect(
       syntheticCategories.every((category) =>
         /^[0-9a-f]{8}-[0-9a-f]{4}-8[0-9a-f]{3}-8[0-9a-f]{3}-[0-9a-f]{12}$/.test(category.id),
@@ -944,7 +944,7 @@ describe.sequential("finance service", () => {
     }
     const firstPass = await upgradeService.backfillSetupIntegrity(1);
     expect(firstPass).toMatchObject({
-      categoriesInserted: 20,
+      categoriesInserted: 22,
       claimed: true,
       processed: 2,
       profileRowsScanned: 1,
@@ -966,7 +966,7 @@ describe.sequential("finance service", () => {
       profilesComplete: true,
     });
     expect(passes.reduce((sum, result) => sum + result.profilesDemoted, 0)).toBe(2);
-    expect(passes.reduce((sum, result) => sum + result.categoriesInserted, 0)).toBe(40);
+    expect(passes.reduce((sum, result) => sum + result.categoriesInserted, 0)).toBe(44);
     await expect(restartedUpgradeService.backfillSetupIntegrity(1)).resolves.toEqual({
       categoriesComplete: true,
       categoriesInserted: 0,
@@ -999,7 +999,7 @@ describe.sequential("finance service", () => {
         .select()
         .from(financeCategories)
         .where(inArray(financeCategories.userId, [upgradeUser.id, secondUpgradeUser.id])),
-    ).resolves.toHaveLength(40);
+    ).resolves.toHaveLength(44);
     await rm(legacyMigrations, { force: true, recursive: true });
     const [user] = await database.db
       .insert(users)
@@ -6399,7 +6399,7 @@ describe.sequential("finance service", () => {
         .select()
         .from(financeCategories)
         .where(eq(financeCategories.userId, atomicUserId)),
-    ).resolves.toHaveLength(20);
+    ).resolves.toHaveLength(22);
     await expect(
       database.db
         .select()
@@ -6453,8 +6453,8 @@ describe.sequential("finance service", () => {
       .select()
       .from(financeCategories)
       .where(eq(financeCategories.userId, partialUserId));
-    expect(categories).toHaveLength(20);
-    expect(new Set(categories.map((category) => category.slug)).size).toBe(20);
+    expect(categories).toHaveLength(22);
+    expect(new Set(categories.map((category) => category.slug)).size).toBe(22);
   });
 
   it("records merchant merge intent without exposing the supplied rationale", async () => {
@@ -8251,7 +8251,7 @@ describe.sequential("finance service", () => {
     await add(checking.id, 77, "expense", "LOAN_PAYMENTS", "2026-07-12", true);
     await reviewedCreateBudget(
       service,
-      { category: "LOAN_PAYMENTS", limit: 500, month: "2026-07" },
+      { category: "Debt Payments", limit: 500, month: "2026-07" },
       context,
     );
 
@@ -8369,7 +8369,7 @@ describe.sequential("finance service", () => {
       transactions: expect.arrayContaining([
         expect.objectContaining({ merchant: "12345" }),
         expect.objectContaining({ merchant: "Store" }),
-        expect.objectContaining({ merchant: "Store Refund" }),
+        expect.objectContaining({ merchant: "Store refund" }),
       ]),
     });
   });
@@ -15272,8 +15272,8 @@ describe.sequential("finance service", () => {
       outcome: "completed",
     });
     const merchants = await service.listMerchants(owner.id, 20);
-    const source = merchants.find((item) => item.displayName === "Canonical Source");
-    const target = merchants.find((item) => item.displayName === "Canonical Target");
+    const source = merchants.find((item) => item.displayName === "Canonical source");
+    const target = merchants.find((item) => item.displayName === "Canonical target");
     if (!source || !target) throw new Error("Canonical merchant fixtures were not created.");
     await expect(
       service.updateFinanceMerchant(

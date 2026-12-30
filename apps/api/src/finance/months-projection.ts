@@ -197,12 +197,16 @@ export function projectFinanceMonth(
     // A card's credits are its payments, listed where they left, and refunds.
     const cash = account.kind === "cash" || account.kind === "investment";
     const cents = share(row.amount, account.ownershipShareBps);
-    if (resolved.transferTransactionIds.has(row.id) || row.direction === "transfer") {
+    if (resolved.excludedTransactionIds.has(row.id)) continue;
+    const refunded = resolved.refundTransactionIds.has(row.id);
+    if (
+      resolved.transferTransactionIds.has(row.id) ||
+      (row.direction === "transfer" && !refunded)
+    ) {
       if (cash && row.providerDirection !== null) notIncome.betweenAccountsCents += cents;
       continue;
     }
-    if (resolved.excludedTransactionIds.has(row.id)) continue;
-    if (resolved.refundTransactionIds.has(row.id)) {
+    if (refunded) {
       notIncome.paidBackCents += cents;
       continue;
     }

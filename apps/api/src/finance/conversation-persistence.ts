@@ -155,7 +155,7 @@ async function messageValues(
               currency: item.currencyCode,
               currencyDisplay: item.currencyCode === "USD" ? "symbol" : "code",
             }).format(value)
-          : `${value.toFixed(2)} (currency unavailable)`;
+          : value.toFixed(2);
       const account = item.account.replace(/(?:\d[ -]*){4,}/g, "••").trim();
       return [item.id, `${movement} · ${amount} · ${account}`.slice(0, 240)] as const;
     }),

@@ -450,6 +450,57 @@ describe.sequential("finance service guards and scoped maintenance", { timeout: 
       expect(await read(received.id)).toMatchObject({ direction: "income" });
     });
 
+    it("links the two sides of a move inside one bank, and leaves two banks alone", async () => {
+      const { account, add, ask, card, ownerId, read, settle } = await ledger("Own accounts");
+      const [item] = await database.db
+        .insert(financeProviderItems)
+        .values({
+          encryptedCredentials: { ciphertext: "synthetic", iv: "iv", tag: "tag", version: 1 },
+          provider: "plaid",
+          providerItemId: `own-accounts-${ownerId}`,
+          userId: ownerId,
+        })
+        .returning();
+      if (!item) throw new Error("Missing provider item");
+      const connect = (id: string) =>
+        database.db
+          .update(financeAccounts)
+          .set({
+            kind: "cash",
+            provider: "plaid",
+            providerItemId: item.providerItemId,
+            providerItemRecordId: item.id,
+            providerType: "depository",
+          })
+          .where(eq(financeAccounts.id, id));
+      await connect(account.id);
+      const sent = await add({
+        amount: 4_000,
+        merchant: "To Holiday Vault",
+        providerCategory: "TRANSFER_OUT",
+        reconciliationStatus: "candidate",
+      });
+      const received = await add({
+        accountId: card.id,
+        amount: 4_000,
+        direction: "income",
+        merchant: "From Savings - 0000",
+        providerCategory: "TRANSFER_IN",
+        reconciliationStatus: "candidate",
+      });
+      await ask(sent.id, "possible_transfer");
+      await ask(received.id, "possible_transfer");
+      await expect(settle()).resolves.toMatchObject({ paired: 0 });
+      await connect(card.id);
+      await expect(settle()).resolves.toMatchObject({ paired: 1 });
+      for (const row of [sent, received])
+        expect(await read(row.id)).toMatchObject({
+          needsReview: false,
+          open: 0,
+          reconciliationStatus: "matched",
+        });
+    });
+
     it("links a returned wire to the payment it brought back", async () => {
       const { add, ask, ownerId, read, settle } = await ledger("Returned wires");
       const wire = (amount: number) =>

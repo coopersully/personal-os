@@ -705,9 +705,7 @@ it("keeps the outlook a schedule, opens an expected item and offers every view",
     ],
   });
   mount(<FinanceCashflow />);
-  expect(
-    await screen.findByText(/This is an upcoming schedule, not a projected\s+account balance\./),
-  ).toBeTruthy();
+  expect(await screen.findByText(/expected in the next 30 days\./)).toBeTruthy();
   press(/^Rent/);
   const upcoming = { from: today, to: addDays(today, 30) };
   expect(h.api.listFinanceRecurringOccurrences).toHaveBeenCalledWith(upcoming);
@@ -716,7 +714,7 @@ it("keeps the outlook a schedule, opens an expected item and offers every view",
     params: { view: "occurrence", key: "occ-9", ...upcoming },
   });
   expect(screen.getAllByRole("button", { name: /^Rent/ })).toHaveLength(1);
-  expect(await screen.findByText(/1 item needs a confirmed next date/)).toBeTruthy();
+  expect(await screen.findByText(/1 bill or paycheck isn’t here/)).toBeTruthy();
   for (const [name, view] of [
     ["Income", "income"],
     ["Bills & subscriptions", "bills"],
@@ -904,7 +902,7 @@ it("shows confirmed pay and bills on their next date before they have a schedule
   expect(pay.compareDocumentPosition(bills) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   for (const name of [/^Later/, /^Late/, /^Unsure/, /^Interest/])
     expect(screen.queryByRole("button", { name })).toBeNull();
-  expect(screen.getByText(/2 items need a confirmed next date/)).toBeTruthy();
+  expect(screen.getByText(/2 bills and paychecks aren’t here/)).toBeTruthy();
   fireEvent.click(bills);
   expect(h.push).toHaveBeenCalledWith({
     pathname: "/finance-cashflow",
@@ -922,10 +920,10 @@ it("says when confirmed items could not be read and keeps scheduled ones", async
   mount(<FinanceCashflow />);
   const retry = await screen.findByRole("button", { name: /try again|retry/i });
   expect(button(/^Rent/)).toBeTruthy();
-  expect(screen.queryByText(/confirmed next date/)).toBeNull();
+  expect(screen.queryByText(/next dates? (isn’t|aren’t) known/)).toBeNull();
   h.api.listFinanceRecurringItems.mockResolvedValue(items());
   fireEvent.click(retry);
-  expect(await screen.findByText(/1 item needs a confirmed next date/)).toBeTruthy();
+  expect(await screen.findByText(/1 bill or paycheck isn’t here/)).toBeTruthy();
 });
 
 it("lists the last 30 days of expected items and opens one for matching", async () => {

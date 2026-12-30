@@ -30,7 +30,7 @@ import {
   loadFinanceAuthorization,
   type FinanceTransaction as SourceAdmissionTransaction,
 } from "../context.js";
-import { normalizedMerchant, titleCaseMerchant } from "../merchant-identity.js";
+import { merchantLabel } from "../merchant-identity.js";
 import { financeSpendingLocalDate } from "../spending-contributions.js";
 import { transaction, transactionAllocation } from "../transaction-edit.js";
 import {
@@ -296,13 +296,11 @@ export function createFinanceRecords(options: Options) {
       allocationsByTransaction.set(allocation.transactionId, items);
     }
     return rows.map((item) => {
-      const normalizedDisplayName = normalizedMerchant(item.merchant).replaceAll("-", " ");
       return transaction(
         timezone
           ? { ...item, transactionDate: financeSpendingLocalDate(item.transactionDate, timezone) }
           : item,
-        (item.merchantId ? merchantNames.get(item.merchantId) : null) ??
-          titleCaseMerchant(normalizedDisplayName || item.merchant),
+        merchantLabel(item.merchant, item.merchantId ? merchantNames.get(item.merchantId) : null),
         allocationsByTransaction.get(item.id) ?? [],
       );
     });

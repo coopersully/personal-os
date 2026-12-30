@@ -547,8 +547,8 @@ it("groups rhythm bins by calendar unit and states what each bin's amount rests 
     return spendingBinStatus(only);
   };
   expect(status({ future: true })).toBe("Future");
-  expect(status({ coverage: "unknown" })).toBe("Missing coverage");
-  expect(status({ coverage: "partial", cents: 100 })).toBe("Partial coverage");
+  expect(status({ coverage: "unknown" })).toBe("Nothing recorded");
+  expect(status({ coverage: "partial", cents: 100 })).toBe("Spending");
   expect(status({})).toBe("No spending");
   expect(status({ cents: -100 })).toBe("Net refund");
   expect(binLabel({ date: "2026-11-18", through: "2026-11-18" })).toBe("Nov 18");
@@ -628,7 +628,7 @@ it("opens the exact Overview month and basis even when saved preferences disagre
   mount(<FinanceSpendingScreen />);
   await screen.findByText("Your share · pending included · refunds subtracted");
   expect(requested()).toEqual([query]);
-  press("Use saved Spending settings");
+  press("Back to current spending");
   expect(h.setParams).toHaveBeenCalledWith({ origin: undefined, period: undefined });
 });
 
@@ -648,7 +648,7 @@ it("reads spending on the saved basis, pending, refund and uncategorized choices
   );
   mount(<FinanceSpendingScreen />);
   await screen.findByText(
-    "Full outflow · pending left out · refunds not subtracted · uncategorized left out",
+    "Everything paid · pending left out · refunds not subtracted · uncategorized left out",
   );
   expect(requested()).toEqual([
     {
@@ -671,7 +671,7 @@ it("reads spending on the saved basis, pending, refund and uncategorized choices
 });
 
 it.each([
-  ["financeSpendingBasis", "full_outflow", "basis", "full_outflow", /^Full outflow · /],
+  ["financeSpendingBasis", "full_outflow", "basis", "full_outflow", /^Everything paid · /],
   ["financeSpendingIncludePending", false, "includePending", false, /pending left out/],
   ["financeSpendingSubtractRefunds", false, "subtractRefunds", false, /refunds not subtracted/],
 ] as const)("applies the saved %s on its own", async (key, saved, field, sent, line) => {
@@ -715,7 +715,7 @@ it("does not read spending before the saved preferences are known, or after they
   expect(h.error).toHaveBeenCalledWith("Couldn’t load finance data", expect.anything());
   settings({ financeSpendingBasis: "full_outflow" });
   press("Retry loading");
-  await screen.findByText(/^Full outflow · /);
+  await screen.findByText(/^Everything paid · /);
   expect(lastScope().basis).toBe("full_outflow");
 });
 
@@ -868,7 +868,7 @@ it.each([
 ] as const)("starts on the saved %s view as %s", async (saved, label) => {
   settings({ financeSpendingView: saved });
   mount(<FinanceSpendingScreen />);
-  await screen.findByText(/coverage/);
+  await screen.findByText(/pending /);
   expect(screen.getByRole("button", { name: label })).toHaveAttribute("aria-pressed", "true");
   // A view chosen here lasts for the visit.
   const other = label === "Rhythm" ? "List" : "Rhythm";
@@ -1031,7 +1031,7 @@ it("keeps the trend visible when the comparison period cannot be read, and retri
 it("says so when no day of a trend period has happened yet", async () => {
   h.params = { period: "custom" };
   mount(<FinanceSpendingScreen />);
-  await screen.findByText(/coverage/);
+  await screen.findByText(/pending /);
   h.api.getFinanceSpending.mockImplementation(
     async (query: { scope: { from: string; through: string } }) =>
       dashboard(query.scope.from, query.scope.through, [{ date: "2026-12-01", future: true }]),
@@ -1069,7 +1069,7 @@ it("lays a week's rhythm out under its weekdays and opens the chosen day", async
   );
   press("Back to rhythm");
   // A day that has not happened can be read but has nothing to open.
-  fireEvent.click(screen.getByRole("button", { name: "Nov 20: Unavailable, Future" }));
+  fireEvent.click(screen.getByRole("button", { name: "Nov 20: –, Future" }));
   expect(screen.getByText("Future")).toBeVisible();
   expect(screen.getAllByRole("button", { name: /Nov 20/ })).toHaveLength(1);
 });
@@ -1788,6 +1788,7 @@ it("requires the displayed comparison to confirm a bank statement", async () => 
           }
         : null,
   }));
+  h.params = { mode: "Transactions" };
   mount(<FinanceSpendingScreen />);
   fireEvent.click(await screen.findByRole("button", { name: /Check a statement/ }));
   fireEvent.click(await screen.findByRole("button", { name: /My account/ }));
@@ -1824,6 +1825,7 @@ it("routes an export without currency to account editing and clears the account 
     next: null,
     preview: null,
   });
+  h.params = { mode: "Transactions" };
   mount(<FinanceSpendingScreen />);
   await open(/Check a statement/);
   const bank = await screen.findByRole("button", { name: /^Bank/ });
@@ -1866,6 +1868,7 @@ it("invalidates a stale statement comparison on date edits and failed confirmati
           : null,
     };
   });
+  h.params = { mode: "Transactions" };
   mount(<FinanceSpendingScreen />);
   await open(/Check a statement/);
   await open(/^PayPal/);
@@ -1915,6 +1918,7 @@ it("pages statement history and revokes only the chosen older statement after co
     next: before ? null : "cursor",
     preview: null,
   }));
+  h.params = { mode: "Transactions" };
   mount(<FinanceSpendingScreen />);
   await open(/Check a statement/);
   await open(/^Checking/);

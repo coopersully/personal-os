@@ -88,7 +88,7 @@ export function useSpendingAgain(refused: Error | null, revision: string | undef
 /** What the total counts, written out from the preferences that produced it. */
 export function spendingBasisLine(preferences: SpendingPreferences) {
   return [
-    preferences.basis === "personal_cost" ? "Your share" : "Full outflow",
+    preferences.basis === "personal_cost" ? "Your share" : "Everything paid",
     `pending ${preferences.includePending ? "included" : "left out"}`,
     `refunds ${preferences.subtractRefunds ? "subtracted" : "not subtracted"}`,
     preferences.includeUncategorized ? "" : "uncategorized left out",

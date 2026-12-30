@@ -32,6 +32,14 @@ try {
   const { bavail, bsize } = statfsSync(tmpdir());
   if (bavail * bsize < 6 * 1024 ** 3)
     throw new Error("Building needs 6 GiB free on the host; the live release is unchanged.");
+  // Query the dedicated engine, which may differ from the controller CPU.
+  const platform = await run(
+    "docker",
+    ["--host", dockerHost, "version", "--format", "{{.Server.Os}}/{{.Server.Arch}}"],
+    { env, timeout: 30_000 },
+  );
+  if (!["linux/arm64", "linux/amd64"].includes(platform))
+    throw new Error("The dedicated builder requires ARM64 or AMD64 Linux containers.");
   // macOS reaches its temporary folder through a link. A script that checks whether it is the
   // program being run compares real paths, and would otherwise exit without doing anything.
   temporary = realpathSync(mkdtempSync(join(tmpdir(), "personal-os-release-build-")));
@@ -94,7 +102,7 @@ try {
         dockerHost,
         "build",
         "--platform",
-        "linux/arm64",
+        platform,
         "--target",
         name,
         "--label",

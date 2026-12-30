@@ -150,8 +150,16 @@ export async function route(runtime, temporary) {
   }
   // A lost reload response is ambiguous. Never remove either origin on that path.
   await runtime.docker(["exec", gateway, "nginx", "-s", "reload"]);
-  for (let i = 0; i < 120; i++) {
-    await delay(500);
+  await drainAndVerify(runtime, old);
+}
+
+// Stateless MCP responses may stream for minutes. A worker serving one is
+// still using the old origin even when new requests already reach the next.
+export async function drainAndVerify(runtime, old, sleep = delay) {
+  for (let elapsed = 0; elapsed < 900_000; ) {
+    const interval = elapsed < 10_000 ? 500 : 2500;
+    await sleep(interval);
+    elapsed += interval;
     const current = await workers(runtime);
     if (current.length && current.every((pid) => !old.includes(pid))) {
       for (const [host, path] of [

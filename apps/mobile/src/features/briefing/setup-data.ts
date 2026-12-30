@@ -178,21 +178,6 @@ export async function setRitualEnabled(
 }
 
 /**
- * Setup appears once any one workspace is set up (the account's own signal, not the glance verdict:
- * Tasks is always readable, so the verdict is never "not set up") and the account has never seen
- * it. An unknown signal waits.
- */
-export function shouldOfferSetup(setup: TodaySetup | undefined, glance: TodayGlance | null) {
-  return (
-    todaySetupAvailable() &&
-    !!setup &&
-    !!glance &&
-    setup.status === "not_started" &&
-    setup.workspaceSetUp === true
-  );
-}
-
-/**
  * Seam: whether another workspace already asked its interrupt question for today. No workspace
  * records that yet, so Today asks the agent order question the first time on its own.
  */
@@ -206,7 +191,6 @@ export function shouldAskAgentOrder(setup: TodaySetup | undefined, glance: Today
     !!setup &&
     !!glance &&
     glance.agentConnected &&
-    setup.status !== "not_started" &&
     setup.agentOrderAskedAt === null &&
     glance.needsYou.length >= 2 &&
     !orderQuestionAskedElsewhere(setup)

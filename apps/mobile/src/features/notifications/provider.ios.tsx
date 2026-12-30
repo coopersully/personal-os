@@ -326,6 +326,11 @@ export function NotificationProvider({ children }: PropsWithChildren) {
     </Context.Provider>
   );
 }
+/** Alerts for due tasks on this phone, for setup to offer. */
+export function useDueAlerts() {
+  const state = useContext(Context);
+  return state && { enabled: state.enabled, pending: state.pending, setEnabled: state.setEnabled };
+}
 export function NotificationSettings() {
   const state = useContext(Context);
   const tasks = useWorkspaceAccess().includes("tasks");

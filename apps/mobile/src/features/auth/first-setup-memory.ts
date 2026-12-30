@@ -23,10 +23,6 @@ async function recall(userId: string): Promise<Saved | null> {
   }
 }
 
-const leftHere = new Set<string>();
-/** The person left setup in this run, though their account may still say it is unfinished. */
-export const hasLeftSetup = (userId: string) => leftHere.has(userId);
-
 /** Tells the account how setup ended. Rejects when it could not. */
 async function saveLeft(session: Session, { action, selected }: Extract<Saved, { state: "left" }>) {
   const epoch = session.epoch();
@@ -56,7 +52,6 @@ export async function leaveSetup(
   /** Choices the account never got, known once saves already on their way have ended. */
   unsaved: () => Promise<AccountSetupWorkspace[] | undefined>,
 ) {
-  leftHere.add(userId);
   const left = { state: "left" as const, action };
   await remember(userId, left).catch(() => {});
   const selected = await unsaved();
@@ -66,6 +61,10 @@ export async function leaveSetup(
   }
   await saveLeft(session, left).catch(() => {});
 }
+
+/** Setup opened here. A phone that can’t save this only won’t resume it by itself. */
+export const rememberSetupOpened = (userId: string) =>
+  remember(userId, { state: "opened" }).catch(() => {});
 
 /**
  * Whether setup should open for an account whose setup is unfinished. An account can be in daily
@@ -82,8 +81,7 @@ export async function shouldOpenSetup(session: Session, userId: string): Promise
   const today = await session.api().getTodaySetup();
   // Null means it could not be checked, which is not the same as nothing.
   if (today.status !== "not_started" || today.workspaceSetUp !== false) return false;
-  // A phone that can’t save this still opens setup; it only won’t resume by itself.
-  await remember(userId, { state: "opened" }).catch(() => {});
+  await rememberSetupOpened(userId);
   return true;
 }
 

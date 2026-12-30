@@ -1,6 +1,5 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import {
-  hasLeftSetup,
   leaveSetup,
   shouldOpenFinanceSetup,
   shouldOpenSetup,
@@ -59,9 +58,7 @@ it.each([
 
 it("leaves for good when the account can't be reached, and tells it at the next launch", async () => {
   api.updateAccountSetup.mockRejectedValue(new Error("offline"));
-  expect(hasLeftSetup("offline")).toBe(false);
   await leaveSetup(session, "offline", "dismiss", async () => undefined);
-  expect(hasLeftSetup("offline")).toBe(true);
   expect(await shouldOpenSetup(session, "offline")).toBe(false);
   api.updateAccountSetup.mockResolvedValue({ id: "saved" });
   expect(await shouldOpenSetup(session, "offline")).toBe(false);

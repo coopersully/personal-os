@@ -55,9 +55,9 @@ import {
 } from "./live-data";
 import { supportsLocalWeather } from "./location-support";
 import { DailyChecklist, NeedsYou, TomorrowTasks, todayDecisions } from "./needs-you";
+import { useOrderQuestion } from "./order-question";
 import { TodayRitualCard } from "./ritual-card";
 import { useTodaySetup } from "./setup-data";
-import { useSetupDecisions, useTodaySetupFlow } from "./setup-panel";
 import { useTodaySky } from "./sky-context";
 import { TodayAlert } from "./today-alert";
 import { TodayArc } from "./today-arc";
@@ -395,7 +395,7 @@ function SourceAlert({
   );
 }
 
-/** During setup only: the workspaces that are not connected yet, one tap each. */
+/** Before anything is connected: the workspaces that are not connected yet, one tap each. */
 function AddWorkspaces({ glance }: { glance: TodayGlance }) {
   const t = useTheme();
   const missing = glance.sources.filter((source) => source.coverage === "not_connected");
@@ -465,13 +465,9 @@ export default function TodayHome() {
   const schedule = useTodaySchedule(
     Platform.OS !== "web" && calendar !== "not_connected" && calendar !== "no_access",
   );
-  const setupFlow = useTodaySetupFlow(glance ?? null);
   const sourceAlert = useSourceAlert(glance, data.owner);
-  const setupDecisions = useSetupDecisions(glance ?? null, {
-    ...setupFlow,
-    // An order made while a source is behind isn't worth asking about yet.
-    askOrder: setupFlow.askOrder && !sourceAlert,
-  });
+  // An order made while a source is behind isn't worth asking about yet.
+  const orderQuestion = useOrderQuestion(glance ?? null, !sourceAlert);
   const setupRead = useTodaySetup();
   // Finances says when a paycheck has goals waiting; only then are its questions read.
   const payday = usePaydayGoals(
@@ -763,16 +759,14 @@ export default function TodayHome() {
               <Decisions
                 glance={glance}
                 data={data}
-                setup={setupDecisions}
+                setup={orderQuestion}
                 replies={ready.replies}
                 payday={payday}
                 computers={computers.data}
                 cloud={storage.data}
               />
               {/* What couldn't be read is not a question, so it never sits above one. */}
-              {!setupFlow.step && sourceAlert && (
-                <SourceAlert key={sourceAlert.key} alert={sourceAlert} data={data} />
-              )}
+              {sourceAlert && <SourceAlert key={sourceAlert.key} alert={sourceAlert} data={data} />}
               <NeedsYou
                 key={`needs-${data.owner}`}
                 glance={glance}
@@ -802,9 +796,7 @@ export default function TodayHome() {
               )}
               <Tomorrow glance={glance} data={data} />
               <HandledForYou key={`handled-${data.owner}`} glance={glance} />
-              {(setupFlow.step || glance.verdict.kind === "not_set_up") && (
-                <AddWorkspaces glance={glance} />
-              )}
+              {glance.verdict.kind === "not_set_up" && <AddWorkspaces glance={glance} />}
             </>
           )}
         </View>

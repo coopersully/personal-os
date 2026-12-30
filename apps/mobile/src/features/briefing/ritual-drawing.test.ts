@@ -1,16 +1,11 @@
 import { expect, it, vi } from "vitest";
-import { arcs } from "../auth/setup-sky";
 import { arcPoints, moonPath, starLine, stars, sunHeight } from "./ritual-geometry";
 import { timerClock, timerLeft } from "./ritual-timer";
 
 vi.mock("react-native", () => import("../../../test/native"));
 vi.mock("react-native-svg", () => import("../../../test/svg"));
 vi.mock("expo-haptics", () => ({}));
-vi.mock("expo-linear-gradient", () => ({ LinearGradient: () => null }));
-vi.mock("react-native-safe-area-context", () => ({}));
-vi.mock("../../components/glass-surface", () => ({ GlassSurface: () => null }));
 vi.mock("../../components/icons", () => ({ Icon: () => null }));
-vi.mock("../auth/setup-buttons", () => ({ PressableFade: () => null }));
 
 it("spreads the steps along the arc, highest in the middle, and centers a lone one", () => {
   const points = arcPoints(320, 40, 5);
@@ -42,13 +37,4 @@ it("counts down from the clock, not from ticks", () => {
   expect(timerClock(245_000)).toBe("4:05");
   expect(timerClock(1)).toBe("0:01");
   expect(timerClock(0)).toBe("0:00");
-});
-
-it("gives setup's skies room for their whole sun", () => {
-  for (const { top, width, height, sun } of Object.values(arcs)) {
-    expect(sun.x - sun.halo).toBeGreaterThanOrEqual(0);
-    expect(sun.x + sun.halo).toBeLessThanOrEqual(width);
-    expect(sun.y - sun.halo).toBeGreaterThanOrEqual(top);
-    expect(sun.y + sun.halo).toBeLessThanOrEqual(top + height);
-  }
 });

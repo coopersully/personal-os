@@ -1,5 +1,8 @@
 import type { ConfigContext, ExpoConfig } from "expo/config";
 
+const remindersUse =
+  "Copy open reminders into your nohmi Tasks Inbox once. Your Apple reminders stay unchanged.";
+
 export default ({ config }: ConfigContext): ExpoConfig => {
   const environment = process.env.PERSONAL_OS_APNS_ENVIRONMENT;
   if (environment !== undefined && environment !== "sandbox" && environment !== "production")
@@ -29,6 +32,9 @@ export default ({ config }: ConfigContext): ExpoConfig => {
         ...config.ios?.infoPlist,
         PersonalOsAppGroup: appGroup,
         PersonalOsKeychainAccessGroup: keychainGroup,
+        // The one-time copy setup offers (modules/reminder-import).
+        NSRemindersFullAccessUsageDescription: remindersUse,
+        NSRemindersUsageDescription: remindersUse,
         // The due ritual's Live Activity (modules/ritual-activity, drawn by targets/widgets).
         NSSupportsLiveActivities: true,
         // Notifications that show a workspace's icon or a sender (targets/notifications).

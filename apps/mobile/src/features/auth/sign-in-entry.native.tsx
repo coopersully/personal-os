@@ -1,19 +1,19 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { HeaderCircle, headerTone } from "../../components/header-circle";
 import { useTheme } from "../../theme";
+import { SignUp } from "../onboarding/sign-up";
+import { useAuth } from "./context";
 import { SignIn } from "./sign-in";
-import { noteSignIn } from "./tour-memory";
-import { Welcome } from "./welcome";
 
-/** Welcome, then sign-in. The tour follows, once permissions and first setup are done. */
+/** Making an account starts here, and people who have one go on to sign-in. */
 export default function SignInEntry() {
   const t = useTheme();
   const insets = useSafeAreaInsets();
+  const { session } = useAuth();
   const [signingIn, setSigningIn] = useState(false);
-  useEffect(noteSignIn, []);
-  if (!signingIn) return <Welcome onSignIn={() => setSigningIn(true)} />;
+  if (!signingIn) return <SignUp welcome session={session} onSignIn={() => setSigningIn(true)} />;
   return (
     <View style={{ flex: 1 }}>
       <SignIn />

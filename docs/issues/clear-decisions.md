@@ -42,4 +42,7 @@ Mail should be one row. The rules are in [decisions](../design/decisions.md) and
 
 ## Remaining
 
-- [ ] After deployment: check the open Finance questions in production.
+- [x] After deployment: check the open Finance questions in production. Questions only an agent can
+  answer no longer count as the person's, and charges come with a suggested category. The suggestion
+  showed the bank's raw category code, so category names now read as words on decision cards, their
+  confirmations, category pickers and the reasons the API writes.

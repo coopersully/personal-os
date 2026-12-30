@@ -15,6 +15,7 @@ import { actionToast } from "../../components/action-toast";
 import { Icon } from "../../components/icons";
 import { Modal } from "../../components/modal";
 import { useTheme } from "../../theme";
+import { categoryLabel } from "../finances/category-presentation";
 import { useFinance } from "../finances/data";
 import { ReadState } from "../finances/ui";
 
@@ -49,7 +50,7 @@ export function FinanceChoiceEditor({
             api,
             review,
             { type: "confirm_classification", categoryId: category.id },
-            `Use ${category.name}`,
+            `Use ${categoryLabel(category.name)}`,
             `category:${category.id}`,
           )
         : await recordFinanceChoice(
@@ -157,7 +158,7 @@ export function FinanceChoiceEditor({
                         onPress={() => void save(c)}
                         style={{ minHeight: 44, justifyContent: "center" }}
                       >
-                        <Text style={{ color: t.ink }}>{c.name}</Text>
+                        <Text style={{ color: t.ink }}>{categoryLabel(c.name)}</Text>
                       </Pressable>
                     ))}
                   </ScrollView>

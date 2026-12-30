@@ -215,7 +215,9 @@ export function useScreenSender() {
     actionToast(copy.done).success({
       id,
       description:
-        decision === "blocked" ? `Mail from ${address} stays out of your inbox.` : undefined,
+        decision === "blocked"
+          ? `Mail from ${address} stays out of Main. It’s still in All.`
+          : undefined,
       ...(undoable
         ? {
             action: {

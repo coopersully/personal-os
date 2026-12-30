@@ -25,7 +25,8 @@ Mail should be one row. The rules are in [decisions](../design/decisions.md) and
 
 ## Mail
 
-- [x] All shows every conversation in the inbox except from senders the person screened out.
+- [x] All shows every conversation in the inbox, from every sender, plus starred and waiting ones that were
+  archived (Cooper, Dec 30: “It’s not kind of all”). Snoozed mail, Spam and Trash keep their own views.
 - [x] Main is what the rules kept in front, Updates (was Filed) is the rest.
 - [x] Views, folders and lists share one row, nohmi's own first. The folder and account pickers are gone.
 - [x] `list_mail` takes `rules: all`, so agents can read the same view.

@@ -198,7 +198,8 @@ The main inbox is sorted by rules that need no agent, so a new account is alread
 - **Main and Updates.** Mail from a machine-style sender or a Gmail Promotions/Updates category leaves the
   Main view and shows under Updates. Account and security notices and mail that asks for an action stay. A sign-in code
   leaves an hour after it arrives. **All** comes first and leaves nothing out: Main and Updates
-  together, newest first. Only senders the person screened out stay hidden.
+  together, newest first, from every sender, screened out or not. Starred conversations and ones still
+  waiting on a reply stay in All after they are archived. Only Spam, Trash and snoozed mail are elsewhere.
 - **Waiting on.** A conversation the person wrote last in is listed there for fourteen days and never
   returns to the inbox by itself. Swiping its row, or **Not expecting a reply** in the conversation,
   takes it off until someone writes again. A toast with a six-second Undo.
@@ -238,7 +239,7 @@ clients that do not ask for rules see the provider inbox unchanged.
 - **Card.** The [shared card](../decisions.md): “Let Pat in?” with their first words as the picture, then
   **Screen out** and **Let in**. Tapping the picture opens the message.
 - **Feedback.** A toast with a six-second Undo that clears the answer and brings the card
-  back. Screening out says the mail stays out of the inbox; nothing is deleted.
+  back. Screening out says the mail stays out of Main and is still in All.
 - **Settings.** Settings → Mail → New senders lists every answer with the opposite action (Let in
   or Screen out), each with Undo.
 

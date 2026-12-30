@@ -233,7 +233,18 @@ describe.sequential("Mail follow-up and correction", () => {
       rules: "sorted",
       limit: 50,
     });
-    return page.some((row) => row.id === threadId);
+    const found = page.some((row) => row.id === threadId);
+    if (found) {
+      // Whatever waits on someone is in All too, wherever the conversation itself is kept.
+      const all = await service.listThreads(owner.userId, {
+        accountIds,
+        mailboxRole: "inbox",
+        limit: 200,
+        rules: "all",
+      });
+      expect(all.map((row) => row.id)).toContain(threadId);
+    }
+    return found;
   }
   afterEach(() => {
     current = start;
@@ -744,7 +755,7 @@ describe.sequential("Mail follow-up and correction", () => {
     await service.keepInInbox(owner.userId, thread.id, { kept: true });
     expect(await inbox(thread.id)).toBe(false);
   });
-  it("shows filed, listed and waiting mail under All, but never a blocked sender", async () => {
+  it("shows filed, listed and waiting mail under All, screened-out senders included", async () => {
     const all = async (threadId: string) =>
       (
         await service.listThreads(owner.userId, { mailboxRole: "inbox", rules: "all" } as never)
@@ -777,7 +788,17 @@ describe.sequential("Mail follow-up and correction", () => {
     await service.screenSenders(context(), {
       items: [{ address: receipt.from.address, decision: "blocked" }],
     });
-    expect(await all(receipt.id)).toBe(false);
+    expect(await all(receipt.id)).toBe(true);
+    expect(await inbox(receipt.id)).toBe(false);
+
+    // Starred mail stays after it is archived; unstarred mail leaves, and Trash always does.
+    const kept = (await fixture("friend@example.com")).thread;
+    await change(kept.id, { remoteMailboxIds: [], starred: false });
+    expect(await all(kept.id)).toBe(false);
+    await change(kept.id, { starred: true });
+    expect(await all(kept.id)).toBe(true);
+    await change(kept.id, { remoteMailboxIds: ["TRASH"] });
+    expect(await all(kept.id)).toBe(false);
   });
   it("asks for replies only to people, and files expired codes but never account notices", async () => {
     const needed = async (threadId: string) =>

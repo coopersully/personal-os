@@ -1022,8 +1022,9 @@ export function createMailService({
         sql`${filingSql} = ${query.filing}`,
         gte(mailThreads.receivedAt, new Date(now().getTime() - MAIL_FILED_GROUP_DAYS * 86_400_000)),
       );
-    // A sender the person screened out stays out of every rule view; their mail is not deleted.
-    if (query.rules && !query.query) conditions.push(notBlockedSql(userId));
+    // A sender the person screened out stays out of Main and Updates. All leaves nobody out.
+    if (query.rules && query.rules !== "all" && !query.query)
+      conditions.push(notBlockedSql(userId));
     if (query.rules === "sorted" && !query.query && !query.listId)
       conditions.push(sql`not ${filed}`);
     const inFolder = (role: Mailbox["role"]) => sql`exists (
@@ -1046,7 +1047,14 @@ export function createMailService({
       // Unread, Starred and Snoozed span every folder but Spam and Trash, as at the provider. A
       // conversation with one trashed message can still be in the inbox.
       conditions.push(sql`(${ruleLiveSql()} or ${inFolder("inbox")})`);
-    if (query.mailboxRole) {
+    if (query.mailboxRole === "inbox" && query.rules === "all") {
+      // All holds the whole inbox and whatever the person starred or still waits on, archived or
+      // not. Only Spam, Trash and what they snoozed stay out.
+      const { waiting } = await ruleViews(userId, now(), query.accountIds);
+      conditions.push(
+        sql`(${inFolder("inbox")} or (${mailThreads.starred} and ${ruleLiveSql()}) or (${and(...waiting)}))`,
+      );
+    } else if (query.mailboxRole) {
       const folderMatch = inFolder(query.mailboxRole);
       // Gmail archive removes INBOX, while IMAP has a physical archive mailbox.
       conditions.push(
@@ -3621,7 +3629,7 @@ export function createMailService({
 
     async navigationCounts(userId: string, accountIds?: string[]) {
       const scopes = {
-        all: { mailboxRole: "inbox" },
+        all: { mailboxRole: "inbox", rules: "all" },
         unread: { unread: true },
         starred: { starred: true },
         snoozed: { snoozed: true },

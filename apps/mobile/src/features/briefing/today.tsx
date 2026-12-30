@@ -5,7 +5,6 @@ import {
   type ComputerQuestion,
   type ConnectionProblem,
   cloudProviderNames,
-  dateIn,
   shortClock,
   type TodayGlance,
   type TodayGlanceItem,
@@ -22,10 +21,10 @@ import { Platform, Pressable, Text, useWindowDimensions, View } from "react-nati
 import { ConnectionAlert } from "../../components/connection-alert";
 import { useConnectionProblems } from "../../components/connection-problems";
 import { PageProblems } from "../../components/feedback-places";
+import { useWorkspaceHeader } from "../../components/header-page";
 import { Icon } from "../../components/icons";
 import { KeyElement } from "../../components/motion";
 import { pictureWidth, summaryArtHeight } from "../../components/picture";
-import { usePictureSummary } from "../../components/picture-summary";
 import { RecordRow } from "../../components/record-row";
 import { Screen } from "../../components/screen";
 import { captureGap, captureSize } from "../../components/workspace-clearance";
@@ -63,7 +62,6 @@ import { useTodaySetup } from "./setup-data";
 import { useSetupDecisions, useTodaySetupFlow } from "./setup-panel";
 import { useTodaySky } from "./sky-context";
 import { TodayAlert } from "./today-alert";
-import { TodayArc } from "./today-arc";
 import { TodayHeroBackdrop } from "./today-hero";
 import { TodayRow, TodaySection, workspaceIcon } from "./today-list";
 import { EventsLoading, TodayLoading } from "./today-loading";
@@ -448,8 +446,8 @@ function otherQuestions(computer: ComputerQuestion | null, cloud: readonly Cloud
 }
 
 /**
- * Today on iPhone, read from the shared glance: the day in a sentence, then the day itself or the due
- * ritual at the foot of the sky, then decisions, alerts, needs, what is left and what was handled. A
+ * Today on iPhone, read from the shared glance: the day in a sentence, then the due ritual,
+ * all on the sky, then decisions, alerts, the checklist, needs, what is left and what was handled. A
  * section with nothing in it is left out. Today owns no records; every row opens or writes its
  * workspace record.
  */
@@ -477,7 +475,7 @@ export default function TodayHome() {
   const storage = useCloudStorage();
   const cloud = storage.data?.questions ?? [];
   const calendar = glance?.sources.find((source) => source.workspace === "calendar")?.coverage;
-  // Only the phone draws the day and lists Calendar's rows, so only there is Calendar read.
+  // Only the phone lists Calendar's rows, so only there is Calendar read.
   const schedule = useTodaySchedule(
     Platform.OS !== "web" && calendar !== "not_connected" && calendar !== "no_access",
   );
@@ -512,11 +510,7 @@ export default function TodayHome() {
   const phone = Platform.OS !== "web";
   const localWeather = supportsLocalWeather();
   const zone = glance?.timeZone ?? timezone ?? "UTC";
-  // Nothing is blurred here: the day under the two lines is what the page is for. The words below
-  // follow the day, so only its date says which summary was dismissed.
-  const summary = usePictureSummary({
-    workspace: "today",
-    words: phone && timezone ? { id: dateIn(zone, new Date()), title: "Today" } : null,
+  useWorkspaceHeader({
     menu:
       phone && atmosphere.sky.source === "time"
         ? [
@@ -561,6 +555,8 @@ export default function TodayHome() {
   const { weather, sky } = atmosphere;
   const outside =
     weather && `${Math.round(weather.temperatureF)}° and ${weather.condition.toLowerCase()}`;
+  // A browser says the weather beside the date.
+  const detail = [phone && outside && `${outside}.`, headline.detail].filter(Boolean).join(" ");
   const today = [
     !phone && !wide
       ? null
@@ -580,7 +576,6 @@ export default function TodayHome() {
       onRefresh={refresh}
       onScroll={({ nativeEvent }) => {
         const { y } = nativeEvent.contentOffset;
-        summary.atTop.current = y <= 8;
         const visible = y < heroHeight.current - headerInset;
         setLocalHeroVisible(visible);
         reportHero.current(visible, y > 8);
@@ -616,117 +611,111 @@ export default function TodayHome() {
             paddingTop: (wide ? 0 : headerInset) + spacing.lg,
             paddingBottom: wide ? spacing.lg : 44,
             // As much sky as the drawings at the top of the other workspaces.
-            ...(phone && {
+            ...(!wide && {
               minHeight: headerInset + 64 + summaryArtHeight * Math.min(width / pictureWidth, 1.4),
-              justifyContent: "space-between" as const,
             }),
-            ...(wide ? { borderRadius: spacing.lg, overflow: "hidden" as const } : {}),
+            justifyContent: "space-between",
+            ...(wide
+              ? { minHeight: 250, borderRadius: spacing.lg, overflow: "hidden" as const }
+              : {}),
           }}
         >
-          <TodayHeroBackdrop />
-          {phone ? (
-            <Text
-              accessibilityRole="header"
-              accessibilityLabel={today[0] || undefined}
-              maxFontSizeMultiplier={1.6}
-              style={{
-                color: sky.ink,
-                fontSize: 33,
-                lineHeight: 36,
-                fontWeight: "700",
-                letterSpacing: -0.9,
-              }}
-            >
-              {new Intl.DateTimeFormat("en-US", { timeZone: zone, weekday: "long" }).format(
-                new Date(),
-              )}
-            </Text>
-          ) : (
-            <View>
-              {sky.source === "time" ? (
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={
-                    localWeather
-                      ? "Use current location for the Today sky"
-                      : "Edit saved city for weather"
-                  }
-                  accessibilityHint={
-                    localWeather
-                      ? "Requests foreground location for local weather."
-                      : "Opens Profile to change your saved location."
-                  }
-                  disabled={localWeather && atmosphere.busy}
-                  onPress={() =>
-                    localWeather
-                      ? void atmosphere.requestLocation()
-                      : router.push("/settings/profile")
-                  }
-                  hitSlop={{ top: 14, bottom: 12 }}
-                >
-                  <Text
-                    maxFontSizeMultiplier={1.6}
-                    style={{ color: sky.secondary, fontSize: 14, fontWeight: "500" }}
-                  >
-                    {[...today, localWeather ? "Use local weather" : "Edit saved city"]
-                      .filter(Boolean)
-                      .join(" · ")}
-                  </Text>
-                </Pressable>
-              ) : (
+          <TodayHeroBackdrop top={wide ? 0 : headerInset} />
+          <View>
+            {phone ? (
+              <Text
+                accessibilityRole="header"
+                accessibilityLabel={today[0] || undefined}
+                maxFontSizeMultiplier={1.6}
+                style={{
+                  color: sky.ink,
+                  fontSize: 33,
+                  lineHeight: 36,
+                  fontWeight: "700",
+                  letterSpacing: -0.9,
+                }}
+              >
+                {new Intl.DateTimeFormat("en-US", { timeZone: zone, weekday: "long" }).format(
+                  new Date(),
+                )}
+              </Text>
+            ) : sky.source === "time" ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={
+                  localWeather
+                    ? "Use current location for the Today sky"
+                    : "Edit saved city for weather"
+                }
+                accessibilityHint={
+                  localWeather
+                    ? "Requests foreground location for local weather."
+                    : "Opens Profile to change your saved location."
+                }
+                disabled={localWeather && atmosphere.busy}
+                onPress={() =>
+                  localWeather
+                    ? void atmosphere.requestLocation()
+                    : router.push("/settings/profile")
+                }
+                hitSlop={{ top: 14, bottom: 12 }}
+              >
                 <Text
                   maxFontSizeMultiplier={1.6}
                   style={{ color: sky.secondary, fontSize: 14, fontWeight: "500" }}
                 >
-                  {today.filter(Boolean).join(" · ")}
+                  {[...today, localWeather ? "Use local weather" : "Edit saved city"]
+                    .filter(Boolean)
+                    .join(" · ")}
                 </Text>
-              )}
-              {/* The day's answer pops in; the rows below it only fade. */}
-              <KeyElement
-                ready={!!glance || data.loadFailed}
-                // Room for the sentence to come, so the page below barely moves when it does.
-                style={glance || data.loadFailed ? undefined : { minHeight: 96 }}
+              </Pressable>
+            ) : (
+              <Text
+                maxFontSizeMultiplier={1.6}
+                style={{ color: sky.secondary, fontSize: 14, fontWeight: "500" }}
               >
+                {today.filter(Boolean).join(" · ")}
+              </Text>
+            )}
+            {/* The day's answer pops in; the rows below it only fade. */}
+            <KeyElement
+              ready={!!glance || data.loadFailed}
+              // Room for the sentence to come, so the page below barely moves when it does.
+              style={{
+                ...(!(glance || data.loadFailed) && { minHeight: phone ? 80 : 96 }),
+                // Without a weekday line above, the sun, moon or lightning is level with these words.
+                ...(!phone && { paddingRight: 84 }),
+              }}
+            >
+              <Text
+                accessibilityRole="header"
+                style={{
+                  color: sky.ink,
+                  marginTop: phone ? 8 : 4,
+                  ...(phone
+                    ? { fontSize: 20, lineHeight: 25, fontWeight: "600", letterSpacing: -0.3 }
+                    : { fontSize: 28, lineHeight: 32, fontWeight: "700", letterSpacing: -0.7 }),
+                }}
+              >
+                {headline.title}
+              </Text>
+              {!!detail && (
                 <Text
-                  accessibilityRole="header"
-                  maxFontSizeMultiplier={1.6}
                   style={{
                     color: sky.ink,
-                    fontSize: 28,
-                    fontWeight: "700",
-                    letterSpacing: -0.7,
-                    lineHeight: 32,
-                    marginTop: 4,
+                    fontSize: 16,
+                    lineHeight: 22,
+                    marginTop: phone ? 3 : 6,
                   }}
                 >
-                  {headline.title}
+                  {detail}
                 </Text>
-                {!!headline.detail && (
-                  <Text
-                    maxFontSizeMultiplier={1.6}
-                    style={{ color: sky.secondary, fontSize: 16, lineHeight: 22, marginTop: 6 }}
-                  >
-                    {headline.detail}
-                  </Text>
-                )}
-              </KeyElement>
-            </View>
-          )}
+              )}
+            </KeyElement>
+          </View>
           {/* The due ritual closes the header. It does not depend on the glance, so it still shows
               when the glance could not load, and it renders nothing when no ritual is due. */}
-          <TodayRitualCard
-            otherwise={
-              Platform.OS === "web" ? null : (
-                <TodayArc
-                  events={schedule.arc}
-                  timeZone={schedule.today?.timeZone ?? glance?.timeZone ?? timezone}
-                  night={sky.phase === "night"}
-                  ink={sky.ink}
-                  now={schedule.now}
-                />
-              )
-            }
-          />
+          <TodayRitualCard />
         </View>
         <View
           style={{
@@ -744,32 +733,6 @@ export default function TodayHome() {
         >
           <PageProblems />
           <ConnectionAlert />
-          {summary.open && (
-            // The day's answer pops in; the rows below it only fade.
-            <KeyElement
-              ready={!!glance || data.loadFailed}
-              // Room for the sentence to come, so the page below barely moves when it does.
-              style={glance || data.loadFailed ? undefined : { minHeight: 50 }}
-            >
-              <Text
-                accessibilityRole="header"
-                style={{
-                  color: t.ink,
-                  fontSize: 20,
-                  lineHeight: 25,
-                  fontWeight: "600",
-                  letterSpacing: -0.3,
-                }}
-              >
-                {headline.title}
-              </Text>
-              {(outside || headline.detail) && (
-                <Text style={{ color: t.secondary, fontSize: 16, lineHeight: 22, marginTop: 3 }}>
-                  {[outside && `${outside}.`, headline.detail].filter(Boolean).join(" ")}
-                </Text>
-              )}
-            </KeyElement>
-          )}
           {!glance && !data.loadFailed && <TodayLoading />}
           {data.loadFailed && !glance && (
             <TodayAlert
@@ -793,6 +756,7 @@ export default function TodayHome() {
               {!setupFlow.step && sourceAlert && (
                 <SourceAlert key={sourceAlert.key} alert={sourceAlert} data={data} />
               )}
+              <DailyChecklist items={checklist} data={data} />
               <NeedsYou
                 key={`needs-${data.owner}`}
                 glance={glance}
@@ -804,7 +768,6 @@ export default function TodayHome() {
                 <BriefingBoard
                   key={`board-${data.owner}`}
                   columns={wide}
-                  tasks={checklist.length ? <DailyChecklist items={checklist} data={data} /> : null}
                   schedule={
                     glance.nextEvent || glance.money ? (
                       <>
@@ -815,10 +778,7 @@ export default function TodayHome() {
                   }
                 />
               ) : (
-                <>
-                  <RestOfDay glance={glance} schedule={schedule} />
-                  <DailyChecklist items={checklist} data={data} />
-                </>
+                <RestOfDay glance={glance} schedule={schedule} />
               )}
               <Tomorrow glance={glance} data={data} />
               <HandledForYou key={`handled-${data.owner}`} glance={glance} />

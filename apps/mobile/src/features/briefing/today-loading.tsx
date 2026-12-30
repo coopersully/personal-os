@@ -71,7 +71,7 @@ export function EventsLoading() {
 }
 
 /**
- * Today before its first answer, each shape the size of what replaces it: letters, short tasks and
+ * Today before its first answer, each shape the size of what replaces it: short tasks, letters and
  * events. It names no section, because which ones the day has is not known yet.
  */
 export function TodayLoading() {
@@ -81,6 +81,10 @@ export function TodayLoading() {
     <View {...waitingProps("Loading today")}>
       <Pulse>
         <View style={{ gap: 14 }}>
+          <Bar width={132} height={18} />
+          <View style={{ marginBottom: spacing.sm }}>
+            <Lines rows={[128, 164, 84]} height={touchTarget} mark={20} />
+          </View>
           <Bar width={104} height={18} />
           <View style={{ flexDirection: "row", gap: 10, overflow: "hidden", marginRight: -18 }}>
             {[92, 74].map((width) => (
@@ -110,9 +114,6 @@ export function TodayLoading() {
                 </View>
               </View>
             ))}
-          </View>
-          <View style={{ marginTop: -4, marginBottom: spacing.lg }}>
-            <Lines rows={[128, 164, 84]} height={touchTarget} mark={20} />
           </View>
           <Bar width={132} height={18} />
           <Lines rows={[120, 138]} height={60} mark={36} />

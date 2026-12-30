@@ -1245,8 +1245,9 @@ Record-row trailing values and disclosure/actions occupy the heading line only. 
 
 Today’s date/title sits in a decorative hero whose sky color continues behind the native search bar and top safe area. The briefing below uses the standard page canvas with rounded top corners, exposing the hero at the corners like a resting drawer. This is a static page composition, not a draggable sheet. Keep decoration noninteractive and hidden from accessibility; preserve native search and workspace interactions and readable contrast in both themes.
 
-Today’s accepted sky direction is Atmospheric wash: smooth location/time/weather-driven gradients
-and soft haze, with no dithering, rings, illustrated sun/moon, or particles. Sky color follows solar
+Today’s sky is a still landscape across the whole header: location/time/weather-driven gradients and
+soft haze, with rituals' hills, the sun or moon and the current weather drawn on it (Cooper, December 30,
+2026, replacing the plain Atmospheric wash). No dithering or moving particles. Sky color follows solar
 conditions independently of app light/dark mode; keep the briefing canvas opaque and theme-standard.
 Use a small weather/location caption for opt-in and fallback clarity. See
 [the mobile sky boundary](../engineering/mobile-today-sky.md) for permission, freshness and lifecycle rules.

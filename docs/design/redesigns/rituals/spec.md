@@ -119,8 +119,9 @@ Cooper asked for prettier rituals, steps in any order, and steps that let the pe
 and picked the tiles ([design](https://claude.ai/artifact/LM9CHZUGDcDMwZ7g1PJKvF)). This replaces
 the December 22 card and one-step-at-a-time screens in the Expo app.
 
-- **The card** is the last thing in Today's header: a small landscape with “4 left, any order” and
-  a mark for each step. Tapping anywhere on it opens the ritual.
+- **The card** is the last thing in Today's header: one line of clear, blurred glass with a progress
+  ring and “4 left, any order”. The landscape behind it is the whole header, with the current weather
+  (Cooper, December 30; see [Today](../../pages/today.md)). Tapping anywhere on it opens the ritual.
 - **Opened, every step is a tile** on the same landscape, in the ritual's own order. Any tile can be
   done next. A tick happens on its tile, and a second tap takes it back. Over six steps the tiles
   get smaller so they fit one screen.
@@ -346,7 +347,8 @@ Built on the existing tables in `packages/database/src/schema.ts`.
   to `evening` in the same migration (a hard cutover, no alias).
 - **Sky:** keep the shared sky (`resolveRitualSky`) but render it everywhere the way the iPhone
   briefing does (`sky-presentation.ts`): a two-color gradient with light haze, no sun or moon disks,
-  particles or dithering.
+  particles or dithering. Since December 30 Today's header in the Expo app draws the sun or moon and the
+  weather on it.
 - **Steps** (in the revision snapshot): add `type` (`ask`, `show`, `decide`). Ask keeps today's
   answer kinds. Show and Decide carry a `source` key from a fixed list each workspace publishes,
   such as `tasks.today_top3`, `calendar.next_event`, `finances.left_to_spend`,

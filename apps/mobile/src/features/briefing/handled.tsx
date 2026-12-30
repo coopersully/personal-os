@@ -10,6 +10,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { Platform } from "react-native";
 import { actionToast, dismissToast } from "../../components/action-toast";
+import { getItemAsync, setItemAsync } from "../../components/device-storage";
 import { useShown } from "../../navigation/shown";
 import { useTheme } from "../../theme";
 import { useAuth } from "../auth/context";
@@ -35,11 +36,42 @@ export function handledRows(
   const newest = <T extends { createdAt: string }>(rows: T[]) =>
     rows
       .filter((row) => isLocalToday(row.createdAt, now, timeZone))
-      .sort((left, right) => Date.parse(right.createdAt) - Date.parse(left.createdAt))
-      .slice(0, ROWS_PER_SOURCE);
+      .sort((left, right) => Date.parse(right.createdAt) - Date.parse(left.createdAt));
+  const closed = newest(items.filter((item) => item.status === "closed"));
+  const added = newest(events.filter((event) => event.status === "added"));
   return {
-    closed: newest(items.filter((item) => item.status === "closed")),
-    added: newest(events.filter((event) => event.status === "added")),
+    closed: closed.slice(0, ROWS_PER_SOURCE),
+    added: added.slice(0, ROWS_PER_SOURCE),
+    /** All of them, also the ones left to their workspaces. */
+    count: closed.length + added.length,
+  };
+}
+
+const openKey = "personal-os.today.handled-open.v1";
+/** Folded until the person opens it, which this device remembers. */
+function useHandledFold() {
+  const [open, setOpen] = useState(false);
+  const touched = useRef(false);
+  useEffect(() => {
+    let current = true;
+    void getItemAsync(openKey)
+      .then((saved) => {
+        // Someone can fold or open it before the device answers.
+        if (current && !touched.current) setOpen(saved === "true");
+      })
+      .catch(() => {});
+    return () => {
+      current = false;
+    };
+  }, []);
+  return {
+    open,
+    toggle: () => {
+      touched.current = true;
+      setOpen(!open);
+      // A device that can't save it starts folded at the next launch.
+      void Promise.resolve(setItemAsync(openKey, String(!open))).catch(() => {});
+    },
   };
 }
 
@@ -52,7 +84,8 @@ export const handledKeys = (owner: string | undefined) => [
 
 /**
  * What was handled today, as real rows: Mail's work opens its recap, and each task an agent closed
- * or event it added has its own Undo. With nothing to list there is no section at all.
+ * or event it added has its own Undo. It is folded to its title and a count until it is opened. With
+ * nothing to list there is no section at all.
  */
 export function HandledForYou({ glance }: { glance: TodayGlance }) {
   const t = useTheme();
@@ -60,6 +93,7 @@ export function HandledForYou({ glance }: { glance: TodayGlance }) {
   const api = session.api();
   const owner = state.user?.id;
   const client = useQueryClient();
+  const fold = useHandledFold();
   const [recapOpen, setRecapOpen] = useState(false);
   const read = { staleTime: 60_000, meta: { scopedReadFeedback: true } };
   const recap = useQuery({
@@ -128,7 +162,7 @@ export function HandledForYou({ glance }: { glance: TodayGlance }) {
   }
   const counts = recap.data?.counts;
   const mail = counts ? handledMail(counts) : 0;
-  const { closed, added } = handledRows(
+  const { closed, added, count } = handledRows(
     events.data?.events ?? [],
     items.data?.items ?? [],
     new Date(),
@@ -146,7 +180,7 @@ export function HandledForYou({ glance }: { glance: TodayGlance }) {
   );
   return (
     <>
-      <TodaySection title="Handled for you">
+      <TodaySection title="Handled for you" aside={String(mail + count)} fold={fold}>
         {/* On iPhone Mail's many small things lead, as in the design. */}
         {phone && mailRow}
         {closed.map((item) => (

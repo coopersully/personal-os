@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   type ConnectionProblem,
   connectionAlertBody,
+  connectionProblemGap,
   connectionProblemReason,
-  connectionProblemSince,
   connectionProblemTitle,
 } from "./connection-problem.js";
 
@@ -55,12 +55,17 @@ describe("the words for a broken connection", () => {
 
   it("says since when, in the person's time zone", () => {
     const now = new Date("2026-12-30T22:00:00.000Z");
-    const since = (lastWorkedAt: string | null) =>
-      connectionProblemSince({ lastWorkedAt }, "America/Chicago", now);
-    expect(since("2026-12-30T19:14:00.000Z")).toBe("Nothing new since 1:14 PM.");
-    expect(since("2026-12-29T19:14:00.000Z")).toBe("Nothing new since yesterday.");
-    expect(since("2026-12-05T19:14:00.000Z")).toBe("Nothing new since Dec 5.");
-    expect(since(null)).toBe("Nothing has come in yet.");
+    const gap = (change: Partial<ConnectionProblem>, only?: "mail" | "calendar") =>
+      connectionProblemGap(problem(change), "America/Chicago", now, only);
+    const both = { workspaces: ["calendar", "mail"] } satisfies Partial<ConnectionProblem>;
+    expect(gap({})).toEqual({ missing: "No new email", since: "Since 1:14 PM" });
+    expect(gap({ lastWorkedAt: "2026-12-29T19:14:00.000Z" }).since).toBe("Since yesterday");
+    expect(gap({ ...both, lastWorkedAt: "2026-12-05T19:14:00.000Z" })).toEqual({
+      missing: "No new email or events",
+      since: "Since Dec 5",
+    });
+    expect(gap(both, "calendar").missing).toBe("No new events");
+    expect(gap({ lastWorkedAt: null }).since).toBe("Nothing yet");
   });
 
   it("keeps the address and the bank out of the notification", () => {

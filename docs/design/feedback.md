@@ -55,7 +55,9 @@ one alert that is loud, and the one without an X: it leaves when the connection 
   and Finances, and the first card on Today, above Decisions. Never add another notice about the same
   connection beside it, and never let a summary lie over it.
 - Red with **Reconnect** when only the person can fix it. Amber with **See account** while nohmi keeps
-  trying. It says what isn’t arriving, who stopped it and since when.
+  trying. It says what isn’t arriving, since when, and for which account.
+- It stays, so it is short: one row of about 60 points, never a block or a list. With several broken
+  connections it shows one, those the person can fix first, and counts the rest (“+1 more”).
 - **Reconnect** opens the page that repairs that connection and starts the repair there.
 - The iPhone gets one notification each time a connection breaks. See
   [the push contract](../engineering/external-boundary-reliability.md#ios-finance-push-delivery).

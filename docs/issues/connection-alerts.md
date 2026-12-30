@@ -18,6 +18,8 @@ be beautiful, easy to spot, not obtrusive for no reason, and stay until it is re
 
 - [x] One alert in Mail, Calendar, Finances (Overview and Accounts) and Today, without an X.
 - [x] No smaller notice about the same connection beside it, and no summary over it.
+- [x] One short row, the same height for any number of broken connections. Cooper, on the first version:
+  “way too vertically large. It's like taking up the whole screen.”
 - [x] The workspace switcher names what isn't arriving.
 - [x] Reconnect starts the repair on the account's page.
 - [x] The smaller Reconnect left in Mail, for a missing permission, is in Mail's color.

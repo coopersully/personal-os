@@ -78,9 +78,12 @@ function show(workspace?: "mail" | "calendar" | "finances") {
 it("says what is missing here, has no way to dismiss it, and opens the reconnect", async () => {
   h.problems.mockResolvedValue([google, bank]);
   show("mail");
-  expect(await screen.findByText("New email isn’t arriving")).toBeTruthy();
+  expect(await screen.findByText("No new email")).toBeTruthy();
+  expect(screen.getByText("Since Dec 5 · sam@example.com")).toBeTruthy();
   expect(
-    screen.getByText("Google stopped letting nohmi into sam@example.com. Nothing new since Dec 5."),
+    screen.getByLabelText(
+      "No new email. Google stopped letting nohmi into sam@example.com. Since Dec 5.",
+    ),
   ).toBeTruthy();
   const buttons = screen.getAllByRole("button");
   expect(buttons).toHaveLength(1);
@@ -91,12 +94,12 @@ it("says what is missing here, has no way to dismiss it, and opens the reconnect
   });
 });
 
-it("lists every broken connection on Today, each with its own repair", async () => {
-  h.problems.mockResolvedValue([google, bank]);
+it("stays one row on Today, with what the person can fix first and the rest counted", async () => {
+  h.problems.mockResolvedValue([{ ...google, fix: "wait" }, bank]);
   show();
-  expect(
-    await screen.findByText("New email, events and transactions aren’t arriving"),
-  ).toBeTruthy();
+  expect(await screen.findByText("No new transactions")).toBeTruthy();
+  expect(screen.getByText("Since Dec 5 · +1 more")).toBeTruthy();
+  expect(screen.getAllByRole("button")).toHaveLength(1);
   fireEvent.click(screen.getByRole("button", { name: "Reconnect: Hometown Bank" }));
   expect(h.push).toHaveBeenCalledWith({
     pathname: "/finance-account",
@@ -108,7 +111,7 @@ it("promises a bank sign-in only where there is one", async () => {
   h.ios = false;
   h.problems.mockResolvedValue([bank]);
   show("finances");
-  expect(await screen.findByText(/Reconnect it in nohmi on your iPhone\./)).toBeTruthy();
+  expect(await screen.findByText("Fix on your iPhone")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "See account: Hometown Bank" }));
   expect(h.push).toHaveBeenCalledWith({
     pathname: "/finance-account",
@@ -119,7 +122,7 @@ it("promises a bank sign-in only where there is one", async () => {
 it("asks for nothing while nohmi keeps trying", async () => {
   h.problems.mockResolvedValue([{ ...google, fix: "wait" }]);
   show("calendar");
-  expect(await screen.findByText("New events aren’t arriving")).toBeTruthy();
+  expect(await screen.findByText("No new events")).toBeTruthy();
   expect(screen.queryByText("Reconnect")).toBeNull();
   expect(screen.getByRole("button", { name: "See account: sam@example.com" })).toBeTruthy();
 });

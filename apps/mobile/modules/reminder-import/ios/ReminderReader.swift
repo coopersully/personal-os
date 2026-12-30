@@ -4,10 +4,10 @@ import ExpoModulesCore
 import Foundation
 
 /// Reaches JavaScript as `ERR_REMINDER_ACCESS_DENIED`.
-final class ReminderAccessDeniedException: Exception {
+final class ReminderAccessDeniedException: Exception, @unchecked Sendable {
   override var reason: String { "nohmi may not read Reminders." }
 }
-final class RemindersUnavailableException: Exception {
+final class RemindersUnavailableException: Exception, @unchecked Sendable {
   override var reason: String { "iOS did not answer with the reminders." }
 }
 

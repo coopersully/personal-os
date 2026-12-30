@@ -34,6 +34,7 @@ Each step can be opened further for people who want more control.
 
 ## Evidence
 
+- The iOS Release simulator build, with the Reminders module, succeeded on December 30 at f0804f7f9.
 - `account-email.integration.test.ts`: right code, wrong code, another person's code, reuse, expiry,
   the try limit, and the link still working after the code expires.
 - `apps/mobile/src/features/onboarding`: which questions are asked, sign-up, every page, saving in

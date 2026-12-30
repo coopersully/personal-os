@@ -81,7 +81,7 @@ thing. Power users open a row to go further, and nobody else has to see it.
 - Each page's title takes focus when it opens. The bars are a progress bar with a spoken step and total.
 - Workspaces are checkboxes and hosts are radio buttons, each with its words. Drawings are hidden from
   assistive technology.
-- At the largest text sizes the page scrolls and the buttons stack.
+- At the largest text sizes the sheet scrolls.
 
 ## Verification
 

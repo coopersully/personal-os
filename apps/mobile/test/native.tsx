@@ -77,6 +77,7 @@ export const Text = ({ children, accessibilityRole, onPress }: Props & { onPress
   accessibilityRole === "header" ? (
     <h2>{children}</h2>
   ) : accessibilityRole === "link" ? (
+    // biome-ignore lint/a11y/useSemanticElements: it has no address, only something to press.
     <button type="button" role="link" onClick={onPress}>
       {children}
     </button>

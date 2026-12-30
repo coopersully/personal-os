@@ -10,8 +10,10 @@ import {
   lostConnection,
   missingApps,
   nextStep,
+  placedOn,
   recordFailure,
   recordLostConnection,
+  reselect,
 } from "./plan.mjs";
 
 const a = "a".repeat(40);
@@ -104,4 +106,13 @@ test("a workspace app deleted from the phone stays deleted", () => {
   assert.deepEqual(missing({}), ["mail", "tasks", "notes"]);
   assert.deepEqual(missing({ mail: "2", tasks: "1" }, ["mail", "tasks"]), ["tasks", "notes"]);
   assert.deepEqual(missing({ mail: "1" }, ["mail", "tasks", "notes"]), ["mail"]);
+});
+
+test("another phone or another choice of workspaces starts over", () => {
+  const app = { installed: a, selected: ["mail"], placed: { phone: "one", apps: ["mail"] } };
+  assert.deepEqual(placedOn(app, "one"), ["mail"]);
+  assert.deepEqual(placedOn(app, "two"), []);
+  assert.deepEqual(placedOn({}, "one"), []);
+  assert.equal(reselect(app, ["mail"]), app);
+  assert.equal(nextStep(reselect(app, ["mail", "tasks"]), a), "build");
 });

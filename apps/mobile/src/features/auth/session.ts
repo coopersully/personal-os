@@ -72,7 +72,7 @@ export function createSession(options: {
     await options.storage.write(null);
   };
   /** Signs in with a session another nohmi app on this iPhone saved. */
-  const adopt = async (stored: string) => {
+  const adopt = async (stored: string): Promise<void> => {
     token = stored;
     epoch += 1;
     const adopted = epoch;
@@ -81,7 +81,7 @@ export function createSession(options: {
       if (epoch === adopted) options.onChange({ status: "signedIn", user });
     } catch (error) {
       if (epoch !== adopted) return;
-      if (error instanceof ApiClientError && error.status === 401) return signedOut();
+      if (error instanceof ApiClientError && error.status === 401) return refused();
       // Offline: it stays saved, and the next look tries it again.
       token = null;
       epoch += 1;
@@ -174,7 +174,7 @@ export function createSession(options: {
               const user = await client().getMe();
               options.onChange({ status: "signedIn", user });
             } catch (error) {
-              if (error instanceof ApiClientError && error.status === 401) await signedOut();
+              if (error instanceof ApiClientError && error.status === 401) await refused();
               else {
                 options.onChange({ status: "unavailable", user: null });
                 throw error;
@@ -213,11 +213,15 @@ export function createSession(options: {
               if (stored && !token) await adopt(stored);
               return;
             }
+            // Another request may end or replace this session first; then this answer says nothing.
+            const asked = epoch;
+            const version = userVersion;
             try {
-              const version = userVersion;
               const user = await client().getMe();
-              if (version === userVersion) options.onChange({ status: "signedIn", user });
+              if (epoch === asked && version === userVersion)
+                options.onChange({ status: "signedIn", user });
             } catch (error) {
+              if (epoch !== asked) return;
               if (error instanceof ApiClientError && error.status === 401) await refused();
               else throw error;
             }

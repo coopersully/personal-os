@@ -16,6 +16,7 @@ vi.mock("react", async () => {
 const h = vi.hoisted(() => ({
   openURL: vi.fn(async (_url: string) => true),
   setItemAsync: vi.fn(),
+  deleteItemAsync: vi.fn(async (_name: string, _options: object) => {}),
   storage: vi.fn(),
 }));
 vi.mock("expo-constants", () => ({
@@ -39,7 +40,11 @@ vi.mock("../features/auth/first-tour", () => ({ FirstTour: () => <span>Tour</spa
 vi.mock("../features/auth/first-setup-memory", () => ({}));
 vi.mock("../features/permissions/device", () => ({ pendingPermissions: vi.fn() }));
 vi.mock("../features/widgets/ritual-live-activity", () => ({ clearRitualLiveActivity: vi.fn() }));
-vi.mock("expo-secure-store", () => ({ setItemAsync: h.setItemAsync }));
+vi.mock("expo-secure-store", () => ({
+  WHEN_UNLOCKED_THIS_DEVICE_ONLY: "device-only",
+  setItemAsync: h.setItemAsync,
+  deleteItemAsync: h.deleteItemAsync,
+}));
 vi.mock("expo-crypto", () => ({}));
 vi.mock("@bacons/apple-targets", () => ({ ExtensionStorage: h.storage }));
 afterEach(() => {
@@ -60,8 +65,15 @@ it("leaves alerts, setup, the tour and the widgets to nohmi", async () => {
   expect(container).toBeEmptyDOMElement();
   expect(canManageNotifications()).toBe(false);
   await shareSessionWithWidgets("https://api.example.test", "session");
-  expect(h.storage).not.toHaveBeenCalled();
   expect(h.setItemAsync).not.toHaveBeenCalled();
+  expect(h.deleteItemAsync).not.toHaveBeenCalled();
+  // A sign-out here still ends the session the widgets hold.
+  await shareSessionWithWidgets("https://api.example.test", null);
+  expect(h.deleteItemAsync).toHaveBeenCalledExactlyOnceWith(
+    "current",
+    expect.objectContaining({ accessGroup: "TEAM.app.personal-os.mobile" }),
+  );
+  expect(h.storage).not.toHaveBeenCalled();
 });
 
 it("opens nohmi, and says when it isn't installed", async () => {

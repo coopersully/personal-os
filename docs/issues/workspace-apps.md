@@ -14,6 +14,7 @@ and told which one it is ([script](../../apps/mobile/scripts/workspace-apps.mjs)
 - [x] Search and the settings in “…” stay on that workspace. “Open nohmi” in “…” opens the full app.
 - [x] Shares nohmi's sign-in through the main app's Keychain group. A sign-in from any of them is taken
   up by the others and never erased by one holding an older session.
+- [x] Signing out happens in nohmi, which ends it for every app and clears the widgets.
 - [x] Leaves notifications, widgets, Siri, `personal-os://` and web links to nohmi, so nothing arrives
   twice. First setup, the tour and the permissions page stay there too.
 - [x] Connects banks in nohmi, because a bank's own app returns to the app that owns nohmi's web links.

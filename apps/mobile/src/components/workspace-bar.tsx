@@ -125,7 +125,8 @@ export function WorkspaceBar({ sky, place }: { sky: HeaderSky; place?: HeaderPla
       onPress: () => router.push(settings as Href),
     },
     ...(workspaceApp
-      ? [
+      ? // Signing out is nohmi's too: it ends the sign-in for every app and clears the widgets.
+        [
           {
             id: "header-nohmi",
             label: "Open nohmi",
@@ -137,15 +138,16 @@ export function WorkspaceBar({ sky, place }: { sky: HeaderSky; place?: HeaderPla
               ),
           },
         ]
-      : []),
-    {
-      id: "header-logout",
-      label: "Sign out",
-      icon: "logout" as const,
-      destructive: true,
-      disabled: signingOut,
-      onPress: () => void logout(),
-    },
+      : [
+          {
+            id: "header-logout",
+            label: "Sign out",
+            icon: "logout" as const,
+            destructive: true,
+            disabled: signingOut,
+            onPress: () => void logout(),
+          },
+        ]),
   ];
   const parent = place ? undefined : detailPages[path];
   const inside = page?.detail ?? parent;

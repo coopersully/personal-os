@@ -14,8 +14,7 @@ const identityKey = "mailGlanceIdentity";
 
 function groups() {
   const ios = Constants.expoConfig?.ios;
-  // The widgets belong to the main app, so only it hands them the session.
-  if (workspaceApp || !ios?.bundleIdentifier || !ios.appleTeamId) return null;
+  if (!ios?.bundleIdentifier || !ios.appleTeamId) return null;
   return {
     appGroup: `group.${ios.bundleIdentifier}`,
     keychainGroup: `${ios.appleTeamId}.${ios.bundleIdentifier}`,
@@ -42,12 +41,18 @@ export function shareSessionWithWidgets(origin: string, token: string | null) {
 async function handOff(origin: string, token: string | null) {
   const ids = groups();
   if (!ids) return;
-  const storage = new ExtensionStorage(ids.appGroup);
   const options = {
     keychainService: service,
     accessGroup: ids.keychainGroup,
     keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
   };
+  // The widgets belong to the main app, so only it hands them a session. A sign-out from a
+  // workspace's own app still ends theirs.
+  if (workspaceApp) {
+    if (!token) await SecureStore.deleteItemAsync(account, options).catch(() => undefined);
+    return;
+  }
+  const storage = new ExtensionStorage(ids.appGroup);
   try {
     if (token) {
       const digest = await digestStringAsync(CryptoDigestAlgorithm.SHA256, token);

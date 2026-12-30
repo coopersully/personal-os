@@ -492,7 +492,7 @@ it("has no switcher in an app that is one workspace", async () => {
   expect(screen.getByText("Tasks")).toBeVisible();
   expect(screen.queryByRole("button", { name: /go to another workspace/ })).toBeNull();
   expect(screen.queryByRole("button", { name: "Back" })).toBeNull();
-  expect(menu()).toEqual(["Agent chat", "Tasks settings", "Open nohmi", "Sign out"]);
+  expect(menu()).toEqual(["Agent chat", "Tasks settings", "Open nohmi"]);
   await act(async () => press("Open nohmi"));
   expect(h.openMainApp).toHaveBeenCalledOnce();
   expect(h.toast.error).not.toHaveBeenCalled();

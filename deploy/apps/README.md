@@ -28,7 +28,7 @@ iPhone app is built, `apps/mobile/scripts/workspace-apps.mjs` copies its archive
 gives the copy its name, icon and bundle ID (`app.personal-os.mail`). They are installed the same
 way, with the same build number. They have no push, so the team's wildcard development profile signs
 them; the iPhone needs Developer Mode on. One the owner deletes from the phone does not come back; remove
-it from `placed` in `state.json` to install it again.
+it from `placed.apps` in `state.json`, and `installed` beside it, to install it again.
 
 Each iPhone build has its own number, such as `24.20261225.485`: the day and minute it was built, UTC.
 

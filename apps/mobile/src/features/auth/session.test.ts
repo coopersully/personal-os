@@ -116,6 +116,41 @@ describe("native human sessions", () => {
     const sent = new Headers(t.fetch.mock.calls.at(-1)?.[1]?.headers);
     expect(sent.get("authorization")).toBe("Session sess-new");
   });
+  it("ignores a late answer about a session that was replaced meanwhile", async () => {
+    const t = setup("sess-old");
+    t.fetch.mockResolvedValueOnce(ok({ user }));
+    await t.session.restore();
+    const api = t.session.api();
+    let finish!: (response: Response) => void;
+    t.fetch.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const late = t.session.revalidate();
+    await t.storage.write("sess-new");
+    t.fetch.mockResolvedValueOnce(denied()).mockResolvedValueOnce(ok({ user }));
+    await expect(api.listTaskLists({ limit: 100 })).rejects.toThrow();
+    finish(denied());
+    await late;
+    expect(t.saved()).toBe("sess-new");
+    expect(t.states.at(-1)?.status).toBe("signedIn");
+  });
+  it("keeps a sign-in that arrives while an older saved one is being refused", async () => {
+    const t = setup();
+    await t.session.restore();
+    await t.storage.write("sess-ended");
+    t.fetch
+      .mockImplementationOnce(async () => {
+        await t.storage.write("sess-new");
+        return denied();
+      })
+      .mockResolvedValueOnce(ok({ user }));
+    await t.session.revalidate();
+    expect(t.saved()).toBe("sess-new");
+    expect(t.states.at(-1)?.status).toBe("signedIn");
+  });
   it("signs in when another nohmi app has, and keeps that session while offline", async () => {
     const t = setup();
     await t.session.restore();

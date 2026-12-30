@@ -28,8 +28,10 @@ import {
   maximumAttempts,
   missingApps,
   nextStep,
+  placedOn,
   recordFailure,
   recordLostConnection,
+  reselect,
 } from "./plan.mjs";
 
 const home =
@@ -185,6 +187,9 @@ async function buildPhone(config, revision) {
   app.expo.ios.buildNumber = number;
   writeFileSync(manifest, `${JSON.stringify(app, null, 2)}\n`);
   rmSync(join(mobile, "build/nohmi.xcarchive"), { recursive: true, force: true });
+  // Until this build is done there is an archive of nothing.
+  mkdirSync(join(mobile, "build"), { recursive: true });
+  writeFileSync(join(mobile, archiveRecord), JSON.stringify({ revision: null }));
   await build(process.execPath, ["scripts/ios-build.mjs", "archive"], {
     cwd: mobile,
     env: { PERSONAL_OS_IOS_JOBS: "8" },
@@ -199,8 +204,9 @@ async function buildPhone(config, revision) {
  */
 async function buildWorkspaces(config, revision) {
   const mobile = join(config.worktree, "apps/mobile");
-  const record = readJson(join(mobile, archiveRecord));
-  if (!record || (record.revision !== revision && appsChanged(config, record.revision, revision)))
+  // No record means the archive is from before they were kept.
+  const record = readJson(join(mobile, archiveRecord)) ?? (await buildPhone(config, revision));
+  if (record.revision !== revision && appsChanged(config, record.revision, revision))
     throw new Error("The iPhone app they are copied from was not built.");
   for (const workspace of config.workspaceApps)
     await build(process.execPath, ["scripts/workspace-apps.mjs", workspace], { cwd: mobile });
@@ -376,15 +382,15 @@ async function installPhone(config, waiting) {
   }
 }
 
-/** The same for the workspace apps, which arrive together. */
-async function installWorkspaces(config, waiting, placed) {
+/** The same for the workspace apps, which arrive together. `app` keeps which ones ever have. */
+async function installWorkspaces(config, waiting, app) {
   const name = targets.workspaces.name;
   if (Date.now() < (waiting.retryAt ?? 0)) return false;
-  for (const app of waiting.apps) {
-    if (app.path) continue;
-    const path = await signArchive(config, waiting, `nohmi-${app.workspace}`, name);
+  for (const copy of waiting.apps) {
+    if (copy.path) continue;
+    const path = await signArchive(config, waiting, `nohmi-${copy.workspace}`, name);
     if (!path) return false;
-    signed(app, { path });
+    signed(copy, { path });
     signed(waiting);
   }
   const locked = phoneLocked(config);
@@ -394,13 +400,19 @@ async function installWorkspaces(config, waiting, placed) {
     const builds = Object.fromEntries(
       waiting.apps.map(({ workspace }) => [workspace, phoneBuild(config, id(workspace))]),
     );
-    const missing = missingApps(waiting.apps, builds, waiting.buildNumber, placed);
+    const placed = new Set([
+      ...placedOn(app, config.phone),
+      ...Object.keys(builds).filter((workspace) => builds[workspace]),
+    ]);
+    const missing = missingApps(waiting.apps, builds, waiting.buildNumber, [...placed]);
     if (missing.length && !canInstallPhone({ locked, waitingMs: Date.now() - waiting.since }))
       return false;
     for (const { workspace, path } of missing) {
       devicectl("device", "install", "app", "--device", config.phone, path);
       if (phoneBuild(config, id(workspace)) !== waiting.buildNumber)
         throw new Error(`The phone does not report the new ${workspace} app.`);
+      placed.add(workspace);
+      app.placed = { phone: config.phone, apps: [...placed] };
     }
     return true;
   } catch (error) {
@@ -425,6 +437,7 @@ async function pass() {
   for (const [key, target] of Object.entries(targets)) {
     if (key === "workspaces" && !config.workspaceApps?.length) continue;
     let app = state[key] ?? {};
+    if (key === "workspaces") app = reselect(app, config.workspaceApps);
     const save = (next) => {
       app = next;
       state[key] = next;
@@ -457,14 +470,14 @@ async function pass() {
         }
         save({ ...app, waiting: await target.build(config, revision) });
       }
-      if (await target.install(config, app.waiting, app.placed)) {
+      if (await target.install(config, app.waiting, app)) {
         const { waiting, failure: _failure, ...rest } = app;
         save({
           ...rest,
           installed: revision,
           installedAt: new Date().toISOString(),
           ...(waiting.buildNumber ? { buildNumber: waiting.buildNumber } : {}),
-          ...(waiting.apps ? { placed: waiting.apps.map(({ workspace }) => workspace) } : {}),
+          ...(waiting.apps ? { selected: waiting.apps.map(({ workspace }) => workspace) } : {}),
         });
         for (const { path } of waiting.apps ?? [waiting])
           rmSync(path, { recursive: true, force: true });

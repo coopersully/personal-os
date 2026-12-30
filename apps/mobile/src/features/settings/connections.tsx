@@ -14,15 +14,14 @@ import { Modal } from "../../components/modal";
 import { Screen } from "../../components/screen";
 import { SettingDetail, SettingLabel, SettingValue } from "../../components/settings-row-content";
 import { SheetHeader } from "../../components/sheet-header";
-import { relativeTime } from "../../components/when";
 import { byDisplayName } from "../../lib/display-order";
 import { useWorkspaceAccess } from "../../navigation/access";
-import { wordLabel } from "../../presentation-words";
 import { useTheme } from "../../theme";
 import { useAuth } from "../auth/context";
 import { SearchableChoice } from "../tasks/searchable-choice";
 import { Action, confirm, Field, FormBody, Section, State, ToggleRow } from "../tasks/ui";
 import { AccountAvatar } from "./account-avatar";
+import { ConnectionRepair, ConnectionServices, repairLabel } from "./connection-account";
 import {
   useAccountsChanged,
   useSettingsAction,
@@ -30,9 +29,9 @@ import {
   useSettingsResource,
 } from "./data";
 import { ImapConnectForm } from "./imap-connect-form";
-import { openOutside } from "./open-outside";
+import { openSignIn } from "./open-outside";
 import { ProviderMark } from "./provider-mark";
-import { SettingsActionRow, SettingsDetailRow, SettingsIdentity } from "./settings-row";
+import { SettingsActionRow, SettingsIdentity } from "./settings-row";
 export function ConnectionsSettingsScreen() {
   const { state, session } = useAuth();
   // These are Mail, Calendar and X accounts; a limited account connects agents and banks elsewhere.
@@ -47,6 +46,9 @@ export function ConnectionAccountScreen() {
     <Connections key={`${state.user.id}:${session.epoch()}:${id}`} detailId={id} />
   ) : null;
 }
+/** How often the page looks whether a sign-in open in the browser has finished. */
+const waitPollMs = 4000;
+
 function Connections({ detailId }: { detailId?: string } = {}) {
   const t = useTheme();
   const action = useSettingsAction();
@@ -63,6 +65,14 @@ function Connections({ detailId }: { detailId?: string } = {}) {
   const [reconnectIcloud, setReconnectIcloud] = useState<CalendarAccount | null>(null);
   const [mail, setMail] = useState(true);
   const [calendar, setCalendar] = useState(true);
+  /** The sign-in is open in the browser, and this page waits for it. */
+  const [inBrowser, setInBrowser] = useState(false);
+  const { refetch: recheck } = accounts;
+  useEffect(() => {
+    if (!inBrowser) return;
+    const timer = setInterval(() => void recheck(), waitPollMs);
+    return () => clearInterval(timer);
+  }, [inBrowser, recheck]);
   useEffect(() => {
     const listener = AppState.addEventListener("change", (next) => {
       if (next === "active") {
@@ -73,38 +83,38 @@ function Connections({ detailId }: { detailId?: string } = {}) {
     });
     return () => listener.remove();
   }, [accounts.refetch, x.refetch, folders.refetch, x.data]);
-  const google = (account?: CalendarAccount) =>
-    confirm(
-      "Continue in browser?",
-      "Allow access in your browser, then come back to nohmi from there. The account connects once you do.",
-      () =>
-        void action.run(
-          async (api) => {
-            const services = account
-              ? [
-                  ...(account.mailEnabled ? ["mail" as const] : []),
-                  ...(account.calendarEnabled ? ["calendar" as const] : []),
-                ]
-              : [...(mail ? ["mail" as const] : []), ...(calendar ? ["calendar" as const] : [])];
-            const url = await api.getGoogleAuthorizationUrl({
-              ...(account ? { accountId: account.id } : {}),
-              returnTo: "/settings?section=connections",
-              services,
-            });
-            await openOutside(url);
-          },
-          { unseen: "Browser opened. Come back to nohmi from there to finish." },
-        ),
+  const google = async (account?: CalendarAccount) => {
+    const { ok } = await action.run(
+      async (api) => {
+        const services = account
+          ? [
+              ...(account.mailEnabled ? ["mail" as const] : []),
+              ...(account.calendarEnabled ? ["calendar" as const] : []),
+            ]
+          : [...(mail ? ["mail" as const] : []), ...(calendar ? ["calendar" as const] : [])];
+        const url = await api.getGoogleAuthorizationUrl({
+          ...(account ? { accountId: account.id } : {}),
+          returnTo: "/settings?section=connections",
+          services,
+        });
+        await openSignIn(url);
+      },
+      // The account's own page says what to do next.
+      account ? undefined : { unseen: "Finish in your browser, then come back to nohmi." },
     );
+    if (ok && account) setInBrowser(true);
+  };
   const detail = detailId ? accounts.data?.find((account) => account.id === detailId) : undefined;
   const reconnect = (account: CalendarAccount) => {
-    if (account.provider === "google") google(account);
+    if (account.provider === "google") void google(account);
     if (account.provider === "icloud") {
       setReconnectIcloud(account);
       setIcloud(true);
     }
     if (account.provider === "imap") setImap(account.email ?? "");
   };
+  const signedOut = detail?.health.state === "reconnect";
+  if (inBrowser && detail && !signedOut) setInBrowser(false);
   useRepairFromAlert(detail && (() => reconnect(detail)));
   const { refresh } = useSettingsRefresh(
     [
@@ -183,10 +193,17 @@ function Connections({ detailId }: { detailId?: string } = {}) {
                   style={{
                     fontSize: 13,
                     maxWidth: "30%",
-                    ...(account.health.state === "ready" ? {} : { color: t.warning }),
+                    ...(account.health.state === "reconnect" && {
+                      color: t.destructive,
+                      fontWeight: "600",
+                    }),
                   }}
                 >
-                  {account.health.state === "ready" ? "Connected" : "Needs attention"}
+                  {account.health.state === "reconnect"
+                    ? "Signed out"
+                    : account.health.state === "ready" || account.health.state === "syncing"
+                      ? "Connected"
+                      : "Trying again"}
                 </SettingValue>
                 <Chevron />
               </Pressable>
@@ -210,100 +227,45 @@ function Connections({ detailId }: { detailId?: string } = {}) {
                   }
                 />
               </Section>
-              <Section title="Connection">
-                <SettingsDetailRow
-                  label="Status"
-                  value={
-                    account.health.state === "ready"
-                      ? "Connected"
-                      : account.health.state === "syncing"
-                        ? "Syncing"
-                        : account.health.state === "retrying"
-                          ? "Retrying"
-                          : "Needs attention"
-                  }
-                  icon={account.health.state === "ready" ? "check" : "attention"}
-                  attention={account.health.state !== "ready"}
-                />
-                <SettingsDetailRow
-                  label="Last synced"
-                  value={account.lastSyncedAt ? relativeTime(account.lastSyncedAt) : "Never"}
-                  icon="clock"
-                />
-                {account.health.message && (
-                  <SectionNote warning={account.health.state !== "ready"}>
-                    {account.health.message}
-                  </SectionNote>
-                )}
-              </Section>
-              <Section title="Services">
-                <SettingsDetailRow
-                  label="Mail"
-                  value={account.mailEnabled ? "Enabled" : "Not enabled"}
-                  icon="mail"
-                />
-                <SettingsDetailRow
-                  label="Calendar"
-                  value={account.calendarEnabled ? "Enabled" : "Not enabled"}
-                  icon="calendar"
-                />
-                {!account.mailEnabled && !account.calendarEnabled && (
-                  <SectionNote>No services enabled</SectionNote>
-                )}
-                {Object.entries(account.capabilities ?? {}).map(([service, capability]) => (
-                  <SettingsDetailRow
-                    key={service}
-                    label={`${wordLabel(service)} status`}
-                    value={wordLabel(capability.health.state)}
-                    attention={capability.health.state !== "ready"}
-                  />
-                ))}
-              </Section>
-              <Section title="Account actions">
-                <SettingsActionRow
-                  label="Sync now"
-                  icon="refresh"
-                  disabled={action.pending || account.syncStatus === "syncing"}
-                  onPress={() =>
-                    void action.run(
-                      async (api) => {
-                        const result = await api.syncConnector(account.id);
-                        accountsChanged();
-                        await accounts.refetch();
-                        return result;
-                      },
-                      (result) =>
-                        result.pending
-                          ? "Sync requested. Check account status for completion."
-                          : `Sync confirmed: ${result.changed} changes.`,
-                    )
-                  }
-                />
-                {account.provider === "google" && (
+              <ConnectionRepair
+                account={account}
+                inBrowser={inBrowser}
+                disabled={action.pending}
+                onReconnect={() => reconnect(account)}
+              />
+              <ConnectionServices account={account} />
+              {/* Signed out, the one thing to do is the button above. */}
+              {account.health.state !== "reconnect" && (
+                <Section>
                   <SettingsActionRow
-                    label="Reconnect in browser"
-                    icon="profile"
-                    disabled={action.pending}
-                    onPress={() => reconnect(account)}
+                    label="Sync now"
+                    icon="refresh"
+                    disabled={action.pending || account.syncStatus === "syncing"}
+                    onPress={() =>
+                      void action.run(
+                        async (api) => {
+                          const result = await api.syncConnector(account.id);
+                          accountsChanged();
+                          await accounts.refetch();
+                          return result;
+                        },
+                        (result) =>
+                          result.pending
+                            ? "Sync requested. Check account status for completion."
+                            : `Sync confirmed: ${result.changed} changes.`,
+                      )
+                    }
                   />
-                )}
-                {account.provider === "icloud" && (
-                  <SettingsActionRow
-                    label="Update iCloud credentials"
-                    icon="profile"
-                    disabled={action.pending}
-                    onPress={() => reconnect(account)}
-                  />
-                )}
-                {account.provider === "imap" && (
-                  <SettingsActionRow
-                    label="Update mailbox password"
-                    icon="profile"
-                    disabled={action.pending}
-                    onPress={() => reconnect(account)}
-                  />
-                )}
-              </Section>
+                  {repairLabel(account) && (
+                    <SettingsActionRow
+                      label={repairLabel(account) ?? ""}
+                      icon="profile"
+                      disabled={action.pending}
+                      onPress={() => reconnect(account)}
+                    />
+                  )}
+                </Section>
+              )}
               <Section>
                 <SettingsActionRow
                   label="Disconnect account"
@@ -436,14 +398,11 @@ function Connections({ detailId }: { detailId?: string } = {}) {
               label={x.data ? "Reconnect X in browser" : "Connect X in browser"}
               disabled={action.pending}
               onPress={() =>
-                confirm(
-                  "Continue in browser?",
-                  "Allow access in your browser, then come back to nohmi from there. The account connects once you do.",
-                  () =>
-                    void action.run(
-                      async (api) => openOutside(await api.getXBookmarkAuthorizationUrl()),
-                      { unseen: "Browser opened. Return to nohmi to check the connection." },
-                    ),
+                void action.run(
+                  async (api) => openSignIn(await api.getXBookmarkAuthorizationUrl()),
+                  {
+                    unseen: "Finish in your browser, then come back to nohmi.",
+                  },
                 )
               }
             />
@@ -493,7 +452,7 @@ function Connections({ detailId }: { detailId?: string } = {}) {
                   label="Continue in browser"
                   icon="send"
                   disabled={action.pending || (!mail && !calendar)}
-                  onPress={() => google()}
+                  onPress={() => void google()}
                 />
               </Section>
             </FormBody>

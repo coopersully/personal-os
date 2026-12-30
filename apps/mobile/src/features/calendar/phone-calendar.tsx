@@ -3,6 +3,8 @@ import { addLocalDays, localDateToIso, sameLocalDate } from "@personal-os/domain
 import { router, Stack } from "expo-router";
 import { useMemo, useState } from "react";
 import { Pressable, Text, View } from "react-native";
+import { ConnectionAlert } from "../../components/connection-alert";
+import { useConnectionProblems } from "../../components/connection-problems";
 import { useWorkspaceHeader } from "../../components/header-page";
 import { Placeholder } from "../../components/placeholder";
 import { RoundButton } from "../../components/round-button";
@@ -63,6 +65,7 @@ export function PhoneCalendar() {
   const { save } = useCalendarAnswers();
   const answer = useCalendarToday(next);
   const calendars = useCalendars();
+  const { problems } = useConnectionProblems("calendar");
   const tasksInCalendar = useTasksInCalendar();
   const taskItems = useCalendarTaskItems(
     day,
@@ -147,9 +150,15 @@ export function PhoneCalendar() {
   ];
   if (!day || !today || !timeZone) return <NoTimeZone menu={menu} />;
   const shown = calendars.data?.filter((calendar) => calendar.isSelected);
-  const stale = shown?.filter((calendar) => calendarFreshness(calendar, timeZone).attention) ?? [];
+  const stale =
+    // The alert already speaks for every calendar behind a broken connection.
+    shown?.filter(
+      (calendar) =>
+        calendarFreshness(calendar, timeZone).attention &&
+        !problems.some(({ id }) => id === calendar.accountId),
+    ) ?? [];
   const segments = <ViewSegments value={view} options={views} onChange={setView} />;
-  const notices = stale.length > 0 && (
+  const staleRow = stale.length > 0 && (
     <RowGroup>
       <PageRow
         title={
@@ -162,6 +171,12 @@ export function PhoneCalendar() {
         onPress={openCalendars}
       />
     </RowGroup>
+  );
+  const notices = (problems.length > 0 || staleRow) && (
+    <>
+      <ConnectionAlert workspace="calendar" />
+      {staleRow}
+    </>
   );
   if (next)
     return (

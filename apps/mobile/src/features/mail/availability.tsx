@@ -10,15 +10,23 @@ import { accountName, mailAvailability } from "./account-identity";
 export function MailAvailability({
   accounts,
   sender,
+  broken,
 }: {
   accounts: MailSetupAccount[];
   sender?: MailSetupAccount;
+  /**
+   * The broken connections the page's alert already names, once the server has said which there are.
+   * Anything else that is behind catches up by itself.
+   */
+  broken?: readonly { id: string }[] | undefined;
 }) {
   const t = useTheme();
   const rows = sender ? [sender] : accounts;
   const affected = rows.filter((account) => {
     const access = mailAvailability(account);
-    return sender ? !access.send : access.stale || access.reconnect;
+    if (sender) return !access.send;
+    if (!broken) return access.stale || access.reconnect;
+    return access.reconnect && !broken.some(({ id }) => id === account.accountId);
   });
   if (!affected.length) return null;
   const reconnect = affected.some((account) => mailAvailability(account).reconnect);

@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { AppState, Pressable, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Chevron } from "../../components/chevron";
+import { useRepairFromAlert } from "../../components/connection-repair";
 import { formRow } from "../../components/forms/form-row";
 import { SectionFootnote, SectionNote } from "../../components/forms/section-content";
 import { showInvalid } from "../../components/forms/show-invalid";
@@ -95,6 +96,16 @@ function Connections({ detailId }: { detailId?: string } = {}) {
           { unseen: "Browser opened. Come back to nohmi from there to finish." },
         ),
     );
+  const detail = detailId ? accounts.data?.find((account) => account.id === detailId) : undefined;
+  const reconnect = (account: CalendarAccount) => {
+    if (account.provider === "google") google(account);
+    if (account.provider === "icloud") {
+      setReconnectIcloud(account);
+      setIcloud(true);
+    }
+    if (account.provider === "imap") setImap(account.email ?? "");
+  };
+  useRepairFromAlert(detail && (() => reconnect(detail)));
   const { refresh } = useSettingsRefresh(
     [
       [...ownerKey, "connectors"],
@@ -270,7 +281,7 @@ function Connections({ detailId }: { detailId?: string } = {}) {
                     label="Reconnect in browser"
                     icon="profile"
                     disabled={action.pending}
-                    onPress={() => google(account)}
+                    onPress={() => reconnect(account)}
                   />
                 )}
                 {account.provider === "icloud" && (
@@ -278,10 +289,7 @@ function Connections({ detailId }: { detailId?: string } = {}) {
                     label="Update iCloud credentials"
                     icon="profile"
                     disabled={action.pending}
-                    onPress={() => {
-                      setReconnectIcloud(account);
-                      setIcloud(true);
-                    }}
+                    onPress={() => reconnect(account)}
                   />
                 )}
                 {account.provider === "imap" && (
@@ -289,7 +297,7 @@ function Connections({ detailId }: { detailId?: string } = {}) {
                     label="Update mailbox password"
                     icon="profile"
                     disabled={action.pending}
-                    onPress={() => setImap(account.email ?? "")}
+                    onPress={() => reconnect(account)}
                   />
                 )}
               </Section>

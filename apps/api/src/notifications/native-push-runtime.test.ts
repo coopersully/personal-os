@@ -20,6 +20,15 @@ const financeSource = (n: number) => ({
   userId: owner(n).userId,
 });
 
+// Nobody's connection is failing here; connection-problems.integration.test.ts covers those.
+const none: Record<string, () => unknown> = {
+  from: () => none,
+  innerJoin: () => none,
+  where: () => none,
+  orderBy: () => none,
+  limit: async () => [],
+};
+
 function fakeDb(options: {
   morning: () => Promise<{ rows: unknown[] }>;
   finance?: unknown[];
@@ -27,6 +36,7 @@ function fakeDb(options: {
 }) {
   let call = 0;
   return {
+    select: () => none,
     execute: vi.fn(async () => {
       call += 1;
       return call % 2 === 1 ? options.morning() : { rows: options.finance ?? [] };
@@ -143,6 +153,7 @@ describe("createNativePushRuntime morning discovery", () => {
     const dispatch = vi.fn(async () => {});
     let call = 0;
     const db = {
+      select: () => none,
       execute: vi.fn(async () => {
         call += 1;
         if (call === 2) throw new Error("lookup failed");

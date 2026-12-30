@@ -38,6 +38,10 @@ vi.mock("react-native", async () => ({
   ),
 }));
 vi.mock("expo-router", () => ({ router: {} }));
+vi.mock("../../components/connection-alert", () => ({ ConnectionAlert: () => null }));
+vi.mock("../../components/connection-problems", () => ({
+  useConnectionProblems: () => ({ known: true, problems: [] }),
+}));
 vi.mock("../../components/icons", () => ({ Icon: () => null }));
 vi.mock("react-native-svg", () => ({ default: "svg" }));
 vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ bottom: 0 }) }));

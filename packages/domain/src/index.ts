@@ -20,6 +20,7 @@ export * from "./cloud-storage.js";
 export * from "./common.js";
 export * from "./computers.js";
 export * from "./connection.js";
+export * from "./connection-problem.js";
 export * from "./currency-codes.js";
 export * from "./custom-automation.js";
 export * from "./day-order.js";

@@ -1,5 +1,14 @@
 # nohmi — Implementation Log
 
+## 2026-12-30 — A broken connection can't be missed
+
+- When Google, Apple, a mail server or a bank stops letting nohmi in, or nohmi can't get through for half an
+  hour, the iPhone gets a time-sensitive notification. Tapping it opens the repair.
+- Mail, Calendar, Finances and Today show one large alert with what isn't arriving and since when. It stays
+  until the connection works again, and the workspace switcher says the same.
+- A short failure that nohmi gets past by itself no longer says that mail may be out of date. See the
+  [checklist](../issues/connection-alerts.md).
+
 ## 2026-12-30 — Decisions that say what they do, and one row of Mail filters
 
 - Every decision button names its result: “Remove task” or “Keep task”, “Move to Jan 3” or “Keep its date”,

@@ -4,6 +4,8 @@ import { router } from "expo-router";
 import { useContext, useMemo, useState } from "react";
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { Chevron } from "../../components/chevron";
+import { ConnectionAlert } from "../../components/connection-alert";
+import { useConnectionProblems } from "../../components/connection-problems";
 import { Icon } from "../../components/icons";
 import { hasPictures } from "../../components/picture-screen";
 import { Placeholder } from "../../components/placeholder";
@@ -107,6 +109,7 @@ function NarrowCalendar({ browser }: { browser: Browser | undefined }) {
   );
   const todayAnswer = useCalendarToday(next);
   const calendars = useCalendars();
+  const { problems } = useConnectionProblems("calendar");
   const tasksInCalendar = useTasksInCalendar();
   const taskItems = useCalendarTaskItems(
     day,
@@ -135,7 +138,13 @@ function NarrowCalendar({ browser }: { browser: Browser | undefined }) {
       </Screen>
     );
   const shown = calendars.data?.filter((calendar) => calendar.isSelected) ?? [];
-  const stale = shown.filter((calendar) => calendarFreshness(calendar, timeZone).attention);
+  const stale =
+    // The alert already speaks for every calendar behind a broken connection.
+    shown.filter(
+      (calendar) =>
+        calendarFreshness(calendar, timeZone).attention &&
+        !problems.some(({ id }) => id === calendar.accountId),
+    );
   const isToday = sameLocalDate(day, today);
   // Until calendars are known the button stays; the editor explains when none can be written to.
   const canAdd = !calendars.data || calendars.data.some((calendar) => calendar.isWritable);
@@ -155,6 +164,7 @@ function NarrowCalendar({ browser }: { browser: Browser | undefined }) {
   const small = tight && width < 360;
   const notices = (
     <>
+      <ConnectionAlert workspace="calendar" />
       {!!calendars.data && shown.length < calendars.data.length && (
         <Copy>
           {shown.length} of {calendars.data.length} calendars shown

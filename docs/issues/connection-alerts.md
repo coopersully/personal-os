@@ -1,0 +1,35 @@
+# A broken connection can't be missed
+
+Requested by Cooper on Dec 30, 2026: a connection to Plaid, Apple, Google or anything like it that fails
+should send an immediate, high-priority notification to the phone, and show in a very visual way where it
+matters. “Your mail may be out of date” in small text is not enough when an email may be missing. It should
+be beautiful, easy to spot, not obtrusive for no reason, and stay until it is resolved. The rules are in
+[feedback](../design/feedback.md#when-a-connection-breaks).
+
+## Notification
+
+- [x] One definition of broken for the notification and every page, in the API.
+- [x] Sent at once when a sign-in ends, and after half an hour and three failures when nohmi can't get through.
+- [x] Once per break, with a ceiling of its own, held by quiet hours and dropped if fixed by then.
+- [x] Time-sensitive, and names no address or bank.
+- [x] A tap opens the repair of a single broken connection, or Today when there are several.
+
+## Pages
+
+- [x] One alert in Mail, Calendar, Finances (Overview and Accounts) and Today, without an X.
+- [x] No smaller notice about the same connection beside it, and no summary over it.
+- [x] The workspace switcher names what isn't arriving.
+- [x] Reconnect starts the repair on the account's page.
+
+## Evidence
+
+- `connection-problems.integration.test.ts`: what counts, one alert per break, quiet hours, ceilings, taps.
+- `connection-problem.test.ts`: the words. `connection-alert.test.tsx`: the alert and its repair.
+- Looked at in the browser app, light and dark, at phone and desktop sizes. Reconnect was pressed with a
+  seeded Google account and opened its page with the confirmation.
+
+## Remaining
+
+- [ ] See the alert and a real notification on an iPhone. It needs the next app build, whose signing adds the
+  Time Sensitive Notifications capability.
+- X bookmarks and cloud storage are not covered: nothing the person waits for goes missing with them.

@@ -10,16 +10,13 @@ import { useShownTimeZone } from "../features/calendar/shown-zone";
 import { canLinkBank } from "../features/finances/plaid-link";
 import { markOnLight } from "../features/settings/provider-mark";
 import { leavePage } from "../features/shell/leave-page";
-import { mixed, useTheme } from "../theme";
+import { useTheme } from "../theme";
+import { connectionLook } from "./connection-look";
 import { useConnectionProblems } from "./connection-problems";
 import { connectionRepair } from "./connection-repair";
 import { Icon } from "./icons";
 import { Arrived } from "./motion";
 
-/** The strong red of the light theme, on both themes: white words stay readable on it. */
-const alarm = "#ba2944";
-/** The dark theme's warning color. The light one is a brown made for text, dull as a ground. */
-const amber = "#efbe6a";
 /** From this text size the button goes below the words, which would be cut short beside it. */
 const largeText = 1.35;
 
@@ -103,15 +100,7 @@ export function ConnectionAlert({
   // Banks sign in through Plaid, which only the iPhone app has.
   const elsewhere = urgent && problem.provider === "plaid" && !canLinkBank();
   const button = urgent && !elsewhere ? "Reconnect" : "See account";
-  const look = urgent
-    ? { ground: alarm, ink: t.white, quiet: t.white, fill: t.white, onFill: "#9b1f37" }
-    : {
-        ground: mixed(t.canvas, amber, t.dark ? 0.24 : 0.5),
-        ink: t.ink,
-        quiet: mixed(t.canvas, t.ink, 0.8),
-        fill: t.primary,
-        onFill: t.onPrimary,
-      };
+  const look = connectionLook(t, urgent);
   const gap = connectionProblemGap(problem, zone, new Date(), workspace);
   const more = problems.length > 1 ? `+${problems.length - 1} more` : "";
   return (

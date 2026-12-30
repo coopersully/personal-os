@@ -140,6 +140,10 @@ import { createMailLearningService } from "./learning-service.js";
 import { createManagedMailService, verifyManagedMailSend } from "./managed-service.js";
 import { enqueueDurableMailRuleWork } from "./rule-work.js";
 
+const todayMailGlanceSchema = mailGlanceSchema.pick({ needsReply: true }).extend({
+  counts: mailGlanceSchema.shape.counts.pick({ needReply: true, handledToday: true }),
+});
+
 type MutationContext = { principal: Principal; requestId: string };
 /** Who made a change; an agent's change is listed in the daily recap. */
 type RecapActor = Pick<Principal, "actorId" | "actorType">;
@@ -1331,6 +1335,130 @@ export function createMailService({
     return checked?.at ? new Date(checked.at).toISOString() : null;
   }
 
+  /** Mail and Today use the same rules, counts and reply rows. Today orders by deadline before the cap. */
+  async function replyGlance(
+    userId: string,
+    at: Date,
+    rules: Awaited<ReturnType<typeof ruleViews>>,
+    order: "waiting" | "deadline",
+    accountIds?: string[],
+  ) {
+    const deadline = sql<Date | string | null>`(
+      select (c.card->>'deadlineAt')::timestamptz from managed_mail_decisions c
+      where c.thread_id = mail_threads.id
+        and c.user_id = ${userId}
+        and c.card->>'state' = 'open'
+    )`;
+    const [needReply, needRows, handled] = await Promise.all([
+      countThreads(rules.needReply),
+      db
+        .select({
+          accountId: mailThreads.accountId,
+          deadlineAt: deadline,
+          // Raw names: Drizzle renders bare column names inside a select list, and a bare
+          // "id" here would resolve to the subquery's own table rather than the thread.
+          draftReady: sql<boolean>`exists (
+            select 1 from mail_drafts d
+            where d.thread_id = mail_threads.id
+              and d.user_id = ${userId}
+              and d.sent_at is null
+              and d.send_status = 'draft'
+          )`,
+          from: mailThreads.from,
+          id: mailThreads.id,
+          replyTo: sql<MailAddress | null>`(
+            select m.reply_to_addresses->0 from mail_messages m
+            where m.thread_id = mail_threads.id
+            order by m.received_at desc, m.id desc limit 1
+          )`,
+          // The agent's reason for a decision, else its summary of the newest message.
+          reason: sql<string | null>`coalesce((
+            select c.card->>'title' from managed_mail_decisions c
+            where c.thread_id = mail_threads.id
+              and c.user_id = ${userId}
+              and c.card->>'state' = 'open'
+          ), (
+            select s.summary from mail_thread_summaries s
+            where s.thread_id = mail_threads.id
+              and s.user_id = ${userId}
+              and s.message_id = (
+                select m.id from mail_messages m
+                where m.thread_id = mail_threads.id
+                order by m.received_at desc, m.id desc limit 1
+              )
+          ))`,
+          receivedAt: mailThreads.receivedAt,
+          subject: mailThreads.subject,
+        })
+        .from(mailThreads)
+        .where(and(...rules.needReply))
+        .orderBy(
+          ...(order === "deadline"
+            ? [sql`case when ${deadline} > ${at.toISOString()} then ${deadline} end asc nulls last`]
+            : []),
+          asc(mailThreads.receivedAt),
+          asc(mailThreads.id),
+        )
+        .limit(MAIL_GLANCE_ROW_LIMIT),
+      handledSince(userId, at, rules, accountIds),
+    ]);
+    return {
+      counts: { needReply, handledToday: handled.handledToday },
+      needsReply: needRows.map((row) => ({
+        accountId: row.accountId,
+        deadlineAt: row.deadlineAt ? new Date(row.deadlineAt).toISOString() : null,
+        draftReady: Boolean(row.draftReady),
+        from: { address: row.from.address, name: row.from.name?.trim() || null },
+        reason: mailGlanceReason(row.reason),
+        replyTo: row.replyTo?.address
+          ? { address: row.replyTo.address, name: row.replyTo.name?.trim() || null }
+          : null,
+        subject: row.subject,
+        threadId: row.id,
+        waitingSince: row.receivedAt.toISOString(),
+      })),
+    };
+  }
+
+  /** The same per-account grant and sync status back setup and Today's coverage. */
+  async function mailStatus(
+    userId: string,
+    account: Parameters<typeof connectionHealthForAccount>[0] &
+      Pick<typeof calendarAccounts.$inferSelect, "id" | "lastSyncedAt">,
+  ) {
+    const unavailable: MailProviderAccess = {
+      read: "unavailable",
+      manage: "unavailable",
+      attachments: "unavailable",
+      send: "unavailable",
+    };
+    const health = connectionHealthForAccount(account, "mail");
+    let access: MailProviderAccess;
+    if (health.state === "reconnect") {
+      access = {
+        read: "reconnect",
+        manage: "reconnect",
+        attachments: "reconnect",
+        send: "reconnect",
+      };
+    } else {
+      try {
+        access = gateway.providerAccess
+          ? await gateway.providerAccess(userId, account.id)
+          : {
+              ...unavailable,
+              send: (await gateway.sendCapability?.(userId, account.id)) ?? "unavailable",
+            };
+      } catch {
+        access = unavailable;
+      }
+    }
+    const lastSyncedAt = account.syncCapabilities?.mail
+      ? account.syncCapabilities.mail.lastSyncedAt
+      : (account.lastSyncedAt?.toISOString() ?? null);
+    return { health, access, lastSyncedAt };
+  }
+
   return {
     managed: createManagedMailService(db, now),
     brief: createMailBriefService({ db, gateway, now }),
@@ -1352,6 +1480,12 @@ export function createMailService({
         needReply,
         waiting,
       };
+    },
+    /** Today needs the reply queue and handled count, without the widget's other queues. */
+    async todayGlance(userId: string) {
+      const at = now();
+      const rules = await ruleViews(userId, at);
+      return todayMailGlanceSchema.parse(await replyGlance(userId, at, rules, "deadline"));
     },
     /**
      * The Mail glance for widgets and voice: who needs a reply and who the person is waiting on,
@@ -1394,111 +1528,39 @@ export function createMailService({
         where m.thread_id = mail_threads.id
         order by m.received_at desc, m.id desc limit 1
       ))`;
-      const deadline = sql<Date | string | null>`(
-        select (c.card->>'deadlineAt')::timestamptz from managed_mail_decisions c
-        where c.thread_id = mail_threads.id
-          and c.user_id = ${userId}
-          and c.card->>'state' = 'open'
-      )`;
-      const [needReply, waiting, needRows, waitRows, screening, handled, checkedAt, filed] =
-        await Promise.all([
-          countThreads(rules.needReply),
-          countThreads(rules.waiting),
-          db
-            .select({
-              accountId: mailThreads.accountId,
-              deadlineAt: deadline,
-              // Raw names: Drizzle renders bare column names inside a select list, and a bare
-              // "id" here would resolve to the subquery's own table rather than the thread.
-              draftReady: sql<boolean>`exists (
-                select 1 from mail_drafts d
-                where d.thread_id = mail_threads.id
-                  and d.user_id = ${userId}
-                  and d.sent_at is null
-                  and d.send_status = 'draft'
-              )`,
-              from: mailThreads.from,
-              id: mailThreads.id,
-              replyTo: sql<MailAddress | null>`(
-                select m.reply_to_addresses->0 from mail_messages m
-                where m.thread_id = mail_threads.id
-                order by m.received_at desc, m.id desc limit 1
-              )`,
-              // The agent's reason for a decision, else its summary of the newest message.
-              reason: sql<string | null>`coalesce((
-                select c.card->>'title' from managed_mail_decisions c
-                where c.thread_id = mail_threads.id
-                  and c.user_id = ${userId}
-                  and c.card->>'state' = 'open'
-              ), (
-                select s.summary from mail_thread_summaries s
-                where s.thread_id = mail_threads.id
-                  and s.user_id = ${userId}
-                  and s.message_id = (
-                    select m.id from mail_messages m
-                    where m.thread_id = mail_threads.id
-                    order by m.received_at desc, m.id desc limit 1
-                  )
-              ))`,
-              receivedAt: mailThreads.receivedAt,
-              subject: mailThreads.subject,
-            })
-            .from(mailThreads)
-            .where(and(...rules.needReply))
-            .orderBy(
-              ...(order === "deadline"
-                ? [
-                    sql`case when ${deadline} > ${at.toISOString()} then ${deadline} end asc nulls last`,
-                  ]
-                : []),
-              asc(mailThreads.receivedAt),
-              asc(mailThreads.id),
-            )
-            .limit(MAIL_GLANCE_ROW_LIMIT),
-          db
-            .select({
-              accountId: mailThreads.accountId,
-              id: mailThreads.id,
-              person: sql<MailAddress | null>`${participant}`,
-              receivedAt: mailThreads.receivedAt,
-              since: sql<Date | string>`${waitingSince}`,
-              subject: mailThreads.subject,
-            })
-            .from(mailThreads)
-            .leftJoinLateral(managedWaitDetailsSql(userId, at), sql`true`)
-            .where(and(...rules.waiting))
-            .orderBy(sql`${waitingSince} asc`, asc(mailThreads.id))
-            .limit(MAIL_GLANCE_ROW_LIMIT),
-          // Screening is one queue across accounts; a filtered glance keeps only matching cards.
-          senderScreening(userId, query.accountIds),
-          handledSince(userId, at, rules, query.accountIds),
-          lastCheckedAt(userId, query.accountIds),
-          filedGroups(userId, at, query.accountIds),
-        ]);
+      const [replies, waiting, waitRows, screening, checkedAt, filed] = await Promise.all([
+        replyGlance(userId, at, rules, order, query.accountIds),
+        countThreads(rules.waiting),
+        db
+          .select({
+            accountId: mailThreads.accountId,
+            id: mailThreads.id,
+            person: sql<MailAddress | null>`${participant}`,
+            receivedAt: mailThreads.receivedAt,
+            since: sql<Date | string>`${waitingSince}`,
+            subject: mailThreads.subject,
+          })
+          .from(mailThreads)
+          .leftJoinLateral(managedWaitDetailsSql(userId, at), sql`true`)
+          .where(and(...rules.waiting))
+          .orderBy(sql`${waitingSince} asc`, asc(mailThreads.id))
+          .limit(MAIL_GLANCE_ROW_LIMIT),
+        // Screening is one queue across accounts; a filtered glance keeps only matching cards.
+        senderScreening(userId, query.accountIds),
+        lastCheckedAt(userId, query.accountIds),
+        filedGroups(userId, at, query.accountIds),
+      ]);
       return mailGlanceSchema.parse({
         accounts: covered,
         checkedAt,
         counts: {
-          handledToday: handled.handledToday,
-          needReply,
+          ...replies.counts,
           newSenders: screening.pending,
           waiting,
         },
         filed,
         generatedAt: at.toISOString(),
-        needsReply: needRows.map((row) => ({
-          accountId: row.accountId,
-          deadlineAt: row.deadlineAt ? new Date(row.deadlineAt).toISOString() : null,
-          draftReady: Boolean(row.draftReady),
-          from: { address: row.from.address, name: row.from.name?.trim() || null },
-          reason: mailGlanceReason(row.reason),
-          replyTo: row.replyTo?.address
-            ? { address: row.replyTo.address, name: row.replyTo.name?.trim() || null }
-            : null,
-          subject: row.subject,
-          threadId: row.id,
-          waitingSince: row.receivedAt.toISOString(),
-        })),
+        needsReply: replies.needsReply,
         nextNewSender: screening.next
           ? {
               address: screening.next.address,
@@ -2676,6 +2738,30 @@ export function createMailService({
       return serializeAttentionItem(saved);
     },
 
+    /** Coverage needs neither folder counts across every thread nor the setup work queues. */
+    async listReadStatus(userId: string) {
+      const accounts = await db
+        .select({
+          id: calendarAccounts.id,
+          provider: calendarAccounts.provider,
+          lastSyncedAt: calendarAccounts.lastSyncedAt,
+          syncCapabilities: calendarAccounts.syncCapabilities,
+          syncStatus: calendarAccounts.syncStatus,
+          syncError: calendarAccounts.syncError,
+          syncRecovery: calendarAccounts.syncRecovery,
+          nextSyncAt: calendarAccounts.nextSyncAt,
+        })
+        .from(calendarAccounts)
+        .where(and(eq(calendarAccounts.userId, userId), eq(calendarAccounts.mailEnabled, true)))
+        .orderBy(asc(calendarAccounts.createdAt));
+      return Promise.all(
+        accounts.map(async (account) => {
+          const { health, access, lastSyncedAt } = await mailStatus(userId, account);
+          return { provider: account.provider, health, read: access.read, lastSyncedAt };
+        }),
+      );
+    },
+
     async listSetupContext(userId: string): Promise<MailSetupContext> {
       const [accounts, mailboxRecords, workSummaries, [commitmentIntakeSummary]] =
         await Promise.all([
@@ -2796,46 +2882,13 @@ export function createMailService({
         }
         automationByAccount.set(summary.accountId, current);
       }
-      const unavailable: MailProviderAccess = {
-        read: "unavailable",
-        manage: "unavailable",
-        attachments: "unavailable",
-        send: "unavailable",
-      };
-      const grants = new Map(
-        await Promise.all(
-          accounts.map(async (account) => {
-            const health = connectionHealthForAccount(account, "mail");
-            let access: MailProviderAccess;
-            if (health.state === "reconnect") {
-              access = {
-                read: "reconnect",
-                manage: "reconnect",
-                attachments: "reconnect",
-                send: "reconnect",
-              };
-            } else {
-              try {
-                access = gateway.providerAccess
-                  ? await gateway.providerAccess(userId, account.id)
-                  : {
-                      ...unavailable,
-                      send: (await gateway.sendCapability?.(userId, account.id)) ?? "unavailable",
-                    };
-              } catch {
-                access = unavailable;
-              }
-            }
-            return [account.id, access] as const;
-          }),
-        ),
+      const resolved = await Promise.all(
+        accounts.map(async (account) => ({ account, ...(await mailStatus(userId, account)) })),
       );
       return {
-        accounts: accounts.map((account) => {
+        accounts: resolved.map(({ account, health, access, lastSyncedAt }) => {
           const folders = mailboxesByAccount.get(account.id) ?? [];
           const provider = account.provider as "google" | "icloud" | "imap";
-          const health = connectionHealthForAccount(account, "mail");
-          const access = grants.get(account.id) ?? unavailable;
           const traversal =
             provider === "google"
               ? gmailTraversal(account.mailSyncToken)
@@ -2866,16 +2919,14 @@ export function createMailService({
               account.syncCapabilities?.mail?.lastAttemptAt ??
               account.lastSyncAttemptAt?.toISOString() ??
               null,
-            lastSyncedAt: account.syncCapabilities?.mail
-              ? account.syncCapabilities.mail.lastSyncedAt
-              : (account.lastSyncedAt?.toISOString() ?? null),
+            lastSyncedAt,
             mailboxes: folders,
             provider,
             sendCapability: access.send,
             nextSyncAt: account.syncCapabilities?.mail
               ? account.syncCapabilities.mail.health.nextSyncAt
               : (account.nextSyncAt?.toISOString() ?? null),
-            syncError: connectionHealthForAccount(account, "mail").message,
+            syncError: health.message,
             syncStatus:
               health.state === "syncing"
                 ? "syncing"

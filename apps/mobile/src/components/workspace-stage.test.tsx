@@ -263,3 +263,21 @@ it("rereads what went stale when a workspace is opened again, and nothing else",
   // Today draws on every workspace.
   expect(reads).toEqual(["index", "tasks", "mail"]);
 });
+
+it("keeps the refresh started on opening a workspace if it takes longer than the fade", async () => {
+  const client = new QueryClient();
+  const view = render(stage(client));
+  await pass(0);
+  h.path = "/tasks";
+  view.rerender(stage(client));
+  const queryKey = ["tasks"];
+  const queryFn = vi.fn(
+    () => new Promise<string>((resolve) => setTimeout(() => resolve("fresh"), 400)),
+  );
+  void client.fetchQuery({ queryKey, queryFn });
+  await pass(200);
+  expect(client.getQueryData(queryKey)).toBe("tasks");
+  await pass(200);
+  expect(client.getQueryData(queryKey)).toBe("fresh");
+  expect(queryFn).toHaveBeenCalledOnce();
+});

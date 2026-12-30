@@ -463,7 +463,10 @@ export default function TodayHome() {
   const calendar = glance?.sources.find((source) => source.workspace === "calendar")?.coverage;
   // Only the phone draws the day and lists Calendar's rows, so only there is Calendar read.
   const schedule = useTodaySchedule(
-    Platform.OS !== "web" && calendar !== "not_connected" && calendar !== "no_access",
+    Platform.OS !== "web" &&
+      !data.accessDenied &&
+      calendar !== "not_connected" &&
+      calendar !== "no_access",
   );
   const setupFlow = useTodaySetupFlow(glance ?? null);
   const sourceAlert = useSourceAlert(glance, data.owner);
@@ -755,7 +758,13 @@ export default function TodayHome() {
             <TodayAlert
               title="Today couldn’t load"
               detail="Check your connection. This doesn’t mean you’re clear."
-              primary={{ label: "Try again", onPress: () => void data.retryLoad() }}
+              primary={{
+                label: "Try again",
+                onPress: () => {
+                  void data.retryLoad();
+                  if (schedule.accessDenied) void schedule.refetch();
+                },
+              }}
             />
           )}
           {glance && (

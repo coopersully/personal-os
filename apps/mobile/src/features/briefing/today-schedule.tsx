@@ -1,5 +1,6 @@
 import type { Calendar, CalendarToday } from "@personal-os/domain";
 import { dateIn } from "@personal-os/domain";
+import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo } from "react";
 import { shownIn } from "../calendar/away";
 import { useAnsweredEvents, useCalendarScope, useCalendarToday, useNow } from "../calendar/data";
@@ -12,7 +13,8 @@ import {
   todayAt,
 } from "../calendar/today";
 import { type CalendarsById, eventColor } from "../calendar/ui";
-import { readSavedToday, saveToday } from "./saved-today";
+import { denied, glanceKey } from "./live-data";
+import { forgetToday, readSavedToday, saveToday } from "./saved-today";
 import type { ArcEvent } from "./today-arc";
 
 export type TodaySchedule = {
@@ -23,6 +25,7 @@ export type TodaySchedule = {
   now: Date;
   /** Nothing is known about today's events yet. */
   pending: boolean;
+  accessDenied: boolean;
   refetch: () => Promise<unknown>;
 };
 
@@ -31,18 +34,40 @@ export type TodaySchedule = {
  * The last answer stands in while a new one is read.
  */
 export function useTodaySchedule(enabled: boolean): TodaySchedule {
-  const { owner, away } = useCalendarScope();
+  const { owner, epoch, away } = useCalendarScope();
+  const client = useQueryClient();
   const read = useCalendarToday(enabled, true);
   const now = useNow(60_000, true);
   const { data, calendars: sources } = read;
+  const allowed = enabled && !read.accessDenied;
+  // Calendar and the glance can name the same events. Cancel an older glance at the
+  // denial itself, before its response can win a race with the next React render.
   useEffect(() => {
-    if (owner && data && sources)
-      saveToday(owner, { calendar: { today: data, calendars: sources } });
-  }, [owner, data, sources]);
+    if (!enabled || !owner) return;
+    const cache = client.getQueryCache();
+    return cache.subscribe((event) => {
+      if (event.type !== "updated" || event.action.type !== "error") return;
+      const [area, account, session, resource] = event.query.queryKey;
+      if (owner !== account || epoch !== session) return;
+      const schedule = area === "calendar" && resource === "today";
+      const sources = area === "settings" && resource === "calendar-sources";
+      const { error } = event.action;
+      if ((!schedule && !sources) || !denied(error)) return;
+      forgetToday();
+      const match = { queryKey: glanceKey(owner), exact: true };
+      void client.cancelQueries(match, { silent: true, revert: false });
+      cache.find(match)?.setState({ data: undefined, status: "error", error, fetchStatus: "idle" });
+    });
+  }, [client, enabled, owner, epoch]);
+  useEffect(() => {
+    if (!owner) return;
+    if (!allowed) saveToday(owner, { calendar: undefined });
+    else if (data && sources) saveToday(owner, { calendar: { today: data, calendars: sources } });
+  }, [allowed, owner, data, sources]);
   const known = useMemo((): { today: CalendarToday; calendars: Calendar[] } | undefined => {
-    if (!enabled) return undefined;
+    if (!allowed) return undefined;
     return data && sources ? { today: data, calendars: sources } : readSavedToday(owner)?.calendar;
-  }, [enabled, data, sources, owner]);
+  }, [allowed, data, sources, owner]);
   const listed = useMemo(
     () =>
       known &&
@@ -64,7 +89,7 @@ export function useTodaySchedule(enabled: boolean): TodaySchedule {
     ? nextOnYourDay(
         withoutEvents(
           shownIn(
-            todayAt(currentAnswer(known.today, read), now),
+            todayAt(currentAnswer(known.today, data && sources ? read : undefined), now),
             away?.timeZone ?? known.today.timeZone,
             now,
           ),
@@ -78,6 +103,7 @@ export function useTodaySchedule(enabled: boolean): TodaySchedule {
     : [];
   return {
     today,
+    accessDenied: read.accessDenied,
     calendars,
     arc: timed.filter(onYourDay).map((item) => ({
       key: `${item.event.id}-${item.startsAt}`,

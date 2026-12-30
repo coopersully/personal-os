@@ -28,7 +28,9 @@ import { scheduleSessionFixture } from "./schedule-session.fixture.js";
 import { registerTodayGlance } from "./today-glance.js";
 
 it("keeps Today and Reviews on the reopened choice through a phone replay and grant loss", async () => {
-  const container = await new PostgreSqlContainer("postgres:17.5-alpine").start();
+  const container = await new PostgreSqlContainer("postgres:17.5-alpine")
+    .withTmpFs({ "/var/lib/postgresql/data": "rw,size=256m" })
+    .start();
   const database = createDatabaseClient(container.getConnectionUri());
   const { db } = database;
   try {
@@ -105,7 +107,7 @@ it("keeps Today and Reviews on the reopened choice through a phone replay and gr
             ],
           }),
         },
-        mail: { glance: unavailable, listSetupContext: unavailable },
+        mail: { todayGlance: unavailable, listReadStatus: unavailable },
         financeGlance: { getFinanceGlance: unavailable },
         finances: { listFinanceAccounts: unavailable },
       }),

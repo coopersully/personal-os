@@ -420,6 +420,10 @@ export function useCalendarToday(
       doubted.current !== read.dataUpdatedAt &&
       Date.now() - read.dataUpdatedAt < 2 * todayPoll,
     calendars: sources.data,
+    // A saved schedule must respect either denial, even when the other read is still pending.
+    accessDenied: [sources.error, read.error].some(
+      (error) => error instanceof ApiClientError && (error.status === 401 || error.status === 403),
+    ),
     data: sources.isError ? undefined : read.data,
     isPending: read.isPending && !sources.isError,
     isError: read.isError || sources.isError,

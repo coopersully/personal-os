@@ -57,11 +57,15 @@ export function useFreshWorkspace(active: WorkspaceName) {
       active === "index" ? [] : ["today", ...workspaceOrder.filter((id) => id !== active)];
     // After the fade, so an answer that comes at once doesn't land in the middle of it.
     const timer = setTimeout(() => {
-      void client.refetchQueries({
-        type: "active",
-        stale: true,
-        predicate: ({ queryKey }) => !others.includes(readOwner(queryKey)),
-      });
+      // A page can already be refreshing on focus. Let that read finish through the fade.
+      void client.refetchQueries(
+        {
+          type: "active",
+          stale: true,
+          predicate: ({ queryKey }) => !others.includes(readOwner(queryKey)),
+        },
+        { cancelRefetch: false },
+      );
     }, motion.fade);
     return () => clearTimeout(timer);
   }, [active, client]);

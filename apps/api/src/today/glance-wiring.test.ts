@@ -53,11 +53,11 @@ function dependencies(
     } as never,
     listScheduleDecisions: vi.fn(async () => []),
     mail: {
-      glance: vi.fn(async () => ({
-        counts: { handledToday: 0, needReply: 0, newSenders: 0, waiting: 0 },
+      todayGlance: vi.fn(async () => ({
+        counts: { handledToday: 0, needReply: 0 },
         needsReply: [],
       })),
-      listSetupContext: vi.fn(async () => ({ accounts: [] })),
+      listReadStatus: vi.fn(async () => []),
     } as never,
     now: () => current,
     reminders: { list: vi.fn(async () => ({ items: [], nextCursor: null })) } as never,
@@ -87,14 +87,14 @@ describe("createTodayGlanceWiring", () => {
   ])("%s when Mail cannot read from a provider", async (_name, providers, coverage, checkedAt) => {
     const mail = {
       ...dependencies().mail,
-      listSetupContext: vi.fn(async () => ({
-        accounts: providers.map((provider) => ({
-          capabilities: { read: "unavailable" },
+      listReadStatus: vi.fn(async () =>
+        providers.map((provider) => ({
+          read: "unavailable",
           health: { state: "ready" },
           lastSyncedAt: "2026-11-01T00:00:00.000Z",
           provider,
         })),
-      })),
+      ),
     };
     const result = await createTodayGlanceWiring(dependencies({ mail } as never)).glance(
       caller,
@@ -111,8 +111,8 @@ describe("createTodayGlanceWiring", () => {
   it("reads Mail's rows and counts through Mail's own glance", async () => {
     const threadId = "00000000-0000-4000-8000-000000000950";
     const mail = {
-      glance: vi.fn(async () => ({
-        counts: { handledToday: 7, needReply: 3, newSenders: 0, waiting: 1 },
+      todayGlance: vi.fn(async () => ({
+        counts: { handledToday: 7, needReply: 3 },
         needsReply: [
           {
             accountId: "00000000-0000-4000-8000-000000000951",
@@ -126,16 +126,21 @@ describe("createTodayGlanceWiring", () => {
           },
         ],
       })),
-      listSetupContext: vi.fn(async () => ({
-        accounts: [{ health: { state: "ready" }, lastSyncedAt: "2026-12-07T14:30:00.000Z" }],
-      })),
+      listReadStatus: vi.fn(async () => [
+        {
+          read: "available",
+          provider: "google",
+          health: { state: "ready" },
+          lastSyncedAt: "2026-12-07T14:30:00.000Z",
+        },
+      ]),
     };
     const result = await createTodayGlanceWiring(dependencies({ mail } as never)).glance(
       caller,
       "UTC",
       "request-3",
     );
-    expect(mail.glance).toHaveBeenCalledExactlyOnceWith(userId, {}, "deadline");
+    expect(mail.todayGlance).toHaveBeenCalledExactlyOnceWith(userId);
     expect(result.needsYou).toEqual([
       expect.objectContaining({
         at: "2026-12-06T12:00:00.000Z",
@@ -158,13 +163,13 @@ describe("createTodayGlanceWiring", () => {
     const synced = "2026-12-07T14:30:00.000Z";
     const coverageFor = async (read: "available" | "reconnect" | "unavailable") => {
       const mail = {
-        glance: vi.fn(async () => ({
+        todayGlance: vi.fn(async () => ({
           counts: { handledToday: 0, needReply: 0 },
           needsReply: [],
         })),
-        listSetupContext: vi.fn(async () => ({
-          accounts: [{ capabilities: { read }, health: { state: "ready" }, lastSyncedAt: synced }],
-        })),
+        listReadStatus: vi.fn(async () => [
+          { read, provider: "google", health: { state: "ready" }, lastSyncedAt: synced },
+        ]),
       };
       const result = await createTodayGlanceWiring(dependencies({ mail } as never)).glance(
         caller,

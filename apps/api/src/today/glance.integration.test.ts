@@ -10,8 +10,10 @@ import {
   migrateDatabase,
   workspaceScheduleProposals,
 } from "@personal-os/database";
+import * as databaseSchema from "@personal-os/database/schema";
 import { type TodayGlance, upsertManagedMailDecisionSchema } from "@personal-os/domain";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
+import { drizzle } from "drizzle-orm/node-postgres";
 import { createApp, type PersonalOsApp } from "../app.js";
 import { createMailService } from "../mail/service.js";
 import type { Principal } from "../types.js";
@@ -417,6 +419,34 @@ describe.sequential("Today glance", () => {
         waitingSince: "2026-12-05T12:00:00.000Z",
       });
       expect(owned.counts.needReply).toBe(3);
+      // The full glance above warmed Mail's learned rules. Reading Today should not also
+      // count every Gmail folder or assemble the other widget queues.
+      const statements: string[] = [];
+      const observed = createMailService({
+        db: drizzle(client.pool, {
+          schema: databaseSchema,
+          logger: { logQuery: (query) => statements.push(query) },
+        }),
+        gateway: { send: vi.fn(), update: vi.fn() },
+        now: () => current,
+        reviewSigningKey: "test",
+      });
+      expect(await observed.todayGlance(owner.userId)).toEqual({
+        counts: { needReply: 3, handledToday: owned.counts.handledToday },
+        needsReply: owned.needsReply,
+      });
+      const setup = await mail.listSetupContext(owner.userId);
+      expect(setup.accounts.map((account) => account.accountId)).toEqual([ownerAccount]);
+      expect(await observed.listReadStatus(owner.userId)).toEqual(
+        setup.accounts.map(({ provider, health, capabilities, lastSyncedAt }) => ({
+          provider,
+          health,
+          read: capabilities?.read,
+          lastSyncedAt,
+        })),
+      );
+      expect(statements.length).toBeLessThanOrEqual(8);
+      expect(statements.join("\n")).not.toMatch(/encrypted_credentials|mail_rule_work_items/);
       expect((await mail.glance(other.userId)).needsReply.map((row) => row.threadId)).toEqual([
         foreign.thread.id,
       ]);
@@ -440,7 +470,8 @@ describe.sequential("Today glance", () => {
       expect((await mail.glance(owner.userId)).needsReply.map((row) => row.subject)).not.toContain(
         "Lease",
       );
-      const today = (await mail.glance(owner.userId, {}, "deadline")).needsReply;
+      const { needsReply: today, counts } = await mail.todayGlance(owner.userId);
+      expect(counts.needReply).toBe(7);
       expect(today).toHaveLength(6);
       expect(today[0]).toMatchObject({ subject: "Lease", deadlineAt });
       expect(today[1]).toMatchObject({ subject: "Older 1", deadlineAt: null });

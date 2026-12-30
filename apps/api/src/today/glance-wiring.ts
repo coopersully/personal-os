@@ -25,7 +25,7 @@ export type TodayGlanceWiringDependencies = {
   financeGlance: Pick<ReturnType<typeof createFinanceGlanceService>, "getFinanceGlance">;
   payday?: Pick<ReturnType<typeof createFinancePaydayService>, "read">;
   finances: Pick<ReturnType<typeof createFinanceService>, "listFinanceAccounts">;
-  mail: Pick<ReturnType<typeof createMailService>, "glance" | "listSetupContext">;
+  mail: Pick<ReturnType<typeof createMailService>, "todayGlance" | "listReadStatus">;
   reminders: Pick<ReturnType<typeof createReminderService>, "list">;
   tasks: Pick<ReturnType<typeof createTaskService>, "list">;
   /** Replaced in tests; defaults to the pending proposal queue in PostgreSQL. */
@@ -84,10 +84,10 @@ export function createTodayGlanceWiring(dependencies: TodayGlanceWiringDependenc
     // Mail's own read capability wins over the sync time: a lost read grant needs reconnection
     // and an unavailable read means Mail itself calls the account's history stale.
     listMailAccounts: async (userId) =>
-      (await mail.listSetupContext(userId)).accounts.map((account) => ({
-        health: account.capabilities?.read === "reconnect" ? "reconnect" : account.health.state,
+      (await mail.listReadStatus(userId)).map((account) => ({
+        health: account.read === "reconnect" ? "reconnect" : account.health.state,
         lastSyncedAt: account.lastSyncedAt,
-        ownerStale: account.capabilities?.read === "unavailable",
+        ownerStale: account.read === "unavailable",
         local: isLocalProvider(account.provider),
       })),
     listReminders: async (userId, dueBefore, signal) =>
@@ -147,7 +147,7 @@ export function createTodayGlanceWiring(dependencies: TodayGlanceWiringDependenc
           title: task.title,
           workDay: task.workDay,
         })),
-    mailGlance: (userId) => mail.glance(userId, {}, "deadline"),
+    mailGlance: (userId) => mail.todayGlance(userId),
     now: dependencies.now,
     // The response is still 200: the log records the source's outcome, not an HTTP status.
     observeSourceFailure: (entry) =>

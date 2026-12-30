@@ -1,7 +1,7 @@
-import type { TodayGlance } from "@personal-os/domain";
+import { todayGlanceSchema } from "@personal-os/domain";
 import { beforeEach, expect, it, vi } from "vitest";
 
-const h = vi.hoisted(() => ({ text: null as string | null, broken: false }));
+const h = vi.hoisted(() => ({ text: null as string | null, broken: false, writes: 0 }));
 vi.mock("expo-file-system", () => ({
   Paths: { cache: "cache" },
   File: class {
@@ -13,6 +13,7 @@ vi.mock("expo-file-system", () => ({
       return h.text;
     }
     write(text: string) {
+      h.writes++;
       if (h.broken) throw new Error("full");
       h.text = text;
     }
@@ -22,7 +23,7 @@ vi.mock("expo-file-system", () => ({
   },
 }));
 
-const glance: TodayGlance = {
+const glance = todayGlanceSchema.parse({
   version: 1,
   verdict: { kind: "clear", count: 0, lastCheckedAt: null, uncheckedWorkspace: null },
   needsYou: [],
@@ -34,7 +35,7 @@ const glance: TodayGlance = {
   agentConnected: false,
   timeZone: "UTC",
   generatedAt: "2026-12-07T06:10:00.000Z",
-};
+});
 /** A fresh start of the app: only the file is left. */
 async function launch() {
   vi.resetModules();
@@ -44,7 +45,38 @@ async function launch() {
 beforeEach(() => {
   h.text = null;
   h.broken = false;
+  h.writes = 0;
   vi.useFakeTimers({ now: new Date("2026-12-07T08:00:00Z") });
+});
+
+it("opens a saved day without rewriting it and still saves an updated check time", async () => {
+  h.text = JSON.stringify({ owner: "a", savedAt: 5, glance });
+  const app = await launch();
+  const saved = app.readSavedToday("a");
+  if (!saved) throw new Error("Missing saved day");
+  app.saveToday("a", { glance: saved.glance, savedAt: saved.savedAt });
+  expect(h.writes).toBe(0);
+  app.saveToday("a", { glance: saved.glance, savedAt: 6 });
+  expect(h.writes).toBe(1);
+  expect((await launch()).readSavedToday("a")?.savedAt).toBe(6);
+});
+
+it("retries an interrupted save even when the next read has identical data", async () => {
+  const app = await launch();
+  h.broken = true;
+  app.saveToday("a", { glance, savedAt: 5 });
+  expect(h.text).toBeNull();
+  h.broken = false;
+  app.saveToday("a", { glance, savedAt: 5 });
+  expect((await launch()).readSavedToday("a")?.glance).toEqual(glance);
+});
+
+it("ignores a cached day in a time zone the phone cannot read", async () => {
+  h.text = JSON.stringify({ owner: "a", savedAt: 5, glance: { ...glance, timeZone: "Bad/Zone" } });
+  const app = await launch();
+  expect(app.readSavedToday("a")).toBeNull();
+  app.saveToday("a", { glance, savedAt: 6 });
+  expect((await launch()).readSavedToday("a")?.glance).toEqual(glance);
 });
 
 it("opens on what the same account last saw today, and never on another day's or account's", async () => {

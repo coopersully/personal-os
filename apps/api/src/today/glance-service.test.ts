@@ -1115,6 +1115,11 @@ describe("createTodayGlanceService", () => {
     const order = result.needsYou.map((row) => row.reason);
     expect(order.indexOf("Why 2")).toBeLessThan(order.indexOf("Why 1"));
     expect([...order].sort()).toEqual(["Why 1", "Why 2", "Why 3"]);
+    expect(result.needsYou.map((row) => [row.reason, row.context])).toEqual([
+      ["Why 3", "Due 12:00 PM"],
+      ["Why 2", "Was due Dec 2"],
+      ["Why 1", "Was due Dec 1"],
+    ]);
   });
 
   it("counts repeated rows once and excludes reservations only for matching pending choices", async () => {

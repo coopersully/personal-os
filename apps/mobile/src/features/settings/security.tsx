@@ -9,9 +9,11 @@ import { formRow } from "../../components/forms/form-row";
 import { SectionNote } from "../../components/forms/section-content";
 import { showInvalid } from "../../components/forms/show-invalid";
 import { useDirtyDismiss } from "../../components/forms/use-dirty-dismiss";
+import { openNohmi } from "../../components/open-nohmi";
 import { RowPressable } from "../../components/row-pressable";
 import { SettingDetail, SettingLabel } from "../../components/settings-row-content";
 import { dayAndTime } from "../../components/when";
+import { workspaceApp } from "../../navigation/workspace-app";
 import { spacing, useTheme } from "../../theme";
 import { useAuth } from "../auth/context";
 import { Action, Choice, confirm, Field, FormBody, Section, State, styles } from "../tasks/ui";
@@ -25,6 +27,17 @@ import {
 export function SecuritySettingsScreen() {
   const { state, session } = useAuth();
   return state.user ? <Security key={`${state.user.id}:${session.epoch()}`} /> : null;
+}
+/**
+ * A workspace's own app shares nohmi's sign-in but can't clear what its widgets saved, so whatever
+ * ends the sign-in on this iPhone happens in nohmi.
+ */
+function EndsInNohmi({ label }: { label: string }) {
+  return (
+    <Section>
+      <SettingsActionRow label={label} onPress={() => void openNohmi("settings/security")} />
+    </Section>
+  );
 }
 export function SecurityDeviceScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -250,33 +263,37 @@ function Security({
               {device.userAgent || "Unknown device"}
             </SectionNote>
           </Section>
-          <Section>
-            <SettingsActionRow
-              label="Revoke session"
-              destructive
-              disabled={action.pending}
-              onPress={() =>
-                confirm(
-                  `Revoke ${device.name}?`,
-                  device.isCurrent === true
-                    ? "This is your current session. You will need to sign in again on this device."
-                    : device.isCurrent === false
-                      ? `${device.name} will need to sign in again.`
-                      : `${device.name} will need to sign in again. This may be your current session.`,
-                  () =>
-                    void action.run(async (api) => {
-                      await api.revokeSession(device.id);
-                      await session.revalidate();
-                      await sessions.refetch();
-                      // The revoked session's page has nothing left to show. Revoking this
-                      // device signs the app out instead, which replaces the whole stack.
-                      if (device.isCurrent !== true && router.canGoBack()) router.back();
-                    }, "Session revoked"),
-                  true,
-                )
-              }
-            />
-          </Section>
+          {workspaceApp && device.isCurrent !== false ? (
+            <EndsInNohmi label="Revoke session in nohmi" />
+          ) : (
+            <Section>
+              <SettingsActionRow
+                label="Revoke session"
+                destructive
+                disabled={action.pending}
+                onPress={() =>
+                  confirm(
+                    `Revoke ${device.name}?`,
+                    device.isCurrent === true
+                      ? "This is your current session. You will need to sign in again on this device."
+                      : device.isCurrent === false
+                        ? `${device.name} will need to sign in again.`
+                        : `${device.name} will need to sign in again. This may be your current session.`,
+                    () =>
+                      void action.run(async (api) => {
+                        await api.revokeSession(device.id);
+                        await session.revalidate();
+                        await sessions.refetch();
+                        // The revoked session's page has nothing left to show. Revoking this
+                        // device signs the app out instead, which replaces the whole stack.
+                        if (device.isCurrent !== true && router.canGoBack()) router.back();
+                      }, "Session revoked"),
+                    true,
+                  )
+                }
+              />
+            </Section>
+          )}
         </>
       )}
       {page === "root" && (
@@ -305,26 +322,30 @@ function Security({
               />
             )}
           </Section>
-          <Section>
-            <SettingsActionRow
-              label="Sign out"
-              destructive
-              disabled={action.pending}
-              onPress={() =>
-                confirm(
-                  "Sign out?",
-                  "You’ll need to sign in again to use nohmi.",
-                  () => void action.run(() => session.logout()),
-                  true,
-                )
-              }
-            />
-            <SettingsRow
-              label="Delete account"
-              icon="trash"
-              onPress={() => router.push("/settings/security/delete-account")}
-            />
-          </Section>
+          {workspaceApp ? (
+            <EndsInNohmi label="Sign out or delete account in nohmi" />
+          ) : (
+            <Section>
+              <SettingsActionRow
+                label="Sign out"
+                destructive
+                disabled={action.pending}
+                onPress={() =>
+                  confirm(
+                    "Sign out?",
+                    "You’ll need to sign in again to use nohmi.",
+                    () => void action.run(() => session.logout()),
+                    true,
+                  )
+                }
+              />
+              <SettingsRow
+                label="Delete account"
+                icon="trash"
+                onPress={() => router.push("/settings/security/delete-account")}
+              />
+            </Section>
+          )}
         </>
       )}
       {state.user?.canManageInvitations === true &&

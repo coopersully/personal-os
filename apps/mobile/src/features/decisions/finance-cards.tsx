@@ -9,7 +9,7 @@ import { Pressable, Text, View } from "react-native";
 import type { UndoOutcome } from "../../components/action-toast";
 import { Icon } from "../../components/icons";
 import { radius, spacing, useTheme } from "../../theme";
-import { categoryIcon } from "../finances/category-presentation";
+import { categoryIcon, categoryLabel } from "../finances/category-presentation";
 import type { useFinance } from "../finances/data";
 import { formatLocalDate, formatMoney } from "../finances/presentation";
 import { ThingPicture } from "./decision-pictures";
@@ -113,8 +113,8 @@ export function useFinanceCards({
       ]),
       workspace: "finances",
       question: batch
-        ? `File ${included.length} ${included.length === 1 ? "charge" : "charges"} under ${review.category}?`
-        : `File this under ${review.category}?`,
+        ? `File ${included.length} ${included.length === 1 ? "charge" : "charges"} under ${categoryLabel(review.category)}?`
+        : `File this under ${categoryLabel(review.category)}?`,
       detail: `${tx.merchant} · ${formatMoney(total / 100, tx.currencyCode)}`,
       reason: review.proposal.type === "classify_transaction" ? review.proposal.meaning : undefined,
       picture: (
@@ -187,8 +187,8 @@ export async function decideFinanceCard(
     title:
       side === "yes"
         ? many
-          ? `${included.length} charges filed under ${included[0]?.category}`
-          : `Filed under ${included[0]?.category}`
+          ? `${included.length} charges filed under ${categoryLabel(included[0]?.category)}`
+          : `Filed under ${categoryLabel(included[0]?.category)}`
         : many
           ? `${included.length} charges left as they were`
           : "Left as it was",

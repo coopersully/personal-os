@@ -21,6 +21,7 @@ import {
   scenarioInput,
   scenarioMoneyFields,
 } from "./cashflow-rules";
+import { categoryLabel } from "./category-presentation";
 import { useCurrentSession } from "./current-session";
 import { useFinance, useFinanceRead } from "./data";
 import { Card, Copy, FinanceRow, FinanceScreen, ReadState, Section } from "./ui";
@@ -99,7 +100,7 @@ function ScenarioFields({
                 disabled={disabled}
                 options={categories.map((category) => ({
                   value: category.id,
-                  label: category.name,
+                  label: categoryLabel(category.name),
                 }))}
                 onChange={(categoryId) => row(item.id, { categoryId })}
               />

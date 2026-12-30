@@ -10,7 +10,7 @@ import {
 import { z } from "zod";
 import { createPersonalOsMcpServer } from "./server.js";
 import { availableToolNames, personalOsToolCatalog } from "./tool-catalog.js";
-import { listedToolNames, searchTools } from "./tool-listing.js";
+import { listedToolNames, searchTools, turnedOffAreas } from "./tool-listing.js";
 import { briefSchema } from "./tool-shortlist.js";
 
 const every = new Set<AccessScope>(accessScopeSchema.options);
@@ -85,6 +85,26 @@ describe("the everyday tool list", () => {
       textOf(await client.callTool({ name: "find_nohmi_tools", arguments: { query: "zzzz" } })),
     ).toContain("Nothing matched");
     await client.close();
+  });
+
+  it("says which part of nohmi is off instead of only finding something else", async () => {
+    const scopes = new Set([...ordinary].filter((scope) => !scope.startsWith("texting:")));
+    const client = await connect(scopes, {
+      getPersonalOsContext: vi.fn().mockResolvedValue({ access: {} }),
+    } as Partial<PersonalOsApiClient>);
+    const context = await client.callTool({ name: "get_nohmi_context", arguments: {} });
+    expect(context.structuredContent).toMatchObject({
+      result: { mcp: { turnedOff: { areas: ["texting"] } } },
+    });
+    const search = async (query: string) =>
+      (await client.callTool({ name: "find_nohmi_tools", arguments: { query } }))
+        .structuredContent as { result: { turnedOff?: { area: string } } };
+    expect((await search("send a text message")).result.turnedOff?.area).toBe("texting");
+    expect((await search("create a mail rule")).result.turnedOff).toBeUndefined();
+    await client.close();
+    expect(turnedOffAreas(ordinary)).toEqual([]);
+    expect(turnedOffAreas(new Set(["tasks:read"]), ["mail"])).not.toContain("mail");
+    expect(turnedOffAreas(new Set(coordinatorHostScopes))).toEqual([]);
   });
 
   it("runs a found tool with its own checks, reading apart from changing", async () => {

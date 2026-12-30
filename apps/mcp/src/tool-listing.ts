@@ -1,5 +1,8 @@
 import {
   type AccessScope,
+  type AgentAccessArea,
+  agentAccessArea,
+  agentAccessAreas,
   isScheduledAgentScopeSet,
   isTextingRoutineScopeSet,
 } from "@personal-os/domain";
@@ -272,3 +275,36 @@ export function searchTools(tools: readonly FoundTool[], query: string, limit = 
     .slice(0, limit)
     .map(({ tool }) => tool);
 }
+
+/** The parts of nohmi this connection holds nothing of. nohmi's own exact grants leave them out on purpose. */
+export function turnedOffAreas(
+  scopes: ReadonlySet<AccessScope>,
+  withheld: readonly string[] = [],
+): AgentAccessArea[] {
+  const held = [...scopes];
+  if (isScheduledAgentScopeSet(held) || isTextingRoutineScopeSet(held)) return [];
+  const on = new Set(held.map(agentAccessArea));
+  return agentAccessAreas.filter((area) => !on.has(area) && !withheld.includes(area));
+}
+
+/** The turned-off part a search was really about, when its tools fit better than any allowed one. */
+export function turnedOffMatch(
+  scopes: ReadonlySet<AccessScope>,
+  query: string,
+): AgentAccessArea | undefined {
+  const off = new Set(turnedOffAreas(scopes));
+  if (!off.size) return undefined;
+  const entries = Object.entries(personalOsToolCatalog) as [string, PersonalOsToolDefinition][];
+  const [best] = searchTools(
+    entries
+      .filter(([, tool]) => !tool.compatibility)
+      .map(([name]) => ({ name, inputSchema: undefined })),
+    query,
+    1,
+  );
+  const needs = best && definitionOf(best.name)?.requiredScopes.map(agentAccessArea);
+  return needs?.find((area) => off.has(area));
+}
+
+export const turnedOffHint =
+  "This connection has no access here, though nohmi may have the data. Unless access.withheldWorkspaces names it, tell the person they can turn it on for this app on the Agents page (links.agentAccess). It works right away, with no new sign-in.";

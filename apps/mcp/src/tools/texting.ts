@@ -67,7 +67,7 @@ export function registerTextingTools(
     {
       annotations: { openWorldHint: false, readOnlyHint: true },
       description:
-        "Read the user's complete recent SMS context before replying. Returns every message with ISO and local date/time, the current local date/time, and a short-lived receipt required by send_text_message. Call this immediately before every send; reread if the receipt expires or the conversation changes. When hasEarlierMessages is true, page back with beforeCursor to read the whole history.",
+        "Read the person's texts with nohmi, newest page first, and whether texting is set up. Read it before answering a text: pass the returned conversationReceipt to send_text_message, and read again if it expires or the conversation changes. When hasEarlierMessages is true, page back with beforeCursor.",
       inputSchema: {
         limit: z
           .number()
@@ -94,7 +94,7 @@ export function registerTextingTools(
     {
       annotations: { openWorldHint: true },
       description:
-        "Send an SMS only after reading and understanding the conversation. Texting should convey the answer quickly: use one concise, information-dense bubble by default. Use 2–3 messages only for structured lists/data or large content the user explicitly requested. Three SMS segments require necessity; 4–6 require explicit length review; 7–10 are exceptional; over 10 is rejected. Avoid greetings, throat-clearing, repetition, markdown tables, and splitting one idea across bubbles. A provider timeout can leave a queued message with uncertain delivery; reread the conversation and do not resend it until the user or delivery status resolves the uncertainty.",
+        "Text the person on their own verified phone, the only number nohmi texts. Say it in one short, plain message. One call is enough to tell them something. To answer a text they sent, call read_text_conversation first and pass its conversationReceipt. Three segments need necessity; a longer text is refused once with a token to confirm it; over 10 is refused. Limits: 6 an hour, 15 a day. If delivery is uncertain, read the conversation instead of sending again.",
       inputSchema: {
         workspaces: z
           .array(textWorkspaceSchema)
@@ -121,7 +121,10 @@ export function registerTextingTools(
         conversationReceipt: z
           .string()
           .min(1)
-          .describe("Receipt from the immediately preceding read_text_conversation call."),
+          .optional()
+          .describe(
+            "From read_text_conversation. Needed only when the person has texted since the last text to them.",
+          ),
         exceptionalLengthToken: z
           .string()
           .optional()

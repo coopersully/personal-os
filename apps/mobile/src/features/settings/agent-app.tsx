@@ -86,15 +86,12 @@ function App({ app, refetch }: { app: ConnectedApp; refetch: () => Promise<unkno
   const shown: ConnectedApp = { ...app, access: { ...app.access, ...choice } };
   const isKey = app.kind === "key";
   const areas = wiredAreas.filter(access.includes);
-  // Texting has a connector of its own, so it is listed only where an app already has it.
   const offered = agentAccessAreas.filter((area) =>
     app.allOrNothing
       ? app.access[area]
-      : area === "texting"
-        ? app.access.texting
-        : area === "memory" || area === "today"
-          ? access.full
-          : access.includes(area),
+      : area === "memory" || area === "today" || area === "texting"
+        ? access.full
+        : access.includes(area),
   );
 
   const disconnect = () =>

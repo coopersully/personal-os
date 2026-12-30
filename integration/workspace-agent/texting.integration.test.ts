@@ -6,7 +6,7 @@ import { createMcpWorkspaceFixture, type WorkspaceFixture } from "./fixture.js";
 describe("Texting provider boundary through MCP", () => {
   let f: WorkspaceFixture;
   const sendMessage = vi.fn(async () => ({
-    sid: "SMfixture-send",
+    sid: `SMfixture-${crypto.randomUUID()}`,
     status: "queued",
     numSegments: "1",
   }));
@@ -110,5 +110,51 @@ describe("Texting provider boundary through MCP", () => {
       true,
     );
     expect(sendMessage).toHaveBeenCalledOnce();
+  });
+  it("texts in one call, but never repeats itself or talks past the person", async () => {
+    // No receipt, no execution grant: what an app set to Change holds.
+    const { client } = await f.connectAgent(["texting:read", "texting:write"]);
+    const send = (body: string, extra: Record<string, unknown> = {}) =>
+      client.callTool({ name: "send_text_message", arguments: { body, ...extra } });
+    sendMessage.mockClear();
+    const sent = await send("Your package arrived");
+    expect(sent.isError, JSON.stringify(sent)).not.toBe(true);
+    expect(sendMessage).toHaveBeenCalledOnce();
+
+    const again = await send("Your package arrived");
+    expect(again.isError).toBe(true);
+    expect(JSON.stringify(again)).toContain("just sent");
+
+    const [connection] = await f.db
+      .select()
+      .from(textingConnections)
+      .where(eq(textingConnections.userId, f.owner.id));
+    await f.db.insert(textMessages).values({
+      userId: f.owner.id,
+      connectionId: connection!.id,
+      direction: "inbound",
+      status: "delivered",
+      body: "Which package?",
+      occurredAt: new Date(Date.now() + 60 * 60_000),
+      occurredAtSource: "provider",
+    });
+    const unread = await send("The blue one");
+    expect(unread.isError).toBe(true);
+    expect(JSON.stringify(unread)).toContain("Read the conversation");
+    expect(sendMessage).toHaveBeenCalledOnce();
+
+    const read = await client.callTool({ name: "read_text_conversation", arguments: {} });
+    const { conversationReceipt } = (
+      read.structuredContent as { result: { conversationReceipt: string } }
+    ).result;
+    const answered = await send("The blue one", { conversationReceipt });
+    expect(answered.isError, JSON.stringify(answered)).not.toBe(true);
+    expect(sendMessage).toHaveBeenCalledTimes(2);
+  });
+  it("gives an app that may only read texts no way to send one", async () => {
+    const { client } = await f.connectAgent(["texting:read"]);
+    const names = (await client.listTools()).tools.map((tool) => tool.name);
+    expect(names).toContain("read_text_conversation");
+    expect(names).not.toContain("send_text_message");
   });
 });

@@ -1,6 +1,7 @@
 import type { CallToolResult, McpServer } from "@modelcontextprotocol/server";
+import type { AccessScope } from "@personal-os/domain";
 import { z } from "zod";
-import { type FoundTool, searchTools } from "../tool-listing.js";
+import { type FoundTool, searchTools, turnedOffHint, turnedOffMatch } from "../tool-listing.js";
 import { result } from "../tool-result.js";
 
 export type MoreTools = {
@@ -26,7 +27,11 @@ const refuse = (message: string): CallToolResult => ({
 });
 
 /** Reach the tools that are not listed up front. Reading and changing stay separate, so a person can allow one without the other. */
-export function registerMoreTools(server: McpServer, more: MoreTools) {
+export function registerMoreTools(
+  server: McpServer,
+  more: MoreTools,
+  scopes: ReadonlySet<AccessScope>,
+) {
   server.registerTool(
     "find_nohmi_tools",
     {
@@ -38,7 +43,9 @@ export function registerMoreTools(server: McpServer, more: MoreTools) {
     async ({ query }) => {
       const tools = await more.find();
       const matches = searchTools(tools, query);
+      const turnedOff = turnedOffMatch(scopes, query);
       return result({
+        ...(turnedOff ? { turnedOff: { area: turnedOff, next: turnedOffHint } } : {}),
         matches: matches.map((tool) => ({
           name: tool.name,
           description: tool.description,

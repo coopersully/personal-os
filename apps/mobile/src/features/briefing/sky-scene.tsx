@@ -25,6 +25,8 @@ export type SkyLook = Pick<
   | "inkOnDark"
   | "hazeColor"
   | "hillColors"
+  | "cloudOpacity"
+  | "fogOpacity"
 >;
 
 /** Skies are drawn on pages this wide, repeated across a wider header. */
@@ -83,7 +85,7 @@ export const moonLook = (phase: number) => ({
   waning: phase > 0.5,
 });
 
-/** The sun by day, higher toward noon, or the moon as it is tonight. Right of the page's title. */
+/** The sun by day, higher toward noon, or the moon as it is tonight. The words keep clear of it. */
 function SunOrMoon({ sky, width }: { sky: SkyLook; width: number }) {
   if (sky.celestial === "moon") {
     const { rating, waning } = moonLook(sky.moonPhase);
@@ -156,7 +158,6 @@ export function SkyScene({ sky, width, top }: { sky: SkyLook; width: number; top
     { length: Math.max(1, Math.ceil(width / page)) },
     (_, index) => width - page * (index + 1),
   );
-  const night = sky.phase === "night" || sky.phase === "twilight";
   const hillsHeight = hillsIn(top);
   const count = cloudCount(sky);
   const starry = sky.phase === "night" && !hidden(sky.condition);
@@ -202,7 +203,7 @@ export function SkyScene({ sky, width, top }: { sky: SkyLook; width: number; top
                   d={cloud}
                   transform={`translate(${left + x} ${y}) scale(${scale})`}
                   fill={sky.hazeColor}
-                  opacity={night ? 0.16 : 0.62}
+                  opacity={sky.cloudOpacity}
                 />
               )),
           )}
@@ -210,7 +211,7 @@ export function SkyScene({ sky, width, top }: { sky: SkyLook; width: number; top
             <Path
               testID="sky-lightning"
               d="M0 0l-13 25h11l-7 23 21-31h-11l8-17Z"
-              transform={`translate(${width - 62} 58)`}
+              transform={`translate(${width - 56} 4) scale(0.88)`}
               fill="#ffd66b"
             />
           )}
@@ -236,8 +237,8 @@ export function SkyScene({ sky, width, top }: { sky: SkyLook; width: number; top
             <Defs>
               <LinearGradient id="today-fog" x1="0" y1="0" x2="0" y2="1">
                 <Stop offset="0" stopColor={sky.hazeColor} stopOpacity={0} />
-                <Stop offset="0.45" stopColor={sky.hazeColor} stopOpacity={night ? 0.4 : 0.85} />
-                <Stop offset="1" stopColor={sky.hazeColor} stopOpacity={night ? 0.12 : 0.4} />
+                <Stop offset="0.45" stopColor={sky.hazeColor} stopOpacity={sky.fogOpacity} />
+                <Stop offset="1" stopColor={sky.hazeColor} stopOpacity={sky.fogOpacity / 2} />
               </LinearGradient>
             </Defs>
             <Rect width="1" height="1" fill="url(#today-fog)" />

@@ -15,8 +15,10 @@ Built in [PR 878](https://github.com/coopersully/personal-os/pull/878).
 
 ## Acceptance
 
-- [x] Tests cover each weather, the moon, the order of sections, the fold and the words' contrast on the sky
-      at every hour.
+- [x] Tests cover each weather, the moon, the order of sections, the fold and the words' contrast on the sky,
+      its clouds, hills, fog and glass: 4.5:1 or better except about 40 minutes at dawn and dusk.
+- [x] An independent review found the moon and lightning behind long titles at night, and weak contrast in
+      night fog and before dawn. All are fixed.
 - [x] Looked at in a browser with the iPhone layout: clear, cloudy, overcast, fog, rain, snow, storm, dusk
       and night; and the Mac and web layout.
 - [ ] Seen on an iPhone with real Liquid Glass.

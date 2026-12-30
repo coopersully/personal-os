@@ -120,19 +120,24 @@ it("keeps the words readable on the sky, its hills and the glass, at every hour 
       } as unknown as WeatherSnapshot);
       // What GlassSurface lays over the hills where there is no Liquid Glass.
       const glass = sky.inkOnDark ? 0.16 : 0.42;
+      const mix = (under: Rgb, over: Rgb, amount: number) =>
+        under.map((value, index) => value * (1 - amount) + (over[index] ?? 0) * amount);
+      const haze = rgb(sky.hazeColor);
+      const foggy = (color: Rgb) => (weatherCode === 45 ? mix(color, haze, sky.fogOpacity) : color);
+      const title = mix(rgb(sky.topColor), rgb(sky.bottomColor), 0.35);
       const places = {
         // The title's height, a third of the way down.
-        title: rgb(sky.topColor).map(
-          (value, index) => value * 0.65 + (rgb(sky.bottomColor)[index] ?? 0) * 0.35,
-        ),
-        far: rgb(sky.hillColors[0]),
-        glass: rgb(sky.hillColors[2]).map((value) => value + (255 - value) * glass),
+        title,
+        cloud: mix(title, haze, sky.cloudOpacity),
+        far: foggy(rgb(sky.hillColors[0])),
+        glass: mix(foggy(rgb(sky.hillColors[2])), [255, 255, 255], glass),
+        "glass on the middle hill": mix(foggy(rgb(sky.hillColors[1])), [255, 255, 255], glass),
       };
       for (const [place, color] of Object.entries(places)) {
         const found = contrast(rgb(sky.ink), color);
-        // For a few minutes at dawn and dusk the sky is of middle brightness, where no ink does better
-        // than 3.9.
-        if (found < 3.5)
+        // Around dawn and dusk the sky is of middle brightness, where no ink does better than 3.9.
+        const turning = (minute >= 330 && minute <= 360) || (minute >= 1040 && minute <= 1050);
+        if (found < (turning ? 3.4 : 4.5))
           weak.push(`${minute / 60}h code ${weatherCode} ${place} ${found.toFixed(1)}`);
       }
     }

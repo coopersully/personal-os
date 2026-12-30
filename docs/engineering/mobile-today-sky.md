@@ -2,7 +2,8 @@
 
 Local implementation for COO-32 — Deliver the native Today workspace and connection health.
 The selected Atmospheric wash design uses smooth sky gradients and soft weather-dependent haze,
-without dithering, celestial illustrations, particles, or a continuous animation loop. The opaque
+without dithering or a continuous animation loop. Since December 30, 2026 a still landscape with the sun
+or moon, clouds, rain, snow and fog is drawn over it (`sky-scene.tsx`). The opaque
 briefing drawer follows the app theme; the sky follows local solar time, independently of light/dark mode.
 
 ## Boundary and lifecycle
@@ -11,7 +12,7 @@ briefing drawer follows the app theme; the sky follows local solar time, indepen
   `packages/domain/src/weather-sky.ts` owns shared desktop/mobile solar and weather interpretation;
   the mobile renderer supplies the quieter palette and native SVG gradients.
 - **Authority/configuration:** `expo-location` requests When In Use permission only after tapping
-  the hero weather caption. Opening Today never prompts. A granted permission enables a coarse,
+  the hero weather caption, or "Use local weather" in "…" on iPhone. Opening Today never prompts. A granted permission enables a coarse,
   short-lived foreground fix; coordinates are rounded to two decimal places for the weather request.
   No Always, background-location, temporary precise-location purpose string, or background mode is
   configured. Coordinates/snapshots are transient, not persisted in app storage or logged.

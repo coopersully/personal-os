@@ -46,7 +46,8 @@ and the header, the checklist's place and Handled for you on December 30 ([work]
   the likelier one at the bottom right. A dismissed alert returns only for new trouble.
 - **Sections, in order:** Decide (with “1 of 2”), Daily checklist, Needs you, Rest of today, one money
   line, Tomorrow (evenings only) and Handled for you. A section with nothing in it is left out,
-  title included. The browser keeps its Coming up card in place of Rest of today.
+  title included. The browser keeps its Coming up card in place of Rest of today. The
+  checklist has a fixed place, so an older choice to hide its card no longer applies.
 - **Needs you:** every record looks as it does in its own workspace. Mail is the letter from Mail's
   open envelope, without the envelope, in a row to swipe; a single letter takes the full width. Tasks
   are Tasks' own rows at their shortest: a circle, the name and when it is due, with no icon and no

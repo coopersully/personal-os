@@ -77,6 +77,8 @@ const sky = (over: Partial<SkyLook> = {}) => ({
   inkOnDark: false,
   hazeColor: "#ffffff",
   hillColors: ["#aaccbb", "#88bbaa", "#66aa88"],
+  cloudOpacity: 0.62,
+  fogOpacity: 0.85,
   ...over,
 });
 const drawn = (over: Partial<SkyLook>, OS = "ios") => {

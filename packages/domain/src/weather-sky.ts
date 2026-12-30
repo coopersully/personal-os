@@ -232,6 +232,9 @@ export function ritualSkyPresentation(now: number, timeZone: string, weather?: W
     /** Whether the sky is dark enough that text on it is light. */
     inkOnDark: textDark,
     chromeDark: skyIsDark(top),
+    /** How strongly clouds and fog show, so light words over them stay readable. */
+    cloudOpacity: textDark ? 0.16 : 0.62,
+    fogOpacity: textDark ? 0.2 : 0.85,
     hazeOpacity: sky.source === "weather" ? 0.12 + sky.cover * 0.38 : 0.1,
   };
 }

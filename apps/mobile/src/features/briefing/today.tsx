@@ -668,11 +668,14 @@ export default function TodayHome() {
             <KeyElement
               ready={!!glance || data.loadFailed}
               // Room for the sentence to come, so the page below barely moves when it does.
-              style={glance || data.loadFailed ? undefined : { minHeight: phone ? 80 : 96 }}
+              style={{
+                ...(!(glance || data.loadFailed) && { minHeight: phone ? 80 : 96 }),
+                // Without a weekday line above, the sun, moon or lightning is level with these words.
+                ...(!phone && { paddingRight: 84 }),
+              }}
             >
               <Text
                 accessibilityRole="header"
-                maxFontSizeMultiplier={1.6}
                 style={{
                   color: sky.ink,
                   marginTop: phone ? 8 : 4,
@@ -685,7 +688,6 @@ export default function TodayHome() {
               </Text>
               {!!detail && (
                 <Text
-                  maxFontSizeMultiplier={1.6}
                   style={{
                     color: sky.ink,
                     fontSize: 16,

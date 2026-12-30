@@ -2,7 +2,6 @@ import { useCallback, useRef, useState } from "react";
 import { View } from "react-native";
 import { Action } from "../../components/forms/form-rows";
 import { SettingsAccentProvider } from "../../components/settings-accent";
-import { spacing } from "../../theme";
 import { useFinance } from "../finances/data";
 import { NewSenderStack, senderFace } from "../mail/new-sender-card";
 import { useMailSenderScreening, useScreenSender } from "../mail/rules";
@@ -86,10 +85,7 @@ export function MailDecisions({
       {(total > 0 || clear) && <DecisionsTitle count={total} later={later} />}
       {total === 0 && clear && later > 0 && (
         <SettingsAccentProvider workspace="mail">
-          {/* The button's own padding, so its words line up with the title. */}
-          <View style={{ marginLeft: -spacing.sm }}>
-            <Action label="Answer now" onPress={visit.reopen} />
-          </View>
+          <Action label="Answer now" onPress={visit.reopen} />
         </SettingsAccentProvider>
       )}
       {queues && (

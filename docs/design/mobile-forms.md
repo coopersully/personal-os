@@ -42,6 +42,12 @@ therefore be top-aligned on a project card and vertically centered in a Project 
   When a shared row component (`EnumChoice`, `Field`, `ToggleRow`) sits in such a surface, wrap it
   in `PaddedSurfaceRows` so it lines up with the surface's other rows instead of indenting twice.
   `formBlock` is the padding of a stacked block: a label above its editor or chips.
+- **Text lines up with the text around it.** A lone `Action` starts its words on the page's or card's
+  own edge, and straight inside a group on the rows' edge. It works that out itself, so never wrap one
+  in a margin or padding. Commands that follow text and sit side by side go in `Actions start`. In a
+  row that already pads its sides, pass `inline`.
+- Shared rows bring their own side padding. Inside a `Card`, wrap them in `PaddedSurfaceRows`, or they
+  sit one step deeper than everything else.
 - An expanding row (date, time, tags, an inline finance editor) ends with `Actions`: one
   right-aligned line of text `Action`s, dismissing command first and confirming command last.
 - `TitleField` owns the leading identity slot of a record title; do not position an icon beside it.

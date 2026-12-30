@@ -100,6 +100,8 @@ const standaloneNames: Record<string, string> = {
   "/reviews": "Decisions",
   "/calendar/agent": "Calendar agent",
   "/tasks/agent": "Tasks agent",
+  "/task-templates": "Templates",
+  "/task-preferences": "Task preferences",
   "/mail/managed": "Mail",
 };
 

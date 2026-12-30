@@ -1,5 +1,5 @@
 import type { ComponentProps, PropsWithChildren, ReactNode } from "react";
-import { Children, useState } from "react";
+import { Children, useContext, useState } from "react";
 import {
   Platform,
   Pressable,
@@ -23,6 +23,7 @@ import { SettingDetail, SettingLabel, SettingValue } from "../settings-row-conte
 import { useSteadyPress } from "../steady-press";
 import { useSwitchColors } from "../switch-colors";
 import { formBlock, formRow } from "./form-row";
+import { InGroup } from "./in-group";
 import { RowIcon, useRowTiles } from "./row-look";
 
 export { formBlock, formRow, insetRow } from "./form-row";
@@ -33,12 +34,18 @@ export {
   SectionNote,
 } from "./section-content";
 
+/**
+ * A command in words. Its label starts exactly where the text around it starts: on a page or in a
+ * card the pressable area hangs past the label, and straight inside a group it is padded like the
+ * group's other rows. Never wrap it in a margin to line it up. Several side by side go in `Actions`.
+ */
 export function Action({
   label,
   onPress,
   disabled = false,
   destructive = false,
   accessibilityLabel,
+  inline = false,
 }: {
   label: string;
   onPress: () => void;
@@ -46,10 +53,13 @@ export function Action({
   destructive?: boolean;
   /** Only when the visible label alone is ambiguous to a screen reader. */
   accessibilityLabel?: string;
+  /** Inside a group, for a command in a row that already pads its sides. */
+  inline?: boolean;
 }) {
   const t = useTheme();
   const feedback = usePressFeedback(label);
   const accent = useSettingsAccent();
+  const row = useContext(InGroup) && !inline;
   return (
     <Pressable
       accessibilityRole="button"
@@ -63,7 +73,8 @@ export function Action({
         minWidth: touchTarget,
         borderRadius: radius.control,
         justifyContent: "center",
-        paddingHorizontal: spacing.md,
+        paddingHorizontal: row ? spacing.lg : spacing.md,
+        marginHorizontal: row ? 0 : -spacing.md,
         opacity: disabled || feedback.busy ? 0.4 : pressed ? 0.6 : 1,
       })}
     >
@@ -81,22 +92,30 @@ export function Action({
 }
 /**
  * The trailing commands of an inline editor (Cancel, Clear, Done, Save): one right-aligned
- * line of text actions, so every expanding row ends the same way. Each action pads its own
- * label, so the line is pulled out by that padding to end the last label on the row's edge.
- * `inset` adds the row's side padding; leave it off inside a container that already pads.
+ * line of text actions, so every expanding row ends the same way. `start` begins the line at the
+ * left edge instead, for commands that follow text. Straight in a group it takes the
+ * rows' side padding; `inset={false}` is for a block in a group that already pads.
  */
-export function Actions({ children, inset = true }: PropsWithChildren<{ inset?: boolean }>) {
+export function Actions({
+  children,
+  inset = true,
+  start = false,
+}: PropsWithChildren<{ inset?: boolean; start?: boolean }>) {
+  const grouped = useContext(InGroup);
   return (
     <View
       style={{
         flexDirection: "row",
         flexWrap: "wrap",
-        justifyContent: "flex-end",
-        gap: spacing.sm,
-        marginHorizontal: (inset ? spacing.lg : 0) - spacing.md,
+        alignItems: "center",
+        justifyContent: start ? "flex-start" : "flex-end",
+        rowGap: start ? 0 : spacing.sm,
+        // The labels' own distance: each pressable area reaches past its label on both sides.
+        columnGap: spacing.sm + 2 * spacing.md,
+        marginHorizontal: grouped && inset ? spacing.lg : 0,
       }}
     >
-      <FormFeedback>{children}</FormFeedback>
+      <InGroup value={false}>{start ? children : <FormFeedback>{children}</FormFeedback>}</InGroup>
     </View>
   );
 }
@@ -128,7 +147,7 @@ export function Group({ children }: PropsWithChildren) {
               }}
             />
           )}
-          {child}
+          <InGroup value>{child}</InGroup>
         </View>
       ))}
     </Arrive>
@@ -391,7 +410,7 @@ function FieldInput({
       <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.md }}>
         {icon && <RowIcon name={icon} />}
         <SettingLabel>{label}</SettingLabel>
-        {compact && <Action label="Done" onPress={() => setEditing(false)} />}
+        {compact && <Action inline label="Done" onPress={() => setEditing(false)} />}
       </View>
       <TextInput
         accessibilityLabel={label}

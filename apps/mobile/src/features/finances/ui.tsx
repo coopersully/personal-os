@@ -86,7 +86,6 @@ export function FinanceScreen({
       <View
         style={{ gap: spacing.lg, paddingTop: 8, ...(!scroll ? { flex: 1, minHeight: 0 } : {}) }}
       >
-        {!showHeading && action ? <View style={{ alignItems: "flex-end" }}>{action}</View> : null}
         {showHeading &&
           (action ? (
             <View
@@ -104,6 +103,8 @@ export function FinanceScreen({
             heading
           ))}
         {children}
+        {/* The frame names the page, so this waits below it instead of taking a line of its own. */}
+        {!showHeading && action}
       </View>
     </Screen>
   );

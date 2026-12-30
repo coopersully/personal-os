@@ -97,8 +97,8 @@ export async function retire(runtime) {
   await bridge(runtime, ["down", "--timeout", "120"]);
 }
 
-async function workers(runtime) {
-  const ps = await runtime.docker(["exec", gateway, "ps", "-o", "pid,args"]);
+async function workers(runtime, timeout) {
+  const ps = await runtime.docker(["exec", gateway, "ps", "-o", "pid,args"], { timeout });
   return [...ps.matchAll(/^\s*(\d+) nginx: worker process/gm)].map((m) => m[1]);
 }
 
@@ -150,9 +150,20 @@ export async function route(runtime, temporary) {
   }
   // A lost reload response is ambiguous. Never remove either origin on that path.
   await runtime.docker(["exec", gateway, "nginx", "-s", "reload"]);
-  for (let i = 0; i < 120; i++) {
-    await delay(500);
-    const current = await workers(runtime);
+  await drainAndVerify(runtime, old);
+}
+
+// Stateless MCP responses may stream for minutes. A worker serving one is
+// still using the old origin even when new requests already reach the next.
+export async function drainAndVerify(runtime, old, sleep = delay, now = () => performance.now()) {
+  const start = now();
+  const deadline = start + 900_000;
+  while (now() < deadline) {
+    await sleep(Math.min(now() - start < 10_000 ? 500 : 2500, deadline - now()));
+    const remaining = Math.floor(deadline - now());
+    if (remaining < 1) break;
+    const current = await workers(runtime, Math.min(remaining, 120_000));
+    if (now() >= deadline) break;
     if (current.length && current.every((pid) => !old.includes(pid))) {
       for (const [host, path] of [
         ["api.nohmi.xyz", "/health/ready"],

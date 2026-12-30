@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { composeModel, environmentFiles, validateConfig } from "./compose.mjs";
-import { bridgeModel, temporaryRoute } from "./rolling.mjs";
+import { bridgeModel, drainAndVerify, temporaryRoute } from "./rolling.mjs";
 import { assertEmptyDatabase, validateRestoreReceipt, withLock } from "./safety.mjs";
 
 function fixture(root = "/Users/nohmi-production/nohmi-production") {
@@ -311,4 +311,56 @@ test("handoff has independent origins, no background scheduler and no new databa
   assert.doesNotMatch(temporaryRoute, /http:\/\/(api|web|mcp):/);
   for (const name of Object.keys(model.services))
     assert.ok(temporaryRoute.includes(`http://${name}:`));
+});
+
+test("waits for long MCP requests and verifies all routes after the last old worker exits", async () => {
+  let elapsed = 0;
+  let probes = 0;
+  const sleep = async (ms) => {
+    elapsed += ms;
+  };
+  const runtime = {
+    docker: async (args) => {
+      if (args.includes("ps"))
+        return (
+          (elapsed < 240_000 ? "  21 nginx: worker process is shutting down\n" : "") +
+          "  33 nginx: worker process"
+        );
+      assert.ok(elapsed >= 240_000);
+      assert.ok(args.includes("wget"));
+      probes++;
+    },
+  };
+  await drainAndVerify(runtime, ["21", "22"], sleep, () => elapsed);
+  assert.equal(probes, 3);
+  elapsed = 0;
+  await assert.rejects(
+    drainAndVerify(runtime, ["33"], sleep, () => elapsed),
+    /still draining/,
+  );
+  assert.equal(elapsed, 900_000);
+  assert.equal(probes, 3);
+});
+
+test("a slow final Docker response cannot extend the worker deadline", async () => {
+  let clock = 0;
+  const runtime = {
+    docker: async (args, { timeout }) => {
+      assert.ok(args.includes("ps"));
+      assert.ok(timeout > 0 && timeout <= 900_000 - clock);
+      clock += 1000;
+      return clock >= 900_000 ? "  33 nginx: worker process" : "  21 nginx: worker process";
+    },
+  };
+  await assert.rejects(
+    drainAndVerify(
+      runtime,
+      ["21"],
+      async (ms) => {
+        clock += ms;
+      },
+      () => clock,
+    ),
+    /still draining/,
+  );
 });

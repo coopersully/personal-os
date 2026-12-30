@@ -305,6 +305,9 @@ export const mailCalendarCommitmentIntakeSchema = z
   );
 export type MailCalendarCommitmentIntake = z.infer<typeof mailCalendarCommitmentIntakeSchema>;
 
+export const mailListRulesSchema = z.enum(["all", "sorted", "filed"]);
+export type MailListRules = z.infer<typeof mailListRulesSchema>;
+
 export const mailListQuerySchema = z.object({
   listId: idSchema.optional(),
   accountIds: z
@@ -329,10 +332,10 @@ export const mailListQuerySchema = z.object({
     .optional(),
   /**
    * Applies the plain Mail rules to the inbox: `sorted` hides receipts and newsletters and brings
-   * back unanswered threads; `filed` lists only what the rules filed. Clients that omit both see
-   * the provider inbox unchanged.
+   * back unanswered threads; `filed` lists only what the rules filed; `all` lists every inbox
+   * conversation, whatever rules, lists or agents did with it, except from blocked senders.
    */
-  rules: z.enum(["sorted", "filed"]).optional(),
+  rules: mailListRulesSchema.optional(),
   /** With `rules: "filed"`, only what was filed as this kind. */
   filing: mailFilingSchema.optional(),
   limit: z.coerce.number().int().min(1).max(200).default(100),

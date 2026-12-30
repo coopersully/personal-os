@@ -150,7 +150,7 @@ function FiledGroups({
   const t = useTheme();
   return (
     <>
-      <InboxSectionTitle title="Filed this week" count={filedCount(groups)} />
+      <InboxSectionTitle title="Updates this week" count={filedCount(groups)} />
       <Group>
         {groups.map(({ filing, count, senders }, index) => (
           <RowPressable

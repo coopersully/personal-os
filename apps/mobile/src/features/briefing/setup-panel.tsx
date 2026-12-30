@@ -115,7 +115,8 @@ export function useSetupDecisions(glance: TodayGlance | null, flow: SetupFlow): 
         reason: "One notification each morning, quiet days included.",
         more: "Change the time",
         body: <ProfileTime label="Briefing time" value={minute} onChange={setMinute} />,
-        canNo: false,
+        yesLabel: "Send it",
+        noLabel: null,
         canYes: Number.isInteger(minute) && minute >= 0 && minute <= 1439,
         decide: async () => {
           await onStep("morning");
@@ -165,6 +166,8 @@ export function useSetupDecisions(glance: TodayGlance | null, flow: SetupFlow): 
           : "Want a one-minute evening check-in?",
       detail: steps.join(", "),
       picture: <OrderPicture names={steps} />,
+      yesLabel: "Turn on",
+      noLabel: "Leave off",
       decide: async (side) => {
         if (kind === "night") return finish(side === "yes");
         morningEnabled.current = side === "yes";

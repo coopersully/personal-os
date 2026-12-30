@@ -332,10 +332,11 @@ function Invites() {
 
 it("asks about each pending invite in Tasks' one stack, and joins or declines it", async () => {
   await wrap(<Invites />);
-  await screen.findByText("Join Weekend trip?");
+  await screen.findByRole("heading", { name: "Join Weekend trip?" });
   expect(screen.getByText("1 of 2")).toBeVisible();
-  expect(screen.getByText(/invited you$/)).toBeVisible();
-  expect(screen.getByText(/their agents can see these tasks/)).toBeVisible();
+  // The second invite already lies under the first.
+  expect(screen.getAllByText(/invited you$/)).toHaveLength(2);
+  expect(screen.getAllByText(/their agents can see these tasks/)).toHaveLength(2);
   fireEvent.click(screen.getByRole("button", { name: "Join: Join Weekend trip?" }));
   await waitFor(() =>
     expect(h.api.acceptProjectInvite).toHaveBeenCalledWith({ inviteId: invite.id }),

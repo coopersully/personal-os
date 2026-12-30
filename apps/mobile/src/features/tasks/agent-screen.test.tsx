@@ -5,7 +5,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { undoOutcome } from "../decisions/undo-outcome";
 import { TasksAgentScreen } from "./agent-screen";
-import { tasksAgentQuestion } from "./task-decisions";
+import { tasksAgentAsk, tasksAgentQuestion } from "./task-decisions";
 
 vi.mock("../../components/dropdown", () => import("../../../test/dropdown"));
 vi.mock("react", async () => {
@@ -108,11 +108,27 @@ function mount() {
 }
 
 it("asks one yes/no question per card", () => {
-  expect(tasksAgentQuestion(item({}))).toBe("Add “Renew passport”?");
-  expect(tasksAgentQuestion(item({ action: "drop" }))).toBe("Drop “Renew passport”?");
+  expect(tasksAgentQuestion(item({}))).toBe("Add “Renew passport” to your tasks?");
+  expect(tasksAgentQuestion(item({ action: "drop" }))).toBe(
+    "Remove “Renew passport” from your tasks?",
+  );
   expect(tasksAgentQuestion(item({ action: "reschedule", dueAt: "2026-12-19T12:00:00Z" }))).toMatch(
     /^Move “Renew passport” to .*19/,
   );
+  // The buttons alone say whether the task goes, stays or moves.
+  expect(tasksAgentAsk(item({}))).toMatchObject({ yesLabel: "Add task", noLabel: "Don’t add" });
+  expect(tasksAgentAsk(item({ action: "drop" }))).toMatchObject({
+    yesLabel: "Remove task",
+    noLabel: "Keep task",
+    destructive: true,
+  });
+  expect(
+    tasksAgentAsk(item({ action: "reschedule", dueAt: "2026-12-19T12:00:00Z" })),
+  ).toMatchObject({
+    yesLabel: expect.stringMatching(/^Move to .*19/),
+    noLabel: "Keep its date",
+    effect: "The task stays either way. Only its due date changes.",
+  });
   expect(undoOutcome({ status: 409 })).toBe("changed");
   expect(undoOutcome({ status: 403 })).toBe("refused");
   expect(undoOutcome(new Error("offline"))).toBe("failed");
@@ -152,9 +168,11 @@ it("answers a Mail card from the stack and offers Undo in the same toast", async
   h.answer.mockResolvedValue({ outcome: "applied", item: item({ status: "accepted" }) });
   h.undo.mockResolvedValue({ item: item({}) });
   mount();
-  expect(await screen.findByText("Add “Renew passport”?")).toBeVisible();
+  expect(await screen.findByText("Add “Renew passport” to your tasks?")).toBeVisible();
   expect(screen.getByText("The State Dept asked you to renew.")).toBeVisible();
-  fireEvent.click(screen.getByRole("button", { name: "Yes: Add “Renew passport”?" }));
+  fireEvent.click(
+    screen.getByRole("button", { name: "Add task: Add “Renew passport” to your tasks?" }),
+  );
   await waitFor(() =>
     expect(h.answer).toHaveBeenCalledWith("item-1", { answer: "yes", expectedRevision: 1 }),
   );
@@ -174,7 +192,11 @@ it("reports a changed card as stale and a refused Undo as changed", async () => 
   h.items = [item({ kind: "stale", action: "drop", reason: "No change since October." })];
   h.answer.mockResolvedValueOnce({ outcome: "stale", item: item({ status: "expired" }) });
   mount();
-  fireEvent.click(await screen.findByRole("button", { name: "Keep: Drop “Renew passport”?" }));
+  fireEvent.click(
+    await screen.findByRole("button", {
+      name: "Keep task: Remove “Renew passport” from your tasks?",
+    }),
+  );
   await waitFor(() =>
     expect(h.toast.info).toHaveBeenCalledWith("The decision changed. Check the latest proposal.", {
       id: "toast",
@@ -182,13 +204,17 @@ it("reports a changed card as stale and a refused Undo as changed", async () => 
   );
   h.answer.mockResolvedValueOnce({ outcome: "applied", item: item({ status: "declined" }) });
   h.undo.mockRejectedValueOnce({ status: 409 });
-  fireEvent.click(await screen.findByRole("button", { name: "Keep: Drop “Renew passport”?" }));
+  fireEvent.click(
+    await screen.findByRole("button", {
+      name: "Keep task: Remove “Renew passport” from your tasks?",
+    }),
+  );
   await waitFor(() => expect(h.toast.success).toHaveBeenCalled());
   const [title, options] = h.toast.success.mock.calls[0] as unknown as [
     string,
     { action: { onClick: () => void } },
   ];
-  expect(title).toBe("Kept as it is");
+  expect(title).toBe("Task kept");
   options.action.onClick();
   await waitFor(() => expect(h.undo).toHaveBeenCalledWith("item-1"));
 });
@@ -231,6 +257,6 @@ it("offers a retry when the cards don't load, and shows them once they do", asyn
   const retry = await screen.findByRole("button", { name: "Retry decisions" });
   expect(screen.queryByText("Nothing waiting.")).toBeNull();
   fireEvent.click(retry);
-  expect(await screen.findByText("Add “Renew passport”?")).toBeVisible();
+  expect(await screen.findByText("Add “Renew passport” to your tasks?")).toBeVisible();
   expect(screen.queryByRole("button", { name: "Retry decisions" })).toBeNull();
 });

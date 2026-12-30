@@ -4,9 +4,9 @@ import { Action } from "../../components/forms/form-rows";
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { spacing } from "../../theme";
 import { useFinance } from "../finances/data";
-import { NewSenderStack } from "../mail/new-sender-card";
+import { NewSenderStack, senderFace } from "../mail/new-sender-card";
 import { useMailSenderScreening, useScreenSender } from "../mail/rules";
-import type { WaitingCard } from "./decision-card";
+import type { DecisionFace, WaitingCard } from "./decision-card";
 import { DecisionsTitle } from "./decisions-page";
 import { type DecisionContext, type QueueState, WorkspaceDecisions } from "./finance-decisions";
 import { useFrontOwner } from "./front-owner";
@@ -15,8 +15,12 @@ import { useMailAgent, useMailQuestions } from "./mail-asking";
 import { MailQuestionStack, openQuestions, useQuestionVisit } from "./mail-question-stack";
 import { useReadFailure } from "./read-failure";
 
-const cards = (count: number, kind: string): WaitingCard[] =>
-  Array.from({ length: count }, (_, index) => ({ key: `${kind}-${index}`, workspace: "mail" }));
+const cards = (count: number, kind: string, face?: DecisionFace | null): WaitingCard[] =>
+  Array.from({ length: count }, (_, index) => ({
+    key: `${kind}-${index}`,
+    workspace: "mail",
+    ...(index === 0 && face && { face }),
+  }));
 
 /**
  * Everything Mail asks, as one stack under one count: replies and rules, then questions about
@@ -48,9 +52,13 @@ export function MailDecisions({
   const asking = openQuestions(asked, visit).length;
   const later = asked?.filter(({ id }) => visit.later.has(id)).length ?? 0;
   const next = screening.data?.next;
-  const sender = next && !screen.busy(next.address) ? next : null;
+  // The one after takes over at once, while the answer about the first is still being saved.
+  const [sender, following] = [next, screening.data?.after].flatMap((candidate) =>
+    candidate && !screen.busy(candidate.address) ? [candidate] : [],
+  );
+  const face = sender && senderFace(sender, openConversation);
   // One whose answer is being saved no longer waits; the rest do.
-  const senders = Math.max(0, (screening.data?.pending ?? 0) - (next && !sender ? 1 : 0));
+  const senders = Math.max(0, (screening.data?.pending ?? 0) - (next && sender !== next ? 1 : 0));
   const { front, enters } = useFrontOwner(
     [
       ...(queues && queued ? ["queue" as const] : []),
@@ -61,7 +69,7 @@ export function MailDecisions({
       (queued > 0 ||
         ((!queues || state === "empty" || state === "failed") && !questions.isLoading)),
   );
-  // While an answer saves, the next sender isn't known yet. Its card's place stays, so the page
+  // While an answer saves, the one after that isn't known yet. Its place stays, so the page
   // below doesn't jump up and back down.
   const senderHeight = useRef(0);
   const arriving = !!next && !sender && senders > 0 && front === undefined;
@@ -92,7 +100,7 @@ export function MailDecisions({
           requestedMailRule={rule}
           onDecision={report}
           onState={setState}
-          behind={[...cards(asking, "question"), ...cards(senders, "sender")]}
+          behind={[...cards(asking, "question"), ...cards(senders, "sender", face)]}
         />
       )}
       {front === "questions" && (
@@ -101,7 +109,7 @@ export function MailDecisions({
           onChanged={() => undefined}
           onEmpty={() => undefined}
           openConversation={openConversation}
-          behind={[...cards(queued, "queued"), ...cards(senders, "sender")]}
+          behind={[...cards(queued, "queued"), ...cards(senders, "sender", face)]}
           enters={enters}
         />
       )}
@@ -114,6 +122,7 @@ export function MailDecisions({
           <NewSenderStack
             key={sender.address}
             sender={sender}
+            after={following}
             pending={senders}
             screen={screen}
             open={openConversation}

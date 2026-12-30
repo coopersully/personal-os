@@ -120,11 +120,31 @@ describe("plain Mail rules", () => {
       "Your password was changed",
       "Suspicious activity on your account",
       "Action needed: your card on file",
+      "Your Acme Account Is Locked",
+      "New Device Logged In From Springfield",
+      "New Acme Sign In",
+      "Reset your Acme password",
+      "You shared some Acme Account data with Example",
+      "Your order from Example has been canceled",
+      "Auto-renewal notice",
+      "Your Acme Plus subscription will renew soon",
+      "Notice of service closure",
+      "Completed: Lease agreement",
+      "Please review and sign: Lease agreement",
+      "Please review an important message from Example Bank",
+      "The uploaded build has one or more issues",
     ])
       expect(file({ ...bank, subject })).toBeNull();
     expect(file({ ...bank, subject: "Your verification code is 000000" }, 59)).toBeNull();
     expect(file({ ...bank, subject: "Your verification code is 000000" }, 60)).toBe("code");
-    expect(file({ ...bank, subject: "How we write secure code" })).toBe("newsletter");
+    for (const subject of [
+      "How we write secure code",
+      "New blog in our series",
+      "New devices, new deals",
+      "Plan your weekend",
+      "Our design system is complete",
+    ])
+      expect(file({ ...bank, subject })).toBe("newsletter");
   });
 
   it("writes the status line without zero parts and with a calm empty state", () => {

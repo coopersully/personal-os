@@ -10,6 +10,7 @@ import {
   mailboxRoleSchema,
   mailFilingSchema,
   mailHandledKindSchema,
+  mailListRulesSchema,
   mailRuleSchema,
   mailSenderDecisionSchema,
   screenMailSenderInputSchema,
@@ -103,11 +104,10 @@ export function registerMailTools(server: McpServer, api: PersonalOsApiClient) {
         starred: z.boolean().optional(),
         snoozed: z.boolean().optional(),
         query: z.string().trim().min(1).max(200).optional(),
-        rules: z
-          .enum(["sorted", "filed"])
+        rules: mailListRulesSchema
           .optional()
           .describe(
-            "Apply the plain inbox rules: sorted hides receipts and newsletters and brings back conversations the user answered last 3 to 14 days ago; filed lists only what the rules filed. Omit for the provider inbox.",
+            "Apply the plain inbox rules: sorted hides receipts and newsletters and brings back conversations the user answered last 3 to 14 days ago; filed lists only what the rules filed; all lists every inbox conversation, including those on a list or waiting on others. Omit for the provider inbox.",
           ),
         filing: mailFilingSchema
           .optional()
@@ -319,7 +319,7 @@ export function registerMailTools(server: McpServer, api: PersonalOsApiClient) {
         readOnlyHint: true,
       },
       description:
-        "Read the new-sender card: the newest sender the user has never corresponded with whose first inbox message arrived in the last 14 days and who has not been answered, plus how many are waiting. Machine addresses and people the user has written to are never screened.",
+        "Read the new-sender card: the newest sender the user has never corresponded with whose first inbox message arrived in the last 14 days and who has not been answered, the one after it, plus how many are waiting. Machine addresses and people the user has written to are never screened.",
       inputSchema: z.object({}),
       title: "Get mail sender screening",
     },

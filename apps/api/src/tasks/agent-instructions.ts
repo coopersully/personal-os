@@ -43,7 +43,7 @@ export const tasksAgentSteps = [
   {
     id: "stale",
     title: "Ask about stale tasks",
-    text: "A task is stale when it is open, has not changed in 30 days and is overdue or has no due date. Ask about each stale task at most once per revision with ask_about_stale_task, a short reason in plain words, and one proposal: reschedule to a due date the task’s notes or Mail give, otherwise drop. A yes reschedules or drops it (dropping cancels it; nothing is deleted); a no keeps it. Keep at most five of these questions waiting: first count the pending stale cards in list_tasks_agent_items, then ask only enough to reach five, and none when five or more are pending. The rest can wait for a later run. This limit never holds back a to-do from Mail.",
+    text: "A task is stale when it is open, has not changed in 30 days and is overdue or has no due date. Ask about each stale task at most once per revision with ask_about_stale_task, a short reason in plain words, and one proposal: reschedule to a due date the task’s notes or Mail give, otherwise drop. A yes reschedules or drops it (dropping cancels it; nothing is deleted); a no keeps it. nohmi writes the question and what each button does, so the reason says only why you ask, never how to answer. Keep at most five of these questions waiting: first count the pending stale cards in list_tasks_agent_items, then ask only enough to reach five, and none when five or more are pending. The rest can wait for a later run. This limit never holds back a to-do from Mail.",
   },
   {
     id: "week",

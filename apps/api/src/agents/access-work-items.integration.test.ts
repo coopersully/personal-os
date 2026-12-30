@@ -817,8 +817,9 @@ describe.sequential("Agent Access work-item projection", () => {
     expect(serialized).not.toContain(privateSubject);
     expect(serialized).not.toContain(privateBody);
     expect(serialized).not.toContain(privateAddress);
-    expect(serialized).toContain(account.id);
-    expect(serialized).toContain(thread.id);
+    // Ids mean nothing to the person reading this page.
+    expect(serialized).not.toContain(account.id);
+    expect(serialized).not.toContain(thread.id);
 
     const [run] = await database.db
       .insert(workspaceMaintenanceRuns)
@@ -1107,7 +1108,7 @@ describe.sequential("Agent Access work-item projection", () => {
             question: {
               actionKind: "profile",
               choices: [],
-              expectedAnswer: [],
+              expectedAnswer: [{ name: "answer", type: "string", required: true }],
               sourceRefs: [],
               prompt: "Private question",
               why: "Evidence",

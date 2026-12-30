@@ -56,7 +56,7 @@ export function paydayCards(owner: string | undefined, data: FinancePayday | und
       ]
         .filter(Boolean)
         .join(" "),
-      yesLabel: "Yes",
+      yesLabel: "Set aside",
       noLabel: "Not now",
       payday,
     }),
@@ -143,8 +143,8 @@ export function paycheckCards(
             detail: `${suggested.name}, ${rhythm(suggested)}`,
             reason: `About ${paydayMoney(suggested.amountCents)}, next around ${formatLocalDate(suggested.nextDate)}.`,
           }),
-      yesLabel: "Yes, that’s it",
-      noLabel: "No",
+      yesLabel: "It’s my pay",
+      noLabel: "Not my pay",
       onAsk: () => router.navigate("/finances/assistant?view=Conversation"),
       suggested,
     },
@@ -195,7 +195,7 @@ export function changedPaycheckCards(
       ),
       detail: `Usually ${usual}, now ${paid}`,
       reason: `${changed.name} paid ${paid} on ${formatLocalDate(changed.receivedDate)}. It’s usually ${usual}.`,
-      yesLabel: "Yes, from now on",
+      yesLabel: "From now on",
       noLabel: "Just this once",
       onAsk: () => router.navigate("/finances/assistant?view=Conversation"),
       changed,

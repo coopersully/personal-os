@@ -461,9 +461,9 @@ it("asks one question at a time, the paycheck first", async () => {
   // Then everything else shares one stack, with the dropped account in front.
   await screen.findByText("Did you close Closing A?");
   expect(await screen.findByText("Stack for finances")).toBeTruthy();
-  const answers = screen.getAllByRole("button", { name: /^(Reconnect|Yes, closed): / });
+  const answers = screen.getAllByRole("button", { name: /^(Reconnect|It’s closed): / });
   // The main answer is at the bottom right.
-  expect(answers.map((button) => button.textContent)).toEqual(["Reconnect", "Yes, closed"]);
+  expect(answers.map((button) => button.textContent)).toEqual(["Reconnect", "It’s closed"]);
   fireEvent.click(answers[0] as HTMLElement);
   expect(h.link).toHaveBeenCalledWith(expect.objectContaining({ id: "dropped" }));
   await waitFor(() => expect(answers[1]).toHaveProperty("disabled", false));

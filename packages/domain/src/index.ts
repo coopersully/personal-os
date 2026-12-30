@@ -47,6 +47,7 @@ export * from "./finance/months-words.js";
 export * from "./finance/opening-position.js";
 export * from "./finance/payday.js";
 export * from "./finance/person-facts.js";
+export * from "./finance/person-question.js";
 export * from "./finance/recurring-cost-projection.js";
 export type { RepairContextHeldReason } from "./finance/repair-context-page.js";
 export * from "./finance/review-backlog.js";

@@ -287,7 +287,9 @@ function toDecision(ask: KnowledgeQuestion, open: (id: string) => void): Questio
     ...(record.scope.workspace && { helper: memoryLabel(record.scope.workspace) }),
     question: target ? `Change it to “${line}”?` : `${line}?`,
     detail: target ? `You have “${targetStatement}”` : source.detail,
-    ...(target && { noLabel: "Keep mine", yesLabel: "Change it" }),
+    // A guess that is wrong goes to Trash, where it can be put back.
+    yesLabel: target ? "Change it" : "That’s right",
+    noLabel: target ? "Keep mine" : "Forget it",
     picture: (
       <ThingPicture
         icon="memory"

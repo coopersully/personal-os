@@ -30,8 +30,12 @@ vi.mock("react-native", async () => {
     },
     Animated: {
       ...native.Animated,
-      View: ({ children, swipe }: PropsWithChildren<{ swipe?: (dx: number) => void }>) => (
-        <div>
+      View: ({
+        children,
+        swipe,
+        testID,
+      }: PropsWithChildren<{ swipe?: (dx: number) => void; testID?: string }>) => (
+        <div data-testid={testID}>
           {children}
           {swipe && (
             <>
@@ -69,15 +73,17 @@ vi.mock("react-native", async () => {
       ref,
       children,
       style,
+      accessibilityRole,
       accessibilityActions,
       onAccessibilityAction,
     }: PropsWithChildren<{
       ref?: Ref<HTMLSpanElement>;
       style?: { color?: string };
+      accessibilityRole?: string;
       accessibilityActions?: { name: string; label: string }[];
       onAccessibilityAction?: (event: { nativeEvent: { actionName: string } }) => void;
     }>) => (
-      <span ref={ref} style={style}>
+      <span ref={ref} style={style} role={accessibilityRole === "header" ? "heading" : undefined}>
         {children}
         {accessibilityActions?.map((action) => (
           <button
@@ -121,6 +127,8 @@ const card = (n: number, extra: Partial<StackDecision> = {}): StackDecision => (
   question: `Use Groceries ${n}?`,
   detail: `Market ${n} · $22.00`,
   reason: `Every Market charge ${n} was groceries`,
+  yesLabel: "Yes",
+  noLabel: "No",
   ...extra,
 });
 const button = (name: string | RegExp) => screen.getByRole("button", { name });
@@ -135,14 +143,16 @@ it("answers the top card with Yes and No buttons and counts the cards waiting be
   );
   render(<DecisionStack decisions={[card(1), card(2), card(3)]} decide={decide} />);
   expect(screen.getByText("Use Groceries 1?")).toBeVisible();
-  expect(screen.getByText("Finances")).toBeVisible();
   expect(screen.getByText("Every Market charge 1 was groceries")).toBeVisible();
   expect(screen.getByText("1 of 3")).toBeVisible();
-  expect(screen.queryByText("Use Groceries 2?")).toBeNull();
+  // The next card is drawn whole under this one, but nothing on it can be read or pressed yet.
+  expect(within(screen.getByTestId("next-decision")).getByText("Use Groceries 2?")).toBeVisible();
+  expect(screen.queryByRole("heading", { name: "Use Groceries 2?" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Yes: Use Groceries 2?" })).toBeNull();
 
   fireEvent.click(button("Yes: Use Groceries 1?"));
   expect(decide).toHaveBeenCalledWith(card(1), "yes");
-  await screen.findByText("Use Groceries 2?");
+  await screen.findByRole("heading", { name: "Use Groceries 2?" });
   expect(h.toast.loading).toHaveBeenCalledWith("Saving decision…");
   expect(h.toast.success).toHaveBeenCalledWith("Category accepted", { id: "toast-1" });
   expect(screen.getByText("1 of 2")).toBeVisible();
@@ -423,7 +433,8 @@ it("answers a button at once, and keeps the next card coming when a refresh foll
   fireEvent.click(button("Yes: Use Groceries 1?"));
   fireEvent.click(button("Yes: Use Groceries 1?"));
   expect(decide).toHaveBeenCalledOnce();
-  await screen.findByText("Use Groceries 2?");
+  await screen.findByRole("heading", { name: "Use Groceries 2?" });
+  // It was already in sight under the first, so nothing brings it forward a second time.
   const started = h.animate.mock.calls.length;
   // Owners rebuild their decisions on every render; the card that is coming forward keeps going.
   view.rerender(<DecisionStack decisions={[card(1), card(2)]} decide={decide} />);
@@ -431,7 +442,6 @@ it("answers a button at once, and keeps the next card coming when a refresh foll
   expect(h.stop).not.toHaveBeenCalled();
   // A stack that empties and fills again still answers.
   view.rerender(<DecisionStack decisions={[]} decide={decide} />);
-  expect(h.stop).toHaveBeenCalledOnce();
   view.rerender(<DecisionStack decisions={[card(3)]} decide={decide} />);
   fireEvent.click(button("No: Use Groceries 3?"));
   expect(decide).toHaveBeenLastCalledWith(expect.objectContaining({ key: "finances:3:1" }), "no");
@@ -508,4 +518,45 @@ it("gives the server's own reason when a question can't be answered any more", a
   await act(async () => fireEvent.click(button("Yes: Use Groceries 1?")));
   expect(h.toast.info).toHaveBeenCalledWith("Expired.", { id: "toast-1" });
   expect(button("Yes: Use Groceries 1?")).toBeEnabled();
+});
+
+it("says what an answer leaves alone, and offers no second button for one answer", () => {
+  const decide = vi.fn(
+    async (): Promise<DecisionResult> => ({ outcome: "applied", title: "Done" }),
+  );
+  const effect = "Keeping it changes nothing.";
+  const view = render(
+    <DecisionStack
+      decisions={[
+        card(1, { yesLabel: "Remove task", noLabel: "Keep task", effect, destructive: true }),
+      ]}
+      decide={decide}
+    />,
+  );
+  expect(screen.getByText(effect)).toBeVisible();
+  const color = (name: RegExp) => button(name).parentElement?.style.backgroundColor;
+  const red = color(/^Remove task:/);
+  view.rerender(
+    <DecisionStack decisions={[card(2, { yesLabel: "Send it", noLabel: null })]} decide={decide} />,
+  );
+  expect(screen.queryByText(effect)).toBeNull();
+  expect(red).toBeTruthy();
+  expect(color(/^Send it:/)).not.toBe(red);
+  expect(screen.getAllByRole("button", { name: /: Use Groceries 2\?$/ })).toHaveLength(1);
+});
+
+it("shows another owner's next question under its last card", () => {
+  const decide = vi.fn(
+    async (): Promise<DecisionResult> => ({ outcome: "applied", title: "Done" }),
+  );
+  const next = card(2, { workspace: "mail", question: "Let Pat in?" });
+  render(
+    <DecisionStack
+      decisions={[card(1)]}
+      behind={[{ key: next.key, workspace: "mail", face: next }]}
+      decide={decide}
+    />,
+  );
+  expect(within(screen.getByTestId("next-decision")).getByText("Let Pat in?")).toBeVisible();
+  expect(screen.queryByRole("heading", { name: "Let Pat in?" })).toBeNull();
 });

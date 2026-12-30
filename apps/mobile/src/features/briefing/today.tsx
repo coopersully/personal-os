@@ -72,7 +72,13 @@ type Data = ReturnType<typeof useTodayData>;
 export function scheduleQuestion(item: TodayGlanceItem, timeZone: string) {
   const [ask, ...rest] = item.context?.split(" · ") ?? [];
   if (!item.at || (item.workspace !== "calendar" && item.workspace !== "tasks"))
-    return { question: item.title, detail: ask, reason: item.reason };
+    return {
+      question: item.title,
+      detail: ask,
+      reason: item.reason,
+      yesLabel: "Accept",
+      noLabel: "Leave as is",
+    };
   return {
     ...scheduleFace({ workspace: item.workspace, title: item.title, at: item.at, timeZone }),
     // When to decide and what is due follow the agent's reason.

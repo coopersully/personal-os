@@ -1783,7 +1783,7 @@ Archive one loaded Project. Archive is destructive visibility and organization l
 
 ## ask_about_stale_task
 
-Tasks agent only. Ask once per task revision, as a yes/no card and a Tasks channel post, whether to drop a stale task (cancel it) or move its due date. No keeps it. Pass the task's current revision.
+Tasks agent only. Ask once per task revision, as a yes/no card and a Tasks channel post, whether to remove a stale task (cancel it) or move its due date. nohmi writes the question and names both answers on the buttons (Remove task or Keep task, Move to a date or Keep its date), so reason says only why you ask and never how to answer. Pass the task's current revision.
 
 - Domain: tasks; stage: commit; policy: approved_rule.
 - Grants (all): tasks:read, tasks:write.
@@ -10761,7 +10761,7 @@ Read the counts behind the inbox status line, all from plain rules with no model
 
 ## get_mail_sender_screening
 
-Read the new-sender card: the newest sender the user has never corresponded with whose first inbox message arrived in the last 14 days and who has not been answered, plus how many are waiting. Machine addresses and people the user has written to are never screened.
+Read the new-sender card: the newest sender the user has never corresponded with whose first inbox message arrived in the last 14 days and who has not been answered, the one after it, plus how many are waiting. Machine addresses and people the user has written to are never screened.
 
 - Domain: mail; stage: inspect; policy: read_only.
 - Grants (all): mail:read.
@@ -12854,9 +12854,10 @@ List or search cached conversations across connected accounts, newest first. Whe
       "maxLength": 200
     },
     "rules": {
-      "description": "Apply the plain inbox rules: sorted hides receipts and newsletters and brings back conversations the user answered last 3 to 14 days ago; filed lists only what the rules filed. Omit for the provider inbox.",
+      "description": "Apply the plain inbox rules: sorted hides receipts and newsletters and brings back conversations the user answered last 3 to 14 days ago; filed lists only what the rules filed; all lists every inbox conversation, including those on a list or waiting on others. Omit for the provider inbox.",
       "type": "string",
       "enum": [
+        "all",
         "sorted",
         "filed"
       ]

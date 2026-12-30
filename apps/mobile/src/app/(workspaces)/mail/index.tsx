@@ -2,7 +2,7 @@ import { useLocalSearchParams } from "expo-router";
 import { useContext } from "react";
 import { useMail } from "../../../features/mail/data";
 import { InboxControls } from "../../../features/mail/inbox-controls";
-import { inboxScope, scopeTarget } from "../../../features/mail/logic";
+import { inboxScope } from "../../../features/mail/logic";
 import { MailboxesScreen } from "../../../features/mail/mailboxes";
 import { usePrivateMailSearch } from "../../../features/mail/private-search";
 import { MailThreadList } from "../../../features/mail/thread-list";
@@ -14,11 +14,10 @@ export default function Page() {
   const search = usePrivateMailSearch(owner, epoch).read(mailSearch);
   return (
     <MailThreadList
-      key={scopeTarget(scope)}
       scope={scope}
       localDrafts={
-        scope.kind === "drafts" && search !== undefined && controls?.accountIds?.length !== 0 ? (
-          <MailboxesScreen inlineDrafts accountIds={controls?.accountIds ?? []} search={search} />
+        scope.kind === "drafts" && search !== undefined ? (
+          <MailboxesScreen inlineDrafts accountIds={[]} search={search} />
         ) : undefined
       }
     />

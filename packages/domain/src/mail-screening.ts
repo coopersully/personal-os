@@ -39,6 +39,8 @@ export type MailSenderScreenCandidate = z.infer<typeof mailSenderScreenCandidate
 export const mailSenderScreeningSchema = z.object({
   /** The newest unanswered sender, or null when nobody is waiting. */
   next: mailSenderScreenCandidateSchema.nullable(),
+  /** Who is asked about after that one, so the next card is ready under it. */
+  after: mailSenderScreenCandidateSchema.nullable().optional(),
   pending: z.int().nonnegative(),
 });
 export type MailSenderScreening = z.infer<typeof mailSenderScreeningSchema>;

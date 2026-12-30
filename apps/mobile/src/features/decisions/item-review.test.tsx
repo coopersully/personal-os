@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { ApiClientError } from "@personal-os/api-client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { Platform } from "react-native";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -75,7 +75,7 @@ const question = {
   domain: "mail",
   kind: "review",
   priority: "person_review",
-  title: "Answer a Mail stewardship question",
+  title: "Answer a question about Mail",
   summary: `Is this a receipt? Account ${id}; thread ${thread}.`,
   action: { label: "Answer in Mail", to: `/mail/review?question=${id}` },
 };
@@ -166,7 +166,7 @@ it("focuses an attention item, resolves it with Undo and closes to the page it o
   expect(await screen.findByRole("heading", { name: "Pay the plumber" })).toBeVisible();
   expect(screen.getByText("The invoice is due Friday.")).toBeVisible();
   expect(screen.getByText("$120")).toBeVisible();
-  const resolve = screen.getByRole("button", { name: "Mark resolved: Pay the plumber" });
+  const resolve = screen.getByRole("button", { name: "Mark done: Pay the plumber" });
   await waitFor(() => expect(resolve).toBeEnabled());
   fireEvent.click(resolve);
   await waitFor(() => expect(h.replace).toHaveBeenCalledWith("/tasks?view=today"));
@@ -380,7 +380,7 @@ it("reports an Undo that lost to a newer change and a failed update", async () =
       action: undefined,
     }),
   );
-  fireEvent.click(screen.getByRole("button", { name: "Mark resolved: Pay the plumber" }));
+  fireEvent.click(screen.getByRole("button", { name: "Mark done: Pay the plumber" }));
   await waitFor(() =>
     expect(h.toast.error).toHaveBeenLastCalledWith("Couldn’t update this item", {
       id: "toast",
@@ -403,7 +403,7 @@ it("drops the result of an answer that lands after the account changed", async (
     throw Error("offline");
   });
   const view = show(<ItemReview workspace="tasks" item={`attention:${id}`} />);
-  const resolve = await screen.findByRole("button", { name: "Mark resolved: Pay the plumber" });
+  const resolve = await screen.findByRole("button", { name: "Mark done: Pay the plumber" });
   await waitFor(() => expect(resolve).toBeEnabled());
   fireEvent.click(resolve);
   await waitFor(() => expect(h.toast.dismiss).toHaveBeenCalledWith("toast"));
@@ -509,11 +509,11 @@ it("offers Retry when an item's own details can't be read", async () => {
       action: { label: "Retry", onClick: expect.any(Function) },
     }),
   );
-  expect(screen.getByRole("button", { name: "Mark resolved: Pay the plumber" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Mark done: Pay the plumber" })).toBeDisabled();
   const [, options] = h.toast.error.mock.calls[0] as [string, { action: { onClick: () => void } }];
   options.action.onClick();
   await waitFor(() =>
-    expect(screen.getByRole("button", { name: "Mark resolved: Pay the plumber" })).toBeEnabled(),
+    expect(screen.getByRole("button", { name: "Mark done: Pay the plumber" })).toBeEnabled(),
   );
   view.unmount();
   h.listAgentAccessWorkItems.mockResolvedValue(page([question]));
@@ -578,7 +578,7 @@ it("keeps actions off until a reopened review has read the item's current versio
   client.setQueryData(["decisions", "demo", "attention", "tasks", id], [{ id, version: 1 }]);
   h.updateAttentionItem.mockResolvedValue({ id, version: 3 });
   show(<ItemReview workspace="tasks" item={`attention:${id}`} />, client);
-  const resolve = await screen.findByRole("button", { name: "Mark resolved: Pay the plumber" });
+  const resolve = await screen.findByRole("button", { name: "Mark done: Pay the plumber" });
   // The cached version 1 is on screen, but the read of the current one has not finished.
   expect(resolve).toBeDisabled();
   releaseAttention([{ id, version: 2 }]);
@@ -626,7 +626,7 @@ it("navigates once: an answer that lands after Later or after the screen left st
   let finish: (value: unknown) => void = () => {};
   h.updateAttentionItem.mockReturnValueOnce(new Promise((done) => (finish = done)));
   const view = show(<ItemReview workspace="tasks" item={`attention:${id}`} />);
-  const resolve = await screen.findByRole("button", { name: "Mark resolved: Pay the plumber" });
+  const resolve = await screen.findByRole("button", { name: "Mark done: Pay the plumber" });
   await waitFor(() => expect(resolve).toBeEnabled());
   fireEvent.click(resolve);
   await fromMenu("Later");
@@ -742,13 +742,17 @@ it("shows filing questions as one card at a time and saves the suggested place",
   show(<MailQuestionsReview />);
   expect(await screen.findByText("Subject 1")).toBeVisible();
   expect(screen.getByRole("button", { name: /^Subject 1 · Sender 1 · .*Read it$/ })).toBeVisible();
-  expect(screen.getByText("It came from an automated address.")).toBeVisible();
-  expect(screen.queryByText("Subject 2")).toBeNull();
+  // The next question already lies under this one, out of reach until this one is answered.
+  const next = within(screen.getByTestId("next-decision"));
+  expect(next.getByText("Subject 2")).toBeInTheDocument();
+  expect(next.getByText("It came from an automated address.")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /Subject 2/ })).toBeNull();
   expect(screen.getByText("1 of 3")).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: /Read it$/ }));
   expect(h.push).toHaveBeenCalledWith(`/mail?thread=${filing(1).threadId}`);
-  fireEvent.click(screen.getByRole("button", { name: "Yes: Keep for reference?" }));
-  expect(await screen.findByText("Subject 2")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Keep for reference: Keep for reference?" }));
+  await waitFor(() => expect(screen.queryByTestId("next-decision")).toBeNull());
+  expect(screen.getByText("Subject 2")).toBeVisible();
   expect(h.answerMailQuestion).toHaveBeenCalledWith(filing(1).id, {
     answer: "reference",
     expectedVersion: 1,
@@ -770,7 +774,7 @@ it("accepts every suggestion at once, with the place the person picked instead",
   show(<MailQuestionsReview />);
   await fromMenu("Another place");
   fireEvent.click(screen.getByRole("radio", { name: "Not important" }));
-  expect(screen.getByRole("button", { name: "Yes: Not important?" })).toBeVisible();
+  expect(screen.getByRole("button", { name: "Not important: Not important?" })).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Accept all 2 suggestions" }));
   await waitFor(() => expect(h.replace).toHaveBeenCalledWith("/mail/decisions"));
   expect(h.answerMailQuestions).toHaveBeenCalledTimes(1);
@@ -844,9 +848,11 @@ it("keeps the card design for the last question and finishes without a notice", 
     return {};
   });
   show(<MailQuestionsReview />);
-  fireEvent.click(await screen.findByRole("button", { name: "Yes: Keep for reference?" }));
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Keep for reference: Keep for reference?" }),
+  );
   await screen.findByText("Subject 2");
-  const last = screen.getByRole("button", { name: "Yes: Keep for reference?" });
+  const last = screen.getByRole("button", { name: "Keep for reference: Keep for reference?" });
   expect(screen.getByText("It came from an automated address.")).toBeVisible();
   await waitFor(() => expect(last).toBeEnabled());
   fireEvent.click(last);
@@ -899,7 +905,9 @@ it("reports a changed or unconfirmed card, and stays quiet after the account cha
       return {};
     });
   show(<MailQuestionsReview />);
-  const yes = await screen.findByRole("button", { name: "Yes: Keep for reference?" });
+  const yes = await screen.findByRole("button", {
+    name: "Keep for reference: Keep for reference?",
+  });
   fireEvent.click(yes);
   await waitFor(() =>
     expect(h.toast.info).toHaveBeenCalledWith(

@@ -158,7 +158,10 @@ export function projectMailWork({
       kind: "review",
       priority: "person_review",
       source: null,
-      summary: `${question.reason} Question type: ${question.kind}. Account ${question.accountId}; thread ${question.threadId}. Open since ${question.createdAt.toISOString()}.`,
+      // An agent needs the records behind the question. A person needs only the question.
+      summary: includePreview
+        ? question.reason
+        : `${question.reason} Question type: ${question.kind}. Account ${question.accountId}; thread ${question.threadId}. Open since ${question.createdAt.toISOString()}.`,
       ...(includePreview
         ? {
             preview: workPreview([
@@ -167,7 +170,7 @@ export function projectMailWork({
             ]),
           }
         : {}),
-      title: "Answer a Mail stewardship question",
+      title: "Answer a question about Mail",
       updatedAt: question.updatedAt.toISOString(),
     });
   }

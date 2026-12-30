@@ -107,9 +107,9 @@ it("stacks Finance category decisions and accepts the top one through the review
   await findThing("Market · $22.00");
   expect(screen.getByText("1 of 2")).toBeVisible();
   expect(queryThing("Cafe · $22.00")).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "Accept: Use Groceries?" }));
+  fireEvent.click(screen.getByRole("button", { name: "File it: File this under Groceries?" }));
   await waitFor(() =>
-    expect(h.toast.success).toHaveBeenCalledWith("Category accepted", { id: "toast-1" }),
+    expect(h.toast.success).toHaveBeenCalledWith("Filed under Groceries", { id: "toast-1" }),
   );
   expect(h.answerFinanceReview).toHaveBeenCalledWith(
     "one",
@@ -119,7 +119,7 @@ it("stacks Finance category decisions and accepts the top one through the review
   expect(queryThing("Market · $22.00")).toBeNull();
   // This answer recorded no inverse (no undo window in its provenance), so no Undo.
   expect(h.toast.success.mock.calls[0]?.[1]).not.toHaveProperty("action");
-  expect(screen.queryByText("Category accepted")).toBeNull();
+  expect(screen.queryByText("Filed under Groceries")).toBeNull();
 });
 
 it("keeps a declined card that couldn't be confirmed and defers one until tomorrow", async () => {
@@ -130,7 +130,7 @@ it("keeps a declined card that couldn't be confirmed and defers one until tomorr
   h.getFinanceReviewHistoryItem.mockResolvedValue({ status: "open", revision: "1" });
   mount();
   await findThing("Market · $22.00");
-  fireEvent.click(screen.getByRole("button", { name: "Decline: Use Groceries?" }));
+  fireEvent.click(screen.getByRole("button", { name: "Leave as is: File this under Groceries?" }));
   await waitFor(() =>
     expect(h.toast.error).toHaveBeenCalledWith("Couldn’t confirm this decision. You can retry.", {
       id: "toast-1",
@@ -222,9 +222,9 @@ it("shows the proposal's meaning and the person's note, and declines through the
   expect(await screen.findByText("Weekly groceries")).toBeVisible();
   fireEvent.click(getThing("Market · $22.00"));
   expect(screen.getByText("Your note · Shared with Sam")).toBeVisible();
-  fireEvent.click(screen.getByRole("button", { name: "Decline: Use Groceries?" }));
+  fireEvent.click(screen.getByRole("button", { name: "Leave as is: File this under Groceries?" }));
   await waitFor(() =>
-    expect(h.toast.success).toHaveBeenCalledWith("Proposal declined", { id: "toast-1" }),
+    expect(h.toast.success).toHaveBeenCalledWith("Left as it was", { id: "toast-1" }),
   );
   expect(h.answerFinanceReview).toHaveBeenCalledWith(
     "one",
@@ -251,10 +251,10 @@ it("offers Undo while the answer can be undone and reopens the card through the 
   });
   mount();
   await findThing("Market · $22.00");
-  fireEvent.click(screen.getByRole("button", { name: "Accept: Use Groceries?" }));
+  fireEvent.click(screen.getByRole("button", { name: "File it: File this under Groceries?" }));
   await waitFor(() =>
     expect(h.toast.success).toHaveBeenCalledWith(
-      "Category accepted",
+      "Filed under Groceries",
       expect.objectContaining({
         id: "toast-1",
         action: expect.objectContaining({ label: "Undo" }),
@@ -291,9 +291,9 @@ it("offers no Undo when the answer recorded no inverse", async () => {
   });
   mount();
   await findThing("Market · $22.00");
-  fireEvent.click(screen.getByRole("button", { name: "Decline: Use Groceries?" }));
+  fireEvent.click(screen.getByRole("button", { name: "Leave as is: File this under Groceries?" }));
   await waitFor(() =>
-    expect(h.toast.success).toHaveBeenCalledWith("Proposal declined", { id: "toast-1" }),
+    expect(h.toast.success).toHaveBeenCalledWith("Left as it was", { id: "toast-1" }),
   );
 });
 
@@ -399,22 +399,22 @@ const answered = () => h.answerFinanceReview.mock.calls.map(([id]) => id);
 it("settles several records with one answer, leaving out what the person unchecks", async () => {
   batch();
   mount();
-  expect(await screen.findByText("Use Travel for 3 transactions?")).toBeVisible();
+  expect(await screen.findByText("File 3 charges under Travel?")).toBeVisible();
   expect(getThing("Air Co · $66.00")).toBeVisible();
   expect(screen.queryByText(/1 of 2/)).toBeNull();
   fireEvent.click(getThing("Air Co · $66.00"));
   fireEvent.click(screen.getByRole("checkbox", { name: "Include 2026-12-15, $22.00" }));
   expect(getThing("Air Co · $44.00")).toBeVisible();
-  fireEvent.click(screen.getByRole("button", { name: "Accept: Use Travel for 2 transactions?" }));
+  fireEvent.click(screen.getByRole("button", { name: "File all 2: File 2 charges under Travel?" }));
   await waitFor(() =>
     expect(h.toast.success).toHaveBeenCalledWith(
-      "2 categories accepted",
+      "2 charges filed under Travel",
       expect.objectContaining({ action: expect.objectContaining({ label: "Undo" }) }),
     ),
   );
   expect(answered()).toEqual(["one", "three"]);
   // The one left out returns as its own question.
-  expect(await screen.findByText("Use Travel?")).toBeVisible();
+  expect(await screen.findByText("File this under Travel?")).toBeVisible();
   expect(screen.getByText(/^Checking · Dec 15/)).toBeVisible();
   const action = h.toast.success.mock.calls[0]?.[1]?.action as { onClick: () => void };
   act(() => action.onClick());
@@ -424,18 +424,18 @@ it("settles several records with one answer, leaving out what the person uncheck
       ["three", { expectedRevision: "3" }],
     ]),
   );
-  expect(await screen.findByText(/^Use Travel for/)).toBeVisible();
+  expect(await screen.findByText("File 2 charges under Travel?")).toBeVisible();
 });
 
 it("never lets a batch answer nothing, and defers only what is included", async () => {
   batch();
   h.deferWorkspaceDecision.mockResolvedValue({ date: "2026-12-17" });
   mount();
-  await screen.findByText("Use Travel for 3 transactions?");
+  await screen.findByText("File 3 charges under Travel?");
   fireEvent.click(getThing("Air Co · $66.00"));
   for (const date of ["2026-12-14", "2026-12-15"])
     fireEvent.click(screen.getByRole("checkbox", { name: `Include ${date}, $22.00` }));
-  expect(screen.getByText("Use Travel for 1 transaction?")).toBeVisible();
+  expect(screen.getByText("File 1 charge under Travel?")).toBeVisible();
   expect(screen.getByRole("checkbox", { name: "Include 2026-12-16, $22.00" })).toBeDisabled();
   fireEvent.click(screen.getByRole("checkbox", { name: "Include 2026-12-15, $22.00" }));
   remindTomorrow();
@@ -446,15 +446,15 @@ it("never lets a batch answer nothing, and defers only what is included", async 
 it("says how much of a batch was saved and keeps the rest waiting", async () => {
   batch(["two"]);
   mount();
-  await screen.findByText("Use Travel for 3 transactions?");
-  fireEvent.click(screen.getByRole("button", { name: "Accept: Use Travel for 3 transactions?" }));
+  await screen.findByText("File 3 charges under Travel?");
+  fireEvent.click(screen.getByRole("button", { name: "File all 3: File 3 charges under Travel?" }));
   await waitFor(() =>
     expect(h.toast.error).toHaveBeenCalledWith("2 of 3 saved", {
       id: "toast-1",
       description: "Couldn’t confirm the rest. Check what still waits.",
     }),
   );
-  expect(await screen.findByText("Use Travel?")).toBeVisible();
+  expect(await screen.findByText("File this under Travel?")).toBeVisible();
   expect(h.toast.success).not.toHaveBeenCalled();
   expect(screen.queryByText(/2 of 3 saved/)).toBeNull();
 });
@@ -462,10 +462,10 @@ it("says how much of a batch was saved and keeps the rest waiting", async () => 
 it("never claims a half-undone batch was left alone", async () => {
   batch();
   mount();
-  await screen.findByText("Use Travel for 3 transactions?");
-  fireEvent.click(screen.getByRole("button", { name: "Accept: Use Travel for 3 transactions?" }));
+  await screen.findByText("File 3 charges under Travel?");
+  fireEvent.click(screen.getByRole("button", { name: "File all 3: File 3 charges under Travel?" }));
   await waitFor(() =>
-    expect(h.toast.success).toHaveBeenCalledWith("3 categories accepted", expect.anything()),
+    expect(h.toast.success).toHaveBeenCalledWith("3 charges filed under Travel", expect.anything()),
   );
   h.undoFinanceReviewAnswer.mockImplementation(async (id: string) => {
     if (id === "two") throw Object.assign(new Error("changed"), { status: 409 });

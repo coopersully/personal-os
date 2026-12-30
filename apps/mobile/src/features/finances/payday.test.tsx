@@ -111,7 +111,7 @@ it("asks one hold question per goal and holds exactly what the card says", async
   expect(screen.getByText("$1,300.00")).toBeTruthy();
   h.api.answerFinancePayday.mockResolvedValue(base);
   h.api.getFinancePayday.mockResolvedValue({ ...base, holds: [hold], heldCents: 20_000 });
-  await press(/^Yes:/);
+  await press(/^Set aside:/);
   await waitFor(() =>
     expect(h.api.answerFinancePayday).toHaveBeenCalledWith({
       id: card.id,
@@ -242,10 +242,10 @@ function PaycheckQuestion() {
 it("asks once whether a deposit is the paycheck and confirms it with one toast", async () => {
   open({ paycheck: null, state: "unavailable", suggestedPaycheck }, <PaycheckQuestion />);
   await screen.findByText("Is this your paycheck?");
-  expect(screen.getByRole("button", { name: /^Yes, that’s it:/ })).toBeTruthy();
+  expect(screen.getByRole("button", { name: /^It’s my pay:/ })).toBeTruthy();
   h.api.updateFinanceIncomeStream.mockResolvedValue({ status: "active" });
   h.api.getFinancePayday.mockResolvedValue({ ...base, suggestedPaycheck: null });
-  await press(/^Yes, that’s it:/);
+  await press(/^It’s my pay:/);
   await waitFor(() =>
     expect(h.api.updateFinanceIncomeStream).toHaveBeenCalledWith(suggestedPaycheck.incomeStreamId, {
       expectedRevision: 4,
@@ -272,7 +272,7 @@ it("asks whether a changed paycheck is the new pay, or was just this once", asyn
     receivedDate: "2026-12-11",
   };
   for (const [answer, newUsual, said] of [
-    [/^Yes, from now on:/, true, "Your pay is now $3,600"],
+    [/^From now on:/, true, "Your pay is now $3,600"],
     [/^Just this once:/, false, "Your usual pay stays $3,000"],
   ] as const) {
     open({ paycheck: null, state: "waiting", changedPaycheck }, <PaycheckQuestion />);

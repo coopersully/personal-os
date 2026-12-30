@@ -143,7 +143,7 @@ it("answers a card through the shared schedule decision", async () => {
     status: "accepted",
   });
   open({ ...base, cards: [card] }, { ...base, cards: [{ ...card, status: "accepted" }] });
-  await press(/^Yes: Do “Renew passport”/);
+  await press(/^Add to my week: Do “Renew passport”/);
   await waitFor(() =>
     expect(h.api.answerScheduleProposal).toHaveBeenCalledWith("tasks", card.id, "accept", "1"),
   );

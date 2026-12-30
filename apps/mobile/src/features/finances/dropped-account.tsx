@@ -114,9 +114,8 @@ export function useDroppedDecisions(
       still: true,
       quiet: true,
       canYes: ready,
-      canNo: canLinkBank(),
-      yesLabel: "Yes, closed",
-      noLabel: "Reconnect",
+      yesLabel: "It’s closed",
+      noLabel: canLinkBank() ? "Reconnect" : null,
       decide: async (side) => {
         if (side === "no") void link.start(account);
         else

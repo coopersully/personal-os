@@ -158,6 +158,25 @@ vi.mock("./mailboxes", () => ({
     <p>drafts for {accountIds.join(",") || "every account"}</p>
   ),
 }));
+vi.mock("./list-controls", async () => {
+  const { useContext } = await import("react");
+  const { InboxControls } = await import("./inbox-controls");
+  return {
+    MailFilters: () => {
+      const controls = useContext(InboxControls);
+      return [...(controls?.views ?? []), { id: "my-list", title: "Trips" }].map((view) => (
+        <button
+          key={view.id}
+          type="button"
+          aria-pressed={controls?.chosen === view.id}
+          onClick={() => controls?.choose(view.id)}
+        >
+          {view.title}
+        </button>
+      ));
+    },
+  };
+});
 vi.mock("./reader", () => ({
   MailReader: (props: {
     thread: { id: string };
@@ -169,15 +188,13 @@ vi.mock("./reader", () => ({
   },
 }));
 vi.mock("./thread-list", async () => {
-  const { useContext } = await import("react");
-  const { InboxControls } = await import("./inbox-controls");
+  const { MailFilters } = await import("./list-controls");
   return {
     MailThreadList: (props: { scope: MailScope; browser: BrowserProps }) => {
       h.list = props;
-      const controls = useContext(InboxControls);
       return (
         <div>
-          {controls?.heading}
+          <MailFilters />
           <p>{props.browser.split ? "split list" : "phone list"}</p>
         </div>
       );
@@ -289,7 +306,8 @@ describe("addresses", () => {
     h.search = route.search;
     view.rerender(<BrowserMailWorkspace />);
     expect(list().browser.query).toBe("filename:contract.pdf");
-    fireEvent.click(screen.getByRole("button", { name: "Home" }));
+    // Any view shows every inbox, so a search kept to one inbox does not follow.
+    fireEvent.click(screen.getByRole("button", { name: "All" }));
     expect(h.navigate).toHaveBeenLastCalledWith("/mail", undefined);
     h.search = `${route.search.replace(work, home)}&thread=${thread}&compose=reply`;
     view.rerender(<BrowserMailWorkspace />);
@@ -349,12 +367,11 @@ describe("addresses", () => {
     h.workGone = true;
     view.rerender(<BrowserMailWorkspace />);
     expect(
-      screen.getByText("A selected inbox is unavailable. Reconnect it or choose another inbox."),
+      screen.getByText("A selected inbox is unavailable. Reconnect it or show every inbox."),
     ).toBeVisible();
     expect(screen.queryByText("phone list")).toBeNull();
-    expect(screen.getByRole("button", { name: "Home" })).toHaveAttribute("aria-pressed", "false");
-    fireEvent.click(screen.getByRole("button", { name: "Home" }));
-    expect(h.navigate).toHaveBeenLastCalledWith(`/mail?account=${home}`, undefined);
+    fireEvent.click(screen.getByRole("button", { name: "Show all inboxes" }));
+    expect(h.navigate).toHaveBeenLastCalledWith("/mail", undefined);
     h.workGone = false;
     view.rerender(<BrowserMailWorkspace />);
     expect(list().browser).toMatchObject({
@@ -363,62 +380,58 @@ describe("addresses", () => {
     });
   });
 
-  it("shows the iPhone filter line instead of form fields and writes each choice to the address", () => {
+  const chosen = () =>
+    screen
+      .getAllByRole("button")
+      .filter((button) => button.getAttribute("aria-pressed") === "true")
+      .map((button) => button.textContent);
+
+  it("has one row of views that always cover every inbox", () => {
     show(`?account=${work}&mailbox=${receipts}&unread=1`);
     expect(screen.queryByRole("combobox")).toBeNull();
     expect(screen.queryByRole("searchbox")).toBeNull();
-    expect(screen.queryByRole("button", { name: "Split view" })).toBeNull();
-    expect(screen.getByRole("group", { name: "Receipts" })).toBeInTheDocument();
-    expect(screen.getByText("in")).toBeInTheDocument();
-    expect(screen.getByRole("group", { name: "Work" })).toBeInTheDocument();
-    // A view leaves the mailbox, as the workspace header's view menu does.
+    // A mailbox opened from the sidebar is none of the views.
+    expect(chosen()).toEqual([]);
+    // The sidebar has the other mailboxes.
+    expect(screen.queryByRole("button", { name: "Trash" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Starred" }));
-    expect(h.navigate).toHaveBeenLastCalledWith(`/mail?account=${work}&view=starred`, undefined);
-    // Another account's view cannot keep this account's mailbox; adding every inbox is all.
-    fireEvent.click(screen.getByRole("button", { name: "Home" }));
-    expect(h.navigate).toHaveBeenLastCalledWith(`/mail?mailbox=${receipts}&unread=1`, undefined);
-    // The last chosen inbox stays: the address cannot name none.
-    h.navigate.mockClear();
-    fireEvent.click(screen.getByRole("button", { name: "Work" }));
-    expect(h.navigate).not.toHaveBeenCalled();
+    expect(h.navigate).toHaveBeenLastCalledWith("/mail?view=starred", undefined);
     cleanup();
     show("?view=sent");
-    expect(screen.getByRole("group", { name: "Sent" })).toBeInTheDocument();
-    expect(screen.getByText("across")).toBeInTheDocument();
-    expect(screen.getByRole("group", { name: "all inboxes" })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Home" }));
-    expect(h.navigate).toHaveBeenLastCalledWith(`/mail?account=${work}&view=sent`, undefined);
-    // A new message leaves the list's filters in the address.
+    expect(chosen()).toEqual(["Sent"]);
+    // A new message leaves the view in the address.
     expect(list().browser.composeAction).toBeTruthy();
     list().browser.compose?.(true);
     expect(h.navigate).toHaveBeenLastCalledWith("/mail?view=sent&compose=new", undefined);
+    fireEvent.click(screen.getByRole("button", { name: "Main" }));
+    expect(h.navigate).toHaveBeenLastCalledWith("/mail", undefined);
   });
 
-  it("lists drafts for several accounts and composes from a floating action", () => {
+  it("narrows the inbox to Main, Updates or a list without a new address", () => {
+    const view = show("");
+    expect(chosen()).toEqual(["All"]);
+    for (const name of ["Main", "Updates", "Trips"]) {
+      fireEvent.click(screen.getByRole("button", { name }));
+      expect(chosen()).toEqual([name]);
+    }
+    expect(h.navigate).not.toHaveBeenCalled();
+    // Leaving for another view forgets it, so All means all on the way back.
+    h.search = "?view=starred";
+    view.rerender(<BrowserMailWorkspace />);
+    expect(chosen()).toEqual(["Starred"]);
+    h.search = "";
+    view.rerender(<BrowserMailWorkspace />);
+    expect(chosen()).toEqual(["All"]);
+  });
+
+  it("lists drafts beside the same views and composes from a floating action", () => {
     show(`?account=${work}&account=${home}&view=drafts`);
     expect(screen.getByText(`drafts for ${work},${home}`)).toBeInTheDocument();
-    // An explicit pair stays pinned even when it covers every current inbox.
-    expect(screen.getByRole("group", { name: "2 inboxes" })).toBeInTheDocument();
-    for (const name of ["Home", "Work"])
-      expect(screen.getByRole("button", { name })).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByRole("button", { name: "All inboxes" })).toHaveAttribute(
-      "aria-pressed",
-      "false",
-    );
-    fireEvent.click(screen.getByRole("button", { name: "New message" }));
-    expect(h.navigate).toHaveBeenLastCalledWith(
-      `/mail?account=${work}&account=${home}&view=drafts&compose=new`,
-      undefined,
-    );
-    fireEvent.click(screen.getByRole("button", { name: "All inboxes" }));
+    fireEvent.click(screen.getByRole("button", { name: "Drafts" }));
     expect(h.navigate).toHaveBeenLastCalledWith("/mail?view=drafts", undefined);
     cleanup();
     show("?view=drafts");
-    expect(screen.getByRole("group", { name: "all inboxes" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "All inboxes" })).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
+    expect(chosen()).toEqual(["Drafts"]);
     expect(screen.getByText("drafts for every account")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "New message" }));
     expect(h.navigate).toHaveBeenLastCalledWith("/mail?view=drafts&compose=new", undefined);

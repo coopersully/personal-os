@@ -97,7 +97,7 @@ export const guidePages: Record<GuideTopic, GuidePage> = {
       {
         title: "What it does",
         lines: [
-          "It puts mail that needs you first, shows what you are waiting on, and files the rest.",
+          "It puts mail that needs you first, shows what you are waiting on, and files the rest under Updates. All shows both.",
           "Got it archives an email that needs no reply, in Gmail too.",
           "New senders wait for one yes or no.",
           "What was filed for you is in the recap, with Undo.",

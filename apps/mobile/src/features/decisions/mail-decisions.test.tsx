@@ -208,7 +208,7 @@ it("asks replies, then questions, then new senders under one count", async () =>
   await press(/^Not now: /);
   expect(await heading("Archive?")).toBeVisible();
   expect(await heading("3 decisions")).toBeVisible();
-  await press("Yes: Archive?");
+  await press("Archive: Archive?");
   expect(await heading("Let Pat Rivera in?")).toBeVisible();
   expect(screen.getByText("It’s their first email to you, from pat@new.example.")).toBeVisible();
   expect(await heading("2 decisions")).toBeVisible();

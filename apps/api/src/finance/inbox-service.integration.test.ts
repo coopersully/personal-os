@@ -110,7 +110,12 @@ describe.sequential("transaction-backed Finance Inbox", () => {
         requestingAgentId: "agent",
         fingerprint: randomUUID(),
         sourceRefs: [],
-        privatePayload: {},
+        privatePayload: {
+          question: {
+            actionKind: "profile",
+            expectedAnswer: [{ name: "role", type: "string", required: true }],
+          },
+        },
       })
       .returning();
     if (!question) throw Error("Missing question");

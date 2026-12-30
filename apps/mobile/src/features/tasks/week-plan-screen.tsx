@@ -243,8 +243,9 @@ export function WeekPlanScreen() {
         : {
             question: `Do “${card.title}” ${plannedTime(card, timezone)}?`,
             reason: card.reason,
-            noLabel: "Not this week",
           }),
+      yesLabel: "Add to my week",
+      noLabel: "Not this week",
       card,
     }));
   const planned = data.cards.filter((card) => card.status === "accepted");

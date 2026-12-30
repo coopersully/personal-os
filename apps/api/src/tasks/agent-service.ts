@@ -767,9 +767,9 @@ export function createTasksAgentService({
         const question =
           input.proposal.action === "reschedule"
             ? `Move “${task.title}” to ${day(input.proposal.dueAt, task.timezone)}?`
-            : `Drop “${task.title}”?`;
+            : `Remove “${task.title}” from your tasks?`;
         await postToChannel(tx, userId, {
-          text: `${input.reason} ${question} It’s in your decisions; no keeps it as it is.`,
+          text: `${input.reason} ${question} It’s in your decisions, and nothing changes until you answer.`,
           idempotencyKey: `tasks-agent-stale:${row.id}`,
           recordRefs: [
             { kind: "tasks_agent_item", id: row.id },

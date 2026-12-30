@@ -46,6 +46,7 @@ import {
   lockFinanceMaintenanceLineage,
   supersedeFinanceMaintenanceLineage,
 } from "./maintenance-rebuild.js";
+import { normalizedMerchant } from "./merchant-identity.js";
 import { financeQuestionLimit, merchantQuestions, pendingQuestions } from "./question-limit.js";
 import {
   finishMaintenanceReviewFromApp,
@@ -55,6 +56,7 @@ import { financeReviewPrompt } from "./review-prompt.js";
 
 export { financeReviewPrompt } from "./review-prompt.js";
 
+import { suggestReviewCategories } from "./category-suggestion.js";
 import { withFinanceInboxPresentation } from "./presentation-service.js";
 import { appendFinanceProfile } from "./profile-writer.js";
 import {
@@ -238,11 +240,26 @@ export function createInboxService({ db, now }: Options) {
     const active = rows.map((row) => row.review);
     const waiting = (row: typeof financeReviewCases.$inferSelect) =>
       row.resolution?.type === "clarify" || typeof row.evidence.clarification === "string";
-    const visible = merchantQuestions(
-      active.filter((row) => !waiting(row)),
-      (row) => merchants.get(row.id) ?? "",
-      financeQuestionLimit - pending.length,
+    const asking = active.filter((row) => !waiting(row));
+    const suggested = await suggestReviewCategories(executor, userId, asking);
+    const merchant = (row: (typeof active)[number]) => merchants.get(row.id) ?? "";
+    const answerable = (row: (typeof active)[number]) =>
+      !!row.proposedResolution || suggested.has(row.id);
+    // One yes or no comes before a question that still needs words.
+    const slots = financeQuestionLimit - pending.length;
+    const first = merchantQuestions(asking.filter(answerable), merchant, slots);
+    const shops = new Set(first.map((row) => normalizedMerchant(merchant(row)) || row.id));
+    const rest = merchantQuestions(
+      asking.filter(
+        (row) => !answerable(row) && !shops.has(normalizedMerchant(merchant(row)) || row.id),
+      ),
+      merchant,
+      slots - first.length,
     );
+    const visible = [...first, ...rest].map((row) => ({
+      ...row,
+      proposedResolution: row.proposedResolution ?? suggested.get(row.id) ?? null,
+    }));
     return { visible: [...visible, ...active.filter(waiting)], total: active.length };
   }
 

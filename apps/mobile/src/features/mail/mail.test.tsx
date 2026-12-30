@@ -21,17 +21,24 @@ import {
 } from "@testing-library/react";
 import type { PropsWithChildren } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { TestInboxControls } from "../../../test/inbox-controls";
 import InboxRoute from "../../app/(workspaces)/mail/index";
 import MailboxesRoute from "../../app/(workspaces)/mail/mailboxes";
 import { WorkspaceHeader } from "../../components/workspace-header";
 import { InboxReview } from "../decisions/inbox-review";
 import { BrowserMailWorkspace } from "./browser-workspace.web";
 import { forgetUnconfirmedSends } from "./drafts";
-import { InboxControls } from "./inbox-controls";
+import { mailViews } from "./inbox-controls";
 import { InboxCounts } from "./inbox-counts";
 import { StatusHistory } from "./inbox-status";
 import { MailListFilters } from "./list-controls";
-import { MAIL_PAGE_SIZE, MAIL_SELECTION_LIMIT, snoozeChoices, snoozeTime } from "./logic";
+import {
+  inboxScope,
+  MAIL_PAGE_SIZE,
+  MAIL_SELECTION_LIMIT,
+  snoozeChoices,
+  snoozeTime,
+} from "./logic";
 import { ManagedMailScreen } from "./managed-screen";
 import { clearInboxSearch, readMailSearch, usePrivateMailSearch } from "./private-search";
 import { MailReader } from "./reader";
@@ -660,7 +667,7 @@ it("saves and corrects a named Mail view with both stable accounts, intent and r
   expect(h.saveView).toHaveBeenCalledTimes(3);
 });
 
-it("opens reply:waiting through a saved two-inbox view in the sorted Inbox", async () => {
+it("opens reply:waiting through a saved two-inbox view in the Inbox", async () => {
   h.accounts.mockResolvedValue({ accounts: sources });
   h.views.mockResolvedValue({
     revision: 1,
@@ -673,11 +680,9 @@ it("opens reply:waiting through a saved two-inbox view in the sorted Inbox", asy
   );
   const renderInbox = () =>
     wrap(
-      <InboxControls.Provider
-        value={{ title: "All inboxes", heading: "All inboxes", accountIds: undefined }}
-      >
+      <TestInboxControls>
         <InboxRoute />
-      </InboxControls.Provider>,
+      </TestInboxControls>,
     );
   const view = render(renderInbox());
   // Without a query the filters wait in the list's options menu.
@@ -690,7 +695,7 @@ it("opens reply:waiting through a saved two-inbox view in the sorted Inbox", asy
   expect(await screen.findByText("Waiting on an answer")).toBeVisible();
   expect(h.summaries).toHaveBeenLastCalledWith({
     mailboxRole: "inbox",
-    rules: "sorted",
+    rules: "all",
     query: "reply:waiting",
     accountIds: inboxIds,
     limit: MAIL_PAGE_SIZE,
@@ -744,7 +749,7 @@ it("narrows a saved two-inbox view to this folder while checking both inboxes", 
     [rows[0], { ...rows[1], health: { state: "reconnect" } }],
   ]) {
     act(() => client.setQueryData(["mail", h.owner, "accounts"], unavailable));
-    expect(await screen.findByText(/A selected inbox is unavailable/)).toBeVisible();
+    expect(await screen.findByText(/A saved inbox is unavailable/)).toBeVisible();
     expect(screen.queryByText("Invoice in A")).toBeNull();
     expect(screen.queryByText("Invoice in B")).toBeNull();
     expect(h.summaries).not.toHaveBeenCalled();
@@ -797,7 +802,7 @@ it("restores a private saved Mail view across pages, pins both inboxes and stops
       [sources[0], { ...sources[1], capabilities: { read: "reconnect" } }],
     ),
   );
-  expect(await screen.findByText(/A selected inbox is unavailable/)).toBeVisible();
+  expect(await screen.findByText(/A saved inbox is unavailable/)).toBeVisible();
   expect(screen.queryByText("Earlier invoice")).toBeNull();
   clickButton("Search filters");
   clickButton("Saved views");
@@ -819,13 +824,13 @@ it("keeps Mail search filters, the visible conversation and selection across pag
     ]);
   const query = `invoice filename:older.pdf account:${accountId}`;
   h.params = { mailSearch: query };
-  const page = (title: string) =>
+  const page = () =>
     wrap(
-      <InboxControls.Provider value={{ accountIds: [accountId], title, heading: title }}>
+      <TestInboxControls>
         <InboxRoute />
-      </InboxControls.Provider>,
+      </TestInboxControls>,
     );
-  const view = render(page("Work"));
+  const view = render(page());
   const original = await screen.findByText("Receipt 49");
   expect(screen.getByText("Results cover synced mail only.")).toBeVisible();
   hold(/^Maya Chen\. Receipt 49/);
@@ -835,7 +840,6 @@ it("keeps Mail search filters, the visible conversation and selection across pag
   expect(screen.getByText("1 selected")).toBeVisible();
   expect(h.summaries).toHaveBeenLastCalledWith(
     expect.objectContaining({
-      accountIds: [accountId],
       beforeId: "receipt-49",
       query,
     }),
@@ -846,7 +850,7 @@ it("keeps Mail search filters, the visible conversation and selection across pag
       [{ ...selected, label: "Office", historyCoverage: "traversed" }],
     );
   });
-  view.rerender(page("Office"));
+  view.rerender(page());
   await waitFor(() => expect(screen.queryByText("Results cover synced mail only.")).toBeNull());
   expect(screen.getByText("1 selected")).toBeVisible();
   expect(screen.getByText("Receipt 49")).toBe(original);
@@ -867,23 +871,6 @@ it("drops the previous Mail search results immediately on an account filter swit
   expect(h.summaries).toHaveBeenLastCalledWith(
     expect.objectContaining({ query: "invoice account:personal" }),
   );
-});
-
-it("hides a cached native reader and stale rows when the selected inbox changes", async () => {
-  const page = (account: string) =>
-    wrap(
-      <InboxControls.Provider value={{ accountIds: [account], title: account, heading: account }}>
-        <InboxRoute />
-      </InboxControls.Provider>,
-    );
-  h.summaries.mockResolvedValue([summary("one")]);
-  const view = render(page("personal"));
-  fireEvent.click(await screen.findByRole("button", { name: /^Maya Chen\. Board packet/ }));
-  expect(await screen.findByText("Please review before Thursday.")).toBeVisible();
-  view.rerender(page("work"));
-  expect(screen.queryByText("Please review before Thursday.")).toBeNull();
-  expect(await screen.findByText("Nothing needs you")).toBeVisible();
-  expect(screen.queryByText("Board packet")).toBeNull();
 });
 
 it("does not retarget a typed Mail account when its label is reused", async () => {
@@ -1051,21 +1038,17 @@ it("keeps a private Mail search while reading and expires it after leaving", () 
 });
 
 it("never debounces a private Mail search into a different inbox", async () => {
-  const page = (account: string) =>
+  const page = (account: string, query = "") =>
     wrap(
-      <InboxControls.Provider value={{ accountIds: [account], title: account, heading: account }}>
-        <InboxRoute />
-      </InboxControls.Provider>,
+      <MailThreadList scope={inboxScope} browser={browserList({ accountIds: [account], query })} />,
     );
-  h.params = { mailSearch: "from:ada" };
-  const view = render(page("work"));
+  const view = render(page("work", "from:ada"));
   await waitFor(() =>
     expect(h.summaries).toHaveBeenCalledWith(
       expect.objectContaining({ query: "from:ada", accountIds: ["work"] }),
     ),
   );
   h.summaries.mockClear();
-  h.params = {};
   view.rerender(page("personal"));
   await waitFor(() =>
     expect(h.summaries).toHaveBeenCalledWith(expect.objectContaining({ accountIds: ["personal"] })),
@@ -1194,8 +1177,16 @@ it("displays a readable account in Mail search filters while applying a stable I
   expectPrivateSearch(`keywords:"account:personal has:attachment" account:${id}`);
 });
 
+/** The list as the browser opens it, where the address can still name an inbox. */
+const browserList = (given: { accountIds: string[]; query: string; search?: () => void }) => ({
+  thread: null,
+  open: vi.fn(),
+  writing: false,
+  compose: vi.fn(),
+  ...given,
+});
 it("limits Mail search filters and coverage to the selected inbox", async () => {
-  h.params = { mailSearch: "invoice" };
+  const search = vi.fn();
   h.accounts.mockResolvedValue({
     accounts: accounts.map((account) => ({
       ...account,
@@ -1205,9 +1196,10 @@ it("limits Mail search filters and coverage to the selected inbox", async () => 
   h.summaries.mockResolvedValue([]);
   render(
     wrap(
-      <InboxControls.Provider value={{ accountIds: ["work"], title: "Work", heading: "Work" }}>
-        <InboxRoute />
-      </InboxControls.Provider>,
+      <MailThreadList
+        scope={inboxScope}
+        browser={browserList({ accountIds: ["work"], query: "invoice", search })}
+      />,
     ),
   );
   expect(await screen.findByText("No matching messages")).toBeTruthy();
@@ -1218,7 +1210,7 @@ it("limits Mail search filters and coverage to the selected inbox", async () => 
   expect(screen.queryByRole("button", { name: "me@example.test" })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "work@example.test" }));
   fireEvent.click(screen.getByRole("button", { name: "Apply" }));
-  expectPrivateSearch("invoice account:work");
+  expect(search).toHaveBeenCalledWith("invoice account:work", undefined);
 });
 
 it("opens a conversation, reads its messages on demand and discards them on close", async () => {
@@ -2976,15 +2968,9 @@ it.each(["revoked", "active"])(
     h.hosts.mockResolvedValue({ schedules: [{ state }] });
     render(
       wrap(
-        <InboxControls.Provider
-          value={{
-            accountIds: undefined,
-            title: "Inbox",
-            heading: "All conversations across all inboxes",
-          }}
-        >
+        <TestInboxControls>
           <InboxRoute />
-        </InboxControls.Provider>,
+        </TestInboxControls>,
       ),
     );
     if (state === "active") {
@@ -3024,11 +3010,9 @@ it("opens the browser inbox with the drawing and lays the summary over the list"
   h.summaries.mockResolvedValue([summary("one")]);
   render(
     wrap(
-      <InboxControls.Provider
-        value={{ accountIds: undefined, title: "Inbox", heading: "All conversations" }}
-      >
+      <TestInboxControls>
         <InboxRoute />
-      </InboxControls.Provider>,
+      </TestInboxControls>,
     ),
   );
   expect(await screen.findByRole("heading", { name: "One person needs you" })).toBeTruthy();
@@ -3045,34 +3029,34 @@ it("opens the browser inbox with the drawing and lays the summary over the list"
   expect(screen.getByRole("heading", { name: "One person needs you" })).toBeTruthy();
 });
 
-it("filters the iPhone inbox by checked account and keeps an empty selection empty", async () => {
-  const inbox = (accountIds: string[] | undefined) =>
+it("shows everything under All, then Main, Updates and the person's lists from one row", async () => {
+  render(
     wrap(
-      <InboxControls.Provider
-        value={{ accountIds, title: "Inboxes", heading: <span>Choose inboxes</span> }}
-      >
+      <TestInboxControls>
         <InboxRoute />
-      </InboxControls.Provider>,
-    );
-  const view = render(inbox(undefined));
-  await screen.findByText("Board packet · 2");
-  expect(screen.queryByRole("button", { name: "New message" })).toBeNull();
-  view.rerender(inbox(["work"]));
-  await waitFor(() =>
-    expect(h.summaries).toHaveBeenCalledWith({
-      mailboxRole: "inbox",
-      limit: MAIL_PAGE_SIZE,
-      rules: "sorted",
-      accountIds: ["work"],
-    }),
+      </TestInboxControls>,
+    ),
   );
-  view.rerender(inbox([]));
-  expect(screen.getByText("Select an inbox to see its conversations.")).toBeTruthy();
-  expect(screen.queryByText("Board packet · 2")).toBeNull();
-  expect(h.summaries).toHaveBeenCalledTimes(2);
+  const asked = (rules: string) =>
+    waitFor(() =>
+      expect(h.summaries).toHaveBeenLastCalledWith({
+        mailboxRole: "inbox",
+        rules,
+        limit: MAIL_PAGE_SIZE,
+      }),
+    );
+  await asked("all");
+  for (const [name, rules] of [
+    ["Main", "sorted"],
+    ["Updates", "filed"],
+  ] as const) {
+    fireEvent.click(screen.getByRole("button", { name }));
+    await asked(rules);
+  }
+  expect(screen.queryByText(/across/)).toBeNull();
 });
 
-it("sorts the iPhone inbox by plain rules and moves a filed conversation back with Undo", async () => {
+it("counts what needs the person and moves an update to Main with Undo", async () => {
   h.ruleSummary.mockResolvedValue({
     needReply: 3,
     waiting: 1,
@@ -3083,33 +3067,31 @@ it("sorts the iPhone inbox by plain rules and moves a filed conversation back wi
   h.keep.mockResolvedValue({ kept: true });
   render(
     wrap(
-      <InboxControls.Provider
-        value={{ accountIds: undefined, title: "Inboxes", heading: <span>Choose inboxes</span> }}
-      >
+      <TestInboxControls>
         <InboxRoute />
-      </InboxControls.Provider>,
+      </TestInboxControls>,
     ),
   );
   expect(await screen.findByRole("button", { name: "3 need a reply" })).toBeTruthy();
   expect(screen.getByRole("button", { name: "1 waiting on others" })).toBeTruthy();
   expect(screen.getByRole("button", { name: "41 handled today" })).toBeTruthy();
   expect(h.summaries).toHaveBeenCalledWith(
-    expect.objectContaining({ mailboxRole: "inbox", rules: "sorted" }),
+    expect.objectContaining({ mailboxRole: "inbox", rules: "all" }),
   );
-  fireEvent.click(screen.getByRole("button", { name: "Filed" }));
+  fireEvent.click(screen.getByRole("button", { name: "Updates" }));
   await waitFor(() =>
     expect(h.summaries).toHaveBeenCalledWith(
       expect.objectContaining({ mailboxRole: "inbox", rules: "filed" }),
     ),
   );
-  // The status line belongs to the sorted inbox, not the Filed view.
+  // The status line belongs to the sorted inbox, not to Updates.
   expect(screen.queryByText("3 need a reply")).toBeNull();
   fireEvent.click(await screen.findByRole("button", { name: "Actions for Board packet" }));
-  fireEvent.click(screen.getByRole("button", { name: "Move to inbox" }));
+  fireEvent.click(screen.getByRole("button", { name: "Move to Main" }));
   await waitFor(() => expect(h.keep).toHaveBeenCalledWith("one", true));
   await waitFor(() =>
     expect(h.toast.success).toHaveBeenCalledWith(
-      "Moved to inbox",
+      "Moved to Main",
       expect.objectContaining({
         action: expect.objectContaining({ label: "Undo" }),
       }),
@@ -3123,9 +3105,9 @@ it("sorts the iPhone inbox by plain rules and moves a filed conversation back wi
   options.action.onClick();
   await waitFor(() => expect(h.keep).toHaveBeenCalledWith("one", false));
   await waitFor(() =>
-    expect(h.toast.success).toHaveBeenCalledWith("Filed again", expect.anything()),
+    expect(h.toast.success).toHaveBeenCalledWith("Back in Updates", expect.anything()),
   );
-  expect(screen.queryByText("Moved to inbox")).toBeNull();
+  expect(screen.queryByText("Moved to Main")).toBeNull();
 });
 
 it("opens today's recap from the status line and undoes one item with Sonner", async () => {
@@ -3163,11 +3145,9 @@ it("opens today's recap from the status line and undoes one item with Sonner", a
   h.undoRecap.mockResolvedValue({ id: "action-1", kind: "archived", undone: true });
   render(
     wrap(
-      <InboxControls.Provider
-        value={{ accountIds: undefined, title: "Inboxes", heading: <span>Choose inboxes</span> }}
-      >
+      <TestInboxControls>
         <InboxRoute />
-      </InboxControls.Provider>,
+      </TestInboxControls>,
     ),
   );
   h.learning.mockResolvedValue({
@@ -3229,11 +3209,9 @@ it("takes one recap Undo at a time and reports a conflict with Sonner", async ()
   );
   render(
     wrap(
-      <InboxControls.Provider
-        value={{ accountIds: undefined, title: "Inboxes", heading: <span>Choose inboxes</span> }}
-      >
+      <TestInboxControls>
         <InboxRoute />
-      </InboxControls.Provider>,
+      </TestInboxControls>,
     ),
   );
   fireEvent.click(await screen.findByRole("button", { name: /1 handled today/ }));
@@ -3293,11 +3271,9 @@ it("lists unnamed and undone recap items plainly and explains an Undo that faile
   h.undoRecap.mockRejectedValue(new Error(""));
   render(
     wrap(
-      <InboxControls.Provider
-        value={{ accountIds: undefined, title: "Inboxes", heading: <span>Choose inboxes</span> }}
-      >
+      <TestInboxControls>
         <InboxRoute />
-      </InboxControls.Provider>,
+      </TestInboxControls>,
     ),
   );
   fireEvent.click(await screen.findByRole("button", { name: /1 handled today/ }));
@@ -3327,11 +3303,9 @@ it("opens the conversations behind each count and says why they are there", asyn
   });
   const inbox = () =>
     wrap(
-      <InboxControls.Provider
-        value={{ accountIds: undefined, title: "Inboxes", heading: <span>Choose inboxes</span> }}
-      >
+      <TestInboxControls>
         <InboxRoute />
-      </InboxControls.Provider>,
+      </TestInboxControls>,
     );
   render(inbox());
   expect(await screen.findByRole("button", { name: "2 waiting on others" })).toBeTruthy();
@@ -3373,27 +3347,25 @@ it("folds a long conversation to its newest message and opens the rest on reques
   expect(reader.getByText("Text two")).toBeVisible();
 });
 
-it("reports a failed move to the inbox with one Sonner error and nothing inline", async () => {
+it("reports a failed move to Main with one Sonner error and nothing inline", async () => {
   h.keep.mockRejectedValue(new Error("offline"));
   render(
     wrap(
-      <InboxControls.Provider
-        value={{ accountIds: undefined, title: "Inboxes", heading: <span>Choose inboxes</span> }}
-      >
+      <TestInboxControls>
         <InboxRoute />
-      </InboxControls.Provider>,
+      </TestInboxControls>,
     ),
   );
-  fireEvent.click(await screen.findByRole("button", { name: "Filed" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Updates" }));
   fireEvent.click(await screen.findByRole("button", { name: "Actions for Board packet" }));
-  fireEvent.click(screen.getByRole("button", { name: "Move to inbox" }));
+  fireEvent.click(screen.getByRole("button", { name: "Move to Main" }));
   await waitFor(() =>
-    expect(h.toast.error).toHaveBeenCalledWith("Couldn’t move to inbox", {
+    expect(h.toast.error).toHaveBeenCalledWith("Couldn’t move to Main", {
       description: "Nothing changed. Try again.",
     }),
   );
-  expect(h.toast.success).not.toHaveBeenCalledWith("Moved to inbox", expect.anything());
-  expect(screen.queryByText("Couldn’t move to inbox")).toBeNull();
+  expect(h.toast.success).not.toHaveBeenCalledWith("Moved to Main", expect.anything());
+  expect(screen.queryByText("Couldn’t move to Main")).toBeNull();
 });
 
 it("merges scheduled folders by received date without duplicating conversations", async () => {
@@ -3407,16 +3379,9 @@ it("merges scheduled folders by received date without duplicating conversations"
   );
   render(
     wrap(
-      <InboxControls.Provider
-        value={{
-          accountIds: undefined,
-          title: "All Inboxes",
-          heading: "Scheduled Across All Inboxes",
-          scope: { kind: "scheduled", mailboxIds: ["scheduled-a", "scheduled-b"] },
-        }}
-      >
+      <TestInboxControls scope={{ kind: "scheduled", mailboxIds: ["scheduled-a", "scheduled-b"] }}>
         <InboxRoute />
-      </InboxControls.Provider>,
+      </TestInboxControls>,
     ),
   );
   await screen.findByText("Later send B");
@@ -3429,21 +3394,18 @@ it("merges scheduled folders by received date without duplicating conversations"
 });
 
 it.each(["spam", "trash", "archive", "sent", "drafts"] as const)(
-  "reads %s using the selected inboxes",
+  "reads %s across every inbox",
   async (kind) => {
     render(
       wrap(
-        <InboxControls.Provider
-          value={{ accountIds: ["work"], title: "Work", heading: "Work", scope: { kind } }}
-        >
+        <TestInboxControls scope={{ kind }}>
           <InboxRoute />
-        </InboxControls.Provider>,
+        </TestInboxControls>,
       ),
     );
     await waitFor(() =>
       expect(h.summaries).toHaveBeenCalledWith({
         mailboxRole: kind,
-        accountIds: ["work"],
         limit: MAIL_PAGE_SIZE,
       }),
     );
@@ -3648,7 +3610,7 @@ it.each([
   const previous = Platform.OS;
   Platform.OS = os;
   try {
-    render(wrap(<MailListFilters lists={[travelList]} choose={vi.fn()} />));
+    render(wrap(<MailListFilters views={mailViews} lists={[travelList]} choose={vi.fn()} />));
     const strip = screen.getByRole("button", { name: "All" }).parentElement;
     expect(strip).toContainElement(screen.getByRole("button", { name: "Travel" }));
     const add = screen.getByRole("button", { name: "New list" });
@@ -3660,7 +3622,7 @@ it.each([
 it("keeps a failed list draft open, then selects the confirmed new list after retry", async () => {
   const choose = vi.fn();
   h.createList.mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce(travelList);
-  render(wrap(<MailListFilters lists={[]} choose={choose} />));
+  render(wrap(<MailListFilters views={mailViews} lists={[]} choose={choose} />));
   fireEvent.click(screen.getByRole("button", { name: "New list" }));
   const save = screen.getByRole("button", { name: "Add list" });
   expect(save).toBeDisabled();
@@ -3687,7 +3649,7 @@ it("keeps a failed list draft open, then selects the confirmed new list after re
 it("renames, edits and pauses agent management from the list filter without selecting it", async () => {
   const choose = vi.fn();
   h.updateList.mockResolvedValue(travelList);
-  render(wrap(<MailListFilters lists={[travelList]} choose={choose} />));
+  render(wrap(<MailListFilters views={mailViews} lists={[travelList]} choose={choose} />));
   const chip = screen.getByRole("button", { name: "Travel" });
   fireEvent.contextMenu(chip);
   fireEvent.click(screen.getByRole("button", { name: "Close menu" }));
@@ -3980,11 +3942,9 @@ it("filters conversations by a managed list, clears its scope and opens selectio
   h.managed.mockResolvedValue({ ...baseline, lists: [travelList] });
   render(
     wrap(
-      <InboxControls.Provider
-        value={{ accountIds: undefined, title: "Inbox", heading: "All conversations" }}
-      >
+      <TestInboxControls>
         <InboxRoute />
-      </InboxControls.Provider>,
+      </TestInboxControls>,
     ),
   );
   fireEvent.click(await screen.findByRole("button", { name: "Travel" }));
@@ -4250,11 +4210,9 @@ it.each(["available", "gone", "changed session"])(
     });
     render(
       wrap(
-        <InboxControls.Provider
-          value={{ accountIds: undefined, title: "Inbox", heading: "All conversations" }}
-        >
+        <TestInboxControls>
           <InboxRoute />
-        </InboxControls.Provider>,
+        </TestInboxControls>,
       ),
     );
     await waitFor(() =>
@@ -4331,11 +4289,9 @@ it.each([
     ]);
     render(
       wrap(
-        <InboxControls.Provider
-          value={{ accountIds: undefined, title: "Inbox", heading: "All conversations" }}
-        >
+        <TestInboxControls>
           <InboxRoute />
-        </InboxControls.Provider>,
+        </TestInboxControls>,
       ),
     );
     expect(await screen.findByRole("heading", { name: "From widget" })).toBeVisible();
@@ -4384,11 +4340,9 @@ const openDraftLink = async () => {
   );
   render(
     wrap(
-      <InboxControls.Provider
-        value={{ accountIds: undefined, title: "Inbox", heading: "All conversations" }}
-      >
+      <TestInboxControls>
         <InboxRoute />
-      </InboxControls.Provider>,
+      </TestInboxControls>,
     ),
   );
   expect(await screen.findByRole("heading", { name: "From widget" })).toBeVisible();
@@ -4577,11 +4531,9 @@ it.each([
   h.update.mockResolvedValueOnce(confirmedThread("one", change));
   render(
     wrap(
-      <InboxControls.Provider
-        value={{ accountIds: undefined, title: "Inbox", heading: "All conversations" }}
-      >
+      <TestInboxControls>
         <InboxRoute />
-      </InboxControls.Provider>,
+      </TestInboxControls>,
     ),
   );
   await screen.findByRole("button", { name: maya });
@@ -4601,16 +4553,9 @@ it("falls back from the account photo to its organization icon and then to the s
   h.summaries.mockResolvedValue([summary("one", { from })]);
   render(
     wrap(
-      <InboxControls.Provider
-        value={{
-          accountIds: undefined,
-          title: "Inbox",
-          heading: "All conversations",
-          photos: new Map([[from.address, "https://photos.example.org/maya"]]),
-        }}
-      >
+      <TestInboxControls photos={new Map([[from.address, "https://photos.example.org/maya"]])}>
         <InboxRoute />
-      </InboxControls.Provider>,
+      </TestInboxControls>,
     ),
   );
   const row = await screen.findByRole("button", { name: maya });

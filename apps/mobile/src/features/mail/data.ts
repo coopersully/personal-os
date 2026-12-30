@@ -3,6 +3,7 @@ import { MAIL_MESSAGE_RESOURCE, resourceQueryMeta } from "@personal-os/client-fe
 import {
   getDefaultWorkspacePreferences,
   type MailFiling,
+  type MailListRules,
   type MailThreadSummary,
   mailThreadSummarySchema,
   parseMailSearch,
@@ -84,9 +85,9 @@ export function useMailThreads(
   accountIds: string[] = [],
   enabled = true,
   listId?: string,
-  /** Plain inbox rules: `sorted` for the main inbox, `filed` for what they filed. */
-  rules?: "sorted" | "filed",
-  /** One kind of filed mail. */
+  /** `all` for the whole inbox, `sorted` for Main, `filed` for Updates. */
+  rules?: MailListRules,
+  /** One kind of update. */
   filing?: MailFiling,
 ) {
   const { api, owner, epoch } = useMail();

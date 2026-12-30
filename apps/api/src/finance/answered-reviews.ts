@@ -4,7 +4,7 @@ import {
   financeReviewCases,
   financeTransactions,
 } from "@personal-os/database";
-import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, or, sql } from "drizzle-orm";
 import type { FinanceTransaction } from "./context.js";
 import { recentQuestionSince, surplusUpkeepQuestions } from "./question-limit.js";
 import { finishMaintenanceReviewFromApp } from "./review-action-service.js";
@@ -73,7 +73,15 @@ export async function closeAnsweredReviews(
         inArray(financeReviewCases.reasonCode, [...categoryCodes]),
         eq(financeTransactions.needsReview, false),
         eq(financeTransactions.pending, false),
-        isNotNull(financeTransactions.categoryDecidedAt),
+        // A split has no category of its own. Shares that add up to the amount are its answer.
+        or(
+          isNotNull(financeTransactions.categoryDecidedAt),
+          sql`${financeTransactions.amount} = (
+            SELECT sum(share.amount_cents) FROM finance_transaction_allocations share
+            WHERE share.user_id = ${financeTransactions.userId}
+              AND share.transaction_id = ${financeTransactions.id} AND share.state = 'active'
+          )`,
+        ),
         scope.ids ? inArray(financeTransactions.id, [...scope.ids]) : undefined,
         untouched,
       ),

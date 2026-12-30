@@ -77,7 +77,7 @@ export function clashQuestion(clash: Clash, timeZone: string): ClashQuestion {
       question: `Move “${title}” to ${span}?`,
       reason: "Only you are on it, so nobody is told.",
       yes: "Move it",
-      no: "No",
+      no: "Leave it",
     };
   }
   const task = shorten(clash.task.title, 40);
@@ -93,7 +93,7 @@ export function clashQuestion(clash: Clash, timeZone: string): ClashQuestion {
       ? `You’d be done before ${other} at ${at(clash.other.startsAt, timeZone)}.`
       : `You’d be done by ${at(clash.endsAt, timeZone)}.`,
     yes: "Hold it",
-    no: "No",
+    no: "Don’t hold",
   };
 }
 

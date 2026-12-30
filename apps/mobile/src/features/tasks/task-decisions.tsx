@@ -20,19 +20,40 @@ function day(value: string, timeZone: string | null) {
   }).format(new Date(value));
 }
 
-/** The one yes/no question a waiting card asks. */
-export function tasksAgentQuestion(item: TasksAgentItem) {
-  if (item.action === "add") return `Add “${item.title}”?`;
+/** The one question a waiting card asks, and what each answer does to the task. */
+export function tasksAgentAsk(item: TasksAgentItem) {
+  const title = `“${item.title}”`;
+  if (item.action === "add")
+    return { question: `Add ${title} to your tasks?`, yesLabel: "Add task", noLabel: "Don’t add" };
   if (item.action === "reschedule" && item.dueAt)
-    return `Move “${item.title}” to ${day(item.dueAt, item.timezone)}?`;
-  return `Drop “${item.title}”?`;
+    return {
+      question: `Move ${title} to ${day(item.dueAt, item.timezone)}?`,
+      yesLabel: `Move to ${monthDay(item.dueAt, item.timezone)}`,
+      noLabel: "Keep its date",
+      effect: "The task stays either way. Only its due date changes.",
+    };
+  return {
+    question: `Remove ${title} from your tasks?`,
+    yesLabel: "Remove task",
+    noLabel: "Keep task",
+    effect: "Removing it marks the task cancelled. Keeping it changes nothing.",
+    destructive: true,
+  };
 }
+export const tasksAgentQuestion = (item: TasksAgentItem) => tasksAgentAsk(item).question;
+
+const monthDay = (value: string, timeZone: string | null) =>
+  new Intl.DateTimeFormat(undefined, {
+    month: "short",
+    day: "numeric",
+    timeZone: timeZone ?? undefined,
+  }).format(new Date(value));
 
 const answered: Record<TasksAgentItem["action"], { yes: string; no: string }> = {
-  add: { yes: "Task added", no: "Skipped" },
+  add: { yes: "Task added", no: "Task not added" },
   complete: { yes: "Done", no: "Kept" },
-  drop: { yes: "Task dropped", no: "Kept as it is" },
-  reschedule: { yes: "Due date moved", no: "Kept as it is" },
+  drop: { yes: "Task removed", no: "Task kept" },
+  reschedule: { yes: "Due date moved", no: "Due date kept" },
 };
 
 /** What the Tasks agent found, closed and asks about. */
@@ -76,11 +97,10 @@ export function useAgentDecisions(items: ReturnType<typeof useTasksAgentItems>):
     .map((item) => ({
       key: `${item.id}:${item.revision}`,
       workspace: "tasks",
-      question: tasksAgentQuestion(item),
+      ...tasksAgentAsk(item),
       picture: agentPicture(item),
       detail: item.action === "add" && item.dueAt ? `Due ${day(item.dueAt, item.timezone)}` : null,
       reason: item.action === "add" ? item.evidence?.summary : item.reason,
-      noLabel: item.action === "add" ? "Skip" : "Keep",
       decide: async (side) => {
         const { outcome } = await api.answerTasksAgentItem(item.id, {
           answer: side,
@@ -122,6 +142,8 @@ export function useHabitDecisions(data: HabitList | undefined): OwnDecision[] {
       workspace: "tasks",
       question,
       reason: detail,
+      yesLabel: "Add it",
+      noLabel: "Skip this week",
       picture: days ? (
         <WeekPicture days={days} />
       ) : (

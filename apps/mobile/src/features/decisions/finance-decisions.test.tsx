@@ -230,21 +230,23 @@ it("keeps a failed chat decision visible everywhere, retries the same command, t
       <FinanceDecisions replyRef={ref} />
     </QueryClientProvider>,
   );
-  await waitFor(() => expect(screen.getAllByText("Use Subscriptions?")).toHaveLength(3));
+  await waitFor(() =>
+    expect(screen.getAllByText("File this under Subscriptions?")).toHaveLength(3),
+  );
   const captured = ref.current;
   await act(async () => {
     expect(await answerFinanceDecisionReply("accept", captured, ref.current)).toBe("unconfirmed");
   });
-  expect(screen.getAllByText("Use Subscriptions?")).toHaveLength(3);
+  expect(screen.getAllByText("File this under Subscriptions?")).toHaveLength(3);
   expect(h.error).toHaveBeenCalled();
   await act(async () => {
     expect(await answerFinanceDecisionReply("yeah, use it", captured, ref.current)).toBe("applied");
   });
-  await waitFor(() => expect(screen.queryByText("Use Subscriptions?")).toBeNull());
+  await waitFor(() => expect(screen.queryByText("File this under Subscriptions?")).toBeNull());
   expect(ref.current).toBeNull();
   expect(h.answerFinanceReview.mock.calls[0]).toEqual(h.answerFinanceReview.mock.calls[1]);
-  expect(screen.queryByText("Category accepted")).toBeNull();
-  expect(h.success).toHaveBeenCalledWith("Category accepted", { id: "toast" });
+  expect(screen.queryByText("Filed under Groceries")).toBeNull();
+  expect(h.success).toHaveBeenCalledWith("Filed under Subscriptions", { id: "toast" });
 });
 
 function mountWorkspace(workspace: "finances" | "mail" | "tasks" | "calendar") {
@@ -292,7 +294,7 @@ it.each(["failed", "confirmed"])(
     const view = render(tree(true));
     // Beside a page the decision waits as one line until it is opened.
     fireEvent.click(await screen.findByRole("button", { name: "1 item needs your decision" }));
-    await screen.findByText("Use Groceries?");
+    await screen.findByText("File this under Groceries?");
     fireEvent.change(input(), { target: { value: "yes" } });
     fireEvent.click(btn("Send message"));
     await waitFor(() => expect(h.getFinanceReviewHistoryItem).toHaveBeenCalledWith("pending"));
@@ -323,14 +325,14 @@ it.each(["failed", "confirmed"])(
       expect(h.postManagerMessage).not.toHaveBeenCalled();
       expect(input()).toHaveValue("yes");
     } else {
-      expect(h.success).toHaveBeenCalledWith("Category accepted", { id: "toast" });
+      expect(h.success).toHaveBeenCalledWith("Filed under Groceries", { id: "toast" });
       expect(h.postManagerMessage).toHaveBeenCalledExactlyOnceWith({
         id: "request-id",
-        text: "Decision: Use Groceries? · Market [finances:pending:1]\n\nyes",
+        text: "Decision: File this under Groceries? · Market [finances:pending:1]\n\nyes",
         recordOnly: true,
       });
       expect(input()).toHaveValue("");
-      await waitFor(() => expect(screen.queryByText("Use Groceries?")).toBeNull());
+      await waitFor(() => expect(screen.queryByText("File this under Groceries?")).toBeNull());
     }
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ["decisions", "demo"] });
     expect(screen.queryByText(/Couldn’t confirm|Category accepted|Message sent/)).toBeNull();
@@ -369,7 +371,7 @@ it.each(["receipt", "refresh", "unchanged"])(
         <FinanceDecisions workspace="finances" replyRef={ref} />
       </QueryClientProvider>,
     );
-    await screen.findByText("Use Groceries?");
+    await screen.findByText("File this under Groceries?");
     const captured = ref.current;
     let response!: ReturnType<typeof answerFinanceDecisionReply>;
     await act(async () => {
@@ -384,7 +386,7 @@ it.each(["receipt", "refresh", "unchanged"])(
     });
     if (phase === "unchanged") {
       await waitFor(() => expect(ref.current).toBeNull());
-      expect(h.success).toHaveBeenCalledWith("Category accepted", { id: "toast" });
+      expect(h.success).toHaveBeenCalledWith("Filed under Groceries", { id: "toast" });
     } else {
       expect(h.dismiss).toHaveBeenCalledWith("toast");
       expect(await captured?.run("accept")).toBe("unconfirmed");
@@ -415,7 +417,7 @@ it("keeps the editor open on a stale note, then saves the verified note and an a
     });
   mountWorkspace("finances");
   // The note and other categories open from the picture.
-  await screen.findByText("Use Groceries?");
+  await screen.findByText("File this under Groceries?");
   expect(screen.queryByText("Your note · Shared purchase")).toBeNull();
   fireEvent.click(btn(/Choose another category$/));
   expect(screen.getByText("Your note · Shared purchase")).toBeVisible();
@@ -512,9 +514,9 @@ it("swipes a task proposal and advances a calendar card, deferring it only after
   await waitFor(() =>
     expect(h.answerScheduleProposal).toHaveBeenCalledWith("tasks", "task", "accept", "1"),
   );
-  await waitFor(() => expect(btn(/^Keep: /)).toBeEnabled());
+  await waitFor(() => expect(btn(/^(Keep its time|Don’t schedule): /)).toBeEnabled());
   fireEvent.click(btn("Swipe left"));
-  await waitFor(() => expect(h.success).toHaveBeenCalledWith("Proposal declined", { id: "toast" }));
+  await waitFor(() => expect(h.success).toHaveBeenCalledWith("Left as it was", { id: "toast" }));
   expect(h.answerScheduleProposal).toHaveBeenLastCalledWith("tasks", "task", "decline", "1");
 });
 it("requires the reviewed Mail preview and an active profile before enabling a rule", async () => {
@@ -768,7 +770,9 @@ it("moves a calendar event by typed reply and says when the proposal changed fir
   await act(async () => {
     expect(await ref.current?.run("accept")).toBe("applied");
   });
-  expect(h.success).toHaveBeenCalledWith("Schedule updated", { id: "toast" });
+  expect(h.success).toHaveBeenCalledWith(expect.stringMatching(/^(Moved to|Scheduled for) /), {
+    id: "toast",
+  });
   h.getScheduleProposal.mockResolvedValueOnce({ ...moveProposal, status: "accepted" });
   await act(async () => {
     expect(await ref.current?.run("decline")).toBe("stale");
@@ -804,7 +808,9 @@ it("says what an answer did even when it lands after the queue closed", async ()
     answer(undefined);
     expect(await running).toBe("applied");
   });
-  expect(h.success).toHaveBeenCalledWith("Schedule updated", { id: "toast" });
+  expect(h.success).toHaveBeenCalledWith(expect.stringMatching(/^(Moved to|Scheduled for) /), {
+    id: "toast",
+  });
 });
 
 it("keeps a Mail rule a review link named in the deck after it was deferred", async () => {
@@ -840,8 +846,9 @@ it("keeps a Mail rule a review link named in the deck after it was deferred", as
       <WorkspaceDecisions workspace="mail" requestedMailRule="deferred" />
     </QueryClientProvider>,
   );
-  expect(await screen.findByText("Turn on “Newsletters”?")).toBeVisible();
-  expect(screen.queryByText("Turn on “Receipts”?")).toBeNull();
+  // The rule the link named is the one being asked; the other waits under it.
+  expect(await screen.findByRole("heading", { name: "Turn on “Newsletters”?" })).toBeVisible();
+  expect(screen.queryByRole("heading", { name: "Turn on “Receipts”?" })).toBeNull();
 });
 
 it.each([

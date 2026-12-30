@@ -134,8 +134,8 @@ export function TidyUp({ onBack }: { onBack: () => void }) {
       workspace: "finances",
       about: `${shop} · ${counted(reviews.length, "charge")}`,
       question: always
-        ? `Always ${category}?`
-        : `Use ${category} for ${included.length === 1 ? "this one" : `these ${included.length}`}?`,
+        ? `Always file under ${category}?`
+        : `File ${included.length === 1 ? "this one" : `these ${included.length}`} under ${category}?`,
       detail: shopEvidence(included),
       reason:
         reviews[0]?.proposal.type === "classify_transaction"
@@ -163,8 +163,9 @@ export function TidyUp({ onBack }: { onBack: () => void }) {
           onToggle={(id) => setExcluded((set) => toggled(set, id))}
         />
       ),
-      yesLabel: included.length > 1 ? `Yes, all ${included.length}` : "Yes",
-      noLabel: "No",
+      yesLabel: included.length > 1 ? `File all ${included.length}` : "File it",
+      noLabel: "Leave as is",
+      effect: always ? "New charges from here are filed the same way." : null,
       shop,
       reviews,
       included,

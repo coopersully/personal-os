@@ -472,7 +472,7 @@ it("doesn’t offer a declined gap again, and needs a calendar it can write to",
   await waitFor(() =>
     expect(h.error).toHaveBeenCalledWith("Decision access required", expect.anything()),
   );
-  await press(/^No:/);
+  await press(/^Don’t hold:/);
   await waitFor(async () => expect((await saved()).declined).toHaveLength(1));
   expect(await heading(/^Dinner with Maya in/)).toBeVisible();
   undo();

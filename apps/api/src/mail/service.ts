@@ -996,7 +996,7 @@ export function createMailService({
           and (l.expires_at is null or l.expires_at > ${now()})
       )`);
     }
-    if (query.mailboxRole === "inbox" && !query.query && !query.listId) {
+    if (query.mailboxRole === "inbox" && query.rules !== "all" && !query.query && !query.listId) {
       // Keep in Inbox wins over local sorting without deleting manual list memberships.
       conditions.push(sql`(${ruleKeptSql(userId)} or (not ${managedWaitingSql(userId, now())} and not exists (
         select 1 from managed_mail_lists l join managed_mail_links links on links.list_id=l.id
@@ -1022,7 +1022,7 @@ export function createMailService({
         sql`${filingSql} = ${query.filing}`,
         gte(mailThreads.receivedAt, new Date(now().getTime() - MAIL_FILED_GROUP_DAYS * 86_400_000)),
       );
-    // A sender the person screened out stays out of both rule views; their mail is not deleted.
+    // A sender the person screened out stays out of every rule view; their mail is not deleted.
     if (query.rules && !query.query) conditions.push(notBlockedSql(userId));
     if (query.rules === "sorted" && !query.query && !query.listId)
       conditions.push(sql`not ${filed}`);
@@ -1309,7 +1309,11 @@ export function createMailService({
     accountIds?: string[],
   ): Promise<MailSenderScreening> {
     const candidates = await screeningCandidates(userId, accountIds);
-    return { next: candidates[0] ?? null, pending: candidates.length };
+    return {
+      next: candidates[0] ?? null,
+      after: candidates[1] ?? null,
+      pending: candidates.length,
+    };
   }
 
   /** The latest finished sync of any connected inbox in scope, or null before the first one. */
@@ -3659,7 +3663,7 @@ export function createMailService({
       const allWaiting =
         search?.reply === "waiting" &&
         query.mailboxRole === "inbox" &&
-        query.rules === "sorted" &&
+        (query.rules === "sorted" || query.rules === "all") &&
         !query.mailboxId &&
         !query.listId;
       const conditions = await threadConditions(

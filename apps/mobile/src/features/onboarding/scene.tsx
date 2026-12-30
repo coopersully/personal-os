@@ -21,6 +21,7 @@ import {
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Chevron } from "../../components/chevron";
 import { FormFeedback } from "../../components/feedback-places";
 import { HeaderCircle, headerTone } from "../../components/header-circle";
 import { Icon } from "../../components/icons";
@@ -388,9 +389,7 @@ function BackButton({ onPress }: { onPress: () => void }) {
         opacity: pressed ? 0.6 : 1,
       })}
     >
-      <View style={{ transform: [{ rotate: "180deg" }] }}>
-        <Icon name="chevron" size={22} color={dark ? white : t.ink} />
-      </View>
+      <Chevron direction="left" size="button" color={dark ? white : t.ink} />
     </Pressable>
   );
 }

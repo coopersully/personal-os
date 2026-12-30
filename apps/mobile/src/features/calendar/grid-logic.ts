@@ -23,9 +23,11 @@ export function gridTitle(
   compact = false,
 ) {
   if (view === "Month") return `${monthName(anchor)} ${anchor.year}`;
-  const month = (day: LocalDate) => monthName(day, compact ? "short" : "long");
   const first = days[0] ?? anchor;
   const last = days[days.length - 1] ?? anchor;
+  // With both years in it, long month names wrap the heading onto a second line.
+  const short = compact || first.year !== last.year;
+  const month = (day: LocalDate) => monthName(day, short ? "short" : "long");
   if (first.year !== last.year)
     return `${month(first)} ${first.day}, ${first.year} – ${month(last)} ${last.day}, ${last.year}`;
   if (first.month !== last.month)

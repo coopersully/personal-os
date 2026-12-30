@@ -19,7 +19,7 @@ import {
 import { actionToast, dismissToast } from "../../components/action-toast";
 import { BackLink } from "../../components/back-link";
 import { PageProblems } from "../../components/feedback-places";
-import { Action } from "../../components/forms/form-rows";
+import { Action, Actions } from "../../components/forms/form-rows";
 import { GlassSurface } from "../../components/glass-surface";
 import { type HeaderPage, useWorkspaceHeader } from "../../components/header-page";
 import { Icon } from "../../components/icons";
@@ -811,14 +811,6 @@ export function MailThreadList({
           <SortedNotice connect={!unseen} retry={() => glance.refetch()} />
         ) : (
           <>
-            {glance.data.counts.handledToday > 0 && (
-              <SettingsAccentProvider workspace="mail">
-                <Action
-                  label={`${glance.data.counts.handledToday} handled today`}
-                  onPress={() => setRecapOpen(true)}
-                />
-              </SettingsAccentProvider>
-            )}
             {!glance.data.counts.needReply && (
               <Text style={{ color: t.secondary, fontSize: 15 }}>{inboxSentence(glance.data)}</Text>
             )}
@@ -829,6 +821,7 @@ export function MailThreadList({
               hold={hold}
               search={(next) => openInbox("all", privateSearch.save(next))}
               filed={openInbox}
+              recap={() => setRecapOpen(true)}
             />
           </>
         )}
@@ -1042,18 +1035,8 @@ export function MailThreadList({
                 )}
                 {selecting && !showLists && (
                   <SettingsAccentProvider workspace="mail">
-                    <View
-                      style={{
-                        flexDirection: "row",
-                        flexWrap: "wrap",
-                        alignItems: "center",
-                        marginTop: spacing.sm,
-                        marginLeft: -spacing.md,
-                      }}
-                    >
-                      <Text style={{ color: t.ink, paddingHorizontal: spacing.md }}>
-                        {picked.length} selected
-                      </Text>
+                    <Actions inset={false} start>
+                      <Text style={{ color: t.ink }}>{picked.length} selected</Text>
                       <Action
                         label="Cancel"
                         disabled={triage.pending}
@@ -1105,7 +1088,7 @@ export function MailThreadList({
                           onPress={() => setSnoozing("selection")}
                         />
                       )}
-                    </View>
+                    </Actions>
                   </SettingsAccentProvider>
                 )}
               </ListHead>

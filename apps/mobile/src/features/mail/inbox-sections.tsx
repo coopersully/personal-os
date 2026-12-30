@@ -139,6 +139,63 @@ const filingIcon: Record<MailFiling, IconName> = {
 export const filedCount = (groups: readonly MailGlanceFiled[] = []) =>
   groups.reduce((total, { count }) => total + count, 0);
 
+/** A row that stands for several emails: what they are, how many, and who sent them. */
+function GroupRow({
+  icon,
+  title,
+  detail,
+  count,
+  label,
+  hint,
+  divided = false,
+  onPress,
+}: {
+  icon: IconName;
+  title: string;
+  detail?: string;
+  count: number;
+  label: string;
+  hint: string;
+  divided?: boolean;
+  onPress: () => void;
+}) {
+  const t = useTheme();
+  return (
+    <RowPressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityHint={hint}
+      onPress={onPress}
+      style={({ pressed }) => ({
+        minHeight: 60,
+        flexDirection: "row",
+        alignItems: "center",
+        gap: spacing.md,
+        paddingHorizontal: spacing.lg,
+        paddingVertical: spacing.sm,
+        borderTopWidth: divided ? separatorWidth(0.5) : 0,
+        borderColor: t.line,
+        backgroundColor: pressed ? t.pressed : undefined,
+      })}
+    >
+      <View style={{ width: 38, alignItems: "center" }}>
+        <Icon name={icon} size={22} color={t.secondary} />
+      </View>
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <Text numberOfLines={1} style={{ color: t.ink, fontSize: 16, fontWeight: "600" }}>
+          {title}
+        </Text>
+        {!!detail && (
+          <Text numberOfLines={1} style={{ color: t.secondary, fontSize: 14 }}>
+            {detail}
+          </Text>
+        )}
+      </View>
+      <Text style={{ color: t.secondary, fontSize: 15 }}>{count}</Text>
+    </RowPressable>
+  );
+}
+
 /** A week of filed mail as a few rows, one for each kind. Nothing in it needs the person. */
 function FiledGroups({
   groups,
@@ -147,43 +204,22 @@ function FiledGroups({
   groups: MailGlanceFiled[];
   open: (filing: MailFiling) => void;
 }) {
-  const t = useTheme();
   return (
     <>
       <InboxSectionTitle title="Updates this week" count={filedCount(groups)} />
       <Group>
         {groups.map(({ filing, count, senders }, index) => (
-          <RowPressable
+          <GroupRow
             key={filing}
-            accessibilityRole="button"
-            accessibilityLabel={`${mailFilingLabel[filing]}. ${count}. ${senders.join(", ")}`}
-            accessibilityHint="Shows these emails"
+            icon={filingIcon[filing]}
+            title={mailFilingLabel[filing]}
+            detail={senders.join(", ")}
+            count={count}
+            label={`${mailFilingLabel[filing]}. ${count}. ${senders.join(", ")}`}
+            hint="Shows these emails"
+            divided={index > 0}
             onPress={() => open(filing)}
-            style={({ pressed }) => ({
-              minHeight: 60,
-              flexDirection: "row",
-              alignItems: "center",
-              gap: spacing.md,
-              paddingHorizontal: spacing.lg,
-              paddingVertical: spacing.sm,
-              borderTopWidth: index ? separatorWidth(0.5) : 0,
-              borderColor: t.line,
-              backgroundColor: pressed ? t.pressed : undefined,
-            })}
-          >
-            <View style={{ width: 38, alignItems: "center" }}>
-              <Icon name={filingIcon[filing]} size={22} color={t.secondary} />
-            </View>
-            <View style={{ flex: 1, minWidth: 0 }}>
-              <Text numberOfLines={1} style={{ color: t.ink, fontSize: 16, fontWeight: "600" }}>
-                {mailFilingLabel[filing]}
-              </Text>
-              <Text numberOfLines={1} style={{ color: t.secondary, fontSize: 14 }}>
-                {senders.join(", ")}
-              </Text>
-            </View>
-            <Text style={{ color: t.secondary, fontSize: 15 }}>{count}</Text>
-          </RowPressable>
+          />
         ))}
       </Group>
     </>
@@ -201,6 +237,7 @@ export function InboxSections({
   hold,
   search,
   filed,
+  recap,
 }: {
   glance: MailGlance | undefined;
   /** The first page of conversations, so paging further down adds nothing up here. */
@@ -211,6 +248,8 @@ export function InboxSections({
   search: (query: string) => void;
   /** Opens one kind of filed mail. */
   filed: (filing: MailFiling) => void;
+  /** Opens what was handled today. */
+  recap: () => void;
 }) {
   const { timeZone } = useMail();
   const expectNoReply = useExpectNoReply();
@@ -323,6 +362,18 @@ export function InboxSections({
         </>
       )}
       {!!glance?.filed?.length && <FiledGroups groups={glance.filed} open={filed} />}
+      {!!glance?.counts.handledToday && (
+        <Group>
+          <GroupRow
+            icon="check"
+            title="Handled today"
+            count={glance.counts.handledToday}
+            label={`${glance.counts.handledToday} handled today`}
+            hint="Shows what was handled for you today"
+            onPress={recap}
+          />
+        </Group>
+      )}
     </>
   );
 }

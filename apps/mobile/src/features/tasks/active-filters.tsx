@@ -110,7 +110,10 @@ export function ActiveFilters({
             onRemove([key as keyof TaskWorkspaceQuery]),
           );
         })}
-        <Action label="Clear all" onPress={onClear} />
+        {/* The chips' gap, and room for the label's own pressable area. */}
+        <View style={{ paddingHorizontal: spacing.md }}>
+          <Action label="Clear all" onPress={onClear} />
+        </View>
       </ScrollView>
     </View>
   );

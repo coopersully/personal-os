@@ -107,7 +107,7 @@ function Preferences({
             onChange={(value) => update("taskGroup", value as typeof draft.taskGroup)}
           />
           <Choice
-            label="Container sort"
+            label="Projects and lists"
             disabled={action.pending}
             value={draft.taskContainerSort}
             options={["updated", "name", "newest", "target"].map((value) => ({
@@ -204,7 +204,7 @@ function Preferences({
                     defaultCaptureListId: "Default list",
                     taskSort: "Sort",
                     taskGroup: "Group",
-                    taskContainerSort: "Container sort",
+                    taskContainerSort: "Projects and lists",
                     showCompletedTasks: "Show completed tasks",
                     taskRowDetails: "Row details",
                     includeArchivedInSearch: "Include archived in search",

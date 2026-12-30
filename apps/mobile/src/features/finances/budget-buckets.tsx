@@ -492,33 +492,35 @@ function BucketForm({
           {categories.length > 0 && (
             <Section title="Categories">
               <Card rows>
-                {categories.map((category) => {
-                  const on = selected.includes(category.id);
-                  const other = buckets.find(
-                    (item) => item.id !== snapshot?.id && item.categories.includes(category.id),
-                  );
-                  return (
-                    <ToggleRow
-                      key={category.id}
-                      label={category.name}
-                      detail={
-                        other && !on
-                          ? `In ${other.name}. Turning this on moves it here.`
-                          : undefined
-                      }
-                      value={on}
-                      disabled={pending}
-                      onChange={(value) => {
-                        setSelected((list) =>
-                          value
-                            ? [...list.filter((id) => id !== category.id), category.id]
-                            : list.filter((id) => id !== category.id),
-                        );
-                        setEdited(true);
-                      }}
-                    />
-                  );
-                })}
+                <PaddedSurfaceRows>
+                  {categories.map((category) => {
+                    const on = selected.includes(category.id);
+                    const other = buckets.find(
+                      (item) => item.id !== snapshot?.id && item.categories.includes(category.id),
+                    );
+                    return (
+                      <ToggleRow
+                        key={category.id}
+                        label={category.name}
+                        detail={
+                          other && !on
+                            ? `In ${other.name}. Turning this on moves it here.`
+                            : undefined
+                        }
+                        value={on}
+                        disabled={pending}
+                        onChange={(value) => {
+                          setSelected((list) =>
+                            value
+                              ? [...list.filter((id) => id !== category.id), category.id]
+                              : list.filter((id) => id !== category.id),
+                          );
+                          setEdited(true);
+                        }}
+                      />
+                    );
+                  })}
+                </PaddedSurfaceRows>
               </Card>
             </Section>
           )}

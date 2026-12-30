@@ -103,15 +103,7 @@ export function DateField({
         </SettingLabel>
       </View>
       {due && (
-        <View
-          style={{
-            flexDirection: "row",
-            flexWrap: "wrap",
-            gap: spacing.xs,
-            // Each shortcut pads its own label; start the first label on the row's edge.
-            paddingHorizontal: spacing.lg - spacing.md,
-          }}
-        >
+        <Actions start>
           {(
             [
               { value: "hour", label: "In 1 hour" },
@@ -128,7 +120,7 @@ export function DateField({
               }}
             />
           ))}
-        </View>
+        </Actions>
       )}
       <View style={{ paddingHorizontal: spacing.lg, paddingBottom: spacing.md, gap: spacing.sm }}>
         <DateTimePicker

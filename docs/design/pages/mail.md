@@ -258,7 +258,7 @@ clients that do not ask for rules see the provider inbox unchanged.
 - **You decided.** Decisions is titled by how many are open (“3 decisions”), counting replies,
   rules, questions and new senders, in that order. Under the stack, the
   latest five senders let in or screened out each have Undo, which asks about them again.
-- **On iPhone** “14 handled today” is at the top of the Sorted page and opens the same recap.
+- **On iPhone** “Handled today” is the last row of the Sorted page, with its count, and opens the same recap.
 - **Empty day.** With nothing handled that part is left out and there is no recap.
 
 ### What needs you

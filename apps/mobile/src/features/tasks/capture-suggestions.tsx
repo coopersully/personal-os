@@ -2,7 +2,7 @@ import { View } from "react-native";
 import { formRow } from "../../components/forms/form-rows";
 import { SettingLabel } from "../../components/settings-row-content";
 import type { CaptureSuggestion } from "./capture-review";
-import { Action, Section } from "./ui";
+import { Action, Actions, Section } from "./ui";
 
 /**
  * What nohmi read in a new title, one yes or no at a time. Using one fills its field and takes
@@ -28,18 +28,20 @@ export function CaptureSuggestions({
           style={[formRow, { flexDirection: "row", alignItems: "center" }]}
         >
           <SettingLabel>{suggestion.label}</SettingLabel>
-          <Action
-            label="Use"
-            accessibilityLabel={`Use: ${suggestion.label}`}
-            disabled={disabled}
-            onPress={() => onUse(suggestion)}
-          />
-          <Action
-            label="Not this"
-            accessibilityLabel={`Not this: ${suggestion.label}`}
-            disabled={disabled}
-            onPress={() => onDismiss(suggestion)}
-          />
+          <Actions inset={false}>
+            <Action
+              label="Use"
+              accessibilityLabel={`Use: ${suggestion.label}`}
+              disabled={disabled}
+              onPress={() => onUse(suggestion)}
+            />
+            <Action
+              label="Not this"
+              accessibilityLabel={`Not this: ${suggestion.label}`}
+              disabled={disabled}
+              onPress={() => onDismiss(suggestion)}
+            />
+          </Actions>
         </View>
       ))}
     </Section>

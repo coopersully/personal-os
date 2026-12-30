@@ -1,5 +1,6 @@
 import type { PropsWithChildren } from "react";
 import { radius, spacing, useTheme } from "../theme";
+import { InGroup } from "./forms/in-group";
 import { Arrive } from "./motion";
 
 /** A panel that sets one thing apart. `rows` drops the padding rows bring themselves. */
@@ -15,7 +16,7 @@ export function Card({ children, rows = false }: PropsWithChildren<{ rows?: bool
         gap: rows ? 0 : spacing.md,
       }}
     >
-      {children}
+      <InGroup value={false}>{children}</InGroup>
     </Arrive>
   );
 }

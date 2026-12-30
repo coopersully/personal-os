@@ -23,7 +23,7 @@ it("titles a week inside a month, across months and across years, and a month", 
     "November 29 – December 5, 2026",
   );
   expect(gridTitle("Week", [d(2026, 12, 27), d(2027, 1, 2)], d(2026, 12, 30))).toBe(
-    "December 27, 2026 – January 2, 2027",
+    "Dec 27, 2026 – Jan 2, 2027",
   );
   expect(gridTitle("Month", [], d(2027, 2, 1))).toBe("February 2027");
 });

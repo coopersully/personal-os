@@ -2,7 +2,7 @@ import type { ManagedMailCandidate, ManagedMailDecision } from "@personal-os/dom
 import { type ReactNode, useState } from "react";
 import { ScrollView, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { Action, Field } from "../../components/forms/form-rows";
+import { Action, Actions, Field } from "../../components/forms/form-rows";
 import { FormSave, FormSaveSpace } from "../../components/forms/form-save";
 import { SegmentedControl } from "../../components/forms/segmented-control";
 import { Modal } from "../../components/modal";
@@ -163,7 +163,7 @@ export function ReplySheet({
                 </View>
               );
             })}
-            <View style={{ flexDirection: "row", flexWrap: "wrap", marginHorizontal: -spacing.md }}>
+            <Actions inset={false} start>
               {!words && active.segments.length > 1 && (
                 <Action
                   label="Edit the words"
@@ -175,7 +175,7 @@ export function ReplySheet({
               {dirty && !outdated && (
                 <Action label="Save draft" disabled={pending} onPress={save} />
               )}
-            </View>
+            </Actions>
             <FormSaveSpace always />
           </ScrollView>
           <FormSave label="Send" workspace="mail" disabled={pending || !ready} onPress={send} />

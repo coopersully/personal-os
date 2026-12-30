@@ -9,7 +9,8 @@ import { randomUUID } from "expo-crypto";
 import { useRef, useState } from "react";
 import { Switch, TextInput, View } from "react-native";
 import { actionToast } from "../../components/action-toast";
-import { Action, Actions, formRow } from "../../components/forms/form-rows";
+import { Action, Actions, formRow, Group } from "../../components/forms/form-rows";
+import { PaddedSurfaceRows } from "../../components/forms/section-content";
 import { RowPressable } from "../../components/row-pressable";
 import { SettingsAccentProvider, useSettingsAccent } from "../../components/settings-accent";
 import { SettingDetail, SettingLabel } from "../../components/settings-row-content";
@@ -204,7 +205,7 @@ export function FinanceAgentStepsScreen() {
         </Copy>
         <ReadState query={query}>
           {data && (
-            <Card rows>
+            <Group>
               {data.steps.map((step) => {
                 const editing = open === step.id;
                 const reworded = draft.text.trim();
@@ -298,48 +299,50 @@ export function FinanceAgentStepsScreen() {
                   </View>
                 );
               })}
-            </Card>
+            </Group>
           )}
           {data && open === "new" && (
             <Card rows>
-              <TextRow
-                label="Title"
-                value={draft.title}
-                maxLength={TITLE_MAX}
-                placeholder="Required"
-                editable={!pending}
-                onChangeText={(title) => setDraft((value) => ({ ...value, title }))}
-              />
-              <Wording
-                label="New step wording"
-                value={draft.text}
-                editable={!pending}
-                onChange={(text) => setDraft((value) => ({ ...value, text }))}
-              />
-              <Actions>
-                <Action label="Cancel" disabled={pending} onPress={() => setOpen(null)} />
-                <Action
-                  label="Add"
-                  disabled={pending || !draft.title.trim() || !draft.text.trim()}
-                  onPress={() =>
-                    void save(
-                      {
-                        defaults: overlay.defaults,
-                        added: [
-                          ...overlay.added,
-                          {
-                            id: randomUUID(),
-                            title: draft.title.trim(),
-                            text: draft.text.trim(),
-                            enabled: true,
-                          },
-                        ],
-                      },
-                      () => setOpen(null),
-                    )
-                  }
+              <PaddedSurfaceRows>
+                <TextRow
+                  label="Title"
+                  value={draft.title}
+                  maxLength={TITLE_MAX}
+                  placeholder="Required"
+                  editable={!pending}
+                  onChangeText={(title) => setDraft((value) => ({ ...value, title }))}
                 />
-              </Actions>
+                <Wording
+                  label="New step wording"
+                  value={draft.text}
+                  editable={!pending}
+                  onChange={(text) => setDraft((value) => ({ ...value, text }))}
+                />
+                <Actions>
+                  <Action label="Cancel" disabled={pending} onPress={() => setOpen(null)} />
+                  <Action
+                    label="Add"
+                    disabled={pending || !draft.title.trim() || !draft.text.trim()}
+                    onPress={() =>
+                      void save(
+                        {
+                          defaults: overlay.defaults,
+                          added: [
+                            ...overlay.added,
+                            {
+                              id: randomUUID(),
+                              title: draft.title.trim(),
+                              text: draft.text.trim(),
+                              enabled: true,
+                            },
+                          ],
+                        },
+                        () => setOpen(null),
+                      )
+                    }
+                  />
+                </Actions>
+              </PaddedSurfaceRows>
             </Card>
           )}
           {data && open !== "new" && overlay.added.length < ADDED_MAX && (

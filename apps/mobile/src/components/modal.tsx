@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import type { ModalProps } from "react-native";
+import { InGroup } from "./forms/in-group";
 import { HeaderRoom } from "./header-room";
 import { trackModal } from "./open-modals";
 import { Sheet } from "./sheet";
@@ -16,7 +17,9 @@ export function Modal(props: ModalProps) {
     // Neither header of the page behind is above a modal.
     <WorkspaceHeaderInset value={0}>
       <HeaderRoom value={0}>
-        <Sheet {...props} />
+        <InGroup value={false}>
+          <Sheet {...props} />
+        </InGroup>
       </HeaderRoom>
     </WorkspaceHeaderInset>
   );

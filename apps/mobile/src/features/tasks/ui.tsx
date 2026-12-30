@@ -8,6 +8,7 @@ import { spacing, useTheme } from "../../theme";
 // Form and settings rows are shared chrome; Tasks composes them rather than owning copies.
 export {
   Action,
+  Actions,
   Field,
   FormBody,
   Group,

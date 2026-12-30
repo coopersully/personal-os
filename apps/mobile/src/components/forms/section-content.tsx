@@ -1,12 +1,13 @@
 import type { PropsWithChildren } from "react";
 import { Text, View } from "react-native";
 import { spacing, useTheme } from "../../theme";
+import { InGroup } from "./in-group";
 
 /** A content row (such as RecordRow) inside a group takes the group's side padding here. */
 export function SectionItem({ children }: PropsWithChildren) {
   return (
     <View testID="section-item" style={{ paddingHorizontal: spacing.lg }}>
-      {children}
+      <InGroup value={false}>{children}</InGroup>
     </View>
   );
 }
@@ -18,7 +19,7 @@ export function SectionItem({ children }: PropsWithChildren) {
 export function PaddedSurfaceRows({ children }: PropsWithChildren) {
   return (
     <View testID="padded-surface-rows" style={{ marginHorizontal: -spacing.lg }}>
-      {children}
+      <InGroup value>{children}</InGroup>
     </View>
   );
 }
@@ -54,7 +55,6 @@ export function SectionFootnote({ children }: PropsWithChildren) {
         color: t.secondary,
         fontSize: 13,
         lineHeight: 18,
-        marginHorizontal: spacing.lg,
         marginTop: -spacing.md,
         marginBottom: spacing.xl,
       }}

@@ -1,6 +1,7 @@
 import { Children, type PropsWithChildren, type ReactNode } from "react";
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { usePressFeedback } from "../../components/feedback-places";
+import { InGroup } from "../../components/forms/in-group";
 import { useHoldMenu } from "../../components/hold-menu";
 import { Icon, type IconName } from "../../components/icons";
 import { Arrive, Pop } from "../../components/motion";
@@ -64,7 +65,7 @@ export function RowGroup({ children }: PropsWithChildren) {
             }
           }
         >
-          {child}
+          <InGroup value>{child}</InGroup>
         </View>
       ))}
     </Arrive>

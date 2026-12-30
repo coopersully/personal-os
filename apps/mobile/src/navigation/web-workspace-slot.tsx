@@ -18,11 +18,16 @@ type HeaderOptions = {
  */
 function WebPageHeader({
   options,
+  closes = true,
   children,
-}: PropsWithChildren<{ options: HeaderOptions | undefined }>) {
+}: PropsWithChildren<{
+  options: HeaderOptions | undefined;
+  /** Off where the page has its own way back, so it does not offer two. */
+  closes?: boolean;
+}>) {
   const above = useContext(HeaderRoom);
   const shown = options?.headerShown !== false;
-  const leading = shown && options?.headerLeft?.({});
+  const leading = closes && shown && options?.headerLeft?.({});
   const trailing = shown && options?.headerRight?.({});
   const controls = !!leading || !!trailing;
   return (
@@ -40,12 +45,22 @@ function WebPageHeader({
 }
 
 /** Keep nested navigator registrations across renderer changes. An inactive leaf never mounts. */
-export function WebWorkspaceSlot({ groups = [] }: { groups?: readonly string[] }) {
+export function WebWorkspaceSlot({
+  groups = [],
+  framed = [],
+}: {
+  groups?: readonly string[];
+  /** Pages that draw their own way back. */
+  framed?: readonly string[];
+}) {
   const active = useContext(WebWorkspaceActive);
   const { state, descriptors } = Navigator.useContext();
   const route = state.routes[state.index];
   return active || (route && groups.includes(route.name)) ? (
-    <WebPageHeader options={active && route ? descriptors[route.key]?.options : undefined}>
+    <WebPageHeader
+      options={active && route ? descriptors[route.key]?.options : undefined}
+      closes={!route || !framed.includes(route.name)}
+    >
       <Slot />
     </WebPageHeader>
   ) : null;
@@ -76,10 +91,10 @@ export function WebRootSlot() {
 }
 
 /** Keeps a nested navigator registered while the shell draws the frame around it. */
-export function WebLeafLayout() {
+export function WebLeafLayout({ framed }: { framed?: readonly string[] }) {
   return (
     <Navigator>
-      <WebWorkspaceSlot />
+      <WebWorkspaceSlot {...(framed && { framed })} />
     </Navigator>
   );
 }

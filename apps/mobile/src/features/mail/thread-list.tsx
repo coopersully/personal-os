@@ -21,7 +21,7 @@ import { BackLink } from "../../components/back-link";
 import { ConnectionAlert } from "../../components/connection-alert";
 import { useConnectionProblems } from "../../components/connection-problems";
 import { PageProblems } from "../../components/feedback-places";
-import { Action } from "../../components/forms/form-rows";
+import { Action, Actions } from "../../components/forms/form-rows";
 import { GlassSurface } from "../../components/glass-surface";
 import { type HeaderPage, useWorkspaceHeader } from "../../components/header-page";
 import { Icon } from "../../components/icons";
@@ -809,7 +809,7 @@ export function MailThreadList({
   const phoneHead =
     phone &&
     (grouped ? (
-      <View style={{ gap: spacing.md }}>
+      <View style={{ gap: spacing.lg }}>
         <PageTitle title="Sorted" />
         {glance.isPending ? (
           <MailLoading kind="inbox" label="Sorting your mail" />
@@ -817,14 +817,6 @@ export function MailThreadList({
           <SortedNotice connect={!unseen} retry={() => glance.refetch()} />
         ) : (
           <>
-            {glance.data.counts.handledToday > 0 && (
-              <SettingsAccentProvider workspace="mail">
-                <Action
-                  label={`${glance.data.counts.handledToday} handled today`}
-                  onPress={() => setRecapOpen(true)}
-                />
-              </SettingsAccentProvider>
-            )}
             {!glance.data.counts.needReply && (
               <Text style={{ color: t.secondary, fontSize: 15 }}>{inboxSentence(glance.data)}</Text>
             )}
@@ -835,6 +827,7 @@ export function MailThreadList({
               hold={hold}
               search={(next) => openInbox("all", privateSearch.save(next))}
               filed={openInbox}
+              recap={() => setRecapOpen(true)}
             />
           </>
         )}
@@ -1053,18 +1046,8 @@ export function MailThreadList({
                 )}
                 {selecting && !showLists && (
                   <SettingsAccentProvider workspace="mail">
-                    <View
-                      style={{
-                        flexDirection: "row",
-                        flexWrap: "wrap",
-                        alignItems: "center",
-                        marginTop: spacing.sm,
-                        marginLeft: -spacing.md,
-                      }}
-                    >
-                      <Text style={{ color: t.ink, paddingHorizontal: spacing.md }}>
-                        {picked.length} selected
-                      </Text>
+                    <Actions inset={false} start>
+                      <Text style={{ color: t.ink }}>{picked.length} selected</Text>
                       <Action
                         label="Cancel"
                         disabled={triage.pending}
@@ -1116,7 +1099,7 @@ export function MailThreadList({
                           onPress={() => setSnoozing("selection")}
                         />
                       )}
-                    </View>
+                    </Actions>
                   </SettingsAccentProvider>
                 )}
               </ListHead>
@@ -1294,7 +1277,7 @@ export function MailThreadList({
             }
             action={
               need && {
-                label: `Reply to ${senderName(need.from).split(/\s/)[0]}`,
+                label: `Reply to ${senderName(need.from)}`,
                 onPress: () => openThread(need.threadId, { reply: true }),
               }
             }
@@ -1393,7 +1376,7 @@ function PageTitle({ title }: { title: string }) {
       accessibilityRole="header"
       numberOfLines={2}
       maxFontSizeMultiplier={1.6}
-      style={{ color: t.ink, fontSize: 28, fontWeight: "700" }}
+      style={{ color: t.ink, fontSize: 34, lineHeight: 38, fontWeight: "700", letterSpacing: -0.6 }}
     >
       {title}
     </Text>

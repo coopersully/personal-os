@@ -216,15 +216,17 @@ export function MailListFilters({
   const [menuOpen, setMenuOpen] = useState(false);
   const [editor, setEditor] = useState<Editor | null>(null);
   const { api, save, busy } = useSaveList();
+  // The chosen chip rests where the page's text starts.
+  const lead = Platform.OS === "web" ? 12 : spacing.page;
   const strip = useRef<ComponentRef<typeof ScrollView>>(null);
   const positions = useRef(new Map<string, number>());
   useEffect(() => {
     // With nothing chosen the row rests at its start.
     strip.current?.scrollTo({
-      x: selected ? Math.max(0, (positions.current.get(selected) ?? 0) - 12) : 0,
+      x: selected ? Math.max(0, (positions.current.get(selected) ?? 0) - lead) : 0,
       animated: true,
     });
-  }, [selected]);
+  }, [selected, lead]);
   function chip({ id, title }: { id: string; title: string }, list?: ManagedMailList) {
     const active = id === selected;
     return (
@@ -235,7 +237,7 @@ export function MailListFilters({
           // The chosen chip is in place as the row appears, so nothing slides past.
           if (active)
             strip.current?.scrollTo({
-              x: Math.max(0, e.nativeEvent.layout.x - 12),
+              x: Math.max(0, e.nativeEvent.layout.x - lead),
               animated: false,
             });
         }}

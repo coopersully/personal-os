@@ -139,34 +139,30 @@ function Attention() {
         <View style={{ gap: 12 }}>
           {reviews.length ? (
             reviews.map((review) => (
-              <Card key={review.id}>
-                <View style={{ flex: 1 }}>
-                  <FinanceRow
-                    title={review.transaction.merchant}
-                    value={recordAmount(review.transaction.amount, review.transaction.currencyCode)}
-                    subtitle={[
-                      financeLabel(review.reason),
-                      review.transaction.category || review.suggestedCategory?.name
-                        ? categoryLabel(
-                            review.transaction.category ?? review.suggestedCategory?.name,
-                          )
-                        : null,
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")}
-                    icon={categoryIcon(
-                      review.transaction.category ??
-                        review.suggestedCategory?.name ??
-                        "Uncategorized",
-                    )}
-                    onPress={() =>
-                      router.push({
-                        pathname: "/finance-chat-reference",
-                        params: { kind: "review_case", id: review.id },
-                      })
-                    }
-                  />
-                </View>
+              <Card key={review.id} rows>
+                <FinanceRow
+                  title={review.transaction.merchant}
+                  value={recordAmount(review.transaction.amount, review.transaction.currencyCode)}
+                  subtitle={[
+                    financeLabel(review.reason),
+                    review.transaction.category || review.suggestedCategory?.name
+                      ? categoryLabel(review.transaction.category ?? review.suggestedCategory?.name)
+                      : null,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                  icon={categoryIcon(
+                    review.transaction.category ??
+                      review.suggestedCategory?.name ??
+                      "Uncategorized",
+                  )}
+                  onPress={() =>
+                    router.push({
+                      pathname: "/finance-chat-reference",
+                      params: { kind: "review_case", id: review.id },
+                    })
+                  }
+                />
               </Card>
             ))
           ) : (

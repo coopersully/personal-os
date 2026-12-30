@@ -133,7 +133,10 @@ export function SpendingClimb({
   through: string;
 }) {
   const id = useId().replace(/:/g, "");
-  const points = spendingClimb(bins, height);
+  const climb = spendingClimb(bins, height);
+  const today = climb.at(-1);
+  // With only a day or two to come, the strip they would leave looks like a drawing cut short.
+  const points = today && today.x > 372 ? [...climb.slice(0, -1), { ...today, x: 390 }] : climb;
   const progress = useDrawing(points.length ? "spending climb" : "empty spending climb");
   const last = points.at(-1);
   if (!last) return null;

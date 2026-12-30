@@ -116,7 +116,7 @@ function Texting() {
     return (
       <DetailsBody refreshScope={["settings"]}>
         <Stack.Screen options={{ title: "Texting", ...dismissOptions }} />
-        <Section title="Texting">
+        <Section>
           <SettingsDetailRow label="Availability" value="Unavailable" />
           {connection.data.id && (
             <>
@@ -196,7 +196,7 @@ function Texting() {
   return (
     <FormBody>
       <Stack.Screen options={{ title: "Texting", ...dismissOptions }} />
-      <Section title="Texting">
+      <Section>
         {connection.data ? (
           <>
             <SettingsDetailRow

@@ -10,7 +10,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { Text, View } from "react-native";
 import { actionToast, confirmWithUndo, dismissToast } from "../../components/action-toast";
-import { Action, Field } from "../../components/forms/form-rows";
+import { Action, Actions, Field } from "../../components/forms/form-rows";
 import { useMounted } from "../../lib/use-mounted";
 import { spacing, useTheme } from "../../theme";
 import { useAuth } from "../auth/context";
@@ -249,7 +249,7 @@ export function ViewControls({
                 Select or reconnect the saved inboxes to open this view.
               </Text>
             )}
-            <View style={{ flexDirection: "row", flexWrap: "wrap" }}>
+            <Actions inset={false} start>
               <Action
                 label="Open"
                 accessibilityLabel={`Open ${view.name}`}
@@ -284,7 +284,7 @@ export function ViewControls({
                   onPress={() => remove({ id: view.id, revision })}
                 />
               )}
-            </View>
+            </Actions>
           </View>
         );
       })}

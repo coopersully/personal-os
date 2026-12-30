@@ -160,7 +160,7 @@ it("marks an past due date in its collapsed and expanded controls and reschedule
 });
 it("keeps date-only values in the user timezone with no time control", () => {
   render(<DateForm initial="2026-11-06" dateOnly due={false} />);
-  fireEvent.click(screen.getByRole("button", { name: "Due date, 2026-11-06" }));
+  fireEvent.click(screen.getByRole("button", { name: "Due date, Nov 6, 2026" }));
   expect(screen.queryByLabelText("Native time")).not.toBeInTheDocument();
   fireEvent.change(screen.getByLabelText("Native date"), {
     target: { value: "2026-11-07T02:00:00Z" },

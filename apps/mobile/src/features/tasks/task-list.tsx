@@ -66,6 +66,7 @@ import { useTaskCompletion } from "./task-completion";
 import { TaskRow } from "./task-row";
 import {
   Action,
+  Actions,
   Choice,
   confirm,
   Field,
@@ -576,8 +577,8 @@ export function TaskListScreen({
       {!inHeader && <View style={[styles.toolbar, { marginBottom: spacing.md }]}>{summary}</View>}
       {selectedItems.length > 0 && (
         <Section>
-          <View style={styles.toolbar}>
-            <Text style={{ color: t.ink, padding: 12 }}>{selectedItems.length} selected</Text>
+          <Actions start>
+            <Text style={{ color: t.ink }}>{selectedItems.length} selected</Text>
             <Action label="Cancel" onPress={() => setSelected([])} />
             {selectable.length > 0 && !allSelected && (
               <Action
@@ -620,7 +621,7 @@ export function TaskListScreen({
                 )}
               </>
             )}
-          </View>
+          </Actions>
         </Section>
       )}
     </>

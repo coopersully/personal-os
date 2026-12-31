@@ -30,16 +30,20 @@ Each step can be opened further for people who want more control.
 
 - [ ] See the iPhone-only pages, code autofill, Reminders, VoiceOver and the largest text in a simulator or
   on a phone, from a build with the Swift module
+- [x] Movement slows into place without overshooting, after Cooper turned down pops on December 30
 - [ ] A notification level for each workspace, once Settings has them
 
 ## Evidence
 
-- The iOS Release simulator build, with the Reminders module, succeeded on December 30 at f0804f7f9.
+- The iOS Release simulator build, with the Reminders module, succeeded on December 31 at 3a4678a6. Only
+  tests and this page changed after it.
 - `account-email.integration.test.ts`: right code, wrong code, another person's code, reuse, expiry,
   the try limit, and the link still working after the code expires.
 - `apps/mobile/src/features/onboarding`: which questions are asked, sign-up, every page, saving in
   order, leaving offline, copying Reminders twice.
 - `shell/account-setup.test.tsx`: the browser and Mac host, replay, and a connection's return.
 - `e2e/expo-account-journeys.spec.ts`: a real account made and set up, desktop and phone width.
+- On December 31, merged with main: every unit and integration test, coverage, the production builds and
+  every browser journey at desktop and phone size passed in a cloud container.
 - Looked at in a browser on December 30 at 390 x 844, 375 x 667 and 1280 x 900, light and dark.
   The iPhone-only pages were drawn there too, but have not been seen on iOS.

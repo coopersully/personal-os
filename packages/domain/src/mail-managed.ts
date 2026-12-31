@@ -311,3 +311,50 @@ export function normalizeManagedMailProfile(stored: unknown): ManagedMailProfile
     interrupt: rest.interrupt ?? legacyInterrupt[legacy] ?? "when_it_cant_wait",
   });
 }
+
+const inWords = (at: string, timeZone: string, options: Intl.DateTimeFormatOptions) =>
+  new Intl.DateTimeFormat("en-US", { ...options, timeZone }).format(new Date(at));
+const longDay = { weekday: "long", month: "long", day: "numeric" } as const;
+/** "Wednesday, January 27 at 6:00 PM" */
+const moment = (at: string, zone: string) =>
+  `${inWords(at, zone, longDay)} at ${inWords(at, zone, { hour: "numeric", minute: "2-digit" })}`;
+const due = (at: string, zone: string) =>
+  `Due ${inWords(at, zone, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}`;
+
+/** What a yes makes, or nothing once a reminder's time has passed. */
+export function standingMailOffer(
+  { offer }: Pick<ManagedMailDecision, "offer">,
+  now: Date,
+): ManagedMailOffer | undefined {
+  return offer?.kind === "reminder" && Date.parse(offer.at) <= now.getTime()
+    ? undefined
+    : (offer ?? undefined);
+}
+
+/** What a decision with nothing to write asks, on its card and on a widget. */
+export function mailAskWords(
+  decision: Pick<ManagedMailDecision, "offer" | "title" | "deadlineAt">,
+  now: Date,
+  zone: string,
+): { question: string; detail: string } {
+  const offer = standingMailOffer(decision, now);
+  if (offer?.kind === "reminder")
+    return { question: `Set a reminder for ${moment(offer.at, zone)}?`, detail: offer.title };
+  if (offer?.kind === "task")
+    return {
+      question: `Add “${offer.title}” to your tasks?`,
+      detail: offer.dueAt ? due(offer.dueAt, zone) : "No due date",
+    };
+  if (offer?.kind === "event") {
+    const { title, startsAt, allDay } = offer.event;
+    return {
+      question: `Add “${title}” to your calendar?`,
+      // An all-day event is stored as UTC midnights.
+      detail: allDay ? inWords(startsAt, "UTC", longDay) : moment(startsAt, zone),
+    };
+  }
+  return {
+    question: decision.title,
+    detail: decision.deadlineAt ? due(decision.deadlineAt, zone) : "Read the email",
+  };
+}

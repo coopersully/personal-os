@@ -59,7 +59,7 @@ A person who reads only the two buttons knows what each one does.
 | Words | One question, then one reason. |
 | Buttons | Two, of equal size. The plain answer is on the left and the main one on the right, in the workspace's color, or red when it removes something. Two to four words that name the result. |
 | Behind it | The next question itself, drawn whole under the front card, so it is in sight as soon as the front one moves. It grows into place with the drag, takes no touches and is hidden from VoiceOver until it is in front. Up to two edges show below, in the colors of the questions that follow. No extra borders and no colored left edge. |
-| Swipe | Right is the right button and left is the left one. The button's words show as the card moves. A card whose answers open something first takes no swipe. |
+| Swipe | Every card swipes, with a finger, two fingers on a trackpad or a held mouse. Right is the right button and left is the left one. The card follows, tilts a little and shows the button's words. Let go past about a quarter of its width, or flick it, and it leaves that way. Let go sooner, or pull it back, and it settles in place without a bounce. A side with no answer barely gives. A card whose answers open something first settles back as that opens. |
 
 A reply names everyone it goes to, on the card and while it waits to leave.
 
@@ -73,6 +73,12 @@ saved still says what happened. While the next question loads, its place on the 
 - Build a `StackDecision`, or an `OwnDecision` that carries its own answer, and give it to
   `DecisionStack`. Never draw another card.
 - `quiet`: the owner reports the result itself. `still`: both answers open something first.
+- A page that carries out its one answer itself, such as an invite, uses `SwipeCard`. Return the answer's
+  promise from `onAnswer`, so a card that is still asked comes back. Never use `DecisionCard` directly.
+- `useCardSwipe` owns the movement and `usePointerSwipe` adds the trackpad and mouse in a browser and the
+  Mac app. A trackpad coasts after a throw; that rest is dropped, so one swipe never answers two cards. It
+  also never says when the fingers lift, so a card resting past the point of answering answers.
+  What follows that pause is dropped too.
 - `behind`: questions another owner asks next, so the count and the edges are right. Give the first one
   its `face`, the same words and picture it will ask with, so it can be drawn under the last card.
 - `yesLabel` and `noLabel` are required. There is no default to fall back on.
@@ -80,6 +86,12 @@ saved still says what happened. While the next question loads, its place on the 
   swipe to the right as a swipe back.
 - Keep the stack mounted while it is empty, or the last answer loses its Undo.
 - A picture is never the only place something is said. `detail` says it to VoiceOver.
+
+## On a widget
+
+The Decisions widget counts what every stack asks (`GET /v1/decisions/open`) and shows the card in
+front. A new kind of decision belongs in `apps/api/src/today/open-decisions-service.ts` too, or the
+widget says "All decided" while one waits.
 
 ## Left as they are
 

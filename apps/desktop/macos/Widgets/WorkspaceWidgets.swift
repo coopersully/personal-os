@@ -15,6 +15,16 @@ enum WidgetSource {
     return isOn ? nil : .turnedOff
   }
 
+  /// The workspaces turned on for widgets in nohmi's settings. Decisions names no other.
+  static var decisionsVisible: Set<String>? {
+    Set(SharedSnapshotStore.read()?.visibleWorkspaces ?? [])
+  }
+  /// Until this build has published once, nohmi can't tell which ones those are.
+  static var decisionsClosed: WidgetReadFailure? {
+    guard let snapshot = SharedSnapshotStore.read() else { return nil }
+    return snapshot.visibleWorkspaces == nil ? .needsSetup : nil
+  }
+
   static func reader<Value: Codable>(
     _ name: String, closed: @escaping () -> WidgetReadFailure? = { nil },
     fetch: @escaping (String) async throws -> Value
@@ -54,6 +64,7 @@ enum WidgetSource {
 
   static func url(_ place: WidgetPlace) -> URL {
     switch place {
+    case .page(let path): return widgetRoute(path)
     case .habits: return widgetRoute("/tasks/habits")
     case .habit(let id): return widgetRoute("/task-habit?id=\(id)")
     case .notes: return widgetRoute("/notes")
@@ -133,6 +144,7 @@ struct CalendarNextWidget: Widget {
 struct WorkspaceWidgetGroup: WidgetBundle {
   var body: some Widget {
     WorkspacesWidget()
+    DecisionsWidget()
     CalendarNextWidget()
     HabitsWidget()
     RecentNotesWidget()

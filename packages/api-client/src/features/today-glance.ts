@@ -1,4 +1,5 @@
 import type {
+  OpenDecisions,
   TodayDecisionAlerts,
   TodayGlance,
   TodayMorningBriefingUpdate,
@@ -15,6 +16,10 @@ export function createTodayGlanceApi(request: Request) {
     async getTodayGlance(timeZone?: string): Promise<TodayGlance> {
       const query = timeZone ? `?timeZone=${encodeURIComponent(timeZone)}` : "";
       return (await request<{ glance: TodayGlance }>(`/v1/today/glance${query}`)).glance;
+    },
+    /** What waits for a yes or no in every workspace, as the Decisions widget shows it. */
+    async getOpenDecisions(): Promise<OpenDecisions> {
+      return (await request<{ decisions: OpenDecisions }>("/v1/decisions/open")).decisions;
     },
     /** Setup progress and the morning briefing setting, shared across the account's devices. */
     getTodaySetup(): Promise<TodaySetup> {

@@ -161,7 +161,7 @@ const financeRoutes: readonly RegExp[] = [
   /^\/v1\/assistant\/(?:context|connection-guide|execution-policy|setup-plan|setup-status|work-items)$/,
   /^\/v1\/assistant\/profiles\/finances$/,
   /^\/v1\/assistant\/attention(?:\/finances\/[^/]+)?$/,
-  /^\/v1\/decisions\/deferred$/,
+  /^\/v1\/decisions\/(?:deferred|open)$/,
 ];
 /** Finance alerts on the person's own iPhone; Today and Mail alerts are never queued for them. */
 const devicePath = /^\/v1\/native-push\/(?:devices|events)\/[^/]+$/;

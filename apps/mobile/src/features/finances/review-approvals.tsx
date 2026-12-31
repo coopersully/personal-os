@@ -26,8 +26,9 @@ import type { RowAction } from "../../components/row-action-button";
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { useMounted } from "../../lib/use-mounted";
 import { useTheme } from "../../theme";
-import { DecisionCard, type WaitingCard } from "../decisions/decision-card";
+import type { WaitingCard } from "../decisions/decision-card";
 import { ThingPicture } from "../decisions/decision-pictures";
+import { SwipeCard } from "../decisions/swipe-card";
 import { useCurrentSession } from "./current-session";
 import { useFinance, useFinanceRead } from "./data";
 import { confirmedRejection, financeWriteFailure, revokedAccess } from "./mutations";
@@ -113,7 +114,7 @@ export const unanswerable = (question: FinanceQuestion) =>
   !question.revision || !financeAnswerFields(question, {}).length;
 type Approvals = ReturnType<typeof useFinanceApprovals>;
 
-/** The agent's questions and changes, one card at a time. They have no swipe: money waits for a tap. */
+/** The agent's questions and changes, one card at a time. They swipe like every other card. */
 export function FinanceApprovalStack({
   source: { approvals, questions, reviews, waiting },
   behind = [],
@@ -266,8 +267,11 @@ function ActionQuestion({ question, card }: { question: FinanceQuestion; card: C
           : "Couldn’t confirm your answer. Check the latest question before trying again.",
       ).error({ id });
     } finally {
-      void queryClient.invalidateQueries({ queryKey: ["finances", owner] });
-      void queryClient.invalidateQueries({ queryKey: ["decisions", owner] });
+      // The card stays away until the fresh questions say whether it is still asked.
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["finances", owner] }),
+        queryClient.invalidateQueries({ queryKey: ["decisions", owner] }),
+      ]);
       busy.current = false;
       if (live.current) setPending(false);
     }
@@ -325,10 +329,10 @@ function ActionQuestion({ question, card }: { question: FinanceQuestion; card: C
   return (
     <View style={{ gap: 12 }}>
       {needsAccounts && <ReadState query={accounts}>{null}</ReadState>}
-      <DecisionCard
+      <SwipeCard
         {...card}
         disabled={pending}
-        onAnswer={() => void submit()}
+        onAnswer={submit}
         face={{
           workspace: "finances",
           question: question.prompt,
@@ -418,7 +422,8 @@ function ActionReviewCard({
             id,
           });
       }
-      void client.invalidateQueries({ queryKey: ["finances", owner] });
+      // The card stays away until the fresh reviews say whether it is still asked.
+      await client.invalidateQueries({ queryKey: ["finances", owner] });
     } catch (error) {
       if (!current()) return void dismissToast(id);
       if (financeWriteFailure(error) === "revoked") {
@@ -474,10 +479,10 @@ function ActionReviewCard({
   return (
     <View style={{ gap: 12 }}>
       {needed && <ReadState query={manifest}>{null}</ReadState>}
-      <DecisionCard
+      <SwipeCard
         {...card}
         disabled={pending || unconfirmed}
-        onAnswer={(side) => void decide(side === "yes" ? "approve" : "dismiss")}
+        onAnswer={(side) => decide(side === "yes" ? "approve" : "dismiss")}
         face={{
           workspace: "finances",
           helper: "From your agent",

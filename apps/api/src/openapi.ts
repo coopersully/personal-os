@@ -82,6 +82,7 @@ import {
   managedMailProfileSchema,
   managedMailStateSchema,
   morningTimeSchema,
+  openDecisionsResponseSchema,
   pairComputerSchema,
   planWeekTasksSchema,
   postAgentMessageSchema,
@@ -296,6 +297,7 @@ export function createOpenApiDocument(apiBaseUrl: string) {
   return {
     components: {
       schemas: {
+        OpenDecisionsResponse: z.toJSONSchema(openDecisionsResponseSchema),
         TodayGlanceResponse: z.toJSONSchema(z.object({ glance: todayGlanceSchema })),
         MailMaintenanceRequest: z.toJSONSchema(mailMaintenanceRequestSchema, { io: "input" }),
         MailStatusHistory: z.toJSONSchema(
@@ -1720,6 +1722,25 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           responses: {
             200: { description: "Persisted dashboard" },
             409: { description: "Stale date, revision or publication state" },
+          },
+        },
+      },
+      "/v1/decisions/open": {
+        get: {
+          security,
+          summary:
+            "Read how many decisions wait in each workspace and the one in front of each, as the app asks them",
+          responses: {
+            200: {
+              description:
+                "Counts and front questions; a workspace that couldn't be read in full is not covered",
+              content: {
+                "application/json": {
+                  schema: { $ref: "#/components/schemas/OpenDecisionsResponse" },
+                },
+              },
+            },
+            403: { description: "Requires an interactive user session" },
           },
         },
       },

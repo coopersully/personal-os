@@ -2,7 +2,9 @@ import { ApiClientError } from "@personal-os/api-client";
 import {
   type MailThreadSummary,
   type ManagedMailDecision,
+  mailAskWords,
   managedMailAsk,
+  standingMailOffer,
 } from "@personal-os/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { router } from "expo-router";
@@ -30,58 +32,36 @@ import type { FinanceDecisionReply } from "./finance-decisions";
 import { replyTo, syncReplies } from "./send-managed-reply";
 import { undoOutcome } from "./undo-outcome";
 
-const words = (at: string, timeZone: string, options: Intl.DateTimeFormatOptions) =>
-  new Intl.DateTimeFormat("en-US", { ...options, timeZone }).format(new Date(at));
-/** "Wednesday, January 27 at 6:00 PM" */
-const moment = (at: string, zone: string) =>
-  `${words(at, zone, { weekday: "long", month: "long", day: "numeric" })} at ${words(at, zone, {
-    hour: "numeric",
-    minute: "2-digit",
-  })}`;
-const due = (at: string, zone: string) =>
-  `Due ${words(at, zone, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}`;
-
-/** What a yes makes, or nothing once a reminder's time has passed. */
-function standing({ offer }: ManagedMailDecision) {
-  return offer?.kind === "reminder" && Date.parse(offer.at) <= Date.now() ? undefined : offer;
-}
+const standing = (decision: ManagedMailDecision) => standingMailOffer(decision, new Date());
 /** Whether a decision is about words to send. Everything else asks what would finish it. */
 export const asksForReply = (decision: ManagedMailDecision) => managedMailAsk(decision) === "reply";
 
 /** A decision with nothing to write: a reminder, a task or an event to say yes to, or a thing to do. */
 export function askFace(decision: ManagedMailDecision, zone: string): DecisionFace {
   const offer = standing(decision);
-  const base = { workspace: "mail" as const, reason: decision.summary };
+  const words = mailAskWords(decision, new Date(), zone);
+  const { detail } = words;
+  const base = { workspace: "mail" as const, reason: decision.summary, ...words };
   if (offer?.kind === "reminder")
     return {
       ...base,
-      question: `Set a reminder for ${moment(offer.at, zone)}?`,
-      detail: offer.title,
       picture: <WhenPicture at={offer.at} timeZone={zone} workspace="tasks" title={offer.title} />,
       yesLabel: "Set reminder",
       noLabel: "No reminder",
     };
-  if (offer?.kind === "task") {
-    const sub = offer.dueAt ? due(offer.dueAt, zone) : "No due date";
+  if (offer?.kind === "task")
     return {
       ...base,
-      question: `Add “${offer.title}” to your tasks?`,
-      detail: sub,
-      picture: <ThingPicture icon="check" workspace="tasks" title={offer.title} sub={sub} />,
+      picture: <ThingPicture icon="check" workspace="tasks" title={offer.title} sub={detail} />,
       yesLabel: "Add task",
       noLabel: "Don’t add",
     };
-  }
   if (offer?.kind === "event") {
     const { title, startsAt, endsAt, allDay } = offer.event;
-    // An all-day event is stored as UTC midnights.
-    const day = words(startsAt, "UTC", { weekday: "long", month: "long", day: "numeric" });
     return {
       ...base,
-      question: `Add “${title}” to your calendar?`,
-      detail: allDay ? day : moment(startsAt, zone),
       picture: allDay ? (
-        <ThingPicture icon="calendar" workspace="calendar" title={title} sub={day} />
+        <ThingPicture icon="calendar" workspace="calendar" title={title} sub={detail} />
       ) : (
         <WhenPicture
           at={startsAt}
@@ -97,16 +77,14 @@ export function askFace(decision: ManagedMailDecision, zone: string): DecisionFa
   }
   const [from] = replyTo({ ...decision, recipients: [decision.sourceSender] });
   const name = from ? senderName(from) : "";
-  const sub = decision.deadlineAt ? due(decision.deadlineAt, zone) : "Read the email";
   return {
     ...base,
-    question: decision.title,
-    detail: `From ${name}. ${sub}`,
+    detail: `From ${name}. ${detail}`,
     picture: (
       <ThingPicture
         leading={<SenderAvatar from={from ?? { address: "", name: null }} size={42} />}
         title={name}
-        sub={sub}
+        sub={detail}
       />
     ),
     yesLabel: "Mark done",

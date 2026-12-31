@@ -19,7 +19,6 @@ import {
   accountRows,
   accountsLine,
   bankCount,
-  clockTime,
   interruptionsLine,
   PhoneSettingsHome,
 } from "./phone-home";
@@ -57,7 +56,13 @@ const h = vi.hoisted(() => ({
   openSettings: vi.fn(async () => {}),
   confirm: vi.fn(),
   appState: undefined as undefined | ((state: string) => void),
-  push: null as null | { enabled: boolean; mailEnabled: boolean },
+  push: null as null | {
+    enabled: boolean;
+    mailEnabled: boolean;
+    pending?: boolean;
+    change?: (on: boolean, channel?: string) => void;
+  },
+  due: null as null | { enabled: boolean; pending: boolean; setEnabled: (on: boolean) => void },
   open: vi.fn(),
 }));
 vi.mock("../../navigation/workspace-app", () => ({
@@ -339,6 +344,7 @@ beforeEach(() => {
     })),
     undoTasksAgentItem: vi.fn(async () => ({})),
     undoCalendarAgentEvent: vi.fn(async () => ({})),
+    getNotificationStatus: vi.fn(async () => ({ preferences: [] })),
     getTextingConnection: vi.fn(async () => ({ state: "none" })),
     getTextConversation: vi.fn(async () => ({ messages: [] })),
   };
@@ -356,6 +362,7 @@ const show = (page: ReactElement) =>
       <RowTiles.Provider value>{page}</RowTiles.Provider>
     </QueryClientProvider>,
   );
+vi.mock("../notifications/provider", () => ({ useDueAlerts: () => h.due }));
 const row = (name: string | RegExp) => screen.findByRole("button", { name });
 const choose = (label: string) =>
   act(() => h.menu.find((action) => action.label === label)?.onPress());
@@ -366,7 +373,6 @@ describe("Settings home", () => {
     expect(screen.getByTestId("header-blur")).toBeVisible();
     const briefing = await row("Morning briefing");
     await within(briefing).findByText("7:30 AM");
-    expect(within(await row("Interruptions")).getByText("Money only")).toBeVisible();
     expect(within(await row("Agents")).getByText("3 on")).toBeVisible();
     await within(await row("Memory")).findByText("1,240");
     await within(await row("Connections")).findByText("1 mail, 1 calendar, 1 bank");
@@ -375,7 +381,9 @@ describe("Settings home", () => {
     for (const [name, path] of [
       ["Sam Rivera", "/settings/account"],
       ["Morning briefing", "/settings/briefing"],
-      ["Interruptions", "/settings/notifications"],
+      ["Work", "/settings/calendar/your-day"],
+      ["Quiet", "/settings/notifications/global"],
+      ["Notifications", "/settings/notifications"],
       ["Look", "/settings/look"],
       ["Agents", "/settings/agents"],
       ["Memory", "/memory"],
@@ -386,6 +394,24 @@ describe("Settings home", () => {
       fireEvent.click(await row(name));
       expect(h.router.push).toHaveBeenLastCalledWith(path);
     }
+  });
+
+  it("switches each kind of alert with one tap, and has no tile for a workspace without settings", async () => {
+    const change = vi.fn();
+    const setEnabled = vi.fn();
+    h.push = { enabled: true, mailEnabled: false, pending: false, change };
+    h.due = { enabled: true, pending: false, setEnabled };
+    show(<PhoneSettingsHome />);
+    const mail = await screen.findByRole("switch", { name: "Mail alerts" });
+    expect(mail).not.toBeChecked();
+    fireEvent.click(mail);
+    expect(change).toHaveBeenLastCalledWith(true, "mail");
+    fireEvent.click(screen.getByRole("switch", { name: "Finances alerts" }));
+    expect(change).toHaveBeenLastCalledWith(false);
+    fireEvent.click(screen.getByRole("switch", { name: "Tasks alerts" }));
+    expect(setEnabled).toHaveBeenCalledWith(false);
+    expect(screen.queryByRole("button", { name: "Notes" })).toBeNull();
+    h.due = null;
   });
 
   it("closes to where the person was, or to Today from a cold link", async () => {
@@ -401,7 +427,7 @@ describe("Settings home", () => {
     h.workspaceApp = "notes";
     show(<PhoneSettingsHome />);
     expect(await row("Agents")).toBeVisible();
-    for (const name of ["Morning briefing", "Interruptions", "Look", "Mail", "Finances"])
+    for (const name of ["Morning briefing", "Notifications", "Look", "Mail", "Finances"])
       expect(screen.queryByRole("button", { name })).toBeNull();
   });
 
@@ -428,8 +454,8 @@ describe("Settings home", () => {
     await within(await row("Morning briefing")).findByText("Off");
     expect(within(await row("Agents")).getByText("Off")).toBeVisible();
     await within(await row("Connections")).findByText("1 mail, 1 calendar");
-    // This phone hasn’t said yet what may interrupt, so the row doesn’t guess.
-    expect(await row("Interruptions")).toHaveTextContent(/^Interruptions$/);
+    // This phone hasn’t said yet what may alert, so nothing guesses.
+    expect(screen.queryByRole("switch")).toBeNull();
   });
 
   it("says what may interrupt, what is connected and when, in a few words", () => {
@@ -440,7 +466,6 @@ describe("Settings home", () => {
     expect(interruptionsLine({ ...alerts, mail: true, finance: true })).toBe("Needs me");
     expect(accountsLine([], 0)).toBe("Nothing connected yet");
     expect(accountsLine([], 4)).toBe("4 banks");
-    expect(clockTime(0)).toBe("12:00 AM");
     const account = { institution: "Harbor Bank", providerConnectionId: null, status: "active" };
     // Two accounts at one bank are one bank, and money typed in by hand is none.
     expect(bankCount([account, account, { ...account, status: "manual" }] as never)).toBe(1);
@@ -476,7 +501,7 @@ describe("The pages behind Settings", () => {
     show(<PhoneBriefingScreen />);
     expect(screen.getByText("When your morning starts")).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Rituals" }));
-    fireEvent.click(screen.getByRole("button", { name: "Interruptions" }));
+    fireEvent.click(screen.getByRole("button", { name: "Notifications" }));
     expect(h.router.push.mock.calls).toEqual([["/settings/rituals"], ["/settings/notifications"]]);
   });
 

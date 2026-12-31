@@ -9,6 +9,19 @@
 - Mail and Tasks no longer both ask about the same message. See the
   [checklist](../issues/mail-decision-offers.md).
 
+## 2026-12-31 — Settings show what they do
+
+- Mail, Calendar, Finances and Tasks settings draw a small picture above the choices it follows: swipes, row
+  size, the Mac and web windows, the week, what counts as spending, the Spending page, a month's end and a
+  task's row. Widgets and texts have one too. The paragraphs that described those choices are gone.
+- Names say what a setting is for: “Row size”, “Open mail”, “Newsletters and ads”, “How it sorts mail” and
+  “What it should know” replace list density, conversation layout, noise handling, triage preferences and
+  workspace guidance.
+- Row size and list width change Mail's real list. They had done nothing since the Expo app.
+- Settings that still did nothing are no longer shown: snap to today, snap sensitivity, transaction view and
+  grouping, manual transactions, and Spending's bubbles. Saved values are untouched. See the
+  [checklist](../issues/visual-settings.md).
+
 ## 2026-12-31 — Mail opens on Overview
 
 - Mail's Decisions and Sorted pages are one page called Overview. It comes first in the bar and is where Mail

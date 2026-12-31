@@ -335,33 +335,26 @@ export function NotificationSettings() {
   return (
     <>
       <FinancePushSettings />
-      <Section title="Notifications on this iPhone">
+      <Section title="On this iPhone">
         {tasks && (
           <ToggleRow
-            label="Task & reminder due alerts"
+            label="Tasks and reminders"
             value={state.enabled}
             disabled={state.pending}
             onChange={state.setEnabled}
           />
         )}
-        {tasks && (
-          <SectionNote>
-            {state.status}. Schedules the next 50 due alerts. Changes made elsewhere update when you
-            reopen nohmi. Focus may delay delivery.
-          </SectionNote>
+        {tasks && state.status === "Not allowed by iOS" && (
+          <SectionNote warning>{state.status}</SectionNote>
         )}
         {state.enabled && (
           <Action label="Send test notification" disabled={state.pending} onPress={state.test} />
         )}
         {state.enabled && (
-          <Action
-            label="Refresh device schedule"
-            disabled={state.pending}
-            onPress={state.refresh}
-          />
+          <Action label="Refresh alerts" disabled={state.pending} onPress={state.refresh} />
         )}
         <Action
-          label="Open iOS notification settings"
+          label="Open iPhone settings"
           onPress={() => {
             void Linking.openSettings().catch(() =>
               actionToast("Couldn’t open iOS Settings.").error(),

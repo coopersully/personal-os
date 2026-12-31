@@ -44,14 +44,19 @@ vi.mock("sonner-native", () => ({
 vi.mock("react-native", () => ({
   Platform: { OS: "ios" },
   Text: ({ children }: PropsWithChildren) => <span>{children}</span>,
-  View: ({ children }: PropsWithChildren) => <div>{children}</div>,
+  View: ({ children, testID }: PropsWithChildren<{ testID?: string }>) => (
+    <div data-testid={testID}>{children}</div>
+  ),
 }));
+vi.mock("../../components/icons", () => ({ Icon: () => null }));
 vi.mock("expo-router", () => ({
   router: { push: vi.fn() },
   Stack: { Screen: () => null },
   useLocalSearchParams: () => ({}),
 }));
 vi.mock("../../theme", () => ({
+  mixed: (color: string) => color,
+  withAlpha: (color: string) => color,
   spacing: { xs: 4, sm: 8, md: 12, lg: 16, page: 20 },
   useTheme: () => ({}),
 }));
@@ -216,19 +221,19 @@ beforeEach(() => {
 });
 it("publishes the accepted Mail record to its real Settings cache so leaving and reopening reads the saved choice", async () => {
   render(app());
-  await screen.findByLabelText("List density");
-  expect(screen.getByLabelText("List density")).toHaveValue("comfortable");
-  fireEvent.change(screen.getByLabelText("List density"), { target: { value: "compact" } });
+  await screen.findByLabelText("Row size");
+  expect(screen.getByLabelText("Row size")).toHaveValue("comfortable");
+  fireEvent.change(screen.getByLabelText("Row size"), { target: { value: "compact" } });
   await waitFor(() =>
     expect(h.writeA).toHaveBeenCalledWith("mail", {
       expectedRevision: 0,
       preferences: { mailListDensity: "compact" },
     }),
   );
-  await waitFor(() => expect(screen.getByLabelText("List density")).toBeEnabled());
+  await waitFor(() => expect(screen.getByLabelText("Row size")).toBeEnabled());
   fireEvent.click(screen.getByRole("button", { name: "Leave settings" }));
   fireEvent.click(screen.getByRole("button", { name: "Open Mail settings" }));
-  expect(await screen.findByLabelText("List density")).toHaveValue("compact");
+  expect(await screen.findByLabelText("Row size")).toHaveValue("compact");
   expect(client().getQueryData(key())).toMatchObject({
     revision: 1,
     preferences: { mailListDensity: "compact" },
@@ -239,11 +244,11 @@ it("publishes the accepted Mail record to its real Settings cache so leaving and
 it("keeps a rejected draft local without falsely publishing it as accepted server state", async () => {
   h.writeA.mockRejectedValue(new Error("Conflict"));
   render(app());
-  await screen.findByLabelText("List density");
-  fireEvent.change(screen.getByLabelText("List density"), { target: { value: "compact" } });
+  await screen.findByLabelText("Row size");
+  fireEvent.change(screen.getByLabelText("Row size"), { target: { value: "compact" } });
   await waitFor(() => expect(h.error).toHaveBeenCalledOnce());
-  expect(screen.getByLabelText("List density")).toHaveValue("compact");
-  expect(screen.getByLabelText("List density")).toBeDisabled();
+  expect(screen.getByLabelText("Row size")).toHaveValue("compact");
+  expect(screen.getByLabelText("Row size")).toBeDisabled();
   expect(client().getQueryData(key())).toMatchObject({
     revision: 0,
     preferences: { mailListDensity: "comfortable" },
@@ -258,23 +263,23 @@ it("rejects an already queued native choice before optimism and lets the human r
     }),
   );
   render(app());
-  await screen.findByLabelText("List density");
-  fireEvent.change(screen.getByLabelText("List density"), { target: { value: "compact" } });
+  await screen.findByLabelText("Row size");
+  fireEvent.change(screen.getByLabelText("Row size"), { target: { value: "compact" } });
   await waitFor(() => expect(h.writeA).toHaveBeenCalledOnce());
   // Model an already queued native selection event delivered after pending disables the control.
-  fireEvent.change(screen.getByLabelText("List density"), { target: { value: "expanded" } });
+  fireEvent.change(screen.getByLabelText("Row size"), { target: { value: "expanded" } });
   const feedback = "Your previous choice is still saving. Choose again when it finishes.";
   expect(h.error).toHaveBeenCalledWith(feedback);
   expect(screen.queryByText(feedback)).not.toBeInTheDocument();
-  expect(screen.getByLabelText("List density")).toHaveValue("compact");
+  expect(screen.getByLabelText("Row size")).toHaveValue("compact");
   h.serverA = settings(1, "compact");
   await act(async () => finish(h.serverA as WorkspaceSettings<"mail">));
-  await waitFor(() => expect(screen.getByLabelText("List density")).toBeEnabled());
+  await waitFor(() => expect(screen.getByLabelText("Row size")).toBeEnabled());
   expect(client().getQueryData(key())).toMatchObject({
     revision: 1,
     preferences: { mailListDensity: "compact" },
   });
-  fireEvent.change(screen.getByLabelText("List density"), { target: { value: "expanded" } });
+  fireEvent.change(screen.getByLabelText("Row size"), { target: { value: "expanded" } });
   await waitFor(() =>
     expect(client().getQueryData(key())).toMatchObject({
       revision: 2,
@@ -282,7 +287,7 @@ it("rejects an already queued native choice before optimism and lets the human r
     }),
   );
   expect(h.serverA).toMatchObject({ revision: 2, preferences: { mailListDensity: "expanded" } });
-  expect(screen.getByLabelText("List density")).toHaveValue("expanded");
+  expect(screen.getByLabelText("Row size")).toHaveValue("expanded");
   expect(h.writeA).toHaveBeenLastCalledWith("mail", {
     expectedRevision: 1,
     preferences: { mailListDensity: "expanded" },
@@ -290,7 +295,7 @@ it("rejects an already queued native choice before optimism and lets the human r
 });
 it("cancels an older in-flight Settings read before publishing the accepted reply", async () => {
   render(app());
-  await screen.findByLabelText("List density");
+  await screen.findByLabelText("Row size");
   let finishRead!: (value: WorkspaceSettings<"mail">) => void;
   h.getA.mockReturnValueOnce(
     new Promise((resolve) => {
@@ -302,7 +307,7 @@ it("cancels an older in-flight Settings read before publishing the accepted repl
     background = client().refetchQueries({ queryKey: key(), exact: true });
   });
   await waitFor(() => expect(h.getA).toHaveBeenCalledTimes(2));
-  fireEvent.change(screen.getByLabelText("List density"), { target: { value: "compact" } });
+  fireEvent.change(screen.getByLabelText("Row size"), { target: { value: "compact" } });
   await waitFor(() => expect(client().getQueryData(key())).toMatchObject({ revision: 1 }));
   await act(async () => {
     finishRead(settings(0, "comfortable"));
@@ -315,14 +320,14 @@ it("cancels an older in-flight Settings read before publishing the accepted repl
 });
 it("does not overwrite a newer sibling-published revision with an older accepted reply", async () => {
   render(app());
-  await screen.findByLabelText("List density");
+  await screen.findByLabelText("Row size");
   let release!: () => void;
   const cancel = vi.spyOn(client(), "cancelQueries").mockReturnValueOnce(
     new Promise<void>((resolve) => {
       release = resolve;
     }),
   );
-  fireEvent.change(screen.getByLabelText("List density"), { target: { value: "compact" } });
+  fireEvent.change(screen.getByLabelText("Row size"), { target: { value: "compact" } });
   await waitFor(() => expect(cancel).toHaveBeenCalled());
   act(() => client().setQueryData(key(), settings(3, "expanded")));
   await act(async () => release());
@@ -333,19 +338,19 @@ it("does not overwrite a newer sibling-published revision with an older accepted
 });
 it("rejects old-owner publication after an account epoch changes during cancellation", async () => {
   const view = render(app());
-  await screen.findByLabelText("List density");
+  await screen.findByLabelText("Row size");
   let release!: () => void;
   const cancel = vi.spyOn(client(), "cancelQueries").mockReturnValueOnce(
     new Promise<void>((resolve) => {
       release = resolve;
     }),
   );
-  fireEvent.change(screen.getByLabelText("List density"), { target: { value: "compact" } });
+  fireEvent.change(screen.getByLabelText("Row size"), { target: { value: "compact" } });
   await waitFor(() => expect(cancel).toHaveBeenCalled());
   h.owner = "owner-b";
   h.epoch = 2;
   view.rerender(app());
-  await waitFor(() => expect(screen.getByLabelText("List density")).toHaveValue("expanded"));
+  await waitFor(() => expect(screen.getByLabelText("Row size")).toHaveValue("expanded"));
   await act(async () => release());
   expect(client().getQueryData(key("owner-b", 2))).toMatchObject({
     revision: 4,
@@ -377,7 +382,7 @@ it("rereads what Spending counts its weeks from when Calendar's week start chang
       <CalendarPreferencesScreen />
     </MobileDataProvider>,
   );
-  fireEvent.change(await screen.findByLabelText("Week starts on"), {
+  fireEvent.change(await screen.findByLabelText("Week starts"), {
     target: { value: "monday" },
   });
   await waitFor(() => expect(h.writeA).toHaveBeenCalledOnce());

@@ -31,6 +31,7 @@ vi.mock("../widgets/finance-widget-settings", () => ({
     return h.saves;
   },
 }));
+vi.mock("./previews", () => ({ LockScreenPreview: () => null }));
 vi.mock("../../navigation/access", () => ({ useWorkspaceAccess: () => ({ full: h.full }) }));
 vi.mock("../widgets/ritual-live-activity", () => ({ redrawRitualLiveActivity: h.redraw }));
 vi.mock("../widgets/today-widget-settings", () => ({
@@ -102,7 +103,7 @@ it("is an iPhone-only settings screen", () => {
 
 it("keeps titles off a locked phone by default and saves the opt-in silently", () => {
   render(<WidgetsSettingsScreen />);
-  const toggle = screen.getByRole("switch", { name: "Show titles on lock screen" });
+  const toggle = screen.getByRole("switch", { name: "Titles" });
   expect(toggle).not.toBeChecked();
   fireEvent.click(toggle);
   expect(h.set).toHaveBeenCalledWith(true);
@@ -113,7 +114,7 @@ it("keeps titles off a locked phone by default and saves the opt-in silently", (
 it("reports a change that did not save with one Sonner error and no inline copy", () => {
   h.saves = false;
   render(<WidgetsSettingsScreen />);
-  const toggle = screen.getByRole("switch", { name: "Show titles on lock screen" });
+  const toggle = screen.getByRole("switch", { name: "Titles" });
   fireEvent.click(toggle);
   expect(toggle).not.toBeChecked();
   expect(h.error).toHaveBeenCalledOnce();
@@ -125,7 +126,7 @@ it("reports a change that did not save with one Sonner error and no inline copy"
 
 it("names ritual steps by default, and hiding them redraws the Live Activity", () => {
   render(<WidgetsSettingsScreen />);
-  const toggle = screen.getByRole("switch", { name: "Show ritual steps on lock screen" });
+  const toggle = screen.getByRole("switch", { name: "Ritual steps" });
   expect(toggle).toBeChecked();
   h.saves = false;
   fireEvent.click(toggle);
@@ -145,7 +146,7 @@ it("names ritual steps by default, and hiding them redraws the Live Activity", (
 it("says when hidden steps may still be on the Lock Screen", async () => {
   h.redraw.mockResolvedValueOnce(false);
   render(<WidgetsSettingsScreen />);
-  fireEvent.click(screen.getByRole("switch", { name: "Show ritual steps on lock screen" }));
+  fireEvent.click(screen.getByRole("switch", { name: "Ritual steps" }));
   await vi.waitFor(() =>
     expect(h.error).toHaveBeenCalledWith("Steps may still show on your lock screen", {
       description: "Swipe the ritual away there to hide them now.",
@@ -165,7 +166,7 @@ it("explains both briefing automations with the nohmi shortcut instead of faking
 
 it("keeps amounts off a locked phone by default and reports a failed save through Sonner", () => {
   render(<WidgetsSettingsScreen />);
-  const toggle = screen.getByRole("switch", { name: "Show amounts when locked" });
+  const toggle = screen.getByRole("switch", { name: "Amounts" });
   expect(toggle).not.toBeChecked();
   h.saves = false;
   fireEvent.click(toggle);
@@ -188,9 +189,7 @@ it("keeps amounts off a locked phone by default and reports a failed save throug
 it("shows a Finances-only account just the money settings", () => {
   h.full = false;
   render(<WidgetsSettingsScreen />);
-  expect(screen.getAllByRole("switch")).toEqual([
-    screen.getByRole("switch", { name: "Show amounts when locked" }),
-  ]);
+  expect(screen.getAllByRole("switch")).toEqual([screen.getByRole("switch", { name: "Amounts" })]);
   expect(screen.getByText(/Am I okay in nohmi\?/)).toBeInTheDocument();
   expect(screen.queryByText(/briefing/)).toBeNull();
 });

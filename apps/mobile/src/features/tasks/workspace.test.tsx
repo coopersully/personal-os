@@ -791,10 +791,10 @@ it("saves task preferences with a searchable default list and the loaded revisio
       <TaskPreferencesScreen />
     </MobileDataProvider>,
   );
-  await screen.findByRole("button", { name: "Default list, Inbox" });
-  fireEvent.click(screen.getByRole("button", { name: "Default list, Inbox" }));
+  await screen.findByRole("button", { name: "Go to, Inbox" });
+  fireEvent.click(screen.getByRole("button", { name: "Go to, Inbox" }));
   expect(screen.queryByRole("button", { name: "Archived list" })).not.toBeInTheDocument();
-  fireEvent.change(screen.getByLabelText("Search default list"), { target: { value: "garden" } });
+  fireEvent.change(screen.getByLabelText("Search go to"), { target: { value: "garden" } });
   fireEvent.click(screen.getByRole("button", { name: "Garden" }));
   for (const [label, value] of [
     ["Sort, Recommended", "Priority"],
@@ -804,10 +804,10 @@ it("saves task preferences with a searchable default list and the loaded revisio
     fireEvent.click(screen.getByRole("button", { name: label }));
     fireEvent.click(screen.getByRole("radio", { name: value }));
   }
-  fireEvent.click(screen.getByRole("switch", { name: "Show completed tasks" }));
-  fireEvent.click(screen.getByRole("switch", { name: "Show tags" }));
-  fireEvent.click(screen.getByRole("switch", { name: "Show notes" }));
-  fireEvent.click(screen.getByRole("switch", { name: "Include archived in search" }));
+  fireEvent.click(screen.getByRole("switch", { name: "Show finished tasks" }));
+  fireEvent.click(screen.getByRole("switch", { name: "Tags" }));
+  fireEvent.click(screen.getByRole("switch", { name: "Notes" }));
+  fireEvent.click(screen.getByRole("switch", { name: "Include finished and archived" }));
   fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
   await waitFor(() =>
     expect(h.updateWorkspaceSettings).toHaveBeenCalledWith("tasks", {
@@ -833,10 +833,10 @@ it("retries preferences loading and reports a save failure through Sonner", asyn
     </MobileDataProvider>,
   );
   fireEvent.click(await screen.findByRole("button", { name: "Retry loading" }));
-  await screen.findByRole("button", { name: "Default list, Inbox" });
+  await screen.findByRole("button", { name: "Go to, Inbox" });
   h.updateWorkspaceSettings.mockRejectedValueOnce(new Error("offline"));
   h.error.mockClear();
-  fireEvent.click(screen.getByRole("switch", { name: "Show completed tasks" }));
+  fireEvent.click(screen.getByRole("switch", { name: "Show finished tasks" }));
   fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
   await waitFor(() => expect(h.error).toHaveBeenCalledOnce());
   expect(screen.queryByText("offline")).not.toBeInTheDocument();
@@ -1054,7 +1054,7 @@ it("clears a custom capture list back to the default Inbox", async () => {
       <TaskPreferencesScreen />
     </MobileDataProvider>,
   );
-  fireEvent.click(await screen.findByRole("button", { name: "Default list, Garden" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Go to, Garden" }));
   fireEvent.click(screen.getByRole("button", { name: "Inbox" }));
   fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
   await waitFor(() =>
@@ -1085,9 +1085,9 @@ it("retains the opened draft and reviewed revision when background preferences c
       <RefreshPreferencesFixture />
     </MobileDataProvider>,
   );
-  await screen.findByRole("button", { name: "Default list, Inbox" });
-  fireEvent.click(screen.getByRole("switch", { name: "Show notes" }));
-  expect(screen.getByRole("switch", { name: "Show notes" })).toBeChecked();
+  await screen.findByRole("button", { name: "Go to, Inbox" });
+  fireEvent.click(screen.getByRole("switch", { name: "Notes" }));
+  expect(screen.getByRole("switch", { name: "Notes" })).toBeChecked();
   h.getWorkspaceSettings.mockResolvedValueOnce({
     revision: 19,
     preferences: { ...h.preferences, taskRowDetails: ["tags"] },
@@ -1095,8 +1095,8 @@ it("retains the opened draft and reviewed revision when background preferences c
   fireEvent.click(screen.getByRole("button", { name: "Background preferences refresh" }));
   await waitFor(() => expect(h.getWorkspaceSettings).toHaveBeenCalledTimes(2));
   await act(async () => {});
-  expect(screen.getByRole("switch", { name: "Show notes" })).toBeChecked();
-  expect(screen.getByRole("switch", { name: "Show tags" })).not.toBeChecked();
+  expect(screen.getByRole("switch", { name: "Notes" })).toBeChecked();
+  expect(screen.getByRole("switch", { name: "Tags" })).not.toBeChecked();
   fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
   await waitFor(() =>
     expect(h.updateWorkspaceSettings).toHaveBeenCalledWith(
@@ -1115,14 +1115,14 @@ it("blocks stale retries until latest preferences are explicitly reviewed, prese
       <TaskPreferencesScreen />
     </MobileDataProvider>,
   );
-  await screen.findByRole("button", { name: "Default list, Inbox" });
-  fireEvent.click(screen.getByRole("switch", { name: "Show notes" }));
+  await screen.findByRole("button", { name: "Go to, Inbox" });
+  fireEvent.click(screen.getByRole("switch", { name: "Notes" }));
   h.updateWorkspaceSettings.mockRejectedValueOnce(new Error("Conflict"));
   fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
   const reload = await screen.findByRole("button", { name: "Load latest preferences" });
   await waitFor(() => expect(reload).toBeEnabled());
   expect(screen.getByRole("button", { name: "Save changes" })).toBeDisabled();
-  expect(screen.getByRole("switch", { name: "Show notes" })).toBeChecked();
+  expect(screen.getByRole("switch", { name: "Notes" })).toBeChecked();
   h.getWorkspaceSettings.mockRejectedValueOnce(new Error("Read offline"));
   fireEvent.click(reload);
   await waitFor(() => expect(h.error).toHaveBeenCalledTimes(2));
@@ -1143,7 +1143,7 @@ it("blocks stale retries until latest preferences are explicitly reviewed, prese
   fireEvent.click(reload);
   await waitFor(() => expect(screen.getByRole("button", { name: "Save changes" })).toBeEnabled());
   expect(screen.getByRole("button", { name: "Group, List" })).toBeTruthy();
-  expect(screen.getByRole("switch", { name: "Show notes" })).toBeChecked();
+  expect(screen.getByRole("switch", { name: "Notes" })).toBeChecked();
   expect(globalThis.confirm).toHaveBeenLastCalledWith(
     expect.stringContaining("saved tags; your draft estimate, notes"),
   );
@@ -1165,8 +1165,8 @@ it("recognizes an uncertain already-committed preference draft without sending i
       <TaskPreferencesScreen />
     </MobileDataProvider>,
   );
-  await screen.findByRole("button", { name: "Default list, Inbox" });
-  fireEvent.click(screen.getByRole("switch", { name: "Show notes" }));
+  await screen.findByRole("button", { name: "Go to, Inbox" });
+  fireEvent.click(screen.getByRole("switch", { name: "Notes" }));
   h.updateWorkspaceSettings.mockRejectedValueOnce(new Error("Response interrupted"));
   fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
   const reload = await screen.findByRole("button", { name: "Load latest preferences" });
@@ -1180,7 +1180,7 @@ it("recognizes an uncertain already-committed preference draft without sending i
     expect(screen.queryByRole("button", { name: "Load latest preferences" })).toBeNull(),
   );
   expect(screen.getByRole("button", { name: "Save changes" })).toBeDisabled();
-  expect(screen.getByRole("switch", { name: "Show notes" })).toBeChecked();
+  expect(screen.getByRole("switch", { name: "Notes" })).toBeChecked();
   expect(h.updateWorkspaceSettings).toHaveBeenCalledOnce();
 });
 
@@ -1191,15 +1191,15 @@ it("closes untouched Task preferences, confirms dirty cancellation, and links no
       <TaskPreferencesScreen />
     </MobileDataProvider>,
   );
-  await screen.findByRole("button", { name: "Default list, Inbox" });
+  await screen.findByRole("button", { name: "Go to, Inbox" });
   fireEvent.click(screen.getByRole("button", { name: "Close" }));
   expect(h.back).toHaveBeenCalledOnce();
-  fireEvent.click(screen.getByRole("button", { name: "iPhone notifications" }));
+  fireEvent.click(screen.getByRole("button", { name: "Notifications" }));
   expect(h.push).toHaveBeenCalledWith("/settings/notifications");
   // A browser asks with its own dialog, and has no iPhone notifications to set.
   Platform.OS = "web";
-  fireEvent.click(screen.getByRole("switch", { name: "Show notes" }));
-  expect(screen.queryByRole("button", { name: "iPhone notifications" })).toBeNull();
+  fireEvent.click(screen.getByRole("switch", { name: "Notes" }));
+  expect(screen.queryByRole("button", { name: "Notifications" })).toBeNull();
   vi.mocked(globalThis.confirm).mockReturnValueOnce(false);
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
   expect(h.back).toHaveBeenCalledOnce();
@@ -1214,8 +1214,8 @@ it("rejects an older authoritative preference reload and keeps the reviewed loca
       <TaskPreferencesScreen />
     </MobileDataProvider>,
   );
-  await screen.findByRole("button", { name: "Default list, Inbox" });
-  fireEvent.click(screen.getByRole("switch", { name: "Show notes" }));
+  await screen.findByRole("button", { name: "Go to, Inbox" });
+  fireEvent.click(screen.getByRole("switch", { name: "Notes" }));
   h.updateWorkspaceSettings.mockRejectedValueOnce(new Error("Conflict"));
   fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
   const reload = await screen.findByRole("button", { name: "Load latest preferences" });
@@ -1226,7 +1226,7 @@ it("rejects an older authoritative preference reload and keeps the reviewed loca
   });
   fireEvent.click(reload);
   await waitFor(() => expect(h.error).toHaveBeenCalledTimes(2));
-  expect(screen.getByRole("switch", { name: "Show notes" })).toBeChecked();
+  expect(screen.getByRole("switch", { name: "Notes" })).toBeChecked();
   expect(screen.getByRole("button", { name: "Save changes" })).toBeDisabled();
   expect(h.updateWorkspaceSettings).toHaveBeenCalledOnce();
 });
@@ -1237,10 +1237,10 @@ it("reviews an unavailable saved capture list and explicitly empty row details w
       <TaskPreferencesScreen />
     </MobileDataProvider>,
   );
-  fireEvent.click(await screen.findByRole("button", { name: "Default list, Inbox" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Go to, Inbox" }));
   fireEvent.click(screen.getByRole("button", { name: "Garden" }));
-  fireEvent.click(screen.getByRole("switch", { name: "Show estimate" }));
-  fireEvent.click(screen.getByRole("switch", { name: "Include archived in search" }));
+  fireEvent.click(screen.getByRole("switch", { name: "Time it takes" }));
+  fireEvent.click(screen.getByRole("switch", { name: "Include finished and archived" }));
   h.updateWorkspaceSettings.mockRejectedValueOnce(new Error("Conflict"));
   fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
   const reload = await screen.findByRole("button", { name: "Load latest preferences" });
@@ -1684,16 +1684,17 @@ it("does not widen a search past a fixed or chosen status, or inside a list", as
     expect.objectContaining({ status: "archived" }),
   );
 });
-it("explains the row-detail and search preferences without calling them web-only", async () => {
+it("draws a task that gains and loses the details being switched", async () => {
   render(
     <MobileDataProvider>
       <TaskPreferencesScreen />
     </MobileDataProvider>,
   );
-  await screen.findByRole("switch", { name: "Show estimate" });
-  expect(screen.queryByText(/configure the web app/)).not.toBeInTheDocument();
-  expect(screen.getByText(/Shown under each task on iPhone and in the web app/)).toBeVisible();
-  expect(screen.getByText(/also finds completed and cancelled items/)).toBeVisible();
+  const time = await screen.findByRole("switch", { name: "Time it takes" });
+  const preview = screen.getByTestId("settings-preview");
+  expect(within(preview).getByText("10 min")).toBeInTheDocument();
+  fireEvent.click(time);
+  expect(within(preview).queryByText("10 min")).not.toBeInTheDocument();
 });
 it("pages and refreshes archived matches after the other matches, and retries a failed archived read", async () => {
   h.items = [];

@@ -56,6 +56,20 @@ Use the shared [feedback rubric](../feedback.md) for every operation.
 - Query failures expose Retry; background failures retain prior values with a
   stale warning. Each error has one announcement owner.
 
+
+## Pictures and words
+
+- A group whose choices change how something looks or works starts with a picture of the result, from
+  `features/settings/previews.tsx`. It redraws with every change and replaces any paragraph about the choices.
+- Pictures show shapes and sample words, never the person's records, in the workspace's color. They are hidden
+  from assistive technology, because the controls already say the same.
+- Name a setting for what changes in front of the person (“Row size”), never for the machinery behind it
+  (“density”, “triage”, “guidance”, “policy”). Labels are one to three words.
+- At most one short line of text per group, and only for something the picture and the labels can't say.
+  Consent wording that a carrier or law requires stays whole.
+- Never show a setting that changes nothing on any device. Say where it applies in the group's title
+  (“Mac and web”).
+
 ## Memory
 
 The Memory screen is not in Settings yet. The web screen ships in PR 2 and the iPhone screen in

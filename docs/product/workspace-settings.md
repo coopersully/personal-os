@@ -263,7 +263,7 @@ saving the link's choices back to the account.
 | --- | --- |
 | Calendar | View, weekends, follow behavior, Sunday/Monday week start, default new-event duration (60 minutes initially; 5–1440 supported) |
 | Tasks | Sort, grouping, row details, collection sorting, pins, default capture list, completed-item visibility in container views |
-| Mail | Conversation layout, list density, desktop split width |
+| Mail | Conversation layout, row size, list width beside an open email |
 | Finances | Transaction view/card grouping and selected spending, cash, and investment accounts |
 | All four | Include completed/archived material in search |
 

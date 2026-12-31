@@ -503,12 +503,12 @@ it("saves real debts and bills on separate steps and edits both display sections
   press(/^Transaction view/);
   fireEvent.click(screen.getByRole("radio", { name: "Cards" }));
   press("Save and continue");
-  await screen.findByText("Spending view");
+  await screen.findByText("Show as");
   expect(h.api.updateWorkspaceSettings).toHaveBeenCalledWith("finances", {
     expectedRevision: 0,
     preferences: { financeTransactionView: "cards" },
   });
-  press(/^Spending view/);
+  press(/^Show as/);
   fireEvent.click(screen.getByRole("radio", { name: "Trends" }));
   press("Save and continue");
   await screen.findByText("Review your setup");
@@ -524,7 +524,7 @@ async function reviewAndSave() {
   press("Not sure yet");
   await screen.findByText("Transaction view");
   press("Continue");
-  await screen.findByText("Spending view");
+  await screen.findByText("Show as");
   press("Continue");
   // Later is already chosen, and one press saves the answers and finishes.
   expect(screen.queryByText("Save review")).toBeNull();
@@ -1390,7 +1390,7 @@ it("does not show completion when the server still has a blocker", async () => {
   press("Not sure yet");
   await screen.findByText("Transaction view");
   press("Continue");
-  await screen.findByText("Spending view");
+  await screen.findByText("Show as");
   press("Continue");
   press("Finish setup");
   await screen.findByText("Add an account or import records to continue.");
@@ -4862,7 +4862,7 @@ it("retries preferences and saves only selected accounts in Spending after reloa
     preferences: { spendAccountIds: [id(7)] },
   });
   press(/^Spending preferences/);
-  await screen.findByText("Spending view");
+  await screen.findByText("Show as");
   press("Back");
   expect(await screen.findByText("Review your setup")).toBeTruthy();
   expect(h.success).toHaveBeenCalledWith("Preferences saved", { id: "feedback" });

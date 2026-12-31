@@ -3,7 +3,7 @@ import { type PropsWithChildren, type RefObject, useEffect, useRef, useState } f
 import { View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTodaySky } from "../features/briefing/sky-context";
-import { goTo, startAt, type Trip, tripTimes } from "../navigation/bar-trip";
+import { goTo, startAt, type Trip, tripSlides } from "../navigation/bar-trip";
 import { useHeldPath } from "../navigation/held-path";
 import { selectedPage, slidesBetween } from "../navigation/workspace-pages";
 import { useTheme } from "../theme";
@@ -69,7 +69,8 @@ type Slide = { path: string; trip: Trip; since: number; left: Look; arriving: Lo
 
 /**
  * The header during a slide, when two pages pass under it. Its buttons are the ones that can be read
- * on both. A blur leaves with its page, and the next one comes once its page is about there. A page
+ * on both. A blur leaves with its page, and the next one comes once its page has arrived: both pages
+ * are under the header until then, and a blur would lie over the two of them. A page
  * tapped during a slide waits for it, so the one that is arriving has its turn first.
  */
 function useSlidLook(look: Look) {
@@ -83,41 +84,45 @@ function useSlidLook(look: Look) {
   }));
   // Moved on by the timers below, so a slide always ends.
   const [clock, setClock] = useState(0);
-  const last = useRef({ look, under: look });
+  const last = useRef(look);
   if (slide.path !== path) {
     const now = Date.now();
     const place = selectedPage(path);
     const slides = slidesBetween(slide.path, path) && !motionIsStill();
     const trip = slides ? goTo(place, slide.trip, now) : startAt(place);
     // The page tapped before this one is the one sliding in, or it was skipped as well.
-    const arriving = trip.sliding === slide.trip.place ? last.current.look : slide.arriving;
-    setSlide({ path, trip, since: now, left: last.current.under, arriving });
+    const arriving = trip.sliding === slide.trip.place ? last.current : slide.arriving;
+    // The page that moves out: of the slide that is still on, or of the one that starts now.
+    const next = trip.sliding === place ? last.current : slide.arriving;
+    const left = trip.until === slide.trip.until ? slide.left : next;
+    setSlide({ path, trip, since: now, left, arriving });
     setClock(now);
   }
   const { trip, since, left } = slide;
   useEffect(() => {
-    const { covered, next, nextCovered, end } = tripTimes(trip);
     const now = Date.now();
-    const timers = [covered, next, nextCovered, end].flatMap((at) =>
-      at !== null && at > since ? [setTimeout(() => setClock(at), at - now)] : [],
-    );
+    const timers = tripSlides(trip)
+      .flatMap(({ start, covered, arrived, end }) => [start, covered, arrived, end])
+      .flatMap((at) => (at > since ? [setTimeout(() => setClock(at), at - now)] : []));
     return () => timers.forEach(clearTimeout);
   }, [trip, since]);
-  const { covered, next, nextCovered, end } = tripTimes(trip);
-  const first = next === null ? look : slide.arriving;
-  const under = clock < covered ? left : clock < nextCovered ? first : look;
-  const over = clock < covered ? first : next === null || clock >= next ? look : first;
-  const sliding = clock < end;
-  const alike = left.dark === first.dark && first.dark === look.dark;
   useEffect(() => {
-    last.current = { look, under };
+    last.current = look;
   });
+  const [first, second] = tripSlides(trip);
+  const waits = second && clock < second.start;
+  const { covered, arrived } = second && !waits ? second : first;
+  // The two pages of the slide that is on.
+  const from = second && !waits ? slide.arriving : left;
+  const to = waits ? slide.arriving : look;
+  const sliding = clock < (second ?? first).end;
+  const alike = [left, ...(second ? [slide.arriving] : [])].every(({ dark }) => dark === look.dark);
   return {
     sliding,
     /** The buttons, and the status bar, which has no shape of its own to be read on. */
     ink: sliding && !alike ? null : look.dark,
-    status: under.dark,
-    blur: under.color === over.color ? under : { dark: under.dark, color: undefined },
+    status: (clock < covered ? from : to).dark,
+    blur: clock < arrived && from.color !== to.color ? { ...from, color: undefined } : to,
   };
 }
 

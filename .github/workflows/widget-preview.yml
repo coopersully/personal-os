@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   render:
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7

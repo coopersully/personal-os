@@ -250,6 +250,9 @@ function TasksSidebar() {
           />
         ))}
       </SidebarGroup>
+      <SidebarGroup title="Agent">
+        <SidebarRow owner="tasks" label="Chat" icon="comment" href="/tasks/chat" />
+      </SidebarGroup>
       <SidebarGroup title="More">
         <SidebarRow owner="tasks" label="Browse" icon="grid" href="/tasks/views" />
         <SidebarRow

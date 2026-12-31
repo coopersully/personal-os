@@ -158,6 +158,11 @@ settings error must use Sonner.
   `StackDecision` in `DecisionStack`: one stack, never a list, in a section called Decisions.
 - Never draw another decision card, scroll inside one, or ask something above the stack.
 
+## Chat
+
+- Every chat (nohmi and each workspace) is one design from `apps/mobile/src/components/chat`. Read
+  `docs/design/chat.md` before changing one, and never draw another bubble or message field.
+
 ## Frontend Loading and Motion
 
 Before adding a loading state or an animation in Expo, read `docs/design/loading-and-motion.md`.

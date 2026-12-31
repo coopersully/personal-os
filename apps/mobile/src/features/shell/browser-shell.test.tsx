@@ -829,6 +829,7 @@ it("re-reads a workspace's settings after a web Settings page saves them", async
 it("docks the manager pane beside the routed screen on a wide window, with an app-bar toggle", async () => {
   window.localStorage.removeItem("agent-chat-hidden");
   h.me = () => json(200, { user: account() });
+  h.path = "/memory";
   const view = shell();
   const pane = await screen.findByRole("complementary", { name: "Agent chat" });
   expect(pane).toContainElement(screen.getByRole("textbox", { name: "Message agent" }));
@@ -837,7 +838,7 @@ it("docks the manager pane beside the routed screen on a wide window, with an ap
   expect(toggle).toHaveAttribute("aria-expanded", "true");
   // Moving between routes keeps the same pane (and its draft) mounted.
   const draft = screen.getByRole("textbox", { name: "Message agent" });
-  h.path = "/calendar";
+  h.path = "/reviews";
   view.rerender(
     <ExpoBrowserShell>
       <p>routed screen</p>
@@ -864,7 +865,7 @@ it("docks the manager pane beside the routed screen on a wide window, with an ap
   expect(screen.queryByRole("button", { name: "Hide agent chat" })).toBeNull();
 });
 
-it("shows the workspace's own conversation in Mail and Finances, and nohmi elsewhere", async () => {
+it("shows the workspace's own chat beside its pages, and nohmi elsewhere", async () => {
   h.me = () => json(200, { user: account() });
   const view = shell();
   const pane = await screen.findByRole("complementary", { name: "Agent chat" });
@@ -877,7 +878,13 @@ it("shows the workspace's own conversation in Mail and Finances, and nohmi elsew
     );
   };
   for (const [path, title, field] of [
-    ["/tasks", "nohmi", "Message agent"],
+    ["/tasks", "Tasks", "Message tasks"],
+    ["/task-editor", "Tasks", "Message tasks"],
+    // The week is nohmi's own plan.
+    ["/tasks/plan", "nohmi", "Message agent"],
+    ["/calendar", "Calendar", "Message calendar"],
+    ["/calendar-event", "Calendar", "Message calendar"],
+    ["/memory", "nohmi", "Message agent"],
     ["/mail", "Mail", "Message mail"],
     ["/finances", "Finances", "Message Finances"],
     // Records the conversation links to keep it beside them.
@@ -1025,7 +1032,7 @@ it("opens the full conversation from the app bar on a narrow window", async () =
   await screen.findByText("routed screen");
   expect(screen.queryByRole("complementary", { name: "Agent chat" })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Open agent chat" }));
-  expect(h.push).toHaveBeenCalledWith("/messages");
+  expect(h.push).toHaveBeenCalledWith("/tasks/chat");
 });
 
 it("clears the web cache when another account signs in", async () => {
@@ -1132,6 +1139,7 @@ it("floats the agent chat inside the Mac window and docks it again with the same
   });
   try {
     h.me = () => json(200, { user: account() });
+    h.path = "/memory";
     shell();
     const draft = await screen.findByRole("textbox", { name: "Message agent" });
     fireEvent.click(screen.getByRole("button", { name: "Float agent chat" }));

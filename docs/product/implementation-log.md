@@ -1,5 +1,14 @@
 # nohmi — Implementation Log
 
+## 2026-12-31 — One design for every chat
+
+- nohmi, Mail, Tasks, Calendar and Finances share one chat: the same bubbles in the workspace's color, one mark
+  and name for each group, record pills, bars beside comparable amounts, one waiting line and one message field.
+- Tasks and Calendar have a chat page, which only the server had before. “Agent chat” and the pane beside a page
+  open the chat of the workspace the person is in; Today and Notes open nohmi's.
+- A quiet chat suggests three questions. A tap writes one in the message field and never sends it. See the
+  [checklist](../issues/workspace-chats.md).
+
 ## 2026-12-30 — A broken connection can't be missed
 
 - When Google, Apple, a mail server or a bank stops letting nohmi in, or nohmi can't get through for half an

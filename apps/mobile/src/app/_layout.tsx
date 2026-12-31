@@ -149,6 +149,10 @@ function AppRoutes() {
               options={{ title: inOwnApp("calendar", "Agent", "Calendar agent") }}
             />
             <Stack.Screen
+              name="calendar/chat"
+              options={{ title: inOwnApp("calendar", "Chat", "Calendar chat"), ...sideSwipes }}
+            />
+            <Stack.Screen
               name="tasks/plan"
               options={pictureOptions({ title: "Your week", ...sideSwipes })}
             />
@@ -157,12 +161,16 @@ function AppRoutes() {
               options={{ title: inOwnApp("tasks", "Agent", "Tasks agent"), ...sideSwipes }}
             />
             <Stack.Screen
+              name="tasks/chat"
+              options={{ title: inOwnApp("tasks", "Chat", "Tasks chat"), ...sideSwipes }}
+            />
+            <Stack.Screen
               name="mail/managed"
               options={{ title: inOwnApp("mail", "Agent", "Mail") }}
             />
             <Stack.Screen name="mail/decisions" options={{ title: "Decisions", ...sideSwipes }} />
             <Stack.Screen name="messages" options={{ title: "Messages", ...sideSwipes }} />
-            <Stack.Screen name="agent-chat" options={{ title: "Coordinator", ...sideSwipes }} />
+            <Stack.Screen name="agent-chat" options={{ title: "nohmi", ...sideSwipes }} />
             {/* Its own pages leave the swipe to their cards, so the whole of Settings must not take it. */}
             <Stack.Screen name="settings" options={{ headerShown: false, ...sideSwipes }} />
             <Stack.Screen name="calendar-event" options={pictureOptions({ title: "" })} />

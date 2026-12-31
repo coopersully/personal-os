@@ -378,7 +378,7 @@ export function WeekPlanScreen() {
           },
           {
             id: "ask",
-            label: "Ask Coordinator",
+            label: "Ask nohmi",
             icon: "comment",
             onPress: () => router.push("/agent-chat"),
           },

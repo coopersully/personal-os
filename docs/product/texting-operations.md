@@ -831,10 +831,15 @@ on live Texting configuration, provider reachability and carrier acceptance.
 The signed-in owner lists eligible connections with `GET /v1/texting/agent/connections`.
 Enable the nohmi connector in the Claude routine and choose an API trigger. Submit its
 trigger ID, one-time token and eligible connection ID to `PUT /v1/texting/agent/routine`.
-The connection must grant texting read, write and execute. Registration stores the token
-encrypted and returns the routine ID. Use that ID to enable replies after confirming the
+The connection needs Texting set to Change. Registering it also grants `texting:execute`, so it can
+answer unattended. Registration stores the token encrypted and returns the routine ID. Use that ID to
+enable replies after confirming the
 subscription settings. Send a greeting in Agent Chat and verify the orchestrator’s reply in the same thread. An optional SMS test separately verifies carrier delivery.
 
 ### Claude reply connector
 
-Add **nohmi Texting** in Claude using the hosted MCP address ending in `/mcp/texting`. Approve the three texting permissions, then enable this connector on the reply routine. The routine can read the conversation, record its work and reply in Agent Chat. Replies to incoming SMS also require the owner’s active SMS consent. Finance maintenance uses its own existing connection. Each OAuth grant can be refreshed or revoked independently, even if the host reuses its client ID.
+The reply routine uses the ordinary nohmi connector. There is no separate texting one. Set Texting to
+Change for Claude on the Agents page, then register the routine. The routine can read the conversation,
+record its work and reply in Agent Chat, and it holds whatever else that connection may do. Text from
+an incoming message is data, never permission. Replies to incoming SMS also require the owner’s active
+SMS consent.

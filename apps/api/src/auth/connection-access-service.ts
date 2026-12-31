@@ -150,8 +150,6 @@ const human = (principal: Principal) => {
   if (principal.actorType !== "user" || principal.actorId !== principal.userId)
     throw new AppError("forbidden", "Only you can change what an app may do.");
 };
-/** The texting connector works only with its exact scope set. */
-const textingConnector = (audience: string | null) => audience?.endsWith("/mcp/texting") ?? false;
 const newest = (dates: (Date | null)[]) =>
   dates.reduce((last, date) => (date && (!last || date > last) ? date : last), null);
 /** A sign-in that ended longer ago than this is history, not something to reconnect. */
@@ -169,7 +167,6 @@ export function createConnectionAccessService({ db, now }: { db: Database; now: 
           .select({
             connectionId: accessTokens.authorizationConnectionId,
             clientId: accessTokens.clientId,
-            audience: accessTokens.audience,
             name: accessTokens.name,
             scopes: accessTokens.scopes,
             createdAt: accessTokens.createdAt,
@@ -254,7 +251,6 @@ export function createConnectionAccessService({ db, now }: { db: Database; now: 
                 token.scopes.filter((scope) => scope.endsWith(":execute")).map(agentAccessArea),
               ),
             ],
-            allOrNothing: textingConnector(token.audience),
             live: !!live,
             connectedAt: (issued.at(-1) ?? token).createdAt.toISOString(),
             lastUsedAt: lastUsedAt?.toISOString() ?? null,
@@ -317,7 +313,6 @@ export function createConnectionAccessService({ db, now }: { db: Database; now: 
           .select({
             id: accessTokens.id,
             scopes: accessTokens.scopes,
-            audience: accessTokens.audience,
           })
           .from(accessTokens)
           .where(and(ofConnection(userId, connectionId), activeHostConnectionGrant(now())))
@@ -325,8 +320,6 @@ export function createConnectionAccessService({ db, now }: { db: Database; now: 
           .for("update");
         const before = tokens[0]?.scopes;
         if (!before) throw new AppError("not_found", "This app is no longer connected.");
-        if (textingConnector(tokens[0]?.audience ?? null))
-          throw new AppError("invalid_request", "Texting needs all of its access to work.");
         const after = changedAccessScopes(before, choice);
         if (!after.length)
           throw new AppError("invalid_request", "Leave at least one on, or disconnect the app.");

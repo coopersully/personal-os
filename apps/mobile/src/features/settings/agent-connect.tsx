@@ -215,19 +215,6 @@ function ConnectOne({ kind }: { kind: ConnectKind }) {
             ))}
           </RowGroup>
           <PageNote text="Keep this page open. It moves on by itself once the app is in." />
-          {kind === "claude" && guide.data?.textingMcpUrl && (
-            <>
-              <SectionTitle title="To answer your texts" />
-              <RowGroup>
-                <StepRow
-                  number={1}
-                  text="Add a second connector called nohmi Texting, and pick it in the routine that replies"
-                >
-                  <CopyLine label="texting address" text={guide.data.textingMcpUrl} />
-                </StepRow>
-              </RowGroup>
-            </>
-          )}
         </>
       )}
     </PhonePage>

@@ -138,7 +138,6 @@ const claude: ConnectedApp = {
   },
   access: { mail: "change", tasks: "read", finances: "change" },
   actsAlone: ["mail"],
-  allOrNothing: false,
   live: true,
   connectedAt: daysAgo(3),
   lastUsedAt: daysAgo(0),
@@ -179,7 +178,6 @@ beforeEach(() => {
     createAccessToken: vi.fn(async () => ({ id: "made", token: "secret-once" })),
     getAgentConnectionGuide: vi.fn(async () => ({
       mcpUrl: "https://nohmi.example.test/mcp",
-      textingMcpUrl: "https://nohmi.example.test/texting/mcp",
     })),
     getAgentOverview: vi.fn(async () => ({
       agents: [
@@ -431,7 +429,6 @@ describe("Connect an app", () => {
     show(<ConnectAgentScreen />);
     fireEvent.click(await button("Copy address"));
     await waitFor(() => expect(h.toast.error).toHaveBeenCalledOnce());
-    expect(screen.getByText("https://nohmi.example.test/texting/mcp")).toBeVisible();
     fireEvent.click(await button("Open Claude"));
     await waitFor(() => expect(h.toast.error).toHaveBeenCalledTimes(2));
     expect(JSON.stringify(h.toast.error.mock.lastCall)).toContain("claude.ai/customize");

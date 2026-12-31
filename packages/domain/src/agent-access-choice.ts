@@ -200,8 +200,6 @@ export type OAuthApproval = {
   cancelUrl: string;
   /** Empty when this account has nothing of what the app asked for. */
   options: AgentAccessOption[];
-  /** The app works only with everything it asked for, so there is nothing to choose. */
-  allOrNothing: boolean;
   /** This app's earlier connection, if it had one. Keeping it carries on its name and schedules. */
   earlier: { connectionId: string; lastUsedAt: string | null; access: AgentAccessChoice } | null;
 };

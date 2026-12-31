@@ -193,10 +193,7 @@ function Approval({ user, request }: { user: User; request: OAuthAuthorizeReques
   const access: AgentAccessChoice = Object.fromEntries(
     approval.options.map(({ area, levels }) => [
       area,
-      changed[area] ??
-        (earlier && !approval.allOrNothing
-          ? startingLevel(levels, earlier.access[area])
-          : levels.at(-1)),
+      changed[area] ?? (earlier ? startingLevel(levels, earlier.access[area]) : levels.at(-1)),
     ]),
   );
   const nothing = Object.values(access).every((level) => level === "off");
@@ -259,7 +256,7 @@ function Approval({ user, request }: { user: User; request: OAuthAuthorizeReques
             <AccessRow
               key={area}
               area={area}
-              offered={approval.allOrNothing ? [] : offered}
+              offered={offered}
               value={access[area] ?? "off"}
               disabled={busy}
               onChange={(level) => setChanged((current) => ({ ...current, [area]: level }))}

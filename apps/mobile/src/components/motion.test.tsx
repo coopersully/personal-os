@@ -435,7 +435,6 @@ const drawings = [
           account: null,
           access: { mail: "change", tasks: "read" },
           actsAlone: [],
-          allOrNothing: false,
           live: true,
           connectedAt: "2026-12-01T09:00:00.000Z",
           lastUsedAt: "2026-12-24T14:00:00.000Z",

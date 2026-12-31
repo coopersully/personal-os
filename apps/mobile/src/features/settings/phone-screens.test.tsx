@@ -252,7 +252,6 @@ const claude: ConnectedApp = {
   account: null,
   access: { mail: "change", tasks: "change", calendar: "read", finances: "change" },
   actsAlone: [],
-  allOrNothing: false,
   live: true,
   connectedAt: at(1),
   lastUsedAt: at(13),

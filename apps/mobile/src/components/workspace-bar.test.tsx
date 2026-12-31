@@ -21,6 +21,8 @@ const h = vi.hoisted(() => ({
   focused: true,
   pageFocused: true,
   user: {} as object,
+  workspaceApp: null as string | null,
+  openMainApp: vi.fn(async () => true),
   search: undefined as string | undefined,
   canGoBack: true,
   canDismiss: true,
@@ -70,6 +72,12 @@ vi.mock("expo-haptics", () => ({ selectionAsync: async () => {} }));
 vi.mock("sonner-native", () => ({ toast: h.toast }));
 vi.mock("../features/auth/context", () => ({
   useAuth: () => ({ state: { user: h.user }, session: { logout: h.logout } }),
+}));
+vi.mock("../navigation/workspace-app", () => ({
+  get workspaceApp() {
+    return h.workspaceApp;
+  },
+  openMainApp: h.openMainApp,
 }));
 vi.mock("../navigation/workspace-motion", () => ({
   workspaceOrder: ["index", "mail", "tasks", "calendar", "finances"],
@@ -142,6 +150,7 @@ beforeEach(() => {
     focused: true,
     pageFocused: true,
     user: {},
+    workspaceApp: null,
     search: undefined,
     canGoBack: true,
     canDismiss: true,
@@ -475,4 +484,25 @@ it("shows an X in the place of the menu while something lies over the page", () 
   view.rerender(show(false));
   expect(screen.queryByRole("button", { name: "Dismiss summary" })).toBeNull();
   expect(menu()).toContain("Agent chat");
+});
+
+it("has no switcher in an app that is one workspace", async () => {
+  h.workspaceApp = "tasks";
+  const view = render(<WorkspaceBar sky={null} />);
+  expect(screen.getByText("Tasks")).toBeVisible();
+  expect(screen.queryByRole("button", { name: /go to another workspace/ })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Back" })).toBeNull();
+  expect(menu()).toEqual(["Agent chat", "Tasks settings", "Open nohmi"]);
+  await act(async () => press("Open nohmi"));
+  expect(h.openMainApp).toHaveBeenCalledOnce();
+  expect(h.toast.error).not.toHaveBeenCalled();
+  h.openMainApp.mockResolvedValueOnce(false);
+  await act(async () => press("Open nohmi"));
+  expect(h.toast.error).toHaveBeenCalledOnce();
+  // Another workspace, opened from this one, goes back to it.
+  h.path = "/calendar";
+  view.rerender(<WorkspaceBar sky={null} />);
+  expect(screen.getByText("Calendar")).toBeVisible();
+  press("Back");
+  expect(h.router.back).toHaveBeenCalledOnce();
 });

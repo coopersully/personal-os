@@ -14,6 +14,7 @@ import { actionToast } from "../../components/action-toast";
 import { SectionNote } from "../../components/forms/section-content";
 import { ownReason } from "../../lib/plain-reason";
 import { useWorkspaceAccess } from "../../navigation/access";
+import { workspaceApp } from "../../navigation/workspace-app";
 import { useAuth } from "../auth/context";
 import { Action, Section, ToggleRow } from "../tasks/ui";
 import { showWorkspace } from "./alert-key";
@@ -71,8 +72,9 @@ const report = () =>
 
 export function NotificationProvider({ children }: PropsWithChildren) {
   const { state, session } = useAuth();
-  // Due alerts read Tasks, so an account without it never schedules one.
-  const tasks = useWorkspaceAccess().includes("tasks");
+  // Due alerts read Tasks, so an account without it never schedules one. Only the main app does, or
+  // each workspace's own app would repeat them.
+  const tasks = useWorkspaceAccess().includes("tasks") && !workspaceApp;
   const owner = state.status === "signedIn" && tasks ? state.user.id : null;
   const ownerRef = useRef(owner);
   ownerRef.current = owner;

@@ -26,6 +26,7 @@ import { dragDismissMode } from "../../components/keyboard-dismiss";
 import { roundButtonTone } from "../../components/round-button";
 import { useWorkspaceAccess } from "../../navigation/access";
 import { leaveTo } from "../../navigation/leave-to";
+import { workspaceApp } from "../../navigation/workspace-app";
 import { useTheme } from "../../theme";
 import { useAuth } from "../auth/context";
 import { useShownTimeZone } from "../calendar/shown-zone";
@@ -79,10 +80,14 @@ export function SearchScreen() {
   const [query, setQuery] = useState(q);
   const [archiveOverride, setArchiveOverride] = useState<boolean | null>(null);
   const text = query.trim();
-  const scope = searchWorkspaces.filter((workspace) => access.includes(workspace));
+  // An app that is one workspace searches that one.
+  const scope = searchWorkspaces.filter(
+    (workspace) => access.includes(workspace) && (!workspaceApp || workspace === workspaceApp),
+  );
+  const memory = access.full && !workspaceApp;
   const search = useWorkspaceSearch(scope, query, archiveOverride);
   // Asked once the workspaces have answered, so typing doesn't ask for every letter.
-  const memories = useMemories(text, access.full && !search.searching);
+  const memories = useMemories(text, memory && !search.searching);
   const api = useTaskApi();
   const action = useTaskAction();
   const close = () => leaveTo("/");
@@ -154,7 +159,7 @@ export function SearchScreen() {
           },
         ]
       : []),
-    ...(access.includes("tasks")
+    ...(scope.includes("tasks")
       ? [
           {
             key: "task",
@@ -224,7 +229,7 @@ export function SearchScreen() {
         {!text ? (
           <Text style={[styles.note, { color: t.secondary }]}>
             Find anything in{" "}
-            {nameList([...scope.map(titleCase), ...(access.full ? ["Memory"] : []), "Settings"])}.
+            {nameList([...scope.map(titleCase), ...(memory ? ["Memory"] : []), "Settings"])}.
           </Text>
         ) : (
           <>
@@ -295,7 +300,7 @@ function settingsRows(
 ): { rank: number; row: Row }[] {
   if (text.length < 2) return [];
   const available = settingsDestinations
-    .filter(({ id }) => opensSettings(access, id))
+    .filter(({ id }) => opensSettings(access, id) && (!workspaceApp || id === workspaceApp))
     .map(({ id }) => id);
   return searchSettings(text, available).map(({ id, label, group, icon }) => ({
     rank: searchTitleRank(label, text),

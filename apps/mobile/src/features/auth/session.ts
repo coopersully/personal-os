@@ -71,6 +71,38 @@ export function createSession(options: {
     options.onChange({ status: "signedOut", user: null });
     await options.storage.write(null);
   };
+  /** Signs in with a session another nohmi app on this iPhone saved. */
+  const adopt = async (stored: string): Promise<void> => {
+    token = stored;
+    epoch += 1;
+    const adopted = epoch;
+    try {
+      const user = await client().getMe();
+      if (epoch === adopted) options.onChange({ status: "signedIn", user });
+    } catch (error) {
+      if (epoch !== adopted) return;
+      if (error instanceof ApiClientError && error.status === 401) return refused();
+      // Offline: it stays saved, and the next look tries it again.
+      token = null;
+      epoch += 1;
+      throw error;
+    }
+  };
+  /**
+   * The server refused this session. Each workspace's own app shares the saved one, so it may be a
+   * newer sign-in from there: that one is taken up, never erased.
+   */
+  const refused = async () => {
+    const old = token;
+    token = null;
+    epoch += 1;
+    const ended = epoch;
+    options.onChange({ status: "signedOut", user: null });
+    const stored = await options.storage.read();
+    if (epoch !== ended) return;
+    if (stored && stored !== old) await adopt(stored).catch(() => {});
+    else await options.storage.write(null);
+  };
   // Requests bound to one human session; a replaced or rejected session cannot answer them.
   const owned =
     (ownerToken: string): typeof fetch =>
@@ -78,7 +110,7 @@ export function createSession(options: {
       if (token !== ownerToken) throw new Error("Your session changed. Please try again.");
       const response = await transport(input, init);
       if (token !== ownerToken) throw new Error("Your session changed. Please try again.");
-      if (response.status === 401) await signedOut();
+      if (response.status === 401) await refused();
       return response;
     };
   const exclusive = async (action: () => Promise<void>) => {
@@ -142,7 +174,7 @@ export function createSession(options: {
               const user = await client().getMe();
               options.onChange({ status: "signedIn", user });
             } catch (error) {
-              if (error instanceof ApiClientError && error.status === 401) await signedOut();
+              if (error instanceof ApiClientError && error.status === 401) await refused();
               else {
                 options.onChange({ status: "unavailable", user: null });
                 throw error;
@@ -175,13 +207,22 @@ export function createSession(options: {
       busy
         ? Promise.resolve()
         : exclusive(async () => {
-            if (!token) return;
+            if (!token) {
+              // Signed out here, but perhaps signed in since from another nohmi app.
+              const stored = await options.storage.read();
+              if (stored && !token) await adopt(stored);
+              return;
+            }
+            // Another request may end or replace this session first; then this answer says nothing.
+            const asked = epoch;
+            const version = userVersion;
             try {
-              const version = userVersion;
               const user = await client().getMe();
-              if (version === userVersion) options.onChange({ status: "signedIn", user });
+              if (epoch === asked && version === userVersion)
+                options.onChange({ status: "signedIn", user });
             } catch (error) {
-              if (error instanceof ApiClientError && error.status === 401) await signedOut();
+              if (epoch !== asked) return;
+              if (error instanceof ApiClientError && error.status === 401) await refused();
               else throw error;
             }
           }),

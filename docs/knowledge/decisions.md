@@ -229,3 +229,9 @@ for all six epics. Keep implementation and release evidence separate.
 - `nohmi.xyz` is only the landing page, the documents and similar public pages. The app on the web is
   `app.nohmi.xyz`. The API and MCP addresses stay. See the [checklist](../issues/app-nohmi-xyz.md).
 - The landing page shows the app's newest screens and is refreshed when they change.
+
+## December 30: workspaces are also apps on the iPhone
+
+- Cooper wants Mail or Finances to open from the Home Screen with no page in between, and to pick between
+  them in the app switcher. The same nohmi app is installed once per workspace instead of splitting the
+  code. nohmi stays the full app. See the [checklist](../issues/workspace-apps.md).

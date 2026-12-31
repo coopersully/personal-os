@@ -8,9 +8,12 @@ import {
   hasPower,
   lostAppleConnection,
   lostConnection,
+  missingApps,
   nextStep,
+  placedOn,
   recordFailure,
   recordLostConnection,
+  reselect,
 } from "./plan.mjs";
 
 const a = "a".repeat(40);
@@ -94,4 +97,22 @@ test("signing is retried only when the network dropped", () => {
   assert.ok(lostAppleConnection("error: exportArchive No Accounts"));
   assert.ok(lostAppleConnection("error: exportArchive Unable to log in with account 'x'."));
   assert.ok(!lostAppleConnection('error: exportArchive No profiles for "app" were found'));
+});
+
+test("a workspace app deleted from the phone stays deleted", () => {
+  const apps = [{ workspace: "mail" }, { workspace: "tasks" }, { workspace: "notes" }];
+  const missing = (builds, placed) =>
+    missingApps(apps, builds, "2", placed).map(({ workspace }) => workspace);
+  assert.deepEqual(missing({}), ["mail", "tasks", "notes"]);
+  assert.deepEqual(missing({ mail: "2", tasks: "1" }, ["mail", "tasks"]), ["tasks", "notes"]);
+  assert.deepEqual(missing({ mail: "1" }, ["mail", "tasks", "notes"]), ["mail"]);
+});
+
+test("another phone or another choice of workspaces starts over", () => {
+  const app = { installed: a, selected: ["mail"], placed: { phone: "one", apps: ["mail"] } };
+  assert.deepEqual(placedOn(app, "one"), ["mail"]);
+  assert.deepEqual(placedOn(app, "two"), []);
+  assert.deepEqual(placedOn({}, "one"), []);
+  assert.equal(reselect(app, ["mail"]), app);
+  assert.equal(nextStep(reselect(app, ["mail", "tasks"]), a), "build");
 });

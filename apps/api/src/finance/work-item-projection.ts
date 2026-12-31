@@ -5,7 +5,11 @@ import {
   financeReviewCases,
   financeTransactions,
 } from "@personal-os/database";
-import type { AgentAccessWorkItem } from "@personal-os/domain";
+import {
+  type AgentAccessWorkItem,
+  financeQuestionSchema,
+  personCanAnswerFinanceQuestion,
+} from "@personal-os/domain";
 import { and, eq, isNull, lte, ne, or } from "drizzle-orm";
 import type { ProjectionInput, SourceReaders } from "../review-projections/contract.js";
 import {
@@ -118,8 +122,8 @@ export function projectFinanceWork({
       source: null,
       summary:
         review.resolution?.type === "clarify" || typeof review.evidence.clarification === "string"
-          ? "A note is saved for maintenance. This Finance decision remains open."
-          : "A Finance decision needs signed-in judgment; nohmi will not guess.",
+          ? "Your note is saved. nohmi reads it the next time it goes through your money."
+          : "nohmi needs your answer before it can sort this charge.",
       ...(includePreview
         ? {
             preview: workPreview([
@@ -140,12 +144,21 @@ export function projectFinanceWork({
             ]),
           }
         : {}),
-      title: "Review a Finance decision",
+      title:
+        includePreview && review.transaction
+          ? `What was the charge from ${review.transaction.merchant}?`
+          : "Sort a charge",
       updatedAt: review.updatedAt.toISOString(),
     });
   }
   for (const review of results.financeActions ?? []) {
     const question = review.actionKind === "question";
+    // An agent's own question, such as which record a change was for, asks the person nothing.
+    const asked = financeQuestionSchema
+      .pick({ actionKind: true, expectedAnswer: true })
+      .strip()
+      .safeParse(review.privatePayload.question);
+    if (question && asked.success && !personCanAnswerFinanceQuestion(asked.data)) continue;
     items.push({
       action: {
         label: question ? "Answer Finance question" : "Review Finance approval",
@@ -158,8 +171,8 @@ export function projectFinanceWork({
       priority: "person_review",
       source: null,
       summary: question
-        ? "A Finance question needs your judgment. Open its current evidence before answering."
-        : "A proposed Finance change needs signed-in approval of its current evidence.",
+        ? "nohmi needs a fact only you know."
+        : "An agent wants to change something in Finances. Nothing changes until you approve it.",
       ...(includePreview
         ? {
             preview: workPreview([

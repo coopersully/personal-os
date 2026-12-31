@@ -8,6 +8,7 @@ import { AgentPortrait } from "../../components/agent-portrait";
 import { useWorkspaceHeader } from "../../components/header-page";
 import { hasPictures } from "../../components/picture-screen";
 import { Screen } from "../../components/screen";
+import { inOwnApp } from "../../navigation/app-words";
 import { ActivityEvidence } from "./activity-evidence";
 import { useCategoryIcon } from "./category-look";
 import { categoryLabel } from "./category-presentation";
@@ -70,14 +71,6 @@ function Activity({ onConversation }: { onConversation: () => void }) {
           title={deliveries ? "Hide notification deliveries" : "Include notification deliveries"}
           onPress={() => setDeliveries(!deliveries)}
         />
-        {partial && (
-          <Copy secondary>
-            Some activity is missing. This history covers supported records with source evidence.
-          </Copy>
-        )}
-        {incomplete && (
-          <Copy secondary>Some saved changes have incomplete evidence and are omitted.</Copy>
-        )}
         {rows.length ? (
           rows.map((entry) => (
             <FinanceRow
@@ -104,6 +97,7 @@ function Activity({ onConversation }: { onConversation: () => void }) {
                 : "No recorded activity yet."}
           </Copy>
         )}
+        {incomplete && <Copy secondary>A few older changes can’t be shown.</Copy>}
         {query.hasNextPage && (
           <FinanceRow
             title={query.isFetchingNextPage ? "Loading…" : "Load more activity"}
@@ -123,7 +117,8 @@ function Attention() {
     queryKey,
     enabled: !!owner,
     initialPageParam: 0,
-    queryFn: ({ pageParam }) => api.getFinanceReviewQueuePage({ limit: 50, offset: pageParam }),
+    queryFn: ({ pageParam }) =>
+      api.getFinanceReviewQueuePage({ forPerson: true, limit: 50, offset: pageParam }),
     getNextPageParam: (page) => page.nextOffset ?? undefined,
   });
   const reviews = [
@@ -139,34 +134,30 @@ function Attention() {
         <View style={{ gap: 12 }}>
           {reviews.length ? (
             reviews.map((review) => (
-              <Card key={review.id}>
-                <View style={{ flex: 1 }}>
-                  <FinanceRow
-                    title={review.transaction.merchant}
-                    value={recordAmount(review.transaction.amount, review.transaction.currencyCode)}
-                    subtitle={[
-                      financeLabel(review.reason),
-                      review.transaction.category || review.suggestedCategory?.name
-                        ? categoryLabel(
-                            review.transaction.category ?? review.suggestedCategory?.name,
-                          )
-                        : null,
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")}
-                    icon={categoryIcon(
-                      review.transaction.category ??
-                        review.suggestedCategory?.name ??
-                        "Uncategorized",
-                    )}
-                    onPress={() =>
-                      router.push({
-                        pathname: "/finance-chat-reference",
-                        params: { kind: "review_case", id: review.id },
-                      })
-                    }
-                  />
-                </View>
+              <Card key={review.id} rows>
+                <FinanceRow
+                  title={review.transaction.merchant}
+                  value={recordAmount(review.transaction.amount, review.transaction.currencyCode)}
+                  subtitle={[
+                    financeLabel(review.reason),
+                    review.transaction.category || review.suggestedCategory?.name
+                      ? categoryLabel(review.transaction.category ?? review.suggestedCategory?.name)
+                      : null,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                  icon={categoryIcon(
+                    review.transaction.category ??
+                      review.suggestedCategory?.name ??
+                      "Uncategorized",
+                  )}
+                  onPress={() =>
+                    router.push({
+                      pathname: "/finance-chat-reference",
+                      params: { kind: "review_case", id: review.id },
+                    })
+                  }
+                />
               </Card>
             ))
           ) : (
@@ -184,7 +175,7 @@ function Attention() {
   );
 }
 const pageNames = {
-  Conversation: "Ask Finances",
+  Conversation: inOwnApp("finances", "Ask your agent", "Ask Finances"),
   "For you": "Reviews and approvals",
   Activity: "What changed",
 } as const;
@@ -286,7 +277,11 @@ export function FinanceAssistantScreen({ message }: { message?: string | undefin
       </Screen>
     );
   return (
-    <FinanceScreen title="Assistant" scroll={mode !== "Conversation"} tabBar>
+    <FinanceScreen
+      title={mode === "For you" ? "Assistant" : mode}
+      scroll={mode !== "Conversation"}
+      tabBar
+    >
       <Segments value={mode} options={["For you", "Conversation", "Activity"]} onChange={show} />
       {page}
     </FinanceScreen>

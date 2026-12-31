@@ -356,7 +356,7 @@ it("a_guess_is_confirmed_or_moved_to_trash_with_undo", async () => {
   expect(screen.getByText("1 of 2")).toBeTruthy();
   expect(screen.getByText("From a chat · Finances")).toBeTruthy();
   expect(screen.getByText("“You split January’s rent.”")).toBeTruthy();
-  press("No: Sam is your roommate?");
+  press("Forget it: Sam is your roommate?");
   await waitFor(() =>
     expect(h.toast.success).toHaveBeenCalledWith("Moved to Trash", expect.anything()),
   );
@@ -367,7 +367,7 @@ it("a_guess_is_confirmed_or_moved_to_trash_with_undo", async () => {
   await act(async () => undo());
   expect(lastUpdate()).toMatchObject({ action: "restore", recordId: sam, expectedRevision: 3 });
   await screen.findByText("1 of 2");
-  press("Yes: Sam is your roommate?");
+  press("That’s right: Sam is your roommate?");
   await told("success", "Memory confirmed");
   expect(lastUpdate()).toMatchObject({ action: "confirm", recordId: sam });
 });
@@ -378,7 +378,7 @@ it("an_undo_that_comes_too_late_says_so", async () => {
   for (const status of [409, 500]) {
     h.api.updateKnowledge.mockResolvedValueOnce(receipt(record()));
     h.api.getKnowledgeOverview.mockResolvedValue(overview({ questions: [guess] }));
-    fireEvent.click(await screen.findByRole("button", { name: /^No: / }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Forget it: / }));
     await waitFor(() => expect(h.toast.success).toHaveBeenCalled());
     h.api.updateKnowledge.mockRejectedValueOnce(failure(status));
     await act(async () => h.toast.success.mock.calls.at(-1)?.[1].action.onClick());
@@ -425,7 +425,7 @@ it("a_refused_answer_keeps_the_question", async () => {
     [500, "error", "Couldn’t confirm this decision. You can retry."],
   ] as const) {
     h.api.updateKnowledge.mockRejectedValueOnce(failure(status));
-    press("Yes: Sam is your roommate?");
+    press("That’s right: Sam is your roommate?");
     await told(kind, message);
     expect(screen.getByText("1 of 2")).toBeTruthy();
   }
@@ -440,7 +440,7 @@ it("signing_out_drops_the_page_and_an_answer_on_its_way", async () => {
       settle = resolve;
     }),
   );
-  press("Yes: Sam is your roommate?");
+  press("That’s right: Sam is your roommate?");
   h.owner = "";
   h.epoch = 2;
   view.rerender(<MemoryScreen />);
@@ -653,7 +653,7 @@ it("on_a_short_phone_the_add_button_never_covers_an_answer", async () => {
   // In the page, after everything else, instead of floating over it.
   expect(button("Add memory").closest("main")).not.toBeNull();
   expect(
-    button(/^Yes: /).compareDocumentPosition(button("Add memory")) &
+    button(/^That’s right: /).compareDocumentPosition(button("Add memory")) &
       Node.DOCUMENT_POSITION_FOLLOWING,
   ).toBeTruthy();
   cleanup();

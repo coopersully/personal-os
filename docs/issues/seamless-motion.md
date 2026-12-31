@@ -7,7 +7,8 @@ helps. Cooper asked for this on December 25, 2026. The rubric is in
 
 ## Decisions
 
-Cooper approved these on December 25 from two mockups.
+Cooper approved these on December 25 from two mockups. On December 30 he replaced the first two: see
+[pages slide in the direction of travel](page-slide.md).
 
 - Workspaces change with a soft fade. No slide.
 - The page's key element pops in quickly and is the most expressive thing in the app.

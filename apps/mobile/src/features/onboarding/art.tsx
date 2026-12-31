@@ -4,7 +4,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { Animated, Easing, Image, Text, View } from "react-native";
 import Svg, { Circle, Path, Rect, Text as SvgText } from "react-native-svg";
 import { Icon } from "../../components/icons";
-import { motionIsStill, Pop, playMotion } from "../../components/motion";
+import { motionIsStill, playMotion } from "../../components/motion";
 import { NohmiMark } from "../../components/nohmi-mark";
 import { motion, withAlpha } from "../../theme";
 import { AppIcon, Enter } from "./parts";
@@ -109,12 +109,9 @@ export function Tray({ arrivals }: { arrivals: readonly Arrival[] }) {
     <Enter order={2} style={{ flexDirection: "row", justifyContent: "center", marginTop: 18 }}>
       {arrivals.map(({ workspace, note }) => (
         <View key={workspace} style={{ width: 86, alignItems: "center", gap: 7 }}>
-          <Pop
-            on={note !== null}
-            style={{ opacity: note === null ? 0.36 : 1, borderRadius: 16, overflow: "hidden" }}
-          >
+          <View style={{ opacity: note === null ? 0.36 : 1, borderRadius: 16, overflow: "hidden" }}>
             <AppIcon of={workspace} size={60} />
-          </Pop>
+          </View>
           <Dots on={note !== null} color={workspaceColor(workspace)} />
           <Text
             numberOfLines={1}

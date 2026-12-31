@@ -96,6 +96,53 @@ for (const width of [390, 1100, 1440]) {
       await expect(page.getByRole("button", { name: "Server settings" })).toBeFocused();
       await expect(server).toHaveCount(0);
     });
+    test("asks its questions itself, where the web view answers no without showing them", async ({
+      page,
+    }) => {
+      // What the Mac app's web view does: no box, and the answer is no.
+      await page.addInitScript(() => {
+        window.confirm = () => false;
+      });
+      await page.route("**/v1/connectors", (route) =>
+        route.request().method() === "GET"
+          ? route.fulfill({
+              json: {
+                accounts: [
+                  {
+                    id: "f1000000-0000-4000-8000-000000000001",
+                    provider: "google",
+                    label: "Sam Carter",
+                    email: "sam@example.com",
+                    avatarUrl: null,
+                    mailEnabled: true,
+                    calendarEnabled: true,
+                    capabilities: {},
+                    health: {
+                      state: "reconnect",
+                      message: null,
+                      recovery: "reconnect",
+                      nextSyncAt: null,
+                    },
+                    lastSyncAttemptAt: null,
+                    lastSyncedAt: null,
+                    nextSyncAt: null,
+                    syncError: null,
+                    syncStatus: "error",
+                  },
+                ],
+              },
+            })
+          : route.fallback(),
+      );
+      await logIn(page);
+      await page.goto("/settings/connections/account?id=f1000000-0000-4000-8000-000000000001");
+      await expect(page.getByText("Google signed nohmi out")).toBeVisible();
+      await page.getByRole("button", { name: "Disconnect account" }).click();
+      await expect(page.getByText("Disconnect Sam Carter?")).toBeVisible();
+      await page.getByRole("button", { name: "Cancel", exact: true }).click();
+      await expect(page.getByText("Disconnect Sam Carter?")).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "Reconnect in browser" })).toBeEnabled();
+    });
     test("notification preferences autosave and link to workspace settings", async ({ page }) => {
       await logIn(page);
       await page.goto("/settings?page=notifications");

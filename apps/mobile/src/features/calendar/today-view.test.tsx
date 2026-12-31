@@ -4,7 +4,7 @@ import { onlineManager, QueryClient, QueryClientProvider } from "@tanstack/react
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { PropsWithChildren, ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import CalendarRoute from "../../app/(workspaces)/calendar";
+import { BrowserCalendar } from "../../../test/browser-calendar";
 import { attendanceLinks } from "./attendance";
 
 vi.mock("react", async () => {
@@ -240,25 +240,34 @@ afterEach(() => {
 });
 
 it("opens on Next with Day one tap away, and reads events only for Day", async () => {
-  mount(<CalendarRoute />);
+  mount(<BrowserCalendar />);
   expect(await screen.findByText("Weekly 1:1")).toBeVisible();
   expect(h.api.listEvents).not.toHaveBeenCalled();
   press("Day");
-  await screen.findByText("Nothing scheduled.");
+  await screen.findByRole("button", { name: "New event Wednesday, December 9 at 9 AM" });
   expect(h.api.listEvents).toHaveBeenCalledTimes(1);
 });
 
 it("answers what's next, then the rest of today with free blocks, then later this week", async () => {
-  mount(<CalendarRoute />);
+  mount(<BrowserCalendar />);
   expect(await screen.findByText("Weekly 1:1")).toBeVisible();
-  expect(screen.getAllByRole("heading")[0]?.textContent).toBe("Today");
+  expect(screen.getAllByRole("heading")[0]?.textContent).toBe("Wednesday, December 9");
+  expect(screen.getByRole("button", { name: "Go to today" })).toHaveAttribute(
+    "aria-disabled",
+    "true",
+  );
   expect(screen.queryByRole("button", { name: "Previous day" })).toBeNull();
   // The occurrence's own time, not the series' first date, with how long until it starts.
   expect(screen.getByRole("button", { name: /Weekly 1:1/ })).toHaveTextContent(
     "10:30 AM · In 30 min · Work",
   );
   const headings = screen.getAllByRole("heading").map((node) => node.textContent);
-  expect(headings).toEqual(["Today", "Your next commitment", "Rest of today", "Later this week"]);
+  expect(headings).toEqual([
+    "Wednesday, December 9",
+    "Your next commitment",
+    "Rest of today",
+    "Later this week",
+  ]);
   expect(screen.getByText("5 hr free")).toBeVisible();
   const rows = screen.getAllByText(/^(\d hr free|Design review)$/).map((node) => node.textContent);
   expect(rows).toEqual(["5 hr free", "2 hr free", "Design review", "3 hr free"]);
@@ -281,7 +290,7 @@ it("calls out a personal next event without calling an earlier shared event late
     { calendarId: "sam" },
   );
   h.api.getCalendarToday.mockResolvedValue(answer({ later: [{ ...shared, countsAsNext: false }] }));
-  mount(<CalendarRoute />);
+  mount(<BrowserCalendar />);
   expect(await screen.findByText("Your next commitment")).toBeVisible();
   expect(screen.getByText("Weekly 1:1")).toBeVisible();
   expect(screen.getByText("Also on today’s calendar")).toBeVisible();
@@ -298,7 +307,7 @@ it("keeps a later read-only event visible when no commitment is next", async () 
   h.api.getCalendarToday.mockResolvedValue(
     answer({ next: null, later: [{ ...later, countsAsNext: false }] }),
   );
-  mount(<CalendarRoute />);
+  mount(<BrowserCalendar />);
   expect(await screen.findByText("No more personal commitments today.")).toBeVisible();
   expect(screen.getByText("Sam's check-in")).toBeVisible();
   expect(screen.queryByText("No upcoming events on shown calendars.")).toBeNull();
@@ -320,7 +329,7 @@ it("says plainly when nothing is left today, and what free time cannot see", asy
       },
     }),
   );
-  mount(<CalendarRoute />);
+  mount(<BrowserCalendar />);
   expect(await screen.findByText("Nothing more today on shown calendars.")).toBeVisible();
   expect(screen.queryByText("No more events on shown calendars.")).toBeNull();
   expect(
@@ -333,7 +342,7 @@ it("says plainly when nothing is left today, and what free time cannot see", asy
 
 it("offers a retry when today's answer cannot be read", async () => {
   h.api.getCalendarToday.mockRejectedValueOnce(new Error("offline"));
-  mount(<CalendarRoute />);
+  mount(<BrowserCalendar />);
   expect(await screen.findByRole("button", { name: /Retry loading/ })).toBeVisible();
   h.api.getCalendarToday.mockResolvedValue(answer());
   press(/Retry loading/);
@@ -379,7 +388,7 @@ it("points out a day with no room for a meal or no break, and sets must-dos agai
       },
     }),
   );
-  mount(<CalendarRoute />);
+  mount(<BrowserCalendar />);
   expect(await screen.findByText("No room for lunch, 11:30 AM – 2:00 PM.")).toBeVisible();
   expect(screen.queryByText(/No room for breakfast/)).toBeNull();
   expect(screen.queryByText(/No room for dinner/)).toBeNull();
@@ -397,7 +406,7 @@ it("points out a day with no room for a meal or no break, and sets must-dos agai
 });
 
 it("shows no checks or must-dos section when the day has room and nothing is due", async () => {
-  mount(<CalendarRoute />);
+  mount(<BrowserCalendar />);
   await screen.findByText("Weekly 1:1");
   expect(screen.queryByText(/No room for/)).toBeNull();
   expect(screen.queryByText(/with no break/)).toBeNull();
@@ -451,7 +460,7 @@ it.each([
       coverage ? { complete: coverage.complete, reasons: [...coverage.reasons] } : undefined,
     );
     h.api.getCalendarToday.mockResolvedValue(today);
-    mount(<CalendarRoute />);
+    mount(<BrowserCalendar />);
     expect(await screen.findByText(caveat)).toBeVisible();
     expect(screen.getByText("45 min of must-dos")).toBeVisible();
     expect(screen.queryByText(/No free time left|Nothing left today|No room for lunch/)).toBeNull();
@@ -462,7 +471,7 @@ it.each([
 
 it("distinguishes a fully occupied hidden schedule from no visible events", async () => {
   h.api.getCalendarToday.mockResolvedValue(occupiedDay({ complete: true, reasons: [] }));
-  mount(<CalendarRoute />);
+  mount(<BrowserCalendar />);
   expect(await screen.findByText("Nothing more today on shown calendars.")).toBeVisible();
   expect(screen.queryByText("No more events on shown calendars.")).toBeNull();
   expect(screen.getByText("45 min of must-dos · No free time left")).toBeVisible();
@@ -485,7 +494,7 @@ it("shows confirmed free windows when only hidden calendars occupy part of the d
       },
     }),
   );
-  mount(<CalendarRoute />);
+  mount(<BrowserCalendar />);
   expect(await screen.findByText("Nothing more today on shown calendars.")).toBeVisible();
   // One stretch is said once, in the timeline.
   expect(screen.getByText("2 hr free")).toBeVisible();
@@ -497,7 +506,7 @@ it("trusts complete day coverage despite an unresolved display-only recurrence",
   h.api.getCalendarToday.mockResolvedValue(
     answer({ freeTime: { ...today.freeTime, unexpandedRepeatingEvents: 2 } }),
   );
-  mount(<CalendarRoute />);
+  mount(<BrowserCalendar />);
   expect(await screen.findByText("5 hr free")).toBeVisible();
   expect(screen.getByText("2 hr free")).toBeVisible();
   expect(screen.queryByText(/unconfirmed|repeating events couldn’t be read/)).toBeNull();
@@ -513,7 +522,7 @@ it("uses one empty answer when no visible events, free windows or checks remain"
       freeTime: { ...today.freeTime, blocks: [], totalMinutes: 0 },
     }),
   );
-  mount(<CalendarRoute />);
+  mount(<BrowserCalendar />);
   expect(await screen.findByText("Nothing more today on shown calendars.")).toBeVisible();
   expect(screen.queryByRole("heading", { name: "Rest of today" })).toBeNull();
   expect(screen.queryByText("Nothing left today.")).toBeNull();
@@ -524,7 +533,7 @@ it("keeps visible events but withholds legacy free windows that lack coverage", 
   h.api.getCalendarToday.mockResolvedValue(
     answer({ freeTime: { ...today.freeTime, coverage: undefined } }),
   );
-  mount(<CalendarRoute />);
+  mount(<BrowserCalendar />);
   expect(await screen.findByText("Weekly 1:1")).toBeVisible();
   expect(screen.getByText("Design review")).toBeVisible();
   expect(screen.getByText("Free time hasn’t been checked.")).toBeVisible();
@@ -537,7 +546,7 @@ it.each(["failed", "paused"])("withholds cached capacity after a %s refresh", as
   h.api.getCalendarToday.mockResolvedValue(
     answer({ checks: { ...checks, mustDos: { ...checks.mustDos, freeMinutes: 300 } } }),
   );
-  mount(<CalendarRoute />);
+  mount(<BrowserCalendar />);
   expect(await screen.findByText("2 hr free")).toBeVisible();
   expect(screen.getByText("45 min of must-dos · 5 hr free")).toBeVisible();
   expect(screen.getByText(/No room for lunch/)).toBeVisible();
@@ -576,7 +585,7 @@ it.each(["failed", "paused"])(
         },
       }),
     );
-    mount(<CalendarRoute />);
+    mount(<BrowserCalendar />);
     expect(await screen.findByRole("button", { name: /Directions/ })).toBeVisible();
     expect(screen.getByRole("button", { name: /Join video call/ })).toBeVisible();
     expect(screen.getByRole("button", { name: /Private appointment/ })).toHaveTextContent(location);
@@ -619,7 +628,7 @@ it.each(["failed", "paused"])(
 
 it("recovers Next from an unconfirmed Apply without exposing the old answer or writing twice", async () => {
   h.api.applyCalendarSelection.mockRejectedValueOnce(new Error("response lost"));
-  mount(<CalendarRoute />);
+  mount(<BrowserCalendar />);
   expect(await screen.findByText("Weekly 1:1")).toBeVisible();
   expect(screen.getByText("5 hr free")).toBeVisible();
   press("Choose calendars");
@@ -658,7 +667,7 @@ it("recovers Next from an unconfirmed Apply without exposing the old answer or w
 it("keeps free time on the page through a routine check, but not after a change", async () => {
   vi.useRealTimers();
   vi.useFakeTimers({ now: new Date(answer().generatedAt) });
-  mount(<CalendarRoute />);
+  mount(<BrowserCalendar />);
   await act(() => vi.advanceTimersByTimeAsync(10));
   expect(screen.getByText("2 hr free")).toBeVisible();
 
@@ -679,7 +688,7 @@ it("keeps free time on the page through a routine check, but not after a change"
 it("keeps cached windows hidden until the reconnect request returns new coverage", async () => {
   vi.useRealTimers();
   vi.useFakeTimers({ now: new Date(answer().generatedAt) });
-  mount(<CalendarRoute />);
+  mount(<BrowserCalendar />);
   await act(() => vi.advanceTimersByTimeAsync(10));
   expect(screen.getByText("2 hr free")).toBeVisible();
 
@@ -709,7 +718,7 @@ it("keeps cached windows hidden until the reconnect request returns new coverage
 it("retires yesterday's answer at midnight in the planning zone and retries for today", async () => {
   vi.useRealTimers();
   vi.useFakeTimers({ now: new Date("2026-12-10T04:59:59.000Z") });
-  mount(<CalendarRoute />);
+  mount(<BrowserCalendar />);
   await act(() => vi.advanceTimersByTimeAsync(999));
   // UTC is already December 10. In New York it's still December 9.
   expect(screen.getByText("Weekly 1:1")).toBeVisible();
@@ -749,7 +758,7 @@ it("offers both join and directions for the next hybrid event without replacing 
       },
     }),
   );
-  mount(<CalendarRoute />);
+  mount(<BrowserCalendar />);
   await screen.findByRole("button", { name: /Join video call/ });
   press(/Join video call/);
   await waitFor(() => expect(h.replaceTab).toHaveBeenCalledWith("https://meet.example.test/room"));
@@ -783,7 +792,7 @@ it("preserves the next event when its meeting handoff fails and uses Sonner", as
   h.replaceTab.mockImplementationOnce(() => {
     throw new Error("No handler");
   });
-  mount(<CalendarRoute />);
+  mount(<BrowserCalendar />);
   await screen.findByRole("button", { name: /Join video call/ });
   press(/Join video call/);
   await waitFor(() =>
@@ -852,12 +861,12 @@ it("shows what is happening now first, with its own way to join", async () => {
   );
   const over = occurrence("Breakfast", "2026-12-09T14:00:00.000Z", "2026-12-09T15:00:00.000Z");
   h.api.getCalendarToday.mockResolvedValue(answer({ happeningNow: [over, call] }));
-  mount(<CalendarRoute />);
+  mount(<BrowserCalendar />);
   expect(await screen.findByRole("button", { name: /Design critique/ })).toHaveTextContent(
     "Until 10:20 AM · 20 min left · Studio 3 · Work",
   );
   expect(screen.getAllByRole("heading").map((node) => node.textContent)).toEqual([
-    "Today",
+    "Wednesday, December 9",
     "Now",
     "Your next commitment",
     "Rest of today",
@@ -873,12 +882,12 @@ it("shows what is happening now first, with its own way to join", async () => {
 });
 
 it("adds an event today from Next, whatever day was picked in Day", async () => {
-  mount(<CalendarRoute />);
+  mount(<BrowserCalendar />);
   await screen.findByText("Weekly 1:1");
   press("Day");
   press("Next day");
   press("Next");
-  press("Add event");
+  press("New event");
   expect(h.push).toHaveBeenCalledWith({
     pathname: "/calendar-event-edit",
     params: { day: "2026-12-09" },
@@ -911,7 +920,7 @@ it("retires removed links and keeps a guest decline separate from the owner's at
     },
   });
   h.api.getCalendarToday.mockResolvedValue(hybrid);
-  mount(<CalendarRoute />);
+  mount(<BrowserCalendar />);
   await screen.findByRole("button", { name: /Join video call/ });
   h.api.getCalendarToday.mockResolvedValue(today);
   await act(async () => {
@@ -935,7 +944,7 @@ it.each(["unreachable", "slow", "changed", "removed", "out of date"])(
     );
     if (state === "out of date")
       h.api.listCalendars.mockResolvedValue([{ ...work, source: undefined }]);
-    mount(<CalendarRoute />);
+    mount(<BrowserCalendar />);
     await screen.findByRole("button", { name: /Join video call/ });
     if (state === "unreachable") h.api.getEvent.mockRejectedValueOnce(new Error("offline"));
     if (state === "slow") {
@@ -996,7 +1005,7 @@ it.each([
     joinUrl: null,
   };
   h.api.getCalendarToday.mockResolvedValue(answer({ next }));
-  mount(<CalendarRoute />);
+  mount(<BrowserCalendar />);
   expect(await screen.findByRole("button", { name: /Private reservation/ })).toBeVisible();
   expect(screen.queryByRole("button", { name: /Directions|Join video call/ })).toBeNull();
   expect(window.open).not.toHaveBeenCalled();

@@ -4,26 +4,45 @@ import { useEffect, useRef } from "react";
 import { AppState } from "react-native";
 import { useWorkspaceAccess } from "../navigation/access";
 import { readOwner } from "../navigation/on-screen";
+import { workspaceApp } from "../navigation/workspace-app";
 import { type WorkspaceName, workspaceOrder } from "../navigation/workspace-order";
+import {
+  type WorkspacePageDefinition,
+  type WorkspaceWithPages,
+  workspaceHome,
+  workspacePages,
+} from "../navigation/workspace-pages";
 import { motion } from "../theme";
 
-/** How long the page has to be quiet before the next workspace loads, and between two looks. */
+/** The pages always in a workspace's bar, besides the one it opens on. */
+const pagesOf = (workspace: WorkspaceName) => {
+  const pages: readonly WorkspacePageDefinition[] =
+    workspace in workspacePages ? workspacePages[workspace as WorkspaceWithPages] : [];
+  return pages
+    .slice(1)
+    .filter(({ apart, sometimes }) => !apart && !sometimes)
+    .map(({ name }) => (name === "index" ? `/${workspace}` : `/${workspace}/${name}`));
+};
+
+/** How long the page has to be quiet before the next page loads, and between two looks. */
 const quiet = 600;
 
 /**
- * Loads the other workspaces before they are opened, one at a time and only while nothing else is
- * loading, so most switches have nothing to wait for. Only those the account may open.
+ * Loads the other pages in the open workspace's bar and then the other workspaces before they are
+ * opened, one at a time and only while nothing else is loading, so most switches have nothing to wait
+ * for. Only those the account may open. An app that is one workspace has no others.
  */
 export function usePreloadedWorkspaces(active: WorkspaceName) {
   const client = useQueryClient();
   const access = useWorkspaceAccess();
-  const latest = useRef({ active, access });
-  latest.current = { active, access };
+  const latest = useRef(access);
+  latest.current = access;
+  const loaded = useRef(new Set<string>());
   useEffect(() => {
-    const left = new Set<WorkspaceName>(workspaceOrder);
+    loaded.current.add(workspaceHome(active));
+    const wanted = [...pagesOf(active), ...(workspaceApp ? [] : workspaceOrder.map(workspaceHome))];
     let settled = false;
     const timer = setInterval(() => {
-      left.delete(latest.current.active);
       const idle = AppState.currentState === "active" && client.isFetching() === 0;
       // Two quiet looks in a row, so the pause between two reads of one page doesn't count.
       if (!idle || !settled) {
@@ -31,15 +50,15 @@ export function usePreloadedWorkspaces(active: WorkspaceName) {
         return;
       }
       settled = false;
-      const next = [...left].find((id) =>
-        latest.current.access.opens(id === "index" ? "/today" : `/${id}`),
+      const next = wanted.find(
+        (path) => !loaded.current.has(path) && latest.current.opens(path === "/" ? "/today" : path),
       );
       if (!next) return clearInterval(timer);
-      left.delete(next);
-      router.prefetch((next === "index" ? "/" : `/${next}`) as Href);
+      loaded.current.add(next);
+      router.prefetch(next as Href);
     }, quiet);
     return () => clearInterval(timer);
-  }, [client]);
+  }, [active, client]);
 }
 
 /**

@@ -16,7 +16,7 @@ import { and, desc, eq, inArray } from "drizzle-orm";
 import { type AuditMutation, auditValues } from "../audit.js";
 import { requireDatabaseRecord } from "../database.js";
 import { AppError } from "../errors.js";
-import { normalizedMerchant, titleCaseMerchant } from "./merchant-identity.js";
+import { merchantLabel, normalizedMerchant } from "./merchant-identity.js";
 
 type FinanceReadExecutor = Pick<Database, "select">;
 type FinanceWriteExecutor = Pick<Database, "insert" | "select" | "update">;
@@ -67,7 +67,7 @@ export function createFinanceMerchantService({ db, now }: { db: Database; now: (
     const [merchant] = await executor
       .insert(financeMerchants)
       .values({
-        displayName: titleCaseMerchant(identity || rawMerchant),
+        displayName: merchantLabel(rawMerchant, null),
         normalizedName,
         userId,
       })

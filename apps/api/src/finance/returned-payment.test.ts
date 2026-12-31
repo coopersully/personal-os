@@ -33,6 +33,22 @@ describe("returned payments", () => {
       ]),
     ).toHaveLength(1);
   });
+  it("pairs look-alike payments in order when the bank returned every one", () => {
+    const again = { ...payment, id: "payment-2" };
+    const back = { ...returned, id: "returned-2", merchant: "Bill payment reversal" };
+    expect(returnedPaymentPairs([again, back, payment, returned])).toEqual([
+      { payment: "payment", returned: "returned" },
+      { payment: "payment-2", returned: "returned-2" },
+    ]);
+  });
+  it("finds a rent payment the bank took two weeks to return", () => {
+    expect(
+      returnedPaymentPairs([
+        { ...payment, providerCategory: "RENT_AND_UTILITIES" },
+        { ...returned, merchant: "Bill payment reversal", transactionDate: "2026-03-17" },
+      ]),
+    ).toHaveLength(1);
+  });
   it.each([
     ["the credit does not say it is a return", [payment, { ...returned, merchant: "Wire in" }]],
     ["another account sent it", [{ ...payment, accountId: "savings" }, returned]],

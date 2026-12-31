@@ -19,6 +19,8 @@ import {
   financeConversations,
   financeConversationTurns,
   financeHostInstructionReceipts,
+  financeReviewBatchRuns,
+  financeReviewCases,
   financeTransactions,
   migrateDatabase,
   oauthClients,
@@ -43,6 +45,7 @@ import {
   captureFinanceConversationBatch,
   postgresConversationBatchStore,
 } from "./conversation-service.js";
+import { createFinanceConversationUnreadService } from "./conversation-unread-service.js";
 import {
   createFinanceHostInstructionService,
   readFinanceHostInstructionSummary,
@@ -153,6 +156,97 @@ describe.sequential("durable Finance conversation intake", () => {
     expect((await service.history(f.userId, String(start), 1)).messages[0]?.sequence).toBe(
       String(start + 1n),
     );
+  });
+
+  it("leaves settled questions out of the conversation unless the person replied", async () => {
+    const f = await fixture();
+    await database.db.delete(financeReviewCases).where(eq(financeReviewCases.userId, f.userId));
+    const cases = await database.db
+      .insert(financeReviewCases)
+      .values(
+        (
+          [
+            ["unknown_merchant", "open"],
+            ["low_confidence", "resolved"],
+            ["one_time", "resolved"],
+            ["possible_transfer", "open"],
+          ] as const
+        ).map(([reason, status]) => ({
+          userId: f.userId,
+          transactionId: f.transaction.id,
+          reason,
+          status,
+        })),
+      )
+      .returning();
+    const question = (index: number, authorKind: "agent" | "user", text: string) => ({
+      userId: f.userId,
+      sequence: BigInt(100 + index * 2 + (authorKind === "user" ? 1 : 0)),
+      authorKind,
+      text,
+      caseId: cases[index]?.id ?? null,
+      caseOwnerId: f.userId,
+      sourceOperationId: randomUUID(),
+      idempotencyKey: `${authorKind}-${index}`,
+      createdAt: new Date(),
+    });
+    await insertFinanceChatMessages(database.db, [
+      question(0, "agent", "Still open"),
+      question(1, "agent", "Settled by itself"),
+      question(2, "agent", "Answered here"),
+      question(2, "user", "It was lunch"),
+      question(3, "agent", "A move between accounts"),
+    ]);
+    const service = createFinanceConversationService({ db: database.db });
+    const shown = (await service.history(f.userId, "0", 50, {})).messages.map((m) => m.text);
+    expect(shown).toEqual(["Still open", "Answered here", "It was lunch"]);
+    // Reading on from a point still misses nothing.
+    expect((await service.history(f.userId, "99")).messages).toHaveLength(5);
+    expect(
+      await createFinanceConversationUnreadService({ db: database.db }).readUnread(f.userId),
+    ).toMatchObject({ unreadCount: "2", latestAgentSequence: "104" });
+  });
+
+  it("leaves out a group of decisions once its entries changed some other way", async () => {
+    const f = await fixture();
+    const batch = async (expectedTransactionRevision: string) => {
+      const [row] = await database.db
+        .insert(financeReviewBatchRuns)
+        .values({
+          userId: f.userId,
+          actorType: "agent",
+          actorId: "upkeep",
+          idempotencyKey: randomUUID(),
+          fingerprint: "a".repeat(64),
+          manifest: [
+            { decision: { transactionId: f.transaction.id, expectedTransactionRevision } },
+          ],
+        })
+        .returning();
+      if (!row) throw new Error("batch");
+      return row.id;
+    };
+    const waiting = await batch(String(f.transaction.contextualRevision));
+    const stale = await batch("0");
+    const group = (sequence: number, id: string, text: string) => ({
+      userId: f.userId,
+      sequence: BigInt(sequence),
+      authorKind: "agent" as const,
+      text,
+      recordRefs: [{ kind: "review_batch" as const, id }],
+      idempotencyKey: text,
+      createdAt: new Date(),
+    });
+    await insertFinanceChatMessages(database.db, [
+      group(1, stale, "Paired elsewhere"),
+      group(2, waiting, "Still waiting"),
+    ]);
+    const service = createFinanceConversationService({ db: database.db });
+    const shown = (await service.history(f.userId, "0", 50, {})).messages.map((m) => m.text);
+    expect(shown).toEqual(["Still waiting"]);
+    expect(
+      await createFinanceConversationUnreadService({ db: database.db }).readUnread(f.userId),
+    ).toMatchObject({ unreadCount: "1" });
   });
 
   async function canonicalRun(userId: string) {
@@ -367,7 +461,7 @@ describe.sequential("durable Finance conversation intake", () => {
       recordRefs[0],
       recordRefs[1],
       { ...recordRefs[2], displayLabel: "Cash" },
-      { ...recordRefs[3], displayLabel: "Out · 12.00 (currency unavailable) · Cash" },
+      { ...recordRefs[3], displayLabel: "Out · 12.00 · Cash" },
     ]);
   });
 

@@ -1,5 +1,10 @@
 import { z } from "zod";
-import { type AccessScope, accessScopeSchema } from "./auth.js";
+import {
+  type AccessScope,
+  type AccountSetupWorkspace,
+  accessScopeSchema,
+  workspaceScopes,
+} from "./auth.js";
 
 /** The parts of nohmi a person decides about when an app connects. */
 export const agentAccessAreas = [
@@ -127,6 +132,19 @@ export function changedAccessScopes(
     if (level === "off" || (level === "read" && !reads(scope))) return false;
     return held.includes(scope) || standardScopes.includes(scope);
   });
+}
+
+/** The areas the person could turn on for a connection that holds nothing of them yet. */
+export function turnedOffAreas(
+  held: Iterable<AccessScope>,
+  workspaces: readonly AccountSetupWorkspace[],
+  withheld: readonly string[] = [],
+): AgentAccessArea[] {
+  const on = new Set([...held].map(agentAccessArea));
+  const possible = new Set(workspaceScopes(standardScopes, workspaces).map(agentAccessArea));
+  return agentAccessAreas.filter(
+    (area) => possible.has(area) && !on.has(area) && !withheld.includes(area),
+  );
 }
 
 /** An app's sign-in request, as the app wrote it in the address it opened. */

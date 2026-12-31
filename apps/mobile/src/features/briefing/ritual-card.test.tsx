@@ -11,7 +11,7 @@ import {
 import { focusManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { afterRitual, marksThatFit, ritualLiveActivity, TodayRitualCard } from "./ritual-card";
+import { afterRitual, ritualLiveActivity, TodayRitualCard } from "./ritual-card";
 
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
@@ -42,6 +42,9 @@ vi.mock("expo-router", () => ({
 }));
 vi.mock("expo-crypto", () => ({ randomUUID: () => "00000000-0000-4000-8000-0000000000aa" }));
 vi.mock("sonner-native", () => ({ toast: h.toast }));
+vi.mock("./sky-context", () => ({
+  useTodaySky: () => ({ sky: { ink: "white", inkOnDark: true } }),
+}));
 vi.mock("../rituals/device", () => ({ ritualDeviceId: async () => "device" }));
 vi.mock("./live-data", () => ({
   openGlancePath: h.open,
@@ -247,7 +250,7 @@ it("says what is left on the card, and the whole card opens it", async () => {
   serve({ ...morning, responses: [response("water", true)] });
   mount();
   expect(await card()).toHaveAccessibleName("Morning. One left. Drink water, done. Pick one thing");
-  expect(screen.getByText("Morning · 4-day streak")).toBeVisible();
+  expect(screen.getByText("One left · 4-day streak")).toBeVisible();
   expect(screen.queryByRole("dialog")).toBeNull();
   const sheet = await openSheet();
   expect(sheet.getByText("One left")).toBeVisible();
@@ -256,17 +259,12 @@ it("says what is left on the card, and the whole card opens it", async () => {
   expect(h.api.saveRitualResponse).not.toHaveBeenCalled();
 });
 
-it("keeps a one-day streak quiet, and counts the marks that don't fit", async () => {
-  serve(occurrence(Array.from({ length: 9 }, (_, n) => checkbox(`s${n}`, `Step ${n}`))), 1);
+it("keeps a one-day streak quiet", async () => {
+  serve(morning, 1);
   mount();
   await card();
-  expect(screen.getByText("Morning")).toBeVisible();
-  expect(screen.getByText("+3")).toBeVisible();
-});
-
-it("shows only as many marks as fit across the card", () => {
-  // The card on a 320, 390 and 1100 point wide page, and before it has been measured.
-  expect([284, 354, 620, 0].map(marksThatFit)).toEqual([6, 7, 7, 7]);
+  expect(screen.getByText("2 left, any order")).toBeVisible();
+  expect(screen.queryByText(/streak/)).toBeNull();
 });
 
 it("says so when a ritual has only one step", async () => {

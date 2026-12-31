@@ -2322,7 +2322,7 @@ it("hides new transactions on both Spending views and on a direct link when auto
     const view = mount(<FinanceSpendingScreen />);
     await waitFor(() => expect(h.api.getWorkspaceSettings).toHaveBeenCalled());
     if (mode === "Transactions") await screen.findByRole("button", { name: "Select transactions" });
-    else await screen.findByText("Check a statement");
+    else await screen.findByRole("button", { name: "List" });
     expect(screen.queryByRole("button", { name: "Add transaction" })).toBeNull();
     view.unmount();
   }
@@ -2484,7 +2484,7 @@ it("points out a deposit that returns exactly one earlier purchase", async () =>
     found(items);
     mount(<FinanceTransactionScreen />);
     await waitFor(() => expect(h.api.listFinanceTransactions).toHaveBeenCalled());
-    await screen.findByText("Message nohmi");
+    await screen.findByText("Message Finances");
     expect(screen.queryByText("Is this a refund?")).toBeNull();
   }
   // A purchase never asks.
@@ -2492,7 +2492,7 @@ it("points out a deposit that returns exactly one earlier purchase", async () =>
   h.api.listFinanceTransactions.mockClear();
   h.api.getFinanceTransaction.mockResolvedValue({ data: transaction });
   mount(<FinanceTransactionScreen />);
-  await screen.findByText("Message nohmi");
+  await screen.findByText("Message Finances");
   expect(h.api.listFinanceTransactions).not.toHaveBeenCalled();
 });
 

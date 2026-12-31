@@ -191,11 +191,11 @@ describe("Tasks agent", () => {
         nextExpectedAt: "2099-10-11T17:00:00Z",
       },
     );
-    expect(loaded.version).toBe(4);
+    expect(loaded.version).toBe(5);
     expect(loaded.instructions).toContain(
       JSON.stringify({ scheduleId: schedule.id, expectedVersion: schedule.version }),
     );
-    expect(loaded.instructions).toContain("Mail never creates tasks; you find them");
+    expect(loaded.instructions).toContain("those are Mail’s to ask");
     expect(loaded.instructions).toContain("close_out_task");
 
     // Another connection never loads this schedule, whatever else it holds.
@@ -280,6 +280,27 @@ describe("Tasks agent", () => {
       .set({ userId: f.otherOwner.id })
       .where(eq(mailThreads.id, theirs.threadId));
     await agent.refuse("suggest_task_from_mail", { ...input, mailMessageId: theirs.id });
+
+    // Mail already asks about this one, so Tasks leaves it alone.
+    const asked = await mailMessage("Intake form", "Please fill this out before your visit.");
+    const [thread] = await f.db
+      .select()
+      .from(mailThreads)
+      .where(eq(mailThreads.id, asked.threadId));
+    await human.putManagedMailDecision(asked.threadId, {
+      sourceMessageId: asked.id,
+      sourceThreadRevision: thread!.updatedAt.toISOString(),
+      expectedVersion: 0,
+      title: "Fill out the intake form",
+      summary: "The office needs it before your visit.",
+      evidence: "They asked for it",
+      category: "decision",
+      candidates: [],
+      offer: { kind: "reminder", title: "Fill out the intake form", at: inDays(3) },
+    });
+    expect(
+      await agent.refuse("suggest_task_from_mail", { ...input, mailMessageId: asked.id }),
+    ).toContain("Leave it to Mail");
 
     // The agent never answers its own card: it holds no tool for it, and the API refuses it.
     expect((await agent.client.listTools()).tools.map((tool) => tool.name)).not.toContain(
@@ -1033,7 +1054,7 @@ describe("Tasks agent", () => {
     });
     expect(asked.item).toMatchObject({ kind: "stale", action: "drop", status: "pending" });
     const post = (await human.getTasksChat()).messages.at(-1);
-    expect(post?.text).toContain("Drop “Clean the garage”?");
+    expect(post?.text).toContain("Remove “Clean the garage” from your tasks?");
     expect(
       (
         await agent.call<{ outcome: string }>("ask_about_stale_task", {

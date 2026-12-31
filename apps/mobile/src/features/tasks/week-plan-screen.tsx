@@ -243,8 +243,9 @@ export function WeekPlanScreen() {
         : {
             question: `Do “${card.title}” ${plannedTime(card, timezone)}?`,
             reason: card.reason,
-            noLabel: "Not this week",
           }),
+      yesLabel: "Add to my week",
+      noLabel: "Not this week",
       card,
     }));
   const planned = data.cards.filter((card) => card.status === "accepted");
@@ -377,7 +378,7 @@ export function WeekPlanScreen() {
           },
           {
             id: "ask",
-            label: "Ask Coordinator",
+            label: "Ask nohmi",
             icon: "comment",
             onPress: () => router.push("/agent-chat"),
           },

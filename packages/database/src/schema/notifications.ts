@@ -265,6 +265,8 @@ export const nativePushEvents = pgTable(
         | "today_briefing"
         // A Today choice about to close: source is the proposal, once ever.
         | "today_decision"
+        // A connection that stopped working: source is the account or bank connection.
+        | "connection_problem"
       >()
       .notNull()
       .default("conversation_message"),

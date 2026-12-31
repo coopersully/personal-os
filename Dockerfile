@@ -38,6 +38,7 @@ FROM node:22.18.0-alpine3.22 AS runtime
 RUN apk upgrade --no-cache
 
 FROM runtime AS api
+LABEL org.nohmi.http-only="1"
 ENV NODE_ENV=production
 ENV MIGRATIONS_DIR=/app/migrations
 WORKDIR /app

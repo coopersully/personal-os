@@ -15,6 +15,7 @@ import Animated, {
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Icon } from "../../components/icons";
+import { inOwnApp } from "../../navigation/app-words";
 import { spacing } from "../../theme";
 import { useFinancePush } from "../notifications/finance-push-provider";
 import { formatLocalDate, formatMoney } from "./presentation";
@@ -185,7 +186,9 @@ export function FinanceSetupFinished({ summary }: { summary: FinishedSummary }) 
             justifyContent: "center",
           }}
         >
-          <Text style={{ color: field, fontSize: 17, fontWeight: "700" }}>Go to Finances</Text>
+          <Text style={{ color: field, fontSize: 17, fontWeight: "700" }}>
+            {inOwnApp("finances", "See your money", "Go to Finances")}
+          </Text>
         </Pressable>
         <Pressable
           accessibilityRole="button"

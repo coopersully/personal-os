@@ -304,24 +304,26 @@ export function BudgetScope({ month }: { month: string }) {
                   </Card>
                   <Section title="Budget accounts">
                     <Card rows>
-                      {byDisplayName(accounts.data?.accounts, (account) => account.name).map(
-                        (account) => (
-                          <ToggleRow
-                            key={account.id}
-                            label={account.name}
-                            detail={account.currencyCode ?? "Currency unspecified"}
-                            value={accountIds.includes(account.id)}
-                            disabled={pending}
-                            onChange={(value) =>
-                              setAccountIds((list) =>
-                                value
-                                  ? [...list.filter((id) => id !== account.id), account.id]
-                                  : list.filter((id) => id !== account.id),
-                              )
-                            }
-                          />
-                        ),
-                      )}
+                      <PaddedSurfaceRows>
+                        {byDisplayName(accounts.data?.accounts, (account) => account.name).map(
+                          (account) => (
+                            <ToggleRow
+                              key={account.id}
+                              label={account.name}
+                              detail={account.currencyCode ?? "Currency unspecified"}
+                              value={accountIds.includes(account.id)}
+                              disabled={pending}
+                              onChange={(value) =>
+                                setAccountIds((list) =>
+                                  value
+                                    ? [...list.filter((id) => id !== account.id), account.id]
+                                    : list.filter((id) => id !== account.id),
+                                )
+                              }
+                            />
+                          ),
+                        )}
+                      </PaddedSurfaceRows>
                     </Card>
                   </Section>
                   <Actions inset={false}>

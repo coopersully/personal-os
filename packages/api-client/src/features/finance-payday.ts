@@ -20,6 +20,8 @@ export function createFinancePaydayApi(request: FinanceRequest) {
     answerFinancePayday: (input: AnswerFinancePaydayInput) => post("answer", input),
     /** The person moved a held amount themselves; Safe to spend stops subtracting it. */
     markFinancePaydayMoved: (input: ChangeFinancePaydayInput) => post("moved", input),
+    /** Puts back a schedule nohmi corrected by itself. `id` is the income stream. */
+    undoFinancePaydayCorrection: (input: ChangeFinancePaydayInput) => post("schedule/undo", input),
     undoFinancePaydayAnswer: (input: ChangeFinancePaydayInput) => post("undo", input),
   };
 }

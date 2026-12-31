@@ -18,6 +18,8 @@ Mac app loads the Expo build for local and CI builds (PR 647). Left: a hands-on 
 app, then switch signed Mac releases and production web to the Expo build, then retire `apps/web`.
 
 December 18 settled the earlier split-app question. Ship one app with selectable workspaces.
+Since December 30, Cooper's iPhone also has a copy of it for
+[each workspace](../issues/workspace-apps.md); the code stays one app.
 A Finances-only role limits the accessible records even through tools and deep links.
 Use the [brand kit](../design/brand-kit.md) for native system type, Geist on web and DM Mono
 for times and counts. Reconcile the remaining redesign references before building those screens.

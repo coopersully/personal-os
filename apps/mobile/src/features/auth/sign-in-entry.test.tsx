@@ -7,12 +7,17 @@ vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
   return createRequire(`${process.cwd()}/package.json`)("react");
 });
-const h = vi.hoisted(() => ({ session: {} }));
+const h = vi.hoisted(() => ({ session: {}, app: null as string | null }));
 vi.mock("react-native", () => import("../../../test/native"));
 vi.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ top: 59, bottom: 34, left: 0, right: 0 }),
 }));
 vi.mock("../../components/icons", () => ({ Icon: () => null }));
+vi.mock("../../navigation/workspace-app", () => ({
+  get workspaceApp() {
+    return h.app;
+  },
+}));
 vi.mock("./context", () => ({ useAuth: () => ({ session: h.session }) }));
 vi.mock("./sign-in", () => ({ SignIn: () => <h1>Sign in</h1> }));
 vi.mock("../onboarding/sign-up", () => ({
@@ -30,7 +35,10 @@ vi.mock("../onboarding/sign-up", () => ({
     </button>
   ),
 }));
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  h.app = null;
+});
 
 it("opens on the welcome page, goes on to sign-in, and Back returns", () => {
   render(<SignInEntry />);
@@ -38,4 +46,11 @@ it("opens on the welcome page, goes on to sign-in, and Back returns", () => {
   expect(screen.getByRole("heading", { name: "Sign in" })).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Back" }));
   expect(screen.getByRole("button", { name: "I have an account" })).toBeVisible();
+});
+
+it("only signs in where a workspace is its own app, which has no setup", () => {
+  h.app = "mail";
+  render(<SignInEntry />);
+  expect(screen.getByRole("heading", { name: "Sign in" })).toBeVisible();
+  expect(screen.queryByRole("button")).toBeNull();
 });

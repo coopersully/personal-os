@@ -5,6 +5,7 @@ import { DetailsBody } from "../../components/forms/details-body";
 import { RowTile, rowTone } from "../../components/forms/row-look";
 import { useWorkspaceAccess } from "../../navigation/access";
 import { opensTour } from "../../navigation/tour-access";
+import { workspaceApp } from "../../navigation/workspace-app";
 import { AppIconPicker } from "../appearance/app-icon-picker";
 import { useAuth } from "../auth/context";
 import { MorningBriefingSettings } from "../briefing/morning-settings";
@@ -65,8 +66,8 @@ export function PhoneBriefingScreen() {
           onPress={() => router.push("/settings/rituals")}
         />
         <PageRow
-          leading={<RowTile icon="hand" color={rowTone.gray} />}
-          title="Interruptions"
+          leading={<RowTile icon="notification" color={rowTone.gray} />}
+          title="Notifications"
           detail="Which alerts reach this iPhone"
           onPress={() => router.push("/settings/notifications")}
         />
@@ -104,14 +105,16 @@ export function PhoneLookScreen() {
       </RowGroup>
       <PageNote text="nohmi matches your iPhone. Change Light, Dark or Automatic in Display & Brightness." />
       <AppIconPicker />
-      <RowGroup>
-        <PageRow
-          leading={<RowTile icon="grid" color={rowTone.gray} />}
-          title="Workspace icons"
-          detail="Put Mail, Tasks and more on your Home Screen"
-          onPress={() => router.push("/settings/workspace-icons")}
-        />
-      </RowGroup>
+      {!workspaceApp && (
+        <RowGroup>
+          <PageRow
+            leading={<RowTile icon="grid" color={rowTone.gray} />}
+            title="Workspace icons"
+            detail="Put Mail, Tasks and more on your Home Screen"
+            onPress={() => router.push("/settings/workspace-icons")}
+          />
+        </RowGroup>
+      )}
     </PhonePage>
   );
 }

@@ -87,6 +87,41 @@ describe("the everyday tool list", () => {
     await client.close();
   });
 
+  it("says which part of nohmi is off instead of only finding something else", async () => {
+    const scopes = new Set([...ordinary].filter((scope) => !scope.startsWith("texting:")));
+    const client = await connect(scopes, {
+      getPersonalOsContext: vi.fn().mockResolvedValue({ access: { turnedOff: ["texting"] } }),
+    } as Partial<PersonalOsApiClient>);
+    const context = await client.callTool({ name: "get_nohmi_context", arguments: {} });
+    expect(context.structuredContent).toMatchObject({
+      result: { mcp: { turnedOff: { areas: ["texting"] } } },
+    });
+    const search = async (query: string) =>
+      (await client.callTool({ name: "find_nohmi_tools", arguments: { query } }))
+        .structuredContent as { result: { turnedOff?: { area: string } } };
+    expect((await search("send a text message")).result.turnedOff?.area).toBe("texting");
+    for (const query of ["create a mail rule", "settings", "create page"])
+      expect((await search(query)).result.turnedOff, query).toBeUndefined();
+    await client.close();
+
+    // An account that can't have it, or an API that can't say, gets no such advice.
+    for (const getPersonalOsContext of [
+      vi.fn().mockResolvedValue({ access: {} }),
+      vi.fn().mockRejectedValue(new Error("offline")),
+    ]) {
+      const limited = await connect(scopes, {
+        getPersonalOsContext,
+      } as Partial<PersonalOsApiClient>);
+      const found = await limited.callTool({
+        name: "find_nohmi_tools",
+        arguments: { query: "send a text message" },
+      });
+      expect(found.isError).toBeFalsy();
+      expect(JSON.stringify(found.structuredContent)).not.toContain("turnedOff");
+      await limited.close();
+    }
+  });
+
   it("runs a found tool with its own checks, reading apart from changing", async () => {
     const listCalendarAgentEvents = vi.fn();
     const listTrackers = vi.fn().mockResolvedValue({ items: [{ id: "one" }] });

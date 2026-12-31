@@ -448,14 +448,14 @@ export async function start(runtime) {
   });
 }
 
-export async function backup(runtime) {
+export async function backup(runtime, postSwitch = false) {
   const activated = existsSync(join(runtime.root, "activation.json"));
   const active = JSON.parse(
     privateFile(join(runtime.root, activated ? "activation.json" : "restore.json")),
   );
   if (active.revision !== runtime.config.revision || (!activated && active.status !== "restored"))
     throw new Error("Backup requires an activated release or successfully restored database.");
-  const dir = join(runtime.root, "backups");
+  const dir = join(runtime.root, postSwitch ? "handoff-backups" : "backups");
   const query = (sql) =>
     runtime.postgres(["psql", "-U", "personal_os", "-d", "personal_os", "-Atc", sql]);
   const serverVersion = await query("SHOW server_version;");
@@ -504,6 +504,22 @@ export async function backup(runtime) {
       restoreTested: false,
     };
     writePrivate(`${sealed}.json`, JSON.stringify(manifest, null, 2));
+    if (postSwitch) {
+      // Additional recovery point including writes concurrent with the first
+      // snapshot. Never count it against ordinary pre-release retention.
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const prior = join(dir, entry.name);
+        if (
+          entry.isFile() &&
+          backupName.test(entry.name) &&
+          prior < sealed &&
+          existsSync(`${prior}.json`)
+        ) {
+          rmSync(prior);
+          rmSync(`${prior}.json`);
+        }
+      }
+    }
     return sealed;
   } finally {
     if (existsSync(dump)) rmSync(dump);

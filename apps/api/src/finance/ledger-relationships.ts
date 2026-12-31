@@ -176,7 +176,7 @@ export async function linkLedgerTransactions(
   timestamp: Date,
   // Exact card payments and returns were matched under the locks this call takes again.
   proof:
-    | { source: "exact_card_payment" | "returned_payment"; eventId?: string }
+    | { source: "exact_card_payment" | "internal_transfer" | "returned_payment"; eventId?: string }
     | { source: "retained_resolution"; eventId: string; observedAt: Date }
     | {
         source: "reviewed";
@@ -311,7 +311,20 @@ export async function linkLedgerTransactions(
   }
   const links = await activeLinks(tx, userId, ids);
   const key = ids.join(":");
+  // Money that came back was called a refund when the payment never went through, or the other way
+  // round. A review of the same entries corrects it as a new version of the same event.
+  const cameBack = ["refund", "reversal"];
+  const [corrected] =
+    proof.source === "reviewed" &&
+    links.length === 1 &&
+    links[0]?.relationship !== input.relationship &&
+    cameBack.includes(input.relationship) &&
+    cameBack.includes(links[0]?.relationship ?? "") &&
+    links[0]?.transactionIds.toSorted().join(":") === key
+      ? links
+      : [];
   if (
+    !corrected &&
     links.some(
       (link) =>
         link.transactionIds.toSorted().join(":") !== key ||
@@ -323,7 +336,7 @@ export async function linkLedgerTransactions(
       "An entry is already linked. Correct the existing relationship before using it again.",
     );
   const existing = links.find((link) => financeProvenanceSchema.safeParse(link.provenance).success);
-  if (existing) return existing;
+  if (existing && !corrected) return existing;
   if (rows.some((row) => row.transferGroupId))
     throw new AppError("conflict", "An entry already belongs to a confirmed transfer.");
   if ((await reimbursementReservations(tx, userId, ids)).size)
@@ -332,11 +345,14 @@ export async function linkLedgerTransactions(
       "These amounts are already tracked by a reimbursement. Correct it before linking them.",
     );
   const stableKey = input.relationship + ":" + sha256(key);
-  const [event] = eventId
+  const priorEventId = corrected?.economicEventId ?? eventId;
+  const [event] = priorEventId
     ? await tx
         .select()
         .from(financeEconomicEvents)
-        .where(and(eq(financeEconomicEvents.id, eventId), eq(financeEconomicEvents.userId, userId)))
+        .where(
+          and(eq(financeEconomicEvents.id, priorEventId), eq(financeEconomicEvents.userId, userId)),
+        )
         .for("update")
     : await tx
         .insert(financeEconomicEvents)

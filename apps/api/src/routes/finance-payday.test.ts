@@ -15,6 +15,7 @@ function fixture(...scopes: AccessScope[]) {
     answer: vi.fn(async () => "answer"),
     markMoved: vi.fn(async () => "moved"),
     undo: vi.fn(async () => "undo"),
+    undoCorrection: vi.fn(async () => "corrected"),
   };
   const principal = {
     userId: id,
@@ -52,12 +53,15 @@ it("records each answer under the caller, only with write access", async () => {
   expect(f.payday.markMoved).toHaveBeenCalledWith(f.context, change);
   expect(await (await f.post("undo", change)).json()).toEqual({ payday: "undo" });
   expect(f.payday.undo).toHaveBeenCalledWith(f.context, change);
+  expect(await (await f.post("schedule/undo", change)).json()).toEqual({ payday: "corrected" });
+  expect(f.payday.undoCorrection).toHaveBeenCalledWith(f.context, change);
   expect((await f.post("answer", { ...answer, amountCents: 0 })).status).toBe(400);
   const reader = fixture("finances:read");
   for (const [path, body] of [
     ["answer", answer],
     ["moved", change],
     ["undo", change],
+    ["schedule/undo", change],
   ] as const)
     expect((await reader.post(path, body)).status).toBe(403);
 });

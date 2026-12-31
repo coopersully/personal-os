@@ -4,13 +4,13 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { PropsWithChildren, ReactNode, Ref } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { TestInboxControls } from "../../../test/inbox-controls";
 import { useHeaderPage } from "../../components/header-page";
 import { WorkspaceHeaderInset, WorkspaceHeroTone } from "../../components/workspace-header-inset";
-import { InboxControls } from "./inbox-controls";
+import { mailViews, UPDATES_VIEW } from "./inbox-controls";
 import { MailListFilters } from "./list-controls";
 import { inboxScope, type MailScope } from "./logic";
 import { MailReader } from "./reader";
-import { FILED_VIEW } from "./rules";
 import { senderColor } from "./sender-avatar";
 import { MailThreadList } from "./thread-list";
 
@@ -28,7 +28,6 @@ const h = vi.hoisted(() => ({
   path: "/mail",
   push: vi.fn(),
   navigate: vi.fn(),
-  whole: vi.fn(),
   saved: new Map<string, string>(),
   fills: [] as (string | undefined)[],
   scrollTo: vi.fn(),
@@ -247,19 +246,21 @@ const wrap = (node: ReactNode) => (
     </WorkspaceHeroTone.Provider>
   </QueryClientProvider>
 );
-const inbox = (accountIds?: string[], scope: MailScope = inboxScope, grouped = false) =>
+const inbox = (scope: MailScope = inboxScope, grouped = false) =>
   wrap(
-    <InboxControls.Provider
-      value={{ accountIds, title: "all inboxes", heading: <b>Menus</b>, whole: h.whole }}
-    >
+    <TestInboxControls>
       <MailThreadList scope={scope} grouped={grouped} />
-    </InboxControls.Provider>,
+    </TestInboxControls>,
   );
-const sorted = () => inbox(undefined, inboxScope, true);
+const overview = () => inbox(inboxScope, true);
 /** The drawing is there once its letter can be opened. */
 const letter = () => screen.findByRole("button", { name: /^Open / });
 const button = (name: string | RegExp) => screen.getByRole("button", { name });
 const heading = (name: string) => screen.findByRole("heading", { name });
+
+/** Opens one folded category of the Overview page. */
+const unfold = async (title: string) =>
+  fireEvent.click(await screen.findByRole("button", { name: new RegExp(`^${title}, \\d+$`) }));
 
 it("opens the Inbox page on the letter waiting longest, with only the list below it", async () => {
   h.api.getMailGlance?.mockResolvedValue(
@@ -269,11 +270,11 @@ it("opens the Inbox page on the letter waiting longest, with only the list below
   expect(await heading("Inbox")).toBeTruthy();
   await letter();
   expect(await screen.findByRole("button", { name: /^Unread\. Harbor/ })).toBeTruthy();
-  expect(screen.getByText("Menus")).toBeTruthy();
-  for (const name of ["Needs a reply", "Waiting on", "Account notices", "Filed this week"])
+  expect(screen.getByRole("button", { name: "All" })).toBeTruthy();
+  for (const name of ["Needs a reply", "Waiting on", "Account notices", "Updates this week"])
     expect(screen.queryByRole("heading", { name })).toBeNull();
   expect(screen.queryByText(/private reason/)).toBeNull();
-  // The Sorted page has these counts, so their read is not made.
+  // The Overview page has these counts, so their read is not made.
   expect(h.api.getMailRuleSummary).not.toHaveBeenCalled();
   expect(screen.getByTestId("status-bar").textContent).toBe("light");
   expect(tone.current).toHaveBeenLastCalledWith(expect.any(String), "dark", undefined);
@@ -283,24 +284,32 @@ it("opens the Inbox page on the letter waiting longest, with only the list below
   expect(h.api.getMailThread).not.toHaveBeenCalled();
 });
 
-it("groups the same mail on the Sorted page, with no list of its own", async () => {
-  render(sorted());
-  expect(await heading("Sorted")).toBeTruthy();
-  expect(await heading("Needs a reply")).toBeTruthy();
+it("groups the same mail on the Overview page, with no list of its own", async () => {
+  render(overview());
+  expect(await heading("Overview")).toBeTruthy();
+  // Every category starts folded to its title and count.
+  expect(await screen.findByRole("button", { name: "Needs a reply, 1" })).toHaveAttribute(
+    "aria-expanded",
+    "false",
+  );
+  expect(screen.queryByRole("button", { name: /^Maya Chen/ })).toBeNull();
+  await unfold("Needs a reply");
+  await unfold("Waiting on");
   expect(button("Maya Chen. Board packet · draft ready. Nov 9")).toBeTruthy();
   expect(button("Rosa Tran. Refund w1 · 4 days")).toBeTruthy();
   // A message to several people is named by its subject.
   expect(button("Refund w2. 4 days")).toBeTruthy();
-  expect(await heading("Account notices")).toBeTruthy();
+  await unfold("Account notices");
   expect(button("Harbor. New sign-in from a tablet. Nov 9")).toBeTruthy();
   expect(screen.queryByRole("button", { name: /^Unread\. Harbor/ })).toBeNull();
   expect(screen.queryByRole("button", { name: /^Open / })).toBeNull();
   expect(screen.getByTestId("status-bar").textContent).toBe("dark");
-  fireEvent.click(button("5 handled today"));
+  await unfold("Handled today");
+  fireEvent.click(button("See everything handled today"));
   await waitFor(() => expect(h.api.getMailRecap).toHaveBeenCalled());
 });
 
-it("opens a kind of filed mail from Sorted on the Inbox page", async () => {
+it("opens a kind of filed mail from Overview on the Inbox page", async () => {
   h.api.getMailGlance?.mockResolvedValue(
     glance({
       filed: [
@@ -309,8 +318,8 @@ it("opens a kind of filed mail from Sorted on the Inbox page", async () => {
       ],
     }),
   );
-  render(sorted());
-  expect(await heading("Filed this week")).toBeTruthy();
+  render(overview());
+  await unfold("Updates this week");
   expect(screen.getByText("27")).toBeTruthy();
   expect(button("Receipts. 2. Pizza place, Pharmacy")).toBeTruthy();
   fireEvent.click(button("Builds and testing. 25. App Store Connect"));
@@ -330,10 +339,9 @@ it("opens a kind of filed mail from Sorted on the Inbox page", async () => {
       expect.objectContaining({ rules: "filed", filing: "build" }),
     ),
   );
-  expect(h.whole).toHaveBeenCalled();
 });
 
-it("shows the whole Inbox again after a visit from Sorted, and keeps a list picked there", async () => {
+it("shows the whole Inbox again after a visit from Overview, and keeps a list picked there", async () => {
   h.params = { mailView: "receipt" };
   const { rerender } = render(inbox());
   const go = async (path: string) => {
@@ -347,14 +355,14 @@ it("shows the whole Inbox again after a visit from Sorted, and keeps a list pick
   await go("/mail/compose");
   await go("/mail");
   expect(await heading("Receipts")).toBeTruthy();
-  await go("/mail/sorted");
+  await go("/mail/overview");
   await go("/mail");
   expect(await heading("Inbox")).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: "Filed" }));
-  expect(await heading("Filed")).toBeTruthy();
-  await go("/mail/sorted");
+  fireEvent.click(screen.getByRole("button", { name: "Updates" }));
+  expect(await heading("Updates")).toBeTruthy();
+  await go("/mail/overview");
   await go("/mail");
-  expect(await heading("Filed")).toBeTruthy();
+  expect(await heading("Updates")).toBeTruthy();
 });
 
 it("reads a conversation outside the loaded pages, and only the latest tap opens", async () => {
@@ -382,10 +390,10 @@ it("reads a conversation outside the loaded pages, and only the latest tap opens
           }),
         ),
   );
-  render(sorted());
-  await heading("Needs a reply");
+  render(overview());
+  await unfold("Needs a reply");
   expect(screen.queryByRole("heading", { name: "Waiting on" })).toBeNull();
-  expect(screen.queryByText(/handled today/)).toBeNull();
+  expect(screen.queryByText("Handled today")).toBeNull();
   fireEvent.click(button(/^Ana Ruiz\. /));
   fireEvent.click(button(/^Ben Ode\. /));
   expect(await screen.findByRole("heading", { name: "Second letter" })).toBeTruthy();
@@ -403,7 +411,9 @@ it("reads a conversation outside the loaded pages, and only the latest tap opens
 
 it("opens a waiting conversation and an account notice from their rows", async () => {
   h.api.getMailThread?.mockRejectedValue(new Error("offline"));
-  render(sorted());
+  render(overview());
+  await unfold("Waiting on");
+  await unfold("Account notices");
   fireEvent.click(await screen.findByRole("button", { name: "Rosa Tran. Refund w1 · 4 days" }));
   await waitFor(() => expect(h.api.getMailThread).toHaveBeenCalledWith("w1"));
   await waitFor(() => expect(h.toast.error).toHaveBeenCalledOnce());
@@ -422,9 +432,10 @@ it("offers the rest of a long group as its own view", async () => {
       counts: { needReply: 9, waiting: 7, newSenders: 0, handledToday: 0 },
     }),
   );
-  render(sorted());
-  await heading("Needs a reply");
+  render(overview());
+  await unfold("Needs a reply");
   fireEvent.click(button("Show all 9 that need a reply"));
+  await unfold("Waiting on");
   fireEvent.click(button("Show all 7 waiting on others"));
   expect(h.navigate).toHaveBeenCalledTimes(2);
   expect(h.navigate).toHaveBeenLastCalledWith(
@@ -435,6 +446,34 @@ it("offers the rest of a long group as its own view", async () => {
   );
 });
 
+it("remembers which categories the person opened", async () => {
+  render(overview());
+  await unfold("Waiting on");
+  cleanup();
+  render(overview());
+  expect(await screen.findByRole("button", { name: /^Rosa Tran/ })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /^Maya Chen/ })).toBeNull();
+  await unfold("Waiting on");
+  expect(screen.queryByRole("button", { name: /^Rosa Tran/ })).toBeNull();
+});
+
+it("puts what is asked over the groups and what was decided under them", async () => {
+  render(
+    wrap(
+      <TestInboxControls>
+        <MailThreadList grouped scope={inboxScope} above={<p>Asked</p>} below={<p>Decided</p>} />
+      </TestInboxControls>,
+    ),
+  );
+  await screen.findByRole("button", { name: /^Needs a reply/ });
+  const text = screen.getByTestId("mail-list-head").textContent ?? "";
+  const places = ["Overview", "Asked", "Needs a reply", "Handled today", "Decided"].map((words) =>
+    text.indexOf(words),
+  );
+  expect(places).not.toContain(-1);
+  expect(places).toEqual([...places].sort((a, b) => a - b));
+});
+
 it("draws a closed letter when nobody waits, and claims nothing before the first check", async () => {
   const quiet = {
     needsReply: [],
@@ -443,7 +482,7 @@ it("draws a closed letter when nobody waits, and claims nothing before the first
   };
   h.api.listMailThreadSummaries?.mockResolvedValue([]);
   h.api.getMailGlance?.mockResolvedValue(glance(quiet));
-  render(sorted());
+  render(overview());
   expect(await screen.findByText("Nobody is waiting on you")).toBeTruthy();
   cleanup();
   render(inbox());
@@ -465,34 +504,32 @@ it("keeps a plain title when the glance fails or no inbox is connected", async (
   expect(screen.getByRole("heading", { name: "Inbox" })).toBeTruthy();
   expect(tone.current).toHaveBeenLastCalledWith(expect.any(String), null, undefined);
   cleanup();
-  render(sorted());
+  render(overview());
   expect(await screen.findByText("Couldn’t sort your mail.")).toBeTruthy();
   h.api.getMailGlance?.mockResolvedValue(glance());
   fireEvent.click(button("Try again"));
-  expect(await heading("Needs a reply")).toBeTruthy();
+  expect(await screen.findByRole("button", { name: /^Needs a reply/ })).toBeTruthy();
   cleanup();
   client.clear();
   h.api.getMailGlance?.mockResolvedValue(glance({ accounts: [] }));
-  render(sorted());
+  render(overview());
   fireEvent.click(await screen.findByRole("button", { name: "Connect a mailbox" }));
   expect(h.push).toHaveBeenCalledWith("/settings/connections");
 });
 
-it("leaves the drawing out of filters, lists, other folders and chosen inboxes", async () => {
-  const view = render(inbox());
+it("leaves the drawing out of filters, lists and other folders", async () => {
+  render(inbox());
   await letter();
-  fireEvent.click(button("Filed"));
-  expect(await heading("Filed")).toBeTruthy();
+  fireEvent.click(button("Updates"));
+  expect(await heading("Updates")).toBeTruthy();
   expect(screen.queryByRole("button", { name: /^Open / })).toBeNull();
   expect(h.scrollTo).toHaveBeenLastCalledWith({ offset: 0, animated: false });
   fireEvent.click(button("Trips"));
   expect(await heading("Trips")).toBeTruthy();
   fireEvent.click(button("All"));
   await letter();
-  view.rerender(inbox(["personal"]));
-  await waitFor(() => expect(screen.queryByRole("button", { name: /^Open / })).toBeNull());
   cleanup();
-  render(inbox(undefined, { kind: "starred" }));
+  render(inbox({ kind: "starred" }));
   expect(await heading("Starred")).toBeTruthy();
 });
 
@@ -602,7 +639,7 @@ it("lays the agent's summary over the list, with an X where the menu was", async
   fireEvent.click(button("Show summary"));
   expect(screen.getByText("Two things sorted.")).toBeTruthy();
   expect(h.scrollTo).toHaveBeenLastCalledWith({ offset: 0, animated: false });
-  fireEvent.click(button("Reply to Maya"));
+  fireEvent.click(button("Reply to Maya Chen"));
   expect(await screen.findByRole("dialog")).toBeTruthy();
 });
 
@@ -661,7 +698,8 @@ it("moves through the people who need a reply in order", async () => {
     ],
   });
   h.api.updateMailThread = vi.fn().mockResolvedValue(summary("one", { mailboxIds: [] }));
-  render(sorted());
+  render(overview());
+  await unfold("Needs a reply");
   fireEvent.click(await screen.findByRole("button", { name: /^Maya Chen. Question one/ }));
   fireEvent.click(await screen.findByRole("button", { name: "Got it" }));
   expect(await screen.findByRole("heading", { name: "An older question" })).toBeTruthy();
@@ -708,7 +746,7 @@ it("closes a conversation with an X after its actions, at the top right", async 
 
 it("keeps the filter strip usable from edge to edge", () => {
   const choose = vi.fn();
-  render(wrap(<MailListFilters lists={[]} filed choose={choose} />));
-  fireEvent.click(button("Filed"));
-  expect(choose).toHaveBeenCalledWith(FILED_VIEW);
+  render(wrap(<MailListFilters views={mailViews} lists={[]} choose={choose} />));
+  fireEvent.click(button("Updates"));
+  expect(choose).toHaveBeenCalledWith(UPDATES_VIEW);
 });

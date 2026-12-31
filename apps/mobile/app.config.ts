@@ -46,6 +46,8 @@ export default ({ config }: ConfigContext): ExpoConfig => {
         // The app's own identifier group, so its existing Keychain items keep their default group.
         "keychain-access-groups": [keychainGroup],
         "com.apple.developer.usernotifications.communication": true,
+        // A broken connection shows through a Focus or a scheduled summary, where the person allows it.
+        "com.apple.developer.usernotifications.time-sensitive": true,
         ...(environment
           ? { "aps-environment": environment === "sandbox" ? "development" : "production" }
           : {}),

@@ -47,14 +47,44 @@ export function canInstallPhone({ locked, waitingMs }) {
   return locked || waitingMs >= 30 * minute;
 }
 
+/**
+ * The workspace apps still to put on the phone. One that was there before and is gone now was
+ * deleted by its owner, so it does not come back.
+ */
+export function missingApps(apps, builds, buildNumber, placed = []) {
+  return apps.filter(
+    ({ workspace }) =>
+      builds[workspace] !== buildNumber && (builds[workspace] || !placed.includes(workspace)),
+  );
+}
+
+/** The workspace apps that have been on this phone. Another phone starts over. */
+export const placedOn = (app, phone) => (app.placed?.phone === phone ? app.placed.apps : []);
+
+/** Choosing other workspaces installs them now, without waiting for the next change to the app. */
+export function reselect(app, workspaces) {
+  if (!app.installed || String(app.selected) === String(workspaces)) return app;
+  const { installed: _installed, ...rest } = app;
+  return rest;
+}
+
 /** The phone went out of reach mid-command, which says nothing about the build. */
 export function lostConnection(error) {
   return (
     error.code === "ETIMEDOUT" ||
-    /connection (invalid|interrupted|reset|was (invalidated|interrupted|lost))|timed out|IXRemoteErrorDomain error 6\b/i.test(
+    /connection (invalid|interrupted|reset|was (invalidated|interrupted|lost))|timed out|IXRemoteErrorDomain error 6\b|Failed to allocate RSD device/i.test(
       `${error.message} ${error.cause ?? ""}`,
     )
   );
+}
+
+/** Asks again for a while: the phone can name the old build for a moment after an install. */
+export async function eventually(check, { tries = 10, waitMs = 3000 } = {}) {
+  for (let asked = 1; ; asked += 1) {
+    if (check()) return true;
+    if (asked >= tries) return false;
+    await new Promise((done) => setTimeout(done, waitMs));
+  }
 }
 
 /** Keeps the finished build and tries again after 5, 10, 20, 40, then every 60 minutes. */

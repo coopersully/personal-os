@@ -1075,6 +1075,7 @@ export function createPlaidConnector(options: PlaidConnectorOptions): PlaidConne
         z.object({
           institution: z.object({
             institution_id: z.string().min(1).max(160),
+            name: z.string().trim().min(1).max(160).nullable().catch(null),
             logo: z.string().max(43_950).nullable().catch(null),
             primary_color: z.string().nullable().catch(null),
             url: z.string().nullable().catch(null),
@@ -1114,6 +1115,7 @@ export function createPlaidConnector(options: PlaidConnectorOptions): PlaidConne
       }
       return {
         institutionId,
+        name: value.institution.name,
         logo,
         primaryColor: field(
           financeInstitutionBrandingSchema.shape.primaryColor,

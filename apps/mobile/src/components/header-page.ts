@@ -1,6 +1,7 @@
 import { type Href, useFocusEffect } from "expo-router";
 import { type ReactNode, useCallback, useEffect, useId, useRef, useSyncExternalStore } from "react";
 import { createListeners } from "../lib/listeners";
+import { workspaceHome } from "../navigation/workspace-pages";
 import type { RowAction } from "./row-action-button";
 
 /** A header's right side, drawn to suit what is behind it. */
@@ -96,4 +97,4 @@ export const takeHeaderRequest = () => {
   return next;
 };
 
-export const workspaceHref = (id: string) => (id === "index" ? "/" : `/${id}`) as Href;
+export const workspaceHref = (id: string) => workspaceHome(id) as Href;

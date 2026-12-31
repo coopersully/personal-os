@@ -233,7 +233,7 @@ it("opens a workspace on the page it was left on", () => {
 });
 
 it("loads the other workspaces one by one, only when it is quiet and they may be opened", async () => {
-  h.opens = (path) => path !== "/mail";
+  h.opens = (path) => path !== "/mail/overview";
   h.app.currentState = "background";
   render(stage(new QueryClient()));
   await pass(5_000);
@@ -243,6 +243,31 @@ it("loads the other workspaces one by one, only when it is quiet and they may be
   expect(h.prefetch.mock.calls).toEqual([["/tasks"]]);
   await pass(10_000);
   expect(h.prefetch.mock.calls).toEqual([["/tasks"], ["/finances"], ["/calendar"], ["/notes"]]);
+});
+
+it("loads the other pages in the open workspace's bar first", async () => {
+  h.path = "/mail/overview";
+  h.open = "mail";
+  const view = render(stage(new QueryClient()));
+  await pass(20_000);
+  // Chat isn't always there. Today is the workspace the bar has no pages for.
+  expect(h.prefetch.mock.calls.flat()).toEqual([
+    "/mail",
+    "/",
+    "/tasks",
+    "/finances",
+    "/calendar",
+    "/notes",
+  ]);
+  h.prefetch.mockClear();
+  h.path = "/finances";
+  view.rerender(stage(new QueryClient()));
+  await pass(20_000);
+  expect(h.prefetch.mock.calls.flat()).toEqual([
+    "/finances/spending",
+    "/finances/plan",
+    "/finances/accounts",
+  ]);
 });
 
 it("rereads what went stale when a workspace is opened again, and nothing else", async () => {

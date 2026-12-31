@@ -208,7 +208,7 @@ it("asks replies, then questions, then new senders under one count", async () =>
   await press(/^Not now: /);
   expect(await heading("Archive?")).toBeVisible();
   expect(await heading("3 decisions")).toBeVisible();
-  await press("Yes: Archive?");
+  await press("Archive: Archive?");
   expect(await heading("Let Pat Rivera in?")).toBeVisible();
   expect(screen.getByText("It’s their first email to you, from pat@new.example.")).toBeVisible();
   expect(await heading("2 decisions")).toBeVisible();
@@ -259,7 +259,7 @@ it("screens a sender out once, undoes it once, and brings the question back", as
   expect(h.toast.success).toHaveBeenCalledWith(
     "Sender screened out",
     expect.objectContaining({
-      description: "Mail from pat@new.example stays out of your inbox.",
+      description: "Mail from pat@new.example stays out of Main. It’s still in All.",
     }),
   );
   const [, options] = h.toast.success.mock.calls.at(-1) as unknown as [
@@ -507,4 +507,18 @@ it("asks about mail with no subject, and about mail it can no longer show", asyn
   await press("Later: Archive?");
   await waitFor(() => expect(screen.queryByText("No subject")).toBeNull());
   expect(await heading("Archive?")).toBeVisible();
+});
+
+it("is one section of the Overview page, and nothing at all once nothing is asked", async () => {
+  h.active = false;
+  h.getMailSenderScreening.mockResolvedValue({ next: pat, pending: 1 });
+  h.screenMailSender.mockImplementation(async () =>
+    h.getMailSenderScreening.mockResolvedValue({ next: null, pending: 0 }),
+  );
+  client(<MailDecisions section />);
+  expect(await heading("Decisions")).toBeVisible();
+  expect(screen.queryByRole("heading", { name: "1 decision" })).toBeNull();
+  await press("Let in: Let Pat Rivera in?");
+  await waitFor(() => expect(screen.queryByRole("heading", { name: "Decisions" })).toBeNull());
+  expect(screen.queryByText("All decided")).toBeNull();
 });

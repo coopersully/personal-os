@@ -12,7 +12,9 @@ import { ActivityIndicator, Pressable, Text, TextInput, View } from "react-nativ
 import { actionToast, dismissToast } from "../../components/action-toast";
 import { Chevron } from "../../components/chevron";
 import { Icon } from "../../components/icons";
+import { inOwnApp } from "../../navigation/app-words";
 import { spacing, useTheme } from "../../theme";
+import { categoryLabel } from "./category-presentation";
 import { useCurrentSession } from "./current-session";
 import { useFinance } from "./data";
 import { confirmedRejection, rejectionReason } from "./mutations";
@@ -173,10 +175,10 @@ export function AddBillStep({
     } catch (error) {
       actionToast(
         error instanceof NeedsReview
-          ? "Not undone. It needs your review in Finances."
+          ? `Not undone. It needs your review${inOwnApp("finances", "", " in Finances")}.`
           : confirmedRejection(error)
             ? `Not undone.${rejectionReason(error)}`
-            : "Couldn’t confirm it was undone. Check Settings › Finances.",
+            : `Couldn’t confirm it was undone. Check ${inOwnApp("finances", "Settings", "Settings › Finances")}.`,
       ).error({ id });
     } finally {
       // This page has closed by now; the flow re-reads the draft whatever the outcome.
@@ -214,7 +216,10 @@ export function AddBillStep({
         <Stack>
           <Fact label="Amount" value={formatMoney(Math.abs(latest.amount), latest.currencyCode)} />
           <Fact label="Next" value={next ? formatLocalDate(next) : "Pick how often"} />
-          <Fact label="Category" value={categoryName ?? "No category yet"} />
+          <Fact
+            label="Category"
+            value={categoryName ? categoryLabel(categoryName) : "No category yet"}
+          />
           <Fact label="Earlier charges" value={earlier ? `${earlier} this year` : "None found"} />
         </Stack>
         <Hint>

@@ -7,43 +7,33 @@ import test from "node:test";
 import { controllerIO, parseAvailableBytes, retentionPlan, runOwned } from "./continuous-io.mjs";
 import { withLock } from "./safety.mjs";
 
-test("public polling fixes the repository, CI workflow and no-credential request boundary", async () => {
-  const calls = [],
-    requests = [];
+test("public polling fixes the repository, main branch and no-credential boundary", async () => {
+  const calls = [];
   const sha = "a".repeat(40);
   const io = controllerIO("/private/nohmi-source.git", {
     command: async (name, args, options) => {
       calls.push({ name, args, options });
       return `${sha}\trefs/heads/main`;
     },
-    fetch: async (url, options) => {
-      requests.push({ url, options });
-      return new Response(JSON.stringify({ workflow_runs: [] }), { status: 200 });
-    },
   });
   assert.equal(await io.main(), sha);
-  assert.deepEqual(await io.ci(sha), []);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].name, "git");
   assert.ok(calls[0].args.includes("https://github.com/coopersully/personal-os.git"));
   assert.ok(calls[0].args.includes("refs/heads/main"));
   assert.equal(calls[0].options.env.GIT_TERMINAL_PROMPT, "0");
   assert.equal(calls[0].options.env.GIT_CONFIG_GLOBAL, "/dev/null");
-  const url = new URL(requests[0].url);
-  assert.equal(url.hostname, "api.github.com");
-  assert.equal(url.pathname, "/repos/coopersully/personal-os/actions/workflows/ci.yml/runs");
-  assert.equal(url.searchParams.get("head_sha"), sha);
-  assert.equal(url.searchParams.get("event"), "push");
-  assert.equal(url.searchParams.get("branch"), "main");
-  assert.equal(requests[0].options.headers.Authorization, undefined);
 });
 
-test("API rate limits, malformed runs and oversized responses fail closed", async () => {
-  for (const response of [
-    new Response("rate limited", { status: 429 }),
-    new Response("{}"),
-    new Response("x".repeat(1024 * 1024 + 1)),
+test("public polling rejects malformed or ambiguous main refs", async () => {
+  for (const output of [
+    "",
+    "fake",
+    `${"a".repeat(40)}\trefs/heads/dev`,
+    `${"a".repeat(40)}\trefs/heads/main\nextra`,
   ]) {
-    const io = controllerIO("/private/nohmi-source.git", { fetch: async () => response });
-    await assert.rejects(io.ci("a".repeat(40)));
+    const io = controllerIO("/private/nohmi-source.git", { command: async () => output });
+    await assert.rejects(io.main(), /Invalid public main ref/);
   }
 });
 

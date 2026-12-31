@@ -2,12 +2,11 @@ import { useCallback, useRef, useState } from "react";
 import { View } from "react-native";
 import { Action } from "../../components/forms/form-rows";
 import { SettingsAccentProvider } from "../../components/settings-accent";
-import { spacing } from "../../theme";
 import { useFinance } from "../finances/data";
-import { NewSenderStack } from "../mail/new-sender-card";
+import { NewSenderStack, senderFace } from "../mail/new-sender-card";
 import { useMailSenderScreening, useScreenSender } from "../mail/rules";
-import type { WaitingCard } from "./decision-card";
-import { DecisionsTitle } from "./decisions-page";
+import type { DecisionFace, WaitingCard } from "./decision-card";
+import { DecisionsHeading, DecisionsTitle } from "./decisions-page";
 import { type DecisionContext, type QueueState, WorkspaceDecisions } from "./finance-decisions";
 import { useFrontOwner } from "./front-owner";
 import { openConversation } from "./item-review";
@@ -15,8 +14,12 @@ import { useMailAgent, useMailQuestions } from "./mail-asking";
 import { MailQuestionStack, openQuestions, useQuestionVisit } from "./mail-question-stack";
 import { useReadFailure } from "./read-failure";
 
-const cards = (count: number, kind: string): WaitingCard[] =>
-  Array.from({ length: count }, (_, index) => ({ key: `${kind}-${index}`, workspace: "mail" }));
+const cards = (count: number, kind: string, face?: DecisionFace | null): WaitingCard[] =>
+  Array.from({ length: count }, (_, index) => ({
+    key: `${kind}-${index}`,
+    workspace: "mail",
+    ...(index === 0 && face && { face }),
+  }));
 
 /**
  * Everything Mail asks, as one stack under one count: replies and rules, then questions about
@@ -25,7 +28,10 @@ const cards = (count: number, kind: string): WaitingCard[] =>
  */
 export function MailDecisions({
   rule,
+  section = false,
 }: {
+  /** One section of a longer page, with nothing at all when nothing is asked. */
+  section?: boolean;
   /** A rule a link named. It shows whether or not Mail's agent is on. */
   rule?: string | undefined;
 }) {
@@ -48,9 +54,13 @@ export function MailDecisions({
   const asking = openQuestions(asked, visit).length;
   const later = asked?.filter(({ id }) => visit.later.has(id)).length ?? 0;
   const next = screening.data?.next;
-  const sender = next && !screen.busy(next.address) ? next : null;
+  // The one after takes over at once, while the answer about the first is still being saved.
+  const [sender, following] = [next, screening.data?.after].flatMap((candidate) =>
+    candidate && !screen.busy(candidate.address) ? [candidate] : [],
+  );
+  const face = sender && senderFace(sender, openConversation);
   // One whose answer is being saved no longer waits; the rest do.
-  const senders = Math.max(0, (screening.data?.pending ?? 0) - (next && !sender ? 1 : 0));
+  const senders = Math.max(0, (screening.data?.pending ?? 0) - (next && sender !== next ? 1 : 0));
   const { front, enters } = useFrontOwner(
     [
       ...(queues && queued ? ["queue" as const] : []),
@@ -61,7 +71,7 @@ export function MailDecisions({
       (queued > 0 ||
         ((!queues || state === "empty" || state === "failed") && !questions.isLoading)),
   );
-  // While an answer saves, the next sender isn't known yet. Its card's place stays, so the page
+  // While an answer saves, the one after that isn't known yet. Its place stays, so the page
   // below doesn't jump up and back down.
   const senderHeight = useRef(0);
   const arriving = !!next && !sender && senders > 0 && front === undefined;
@@ -73,15 +83,14 @@ export function MailDecisions({
     !next &&
     (!queues || state === "empty") &&
     (!agent.active || questions.isSuccess);
-  return (
+  const stack = (
     <>
-      {(total > 0 || clear) && <DecisionsTitle count={total} later={later} />}
+      {section
+        ? total + later > 0 && <DecisionsHeading count={total} later={later} />
+        : (total > 0 || clear) && <DecisionsTitle count={total} later={later} />}
       {total === 0 && clear && later > 0 && (
         <SettingsAccentProvider workspace="mail">
-          {/* The button's own padding, so its words line up with the title. */}
-          <View style={{ marginLeft: -spacing.sm }}>
-            <Action label="Answer now" onPress={visit.reopen} />
-          </View>
+          <Action label="Answer now" onPress={visit.reopen} />
         </SettingsAccentProvider>
       )}
       {queues && (
@@ -92,7 +101,7 @@ export function MailDecisions({
           requestedMailRule={rule}
           onDecision={report}
           onState={setState}
-          behind={[...cards(asking, "question"), ...cards(senders, "sender")]}
+          behind={[...cards(asking, "question"), ...cards(senders, "sender", face)]}
         />
       )}
       {front === "questions" && (
@@ -101,7 +110,7 @@ export function MailDecisions({
           onChanged={() => undefined}
           onEmpty={() => undefined}
           openConversation={openConversation}
-          behind={[...cards(queued, "queued"), ...cards(senders, "sender")]}
+          behind={[...cards(queued, "queued"), ...cards(senders, "sender", face)]}
           enters={enters}
         />
       )}
@@ -114,6 +123,7 @@ export function MailDecisions({
           <NewSenderStack
             key={sender.address}
             sender={sender}
+            after={following}
             pending={senders}
             screen={screen}
             open={openConversation}
@@ -124,5 +134,11 @@ export function MailDecisions({
       )}
       {arriving && <View testID="next-sender" style={{ height: senderHeight.current }} />}
     </>
+  );
+  // Out of sight rather than gone, so its reads go on and its last Undo still works.
+  return section ? (
+    <View style={total + later > 0 ? { gap: 12 } : { display: "none" }}>{stack}</View>
+  ) : (
+    stack
   );
 }

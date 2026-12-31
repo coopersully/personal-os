@@ -1,3 +1,4 @@
+import { spendingCoverage } from "@personal-os/client-features/finance";
 import {
   type FinanceBudgetStatus,
   financeBudgetStatusNotes,
@@ -218,8 +219,7 @@ export function BudgetOverview() {
       })
     : "";
   const spendingStatus =
-    spending.data &&
-    (spending.data.snapshot.coverage !== "complete" || spending.data.currency.unsupported.length)
+    spending.data && spendingCoverage(spending.data).missing
       ? "Partial total"
       : spending.data && spending.data.source.freshness !== "current"
         ? "Needs update"
@@ -249,59 +249,57 @@ export function BudgetOverview() {
               >
                 {formatMoney(totals ? totals.budgetCents / 100 : budget.allocatedTotal, "USD")}
               </Text>
-              {!totals && (
-                <Copy
-                  secondary
-                >{`${budget.status === "active" ? "" : budget.status === "proposed" ? "Proposal — not approved · " : `${financeLabel(budget.status)} · `}v${budget.version}`}</Copy>
+              {!totals && budget.status !== "active" && (
+                <Copy secondary>
+                  {budget.status === "proposed"
+                    ? "Waiting for your approval"
+                    : financeLabel(budget.status)}
+                </Copy>
               )}
             </View>
             <ReadState query={spending}>
-              <View
-                accessible
-                accessibilityLabel={
-                  percent === null
-                    ? "Budget spending unavailable"
-                    : `${percent}% spent: ${formatMoney(spent, "USD")} of ${formatMoney((totals?.budgetCents ?? 0) / 100, "USD")}${spendingStatus ? `, ${spendingStatus}` : ""}`
-                }
-                style={{ alignItems: "center", gap: spacing.xs }}
-              >
+              {percent !== null && (
                 <View
-                  style={{
-                    width: 100,
-                    height: 100,
-                    alignItems: "center",
-                    justifyContent: "center",
-                  }}
+                  accessible
+                  accessibilityLabel={`${percent}% spent: ${formatMoney(spent, "USD")} of ${formatMoney((totals?.budgetCents ?? 0) / 100, "USD")}${spendingStatus ? `, ${spendingStatus}` : ""}`}
+                  style={{ alignItems: "center", gap: spacing.xs }}
                 >
-                  <Svg width={100} height={100} style={{ position: "absolute" }}>
-                    <Circle cx={50} cy={50} r={43} stroke={t.line} strokeWidth={8} fill="none" />
-                    {percent !== null && percent > 0 && (
-                      <Circle
-                        cx={50}
-                        cy={50}
-                        r={43}
-                        stroke={ringColor}
-                        strokeWidth={8}
-                        fill="none"
-                        strokeDasharray={`${2 * Math.PI * 43}`}
-                        strokeDashoffset={2 * Math.PI * 43 * (1 - Math.min(percent, 100) / 100)}
-                        strokeLinecap="round"
-                        rotation={-90}
-                        origin="50, 50"
-                      />
-                    )}
-                  </Svg>
-                  <Text style={{ color: t.ink, fontSize: 22, fontWeight: "600" }}>
-                    {percent === null ? "—" : `${percent}%`}
-                  </Text>
-                  <Text style={{ color: t.secondary, fontSize: 12 }}>
-                    {percent === null ? "Unavailable" : "spent"}
-                  </Text>
+                  <View
+                    style={{
+                      width: 100,
+                      height: 100,
+                      alignItems: "center",
+                      justifyContent: "center",
+                    }}
+                  >
+                    <Svg width={100} height={100} style={{ position: "absolute" }}>
+                      <Circle cx={50} cy={50} r={43} stroke={t.line} strokeWidth={8} fill="none" />
+                      {percent > 0 && (
+                        <Circle
+                          cx={50}
+                          cy={50}
+                          r={43}
+                          stroke={ringColor}
+                          strokeWidth={8}
+                          fill="none"
+                          strokeDasharray={`${2 * Math.PI * 43}`}
+                          strokeDashoffset={2 * Math.PI * 43 * (1 - Math.min(percent, 100) / 100)}
+                          strokeLinecap="round"
+                          rotation={-90}
+                          origin="50, 50"
+                        />
+                      )}
+                    </Svg>
+                    <Text style={{ color: t.ink, fontSize: 22, fontWeight: "600" }}>
+                      {`${percent}%`}
+                    </Text>
+                    <Text style={{ color: t.secondary, fontSize: 12 }}>spent</Text>
+                  </View>
+                  {spendingStatus && (
+                    <Text style={{ color: t.secondary, fontSize: 12 }}>{spendingStatus}</Text>
+                  )}
                 </View>
-                {spendingStatus && percent !== null && (
-                  <Text style={{ color: t.secondary, fontSize: 12 }}>{spendingStatus}</Text>
-                )}
-              </View>
+              )}
             </ReadState>
           </View>
         ) : (
@@ -326,7 +324,7 @@ export function BudgetOverview() {
                 </Copy>
               ))}
             </>
-          ) : (
+          ) : budget ? null : (
             <Copy secondary>No category limits set for this month.</Copy>
           )}
         </ReadState>

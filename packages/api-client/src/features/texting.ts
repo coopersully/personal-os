@@ -44,6 +44,7 @@ export function createTextingApiClient(request: Request, toQuery: (query: object
               author?: string;
               /** On agent replies: which registered run answered, such as "Mail agent on Codex". */
               answeredBy?: string | null;
+              createdAt?: string;
             }
           : TextMessage)[];
         before: string | null;

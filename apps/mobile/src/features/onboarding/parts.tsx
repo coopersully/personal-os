@@ -8,7 +8,6 @@ import {
 } from "react";
 import {
   Animated,
-  Easing,
   Image,
   Platform,
   Pressable,
@@ -22,7 +21,7 @@ import {
 } from "react-native";
 import { usePressFeedback } from "../../components/feedback-places";
 import { Icon } from "../../components/icons";
-import { motionIsStill, playMotion } from "../../components/motion";
+import { motionIsStill, playMotion, settle } from "../../components/motion";
 import { useSwitchColors } from "../../components/switch-colors";
 import { motion, touchTarget, useTheme, withAlpha } from "../../theme";
 import { useScene } from "./scene";
@@ -46,14 +45,13 @@ export function Enter({
   useLayoutEffect(() => {
     if (!value) return;
     // The hold is part of the easing: a delay would show the block in its place for a frame first.
-    const moving = drop ? motion.key + motion.pop : motion.key;
+    const moving = drop ? motion.scene : motion.arrive;
     const total = hold + moving;
-    const ease = Easing.out(Easing.back(drop ? 1.4 : 0.8));
     return playMotion(
       Animated.timing(value, {
         toValue: 1,
         duration: total,
-        easing: (at) => ease(Math.max(0, at * total - hold) / moving),
+        easing: (at) => settle(Math.max(0, at * total - hold) / moving),
         useNativeDriver: nativeDriver,
       }),
       () => {

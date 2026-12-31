@@ -28,6 +28,8 @@ export type SpendingEvidenceInput = Omit<
   coverageIntervals?: SpendingCoverageInterval[];
   /** Some linked evidence is gone. Figures can be shown, but not judged against a budget. */
   missingLinks?: boolean | undefined;
+  /** The person's Transfers category: a part of a split filed there was moved, not spent. */
+  transferCategoryId?: string | null;
 };
 
 export { financeSpendingLocalDate } from "./spending-local-date.js";
@@ -158,6 +160,9 @@ export function projectFinanceSpending(
     );
     return (categories.size === 1 ? [...categories][0] : null) ?? transaction.categoryId;
   };
+  /** Money back that the bank called a transfer still comes off the purchase it is linked to. */
+  const refundedTransfer = (id: string) =>
+    transactionById.get(evidence.refundedPurchaseByCredit.get(id) ?? "")?.direction === "expense";
   const claimsByAllocation = new Map<string, typeof reimbursements>();
   for (const claim of reimbursements) {
     const claims = claimsByAllocation.get(claim.allocationId) ?? [];
@@ -177,7 +182,7 @@ export function projectFinanceSpending(
     if (
       evidence.excludedTransactionIds.has(transaction.id) ||
       evidence.transferTransactionIds.has(transaction.id) ||
-      transaction.direction === "transfer"
+      (transaction.direction === "transfer" && !refundedTransfer(transaction.id))
     )
       continue;
     if (
@@ -200,9 +205,13 @@ export function projectFinanceSpending(
         splits.reduce((sum, item) => sum + item.amount, 0) !== transaction.amount)
     )
       continue;
+    // Someone's share comes off the parts in the order the person listed them.
     const portions = splits
       ? splits
-          .toSorted((a, b) => a.id.localeCompare(b.id))
+          .toSorted(
+            (a, b) =>
+              (a.allocationOrder ?? 0) - (b.allocationOrder ?? 0) || a.id.localeCompare(b.id),
+          )
           .map((item) => ({
             id: item.id,
             categoryId:
@@ -254,6 +263,12 @@ export function projectFinanceSpending(
         account.ownershipShareBps,
       )[0] ?? 0) + (evidence.relationshipReimbursementByCredit.get(transaction.id) ?? 0);
     for (const [index, portion] of portions.entries()) {
+      if (
+        portions.length > 1 &&
+        portion.categoryId !== null &&
+        portion.categoryId === input.transferCategoryId
+      )
+        continue;
       const amount = gross[index] ?? 0;
       let reimbursement = scope.basis === "personal_cost" ? amount - (personal[index] ?? 0) : 0;
       const relationship = Math.min(amount - reimbursement, relationshipRecovery);

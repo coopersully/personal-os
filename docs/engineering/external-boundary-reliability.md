@@ -453,6 +453,16 @@ restarting the API stops each channel outright; disconnecting Texting in Setting
 `disconnect_texting` MCP tool stops SMS for one person without a deploy. Read the Dec 18 incident
 in `docs/issues/notification-flood-guardrails.md` before raising a ceiling.
 
+**A connection that broke** (`connection_problem`) is the one alert outside those shared ceilings, because
+a busy day must not hide that mail or transactions stopped. It has its own: `CONNECTION_ALERT_DAILY_LIMIT`
+(4) per rolling day, 15 minutes apart, and one alert covers everything broken at that moment. Each
+connection alerts once until everything that was broken has worked again, and a second time only when
+trouble nohmi was waiting out turns into a sign-in only the person can renew. It goes to a phone that
+allows Finance or Mail alerts, waits for quiet hours to end, and is dropped if the connection works by
+then. It is sent as time-sensitive, which needs the entitlement in `app.config.ts`; without it iOS shows
+an ordinary alert. Apple keeps it for a day, not an hour, for a phone that is off. Its words name the
+kind of thing that stopped and the provider, never an address or a bank. X and cloud storage don't alert.
+
 HTTP/2 over TLS/443 to `api.push.apple.com` (or explicitly selected development sandbox) is bounded
 to ten seconds, one request at a time and 25 delivery claims per pass. ES256 provider JWTs are cached
 for 30 minutes. Notification payloads contain only generic text, the workspace's

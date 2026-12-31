@@ -17,6 +17,7 @@ import {
 import {
   confirmedWithoutSchedule,
   isObligation,
+  namesakeAccount,
   occurrenceStateLabel,
   openOccurrences,
   type RecurringItem,
@@ -90,7 +91,16 @@ export function FinanceCashflow() {
           key={`${kind}:${item.id}`}
           title={item.displayName}
           // This list holds only dates still to come.
-          subtitle={recurringSummary(item, null)}
+          subtitle={[
+            recurringSummary(item, null),
+            namesakeAccount(
+              item,
+              next.map((other) => other.item),
+              accounts.data?.accounts,
+            ),
+          ]
+            .filter(Boolean)
+            .join(" · ")}
           value={`${kind === "income" ? "" : "−"}${recurringAmount(item, accounts.data?.accounts)}`}
           icon={itemIcon(item)}
           onPress={() => page("item", { kind, id: item.id })}
@@ -105,10 +115,7 @@ export function FinanceCashflow() {
         {categories.isError && <ReadState query={categories}>{null}</ReadState>}
         {recurring.isError && <ReadState query={recurring}>{null}</ReadState>}
         {!!next.length && accounts.isError && <ReadState query={accounts}>{null}</ReadState>}
-        <Copy secondary>
-          Expected income and bills · next 30 days. This is an upcoming schedule, not a projected
-          account balance.
-        </Copy>
+        <Copy secondary>Income and bills expected in the next 30 days.</Copy>
         <Card>
           {rows.length ? (
             rows.map(({ row }) => row)
@@ -119,8 +126,8 @@ export function FinanceCashflow() {
         {!!recurring.data && !!unscheduled && (
           <Copy secondary>
             {unscheduled === 1
-              ? "1 item needs a confirmed next date before it can appear here."
-              : `${unscheduled} items need a confirmed next date before they can appear here.`}
+              ? "1 bill or paycheck isn’t here because its next date isn’t known."
+              : `${unscheduled} bills and paychecks aren’t here because their next dates aren’t known.`}
           </Copy>
         )}
       </ReadState>
@@ -183,7 +190,13 @@ function ItemRows({ items, kind }: { items: readonly RecurringItem[]; kind: Recu
         <FinanceRow
           key={item.id}
           title={item.displayName}
-          subtitle={`${recurringStatusLabel(item.status)} · ${recurringSummary(item, today)}`}
+          subtitle={[
+            recurringStatusLabel(item.status),
+            recurringSummary(item, today),
+            namesakeAccount(item, items, accounts.data?.accounts),
+          ]
+            .filter(Boolean)
+            .join(" · ")}
           value={recurringAmount(item, accounts.data?.accounts)}
           valueTone={item.status === "needs_review" ? "attention" : undefined}
           icon={icon(item)}

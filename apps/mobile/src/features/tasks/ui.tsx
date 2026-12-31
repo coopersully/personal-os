@@ -1,6 +1,6 @@
 import type { PropsWithChildren } from "react";
-import { Alert, Platform, Text, View } from "react-native";
-import { keepPress } from "../../components/feedback-store";
+import { Text, View } from "react-native";
+import { Alert } from "../../components/alert";
 import { Icon, type IconName } from "../../components/icons";
 import { useShellTitle } from "../../components/shell-title";
 import { spacing, useTheme } from "../../theme";
@@ -8,6 +8,7 @@ import { spacing, useTheme } from "../../theme";
 // Form and settings rows are shared chrome; Tasks composes them rather than owning copies.
 export {
   Action,
+  Actions,
   Field,
   FormBody,
   Group,
@@ -71,16 +72,8 @@ export function confirm(
   destructive = false,
   decline?: () => void,
 ) {
-  if (Platform.OS === "web") {
-    if (globalThis.confirm(`${title}\n\n${message}`)) accept();
-    else decline?.();
-  } else
-    Alert.alert(title, message, [
-      { text: "Cancel", style: "cancel", onPress: decline },
-      {
-        text: "Continue",
-        style: destructive ? "destructive" : "default",
-        onPress: keepPress(accept),
-      },
-    ]);
+  Alert.alert(title, message, [
+    { text: "Cancel", style: "cancel", ...(decline && { onPress: decline }) },
+    { text: "Continue", style: destructive ? "destructive" : "default", onPress: accept },
+  ]);
 }

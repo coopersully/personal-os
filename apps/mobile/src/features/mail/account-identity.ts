@@ -35,13 +35,6 @@ export function accountName(accounts: MailSetupAccount[], account: MailSetupAcco
   return `${base} · ${provider} · …${account.accountId.slice(-length)}`;
 }
 
-/** Prefer a familiar label in the inbox menu, disambiguating duplicate account names. */
-export function inboxName(accounts: MailSetupAccount[], account: MailSetupAccount) {
-  return searchAccount(accounts, account.label)?.accountId === account.accountId
-    ? account.label
-    : accountName(accounts, account);
-}
-
 /** A persisted view requires current, positive read evidence for every pinned inbox. */
 export function canRestoreMailView(
   accounts: MailSetupAccount[],

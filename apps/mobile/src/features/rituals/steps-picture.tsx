@@ -1,6 +1,6 @@
 import { Circle, Path } from "react-native-svg";
 import { useDrawing } from "../../components/drawing";
-import { popStep } from "../../components/drawing-steps";
+import { step } from "../../components/drawing-steps";
 
 export const stepsPictureHeight = 96;
 const start = { x: 24, y: 62 };
@@ -37,7 +37,7 @@ export function StepsArc({ count, ink }: { count: number; ink: string }) {
           cy={y}
           r={
             (count > 12 ? 5 : 7) *
-            popStep(progress, (0.6 * index) / count, (0.6 * index) / count + 0.4)
+            step(progress, (0.6 * index) / count, (0.6 * index) / count + 0.4)
           }
           fill={ink}
         />

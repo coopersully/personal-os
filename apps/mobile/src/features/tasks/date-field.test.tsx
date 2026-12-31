@@ -25,7 +25,7 @@ afterEach(() => {
 
 it.each([
   [null, "Set date"],
-  ["2026-10-01", "Date, 2026-10-01"],
+  ["2026-10-01", "Date, Oct 1, 2026"],
 ])("puts the keyboard away before opening the calendar (%s)", (value, name) => {
   render(<DateField label="Date" dateOnly value={value} onChange={vi.fn()} />);
   expect(h.dismiss).not.toHaveBeenCalled();
@@ -43,7 +43,7 @@ it("takes today when Done is pressed on an empty date, and leaves a set one alon
   fireEvent.click(screen.getByRole("button", { name: "Done" }));
   expect(change).toHaveBeenCalledExactlyOnceWith("2026-10-01");
   rerender(<DateField label="Date" dateOnly value="2026-10-04" onChange={change} />);
-  fireEvent.click(screen.getByRole("button", { name: "Date, 2026-10-04" }));
+  fireEvent.click(screen.getByRole("button", { name: "Date, Oct 4, 2026" }));
   fireEvent.click(screen.getByRole("button", { name: "Done" }));
   expect(change).toHaveBeenCalledOnce();
   vi.useRealTimers();

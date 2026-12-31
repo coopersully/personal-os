@@ -2,7 +2,7 @@ import { dayNumber } from "@personal-os/domain";
 
 const creditCardPaymentCategory = "LOAN_PAYMENTS_CREDIT_CARD_PAYMENT";
 /** Categories that agree with the provider's label: a payment or a transfer, not a purchase. */
-const paymentCategories = new Set(["LOAN_PAYMENTS", "Transfers"]);
+export const paymentCategories = new Set(["LOAN_PAYMENTS", "Debt Payments", "Transfers"]);
 
 /**
  * Either leg of a payment to a credit card whose purchases nohmi observes. Those

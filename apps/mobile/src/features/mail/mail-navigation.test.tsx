@@ -6,7 +6,6 @@ import { WorkspaceClearance } from "../../components/workspace-clearance";
 import { InboxControls } from "./inbox-controls";
 import { MailNavigation } from "./mail-navigation.ios";
 
-vi.mock("../../components/dropdown", () => import("../../../test/dropdown"));
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
   return createRequire(`${process.cwd()}/package.json`)("react");
@@ -23,9 +22,7 @@ vi.mock("react-native-safe-area-context", async () => ({
 const nav = vi.hoisted(() => ({
   path: "/mail",
   empty: false,
-  thirdAccount: false,
-  workGone: false,
-  sameAddress: false,
+  scheduled: false,
   navigate: vi.fn(),
   setParams: vi.fn(),
   replace: vi.fn(),
@@ -42,8 +39,20 @@ vi.mock("expo-router", () => ({
     return (
       <>
         <output aria-label="Page clearance">{useContext(WorkspaceClearance)}</output>
-        {controls?.heading}
-        <output aria-label="Inbox IDs">{controls?.accountIds?.join(",") ?? "all"}</output>
+        {controls?.views.map((view) => (
+          <button
+            key={view.id}
+            type="button"
+            aria-pressed={controls.chosen === view.id}
+            onClick={() => controls.choose(view.id)}
+          >
+            {view.title}
+          </button>
+        ))}
+        <button type="button" onClick={() => controls?.choose("my-list")}>
+          My list
+        </button>
+        <output aria-label="Scope">{JSON.stringify(controls?.scope)}</output>
         {controls?.compose}
         <output aria-label="Sender photos">
           {JSON.stringify(Array.from(controls?.photos ?? []))}
@@ -68,25 +77,6 @@ vi.mock("../settings/data", () => ({
     data: key === "connectors" ? resources.connectors : resources.workspace,
   }),
 }));
-vi.mock("./filter-menu", () => ({
-  MailFilterMenu: ({
-    title,
-    choices,
-  }: {
-    title: string;
-    choices: { id: string; name: string; checked: boolean; toggle(): void }[];
-  }) => (
-    <>
-      <span>{title}</span>
-      {choices.map((c) => (
-        <label key={c.id}>
-          <input type="checkbox" checked={c.checked} onChange={c.toggle} />
-          {c.name}
-        </label>
-      ))}
-    </>
-  ),
-}));
 const unread = vi.hoisted(() => ({ count: 0 }));
 const queue = vi.hoisted(() => ({ rows: [] as unknown[] }));
 const host = vi.hoisted(() => ({ active: true }));
@@ -108,24 +98,19 @@ vi.mock("./data", () => ({
             accountId: "a",
             label: "Cooper",
             mailboxes: [
-              { role: "inbox", unreadCount: unread.count },
-              { role: "archive", unreadCount: 80 },
+              { name: "INBOX", role: "inbox", unreadCount: unread.count },
+              { name: "Archive", role: "archive", unreadCount: 80 },
             ],
             provider: "imap",
             email: "personal@example.test",
           },
-          ...(nav.workGone
-            ? []
-            : [
-                {
-                  accountId: "b",
-                  label: "Cooper",
-                  mailboxes: [],
-                  provider: "google",
-                  email: nav.sameAddress ? "personal@example.test" : "work@example.test",
-                },
-              ]),
-          ...(nav.thirdAccount ? [{ accountId: "c", label: "School", mailboxes: [] }] : []),
+          {
+            accountId: "b",
+            label: "Cooper",
+            mailboxes: nav.scheduled ? [{ id: "later", name: "Scheduled" }] : [],
+            provider: "google",
+            email: "work@example.test",
+          },
         ],
   }),
 }));
@@ -146,41 +131,61 @@ afterEach(() => {
   cleanup();
   nav.path = "/mail";
   nav.empty = false;
-  nav.thirdAccount = false;
-  nav.workGone = false;
-  nav.sameAddress = false;
+  nav.scheduled = false;
   resources.connectors = [];
   resources.workspace = undefined;
   nav.navigate.mockClear();
   nav.setParams.mockClear();
   nav.replace.mockClear();
 });
-it("starts with every inbox checked, updates the dock title and composes from the selected account", async () => {
+it("offers every view first, always across every inbox, and opens the folder each one names", () => {
   const view = render(<MailNavigation />);
-  expect(screen.getByRole("checkbox", { name: "All inboxes" })).toBeChecked();
-  const personal = screen.getByRole("checkbox", {
-    name: "personal@example.test",
-  }) as HTMLInputElement;
-  const work = screen.getByRole("checkbox", { name: "work@example.test" }) as HTMLInputElement;
-  expect(personal.checked && work.checked).toBe(true);
-  fireEvent.click(personal);
-  expect(screen.getAllByText("work@example.test")).toHaveLength(2);
+  const names = () => screen.getAllByRole("button").map((button) => button.textContent);
+  expect(names().slice(0, 12)).toEqual([
+    "All",
+    "Unread",
+    "Starred",
+    "Main",
+    "Updates",
+    "Snoozed",
+    "Sent",
+    "Drafts",
+    "Archive",
+    "Spam",
+    "Trash",
+    "My list",
+  ]);
+  const scope = () => JSON.parse(screen.getByLabelText("Scope").textContent ?? "");
+  expect(screen.getByRole("button", { name: "All" })).toHaveAttribute("aria-pressed", "true");
+  expect(scope()).toEqual({ kind: "inbox" });
+  for (const [name, kind] of [
+    ["Unread", "unread"],
+    ["Main", "inbox"],
+    ["Trash", "trash"],
+    ["Updates", "inbox"],
+    ["Starred", "starred"],
+    ["My list", "inbox"],
+  ] as const) {
+    fireEvent.click(screen.getByRole("button", { name }));
+    expect(scope()).toEqual({ kind });
+  }
+  // Scheduled is offered once a mailbox holds scheduled mail.
+  nav.scheduled = true;
+  view.rerender(<MailNavigation />);
+  fireEvent.click(screen.getByRole("button", { name: "Scheduled" }));
+  expect(scope()).toEqual({ kind: "scheduled", mailboxIds: ["later"] });
+});
+
+it("composes from the first inbox and keeps the tabs in order", () => {
+  const view = render(<MailNavigation />);
   fireEvent.click(screen.getByRole("button", { name: "New message" }));
   expect(nav.navigate).toHaveBeenCalledWith("/mail/compose");
   nav.path = "/mail/compose";
   view.rerender(<MailNavigation />);
-  expect(screen.getByText("Compose from b")).toBeTruthy();
-  fireEvent.click(work);
-  expect(screen.getByText("no inboxes")).toBeTruthy();
-  fireEvent.click(screen.getByRole("checkbox", { name: "All inboxes" }));
-  expect(personal.checked && work.checked).toBe(true);
-  fireEvent.click(screen.getByRole("checkbox", { name: "Scheduled" }));
-  expect(screen.getByRole("checkbox", { name: "Scheduled" })).toBeChecked();
-  expect(screen.getByRole("tab", { name: "Decisions" })).toBeTruthy();
+  expect(screen.getByText("Compose from a")).toBeTruthy();
   expect(screen.getAllByRole("tab").map((t) => t.getAttribute("aria-label"))).toEqual([
-    "Decisions",
+    "Overview",
     "Inbox",
-    "Sorted",
     "Chat",
   ]);
 });
@@ -188,10 +193,10 @@ it("starts with every inbox checked, updates the dock title and composes from th
 it("announces the pending count and removes the badge when the queue clears", () => {
   queue.rows = [{}, {}];
   const view = render(<MailNavigation />);
-  expect(screen.getByRole("tab", { name: "Decisions, 2 pending" })).toHaveTextContent("2");
+  expect(screen.getByRole("tab", { name: "Overview, 2 pending" })).toHaveTextContent("2");
   queue.rows = [];
   view.rerender(<MailNavigation />);
-  expect(screen.getByRole("tab", { name: "Decisions" })).not.toHaveTextContent("2");
+  expect(screen.getByRole("tab", { name: "Overview" })).not.toHaveTextContent("2");
 });
 
 it("never badges the inbox with an unread count, which is not an ask", () => {
@@ -204,13 +209,13 @@ it("never badges the inbox with an unread count, which is not an ask", () => {
   }
 });
 
-it("has only Inbox and Sorted until a Mail agent brings Decisions and Chat", () => {
+it("has only Overview and Inbox until a Mail agent brings Chat", () => {
   host.active = false;
   try {
     render(<MailNavigation />);
     expect(screen.getAllByRole("tab").map((t) => t.getAttribute("aria-label"))).toEqual([
+      "Overview",
       "Inbox",
-      "Sorted",
     ]);
     expect(screen.getByRole("button", { name: "New message" })).toBeTruthy();
     expect(screen.getByLabelText("Page clearance")).not.toHaveTextContent(/^0$/);
@@ -219,21 +224,13 @@ it("has only Inbox and Sorted until a Mail agent brings Decisions and Chat", () 
   }
 });
 
-it("brings Decisions without an agent only while a new sender waits", () => {
+it("counts a new sender who waits on Overview, with no agent", () => {
   host.active = false;
   queue.rows = [{}];
-  nav.path = "/mail/review";
   try {
-    const view = render(<MailNavigation />);
-    expect(screen.getByRole("tab", { name: "Decisions, 1 pending" })).toBeVisible();
+    render(<MailNavigation />);
+    expect(screen.getByRole("tab", { name: "Overview, 1 pending" })).toBeVisible();
     expect(screen.queryByRole("tab", { name: "Chat" })).toBeNull();
-    nav.path = "/mail";
-    queue.rows = [];
-    view.rerender(<MailNavigation />);
-    expect(screen.getAllByRole("tab").map((tab) => tab.getAttribute("aria-label"))).toEqual([
-      "Inbox",
-      "Sorted",
-    ]);
   } finally {
     host.active = true;
     queue.rows = [];
@@ -241,16 +238,16 @@ it("brings Decisions without an agent only while a new sender waits", () => {
 });
 
 it("returns to the originating conversation tab when compose closes or loses its sending account", () => {
-  nav.path = "/mail/review";
+  nav.path = "/mail/overview";
   const view = render(<MailNavigation />);
   fireEvent.click(screen.getByRole("button", { name: "New message" }));
   nav.path = "/mail/compose";
   view.rerender(<MailNavigation />);
   fireEvent.click(screen.getByRole("button", { name: "Compose from a" }));
-  expect(nav.navigate).toHaveBeenCalledWith("/mail/review");
+  expect(nav.navigate).toHaveBeenCalledWith("/mail/overview");
   nav.empty = true;
   view.rerender(<MailNavigation />);
-  expect(nav.replace).toHaveBeenCalledWith("/mail/review");
+  expect(nav.replace).toHaveBeenCalledWith("/mail/overview");
   expect(screen.queryByText("Compose from a")).toBeNull();
 });
 it("caps the decision badge at 99+ while announcing the exact count", () => {
@@ -259,7 +256,7 @@ it("caps the decision badge at 99+ while announcing the exact count", () => {
   try {
     render(<MailNavigation />);
     expect(screen.getByRole("tab", { name: "Inbox" })).not.toHaveTextContent("99+");
-    expect(screen.getByRole("tab", { name: "Decisions, 101 pending" })).toHaveTextContent("99+");
+    expect(screen.getByRole("tab", { name: "Overview, 101 pending" })).toHaveTextContent("99+");
   } finally {
     unread.count = 0;
     queue.rows = [];
@@ -284,56 +281,6 @@ it("binds swipe preferences and usable account photos to the inbox", () => {
     left: "star",
     right: "archive",
   });
-  fireEvent.click(screen.getByRole("checkbox", { name: "All inboxes" }));
-  expect(screen.getByText("no inboxes")).toBeVisible();
-  fireEvent.click(screen.getByRole("checkbox", { name: "work@example.test" }));
-  expect(screen.getByText("in")).toBeVisible();
-  expect(screen.getByRole("checkbox", { name: "work@example.test" })).toBeChecked();
-});
-
-it("distinguishes inbox choices with the same label and address by provider", () => {
-  nav.sameAddress = true;
-  render(<MailNavigation />);
-  fireEvent.click(screen.getByRole("checkbox", { name: "personal@example.test · Gmail" }));
-  expect(screen.getByRole("checkbox", { name: "personal@example.test · IMAP" })).toBeChecked();
-  expect(screen.getByLabelText("Inbox IDs")).toHaveTextContent(/^a$/);
-});
-
-it("keeps the chosen inbox ID through account sync, removal and reconnection", () => {
-  const view = render(<MailNavigation />);
-  fireEvent.click(screen.getByRole("checkbox", { name: "personal@example.test" }));
-  expect(screen.getByLabelText("Inbox IDs")).toHaveTextContent(/^b$/);
-  nav.thirdAccount = true;
-  view.rerender(<MailNavigation />);
-  expect(screen.getByRole("checkbox", { name: "School" })).not.toBeChecked();
-  expect(screen.getByLabelText("Inbox IDs")).toHaveTextContent(/^b$/);
-  nav.workGone = true;
-  view.rerender(<MailNavigation />);
-  expect(screen.getByText("inbox unavailable")).toBeVisible();
-  expect(screen.getByRole("button", { name: "New message" })).toBeDisabled();
-  expect(screen.getByLabelText("Inbox IDs")).toBeEmptyDOMElement();
-  nav.workGone = false;
-  view.rerender(<MailNavigation />);
-  expect(screen.getByLabelText("Inbox IDs")).toHaveTextContent(/^b$/);
-  expect(screen.getByRole("checkbox", { name: "work@example.test" })).toBeChecked();
-  fireEvent.click(screen.getByRole("checkbox", { name: "All inboxes" }));
-  expect(screen.getByLabelText("Inbox IDs")).toHaveTextContent("all");
-});
-
-it("names a single inbox and counts a partial selection across three accounts", () => {
-  nav.thirdAccount = true;
-  render(<MailNavigation />);
-  const school = screen.getByRole("checkbox", { name: "School" });
-  fireEvent.click(school);
-  expect(nav.setParams).toHaveBeenCalledWith({ mailSearch: "" });
-  expect(screen.getByText("2 inboxes")).toBeVisible();
-  expect(screen.getByText("across")).toBeVisible();
-  fireEvent.click(screen.getByRole("checkbox", { name: "All inboxes" }));
-  fireEvent.click(screen.getByRole("checkbox", { name: "personal@example.test" }));
-  fireEvent.click(screen.getByRole("checkbox", { name: "work@example.test" }));
-  expect(screen.getByText("in")).toBeVisible();
-  expect(screen.getAllByText("School")).toHaveLength(2);
-  expect(school).toBeChecked();
 });
 
 it("keeps one tab list and disables Compose without a sender", () => {

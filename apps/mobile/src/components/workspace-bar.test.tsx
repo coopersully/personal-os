@@ -1,14 +1,22 @@
 // @vitest-environment jsdom
 /** The iPhone header: where you are, search, "…", and what a page adds to it. */
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { type PropsWithChildren, type ReactNode, useContext, useEffect, useState } from "react";
+import {
+  type ContextType,
+  type PropsWithChildren,
+  type ReactNode,
+  useContext,
+  useEffect,
+  useState,
+} from "react";
 import type { PanResponderCallbacks } from "react-native";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { askHeader, takeHeaderRequest, useWorkspaceHeader } from "./header-page";
+import { finishMotion, setMotionStill } from "./motion";
 import type { PageBarBackdropProps } from "./page-bar-backdrop";
 import { MoreCircle, WorkspaceBar } from "./workspace-bar";
 import { WorkspaceChrome } from "./workspace-chrome";
-import { WorkspaceHeroVisibility } from "./workspace-header-inset";
+import { WorkspaceHeroTone, WorkspaceHeroVisibility } from "./workspace-header-inset";
 import type { WorkspacePicker } from "./workspace-picker";
 
 vi.mock("react", async () => {
@@ -21,6 +29,8 @@ const h = vi.hoisted(() => ({
   focused: true,
   pageFocused: true,
   user: {} as object,
+  workspaceApp: null as string | null,
+  openMainApp: vi.fn(async () => true),
   search: undefined as string | undefined,
   canGoBack: true,
   canDismiss: true,
@@ -71,6 +81,12 @@ vi.mock("sonner-native", () => ({ toast: h.toast }));
 vi.mock("../features/auth/context", () => ({
   useAuth: () => ({ state: { user: h.user }, session: { logout: h.logout } }),
 }));
+vi.mock("../navigation/workspace-app", () => ({
+  get workspaceApp() {
+    return h.workspaceApp;
+  },
+  openMainApp: h.openMainApp,
+}));
 vi.mock("../navigation/workspace-motion", () => ({
   workspaceOrder: ["index", "mail", "tasks", "calendar", "finances"],
   useWorkspaceMotion: () => h.switchWorkspace && { switchWorkspace: h.switchWorkspace },
@@ -116,7 +132,11 @@ vi.mock("./row-actions", () => ({
     </menu>
   ),
 }));
-vi.mock("./icons", () => ({ Icon: () => null }));
+vi.mock("./icons", () => ({
+  Icon: ({ name, color }: { name: string; color: string }) => (
+    <i data-testid={`icon-${name}`} data-color={color} />
+  ),
+}));
 vi.mock("react-native", async () => {
   const native = await import("../../test/native");
   return {
@@ -142,6 +162,7 @@ beforeEach(() => {
     focused: true,
     pageFocused: true,
     user: {},
+    workspaceApp: null,
     search: undefined,
     canGoBack: true,
     canDismiss: true,
@@ -190,7 +211,7 @@ it("keeps everything the account menu had", async () => {
   render(<WorkspaceBar sky="dark" />);
   expect(menu()).toEqual(["Agent chat", "Tasks settings", "Sign out"]);
   press("Agent chat");
-  expect(h.router.push).toHaveBeenLastCalledWith("/agent-chat");
+  expect(h.router.push).toHaveBeenLastCalledWith("/tasks/chat");
   press("Tasks settings");
   expect(h.router.push).toHaveBeenLastCalledWith("/settings/tasks");
   h.logout.mockRejectedValueOnce(new Error("offline"));
@@ -404,6 +425,112 @@ it("turns light over Today's dark sky", () => {
   expect(screen.getByTestId("backdrop").dataset).toMatchObject({ dark: "false" });
 });
 
+/** The header over pages that say what is behind it, and the pages the person taps. */
+function slidingHeader() {
+  vi.useFakeTimers();
+  setMotionStill(false);
+  let tone: ContextType<typeof WorkspaceHeroTone> = { current: () => {} };
+  function Page() {
+    tone = useContext(WorkspaceHeroTone);
+    return null;
+  }
+  const chrome = () => (
+    <WorkspaceChrome>
+      <Page />
+    </WorkspaceChrome>
+  );
+  const view = render(chrome());
+  const say = (sky: "dark" | null, blur?: string) => tone.current("page", sky, blur);
+  return {
+    say: (sky: "dark" | null, blur?: string) => act(() => say(sky, blur)),
+    go: (path: string, sky: "dark" | null, blur?: string) =>
+      act(() => {
+        h.path = path;
+        view.rerender(chrome());
+        say(sky, blur);
+      }),
+    wait: (time: number) => act(() => vi.advanceTimersByTime(time)),
+    sees: () => ({
+      whiteButtons: /^#fff/i.test(screen.getByTestId("icon-search").dataset.color ?? ""),
+      status: h.stackOptions.statusBarStyle,
+      blur: screen.queryByTestId("backdrop")?.dataset.color,
+    }),
+  };
+}
+
+it("has buttons for both pages during a slide, and no blur until one has arrived", () => {
+  h.path = "/tasks";
+  const { say, go, wait, sees } = slidingHeader();
+  const canvas = sees().blur;
+  expect(canvas).toBeTruthy();
+  say("dark", "navy");
+  const dark = { whiteButtons: true, status: "light", blur: "navy" };
+  const plain = { whiteButtons: false, status: "dark", blur: canvas };
+  expect(sees()).toEqual(dark);
+  go("/tasks/projects", null);
+  expect(sees()).toEqual({ whiteButtons: false, status: "light", blur: undefined });
+  wait(120);
+  expect(sees()).toEqual({ ...plain, blur: undefined });
+  wait(210);
+  expect(sees()).toEqual(plain);
+  wait(100);
+  // Between two plain pages nothing changes.
+  go("/tasks/lists", null);
+  expect(sees()).toEqual(plain);
+  wait(400);
+  // And back.
+  go("/tasks", "dark", "navy");
+  expect(sees()).toEqual({ whiteButtons: false, status: "dark", blur: undefined });
+  wait(120);
+  expect(sees()).toEqual({ whiteButtons: false, status: "light", blur: undefined });
+  wait(210);
+  expect(sees()).toEqual({ ...dark, whiteButtons: false });
+  wait(100);
+  expect(sees()).toEqual(dark);
+  // Another workspace fades and Reduce Motion doesn't move, so both change at once.
+  go("/mail", null);
+  expect(sees()).toEqual(plain);
+  act(() => setMotionStill(true));
+  go("/mail/overview", "dark", "navy");
+  expect(sees()).toEqual(dark);
+});
+
+it("changes with each slide when pages are tapped quickly, not with each tap", () => {
+  h.path = "/tasks/views";
+  const { go, wait, sees } = slidingHeader();
+  const plain = sees();
+  // Lists arrives first, then To-do slides in over it. Projects is skipped.
+  go("/tasks/lists", null);
+  wait(100);
+  go("/tasks/projects", null);
+  wait(100);
+  go("/tasks", "dark", "navy");
+  expect(sees()).toEqual(plain);
+  wait(150);
+  expect(sees()).toEqual(plain);
+  // To-do's own slide starts 370 ms after the first tap.
+  wait(30);
+  expect(sees()).toEqual({ ...plain, blur: undefined });
+  wait(110);
+  expect(sees()).toEqual({ ...plain, status: "light", blur: undefined });
+  wait(220);
+  expect(sees()).toEqual({ ...plain, status: "light", blur: "navy" });
+  wait(100);
+  expect(sees()).toEqual({ whiteButtons: true, status: "light", blur: "navy" });
+  // The other way, more taps don't bring the blur of the plain page early.
+  go("/tasks/projects", null);
+  wait(150);
+  act(finishMotion);
+  go("/tasks/lists", null);
+  expect(sees()).toEqual({ ...plain, blur: undefined });
+  wait(100);
+  expect(sees()).toEqual({ ...plain, blur: undefined });
+  wait(80);
+  expect(sees()).toEqual(plain);
+  wait(800);
+  expect(sees()).toEqual(plain);
+});
+
 it("gives a page above the workspaces the same header, in the ink of its sky", () => {
   const onBack = vi.fn();
   const share = vi.fn();
@@ -475,4 +602,26 @@ it("shows an X in the place of the menu while something lies over the page", () 
   view.rerender(show(false));
   expect(screen.queryByRole("button", { name: "Dismiss summary" })).toBeNull();
   expect(menu()).toContain("Agent chat");
+});
+
+it("has no switcher or name in an app that is one workspace", async () => {
+  h.workspaceApp = "tasks";
+  const view = render(<WorkspaceBar sky={null} />);
+  expect(screen.queryByText("Tasks")).toBeNull();
+  expect(screen.queryByRole("button", { name: /go to another workspace/ })).toBeNull();
+  expect(screen.getByRole("button", { name: "Search" })).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Back" })).toBeNull();
+  expect(menu()).toEqual(["Agent chat", "Settings", "Open nohmi"]);
+  await act(async () => press("Open nohmi"));
+  expect(h.openMainApp).toHaveBeenCalledOnce();
+  expect(h.toast.error).not.toHaveBeenCalled();
+  h.openMainApp.mockResolvedValueOnce(false);
+  await act(async () => press("Open nohmi"));
+  expect(h.toast.error).toHaveBeenCalledOnce();
+  // Another workspace, opened from this one, goes back to it.
+  h.path = "/calendar";
+  view.rerender(<WorkspaceBar sky={null} />);
+  expect(screen.getByText("Calendar")).toBeVisible();
+  press("Back");
+  expect(h.router.back).toHaveBeenCalledOnce();
 });

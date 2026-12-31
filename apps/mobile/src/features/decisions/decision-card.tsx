@@ -1,6 +1,7 @@
 import type { WorkspaceDecisionRef } from "@personal-os/domain";
 import { type ComponentRef, type ReactNode, type Ref, useState } from "react";
 import {
+  type AccessibilityActionEvent,
   Animated,
   type GestureResponderHandlers,
   type LayoutChangeEvent,
@@ -33,6 +34,8 @@ export type DecisionFace = {
   detail?: string | null | undefined;
   /** The owner's short reason for asking. */
   reason?: string | null | undefined;
+  /** What an answer changes that its button is too short to say: "It moves to Cancelled." */
+  effect?: string | null | undefined;
   /** What more there is, in a few words: "See the charges". Tapping the picture does this too. */
   more?: string | undefined;
   /** Opens the full thing elsewhere. Without it, `more` opens `body` under the card. */
@@ -45,15 +48,21 @@ export type DecisionFace = {
   onAsk?: (() => void) | undefined;
   /** What else can be done, behind "…", such as "Remind me tomorrow". */
   actions?: readonly RowAction[] | undefined;
-  yesLabel?: string | undefined;
-  noLabel?: string | undefined;
+  /** What each answer does, named by its result: "Delete task", "Move to Friday". Never "Yes". */
+  yesLabel: string;
+  /** Null when only one answer can be given here. */
+  noLabel: string | null;
+  /** The main answer takes something away, so its button is red. */
+  destructive?: boolean | undefined;
   /** False while Yes cannot be honored yet; No stays available. */
   canYes?: boolean | undefined;
-  /** False when only one answer can be given here. */
-  canNo?: boolean | undefined;
 };
 /** Whose question waits behind the one in front. */
-export type WaitingCard = Pick<DecisionFace, "workspace" | "from"> & { key: string };
+export type WaitingCard = Pick<DecisionFace, "workspace" | "from"> & {
+  key: string;
+  /** What it asks, when that is known, so it is already there as the card in front leaves. */
+  face?: DecisionFace | undefined;
+};
 
 const workspaceName: Record<DecisionWorkspace, string> = {
   tasks: "Tasks",
@@ -84,9 +93,10 @@ const edgeColor = (t: ReturnType<typeof useTheme>, card: WaitingCard, depth: num
 
 /**
  * The one way nohmi asks a yes or no question: whose it is, a small picture of the thing, the
- * question, the reason and two answers, always in that order and at the same height. It never
- * scrolls inside itself; what doesn't fit opens from the picture. It only draws; the stack or the
- * page that owns the question carries out the answer.
+ * question, the reason and two answers, always in that order and at the same height. The next
+ * question lies whole under this one, so it shows as soon as this one moves. It never scrolls inside
+ * itself; what doesn't fit opens from the picture. It only draws; the stack or the page that owns the
+ * question carries out the answer.
  */
 export function DecisionCard({
   face,
@@ -116,35 +126,20 @@ export function DecisionCard({
   heading?: Ref<ComponentRef<typeof Text>>;
 }) {
   const t = useTheme();
-  const { fill, onFill, wash } = useCardColors(face);
+  const { fill, onFill } = useCardColors(face);
   const [open, setOpen] = useState(false);
-  const yes = face.yesLabel ?? "Yes";
-  const no = face.noLabel ?? "No";
-  const canYes = face.canYes !== false;
-  const canNo = face.canNo !== false;
   const edges = waiting.slice(0, peek);
+  const next = waiting[0]?.face;
   // A body that is always in sight leaves nothing more to see.
   const folds = !!face.body && !!face.picture && !face.needsBody;
-  const more = face.onMore || folds ? (face.more ?? "See more") : undefined;
-  const openMore = more && (face.onMore ?? (() => setOpen((shown) => !shown)));
   const opened = open && !face.onMore && folds;
-  const moreLabel = opened ? "Hide the details" : more;
-  const actions: RowAction[] = [
-    ...(openMore && moreLabel
-      ? [{ id: "more", label: moreLabel, icon: "search" as const, onPress: openMore }]
-      : []),
-    ...(face.onAsk
-      ? [{ id: "ask", label: "Ask about this", icon: "comment" as const, onPress: face.onAsk }]
-      : []),
-    ...(face.actions ?? []),
-  ].map((action) => ({ ...action, menuOnly: true }));
   const reveal = (side: DecisionSide) =>
     drag?.interpolate({
       inputRange: side === "yes" ? [24, 72] : [-72, -24],
       outputRange: side === "yes" ? [0, 1] : [1, 0],
       extrapolate: "clamp",
     });
-  const under = edges[0] ?? { ...face, key: "" };
+  const under = edges[0] ?? face;
   return (
     <View style={{ gap: spacing.md }}>
       <View style={{ paddingBottom: edges.length * step }} onLayout={onLayout}>
@@ -171,9 +166,91 @@ export function DecisionCard({
               }}
             />
           ))}
-        {drag && (
-          // What a swipe uncovers: the answer it gives, in the button's own words.
+        {/* The next card and this one lie in one row, each as wide as it, so the taller of the two
+            sets the height and the buttons of the next are already in their place. */}
+        <View style={{ flexDirection: "row", alignItems: "stretch" }}>
+          {drag && !next && (
+            // Another owner draws the next card, so only its color shows until this one has left.
+            <Animated.View
+              pointerEvents="none"
+              accessibilityElementsHidden
+              importantForAccessibility="no-hide-descendants"
+              style={{
+                position: "absolute",
+                top: 0,
+                left: 0,
+                right: 0,
+                bottom: 0,
+                borderRadius: cardRadius,
+                backgroundColor: mixed(t.canvas, under.from ? t.ink : t[under.workspace], 0.22),
+                opacity: drag.interpolate({
+                  inputRange: [-12, 0, 12],
+                  outputRange: [1, 0, 1],
+                  extrapolate: "clamp",
+                }),
+              }}
+            />
+          )}
+          {next && drag && (
+            <Animated.View
+              testID="next-decision"
+              pointerEvents="none"
+              aria-hidden
+              accessibilityElementsHidden
+              importantForAccessibility="no-hide-descendants"
+              style={{
+                width: "100%",
+                flexShrink: 0,
+                transform: [
+                  {
+                    scale: drag.interpolate({
+                      inputRange: [-160, 0, 160],
+                      outputRange: [1, 0.95, 1],
+                      extrapolate: "clamp",
+                    }),
+                  },
+                ],
+              }}
+            >
+              <CardFront face={next} place={place} />
+            </Animated.View>
+          )}
           <Animated.View
+            {...panHandlers}
+            style={{
+              width: "100%",
+              flexShrink: 0,
+              ...(next && drag && { marginLeft: "-100%" as const }),
+              // A mouse that drags the card must not select its words.
+              ...(swipes && { userSelect: "none" as const }),
+              transform: [
+                ...(drag ? [{ translateX: drag }] : []),
+                ...(forward
+                  ? [
+                      {
+                        translateY: forward.interpolate({
+                          inputRange: [0, 1],
+                          outputRange: [8, 0],
+                        }),
+                      },
+                      {
+                        scale: forward.interpolate({ inputRange: [0, 1], outputRange: [0.95, 1] }),
+                      },
+                    ]
+                  : []),
+              ],
+            }}
+          >
+            <CardFront
+              face={face}
+              place={place}
+              live={{ disabled, onAnswer, swipes, heading, opened, toggle: () => setOpen(!open) }}
+            />
+          </Animated.View>
+        </View>
+        {drag && (
+          // What a swipe says: the answer it gives, in the button's own words.
+          <View
             pointerEvents="none"
             accessibilityElementsHidden
             importantForAccessibility="no-hide-descendants"
@@ -183,14 +260,7 @@ export function DecisionCard({
               left: 0,
               right: 0,
               bottom: edges.length * step,
-              borderRadius: cardRadius,
               justifyContent: "center",
-              backgroundColor: mixed(t.canvas, under.from ? t.ink : t[under.workspace], 0.22),
-              opacity: drag.interpolate({
-                inputRange: [-12, 0, 12],
-                outputRange: [1, 0, 1],
-                extrapolate: "clamp",
-              }),
             }}
           >
             {(["yes", "no"] as const).map((side) => (
@@ -203,192 +273,242 @@ export function DecisionCard({
                   borderRadius: 18,
                   paddingHorizontal: spacing.lg,
                   justifyContent: "center",
-                  backgroundColor: fill,
+                  backgroundColor: side === "yes" && face.destructive ? t.destructive : fill,
+                  boxShadow: `0 0 0 2px ${t.canvas}`,
                   opacity: reveal(side),
                 }}
               >
                 <Animated.Text
                   maxFontSizeMultiplier={1.2}
-                  style={{ color: onFill, fontSize: 16, fontWeight: "700" }}
+                  style={{
+                    color:
+                      side === "yes" && face.destructive ? (t.dark ? t.canvas : t.white) : onFill,
+                    fontSize: 16,
+                    fontWeight: "700",
+                  }}
                 >
-                  {side === "yes" ? yes : no}
+                  {side === "yes" ? face.yesLabel : face.noLabel}
                 </Animated.Text>
               </Animated.View>
             ))}
-          </Animated.View>
+          </View>
         )}
-        <Animated.View
-          {...panHandlers}
-          style={{
-            minHeight: cardHeight,
-            paddingHorizontal: spacing.lg,
-            paddingTop: 14,
-            paddingBottom: spacing.lg,
-            borderRadius: cardRadius,
-            borderCurve: "continuous",
-            backgroundColor: wash,
-            boxShadow: `0 0 0 2px ${t.canvas}`,
-            // A mouse that drags the card must not select its words.
-            ...(swipes && { userSelect: "none" as const }),
-            transform: [
-              ...(drag ? [{ translateX: drag }] : []),
-              ...(forward
-                ? [
-                    {
-                      translateY: forward.interpolate({ inputRange: [0, 1], outputRange: [8, 0] }),
-                    },
-                    { scale: forward.interpolate({ inputRange: [0, 1], outputRange: [0.95, 1] }) },
-                  ]
-                : []),
-            ],
-          }}
-        >
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 9, minHeight: 28 }}>
-            <View
-              style={{
-                width: 26,
-                height: 26,
-                borderRadius: 9,
-                alignItems: "center",
-                justifyContent: "center",
-                backgroundColor: fill,
-              }}
-            >
-              <Icon name={face.from?.icon ?? face.workspace} color={onFill} size={15} />
-            </View>
-            <Text
-              numberOfLines={2}
-              maxFontSizeMultiplier={1.6}
-              style={{ color: t.ink, fontSize: 14, fontWeight: "600", flex: 1 }}
-            >
-              {[face.about ?? face.from?.label ?? workspaceName[face.workspace], face.helper]
-                .filter(Boolean)
-                .join(" · ")}
-            </Text>
-            {!!place && (
-              <Text
-                maxFontSizeMultiplier={1.6}
-                style={{ ...tabular, color: t.secondary, fontSize: 14 }}
-              >
-                {place}
-              </Text>
-            )}
-            {actions.length > 0 && (
-              // The dots keep their full touch size without making the header taller.
-              <View style={{ marginVertical: -8, marginRight: -8 }}>
-                <RowActions placement="header" label="More decision actions" actions={actions} />
-              </View>
-            )}
-          </View>
-          {!!face.picture &&
-            (openMore ? (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={[face.detail, moreLabel].filter(Boolean).join(". ")}
-                {...(face.onMore ? {} : { accessibilityState: { expanded: opened } })}
-                onPress={openMore}
-                style={({ pressed }) => ({ marginTop: 10, opacity: pressed ? 0.7 : 1 })}
-              >
-                {face.picture}
-              </Pressable>
-            ) : (
-              <View
-                {...(face.detail ? { accessible: true, accessibilityLabel: face.detail } : {})}
-                style={{ marginTop: 10 }}
-              >
-                {face.picture}
-              </View>
-            ))}
-          <Text
-            ref={heading}
-            accessibilityRole="header"
-            {...(swipes
-              ? {
-                  accessibilityHint: `Swipe right for ${yes}, left for ${no}. Actions are available.`,
-                }
-              : {})}
-            accessibilityActions={
-              disabled
-                ? []
-                : [
-                    ...(canYes ? [{ name: "yes", label: yes }] : []),
-                    ...(canNo ? [{ name: "no", label: no }] : []),
-                  ]
-            }
-            onAccessibilityAction={(event) => {
-              const name = event.nativeEvent.actionName;
-              if (name === "yes" || name === "no") onAnswer(name);
-            }}
-            maxFontSizeMultiplier={1.8}
-            style={{
-              color: t.ink,
-              fontSize: 22,
-              fontWeight: "700",
-              lineHeight: 26,
-              letterSpacing: -0.45,
-              marginTop: spacing.md,
-              marginBottom: 3,
-            }}
-          >
-            {face.question}
-          </Text>
-          {[face.picture ? null : face.detail, face.reason].map(
-            (words, line) =>
-              !!words && (
-                <Text
-                  key={line === 0 ? "detail" : "reason"}
-                  style={{ color: t.secondary, fontSize: 15, lineHeight: 20 }}
-                >
-                  {words}
-                </Text>
-              ),
-          )}
-          {/* The answers rest at the foot of the card, however short the words above are. */}
-          <View style={{ flexGrow: 1, minHeight: 14 }} />
-          <View style={{ flexDirection: "row", gap: 10 }}>
-            {(["no", "yes"] as const)
-              .filter((side) => side === "yes" || canNo)
-              .map((side) => {
-                const label = side === "yes" ? yes : no;
-                const off = disabled || (side === "yes" && !canYes);
-                return (
-                  <Pressable
-                    key={side}
-                    accessibilityRole="button"
-                    accessibilityLabel={`${label}: ${face.question}`}
-                    accessibilityState={{ disabled: off }}
-                    disabled={off}
-                    onPress={() => onAnswer(side)}
-                    style={{
-                      flex: 1,
-                      minHeight: 48,
-                      paddingHorizontal: spacing.sm,
-                      alignItems: "center",
-                      justifyContent: "center",
-                      borderRadius: 24,
-                      backgroundColor:
-                        side === "yes" ? fill : t.dark ? withAlpha(t.white, 0.12) : t.canvas,
-                      opacity: side === "yes" && !canYes ? 0.5 : 1,
-                    }}
-                  >
-                    <Text
-                      maxFontSizeMultiplier={1.6}
-                      style={{
-                        color: side === "yes" ? onFill : t.ink,
-                        fontSize: 16,
-                        fontWeight: "600",
-                        textAlign: "center",
-                      }}
-                    >
-                      {label}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-          </View>
-        </Animated.View>
       </View>
       {!!face.body && (opened || !folds) && <View>{face.body}</View>}
+    </View>
+  );
+}
+
+/** What makes the front card answer. The one waiting under it is only a picture of itself. */
+type LiveCard = {
+  disabled: boolean;
+  onAnswer: (side: DecisionSide) => void;
+  swipes: boolean;
+  heading: Ref<ComponentRef<typeof Text>> | undefined;
+  opened: boolean;
+  toggle: () => void;
+};
+
+function CardFront({
+  face,
+  place,
+  live,
+}: {
+  face: DecisionFace;
+  place?: string | null | undefined;
+  live?: LiveCard;
+}) {
+  const t = useTheme();
+  const { fill, onFill, wash } = useCardColors(face);
+  // The dark theme's red is light, so its words are dark.
+  const onRed = t.dark ? t.canvas : t.white;
+  const { yesLabel: yes, noLabel: no } = face;
+  const canYes = face.canYes !== false;
+  const folds = !!face.body && !!face.picture && !face.needsBody;
+  const more = face.onMore || folds ? (face.more ?? "See more") : undefined;
+  const openMore = live && more ? (face.onMore ?? live.toggle) : undefined;
+  const moreLabel = live?.opened ? "Hide the details" : more;
+  const actions: RowAction[] = [
+    ...(openMore && moreLabel
+      ? [{ id: "more", label: moreLabel, icon: "search" as const, onPress: openMore }]
+      : []),
+    ...(face.onAsk
+      ? [{ id: "ask", label: "Ask about this", icon: "comment" as const, onPress: face.onAsk }]
+      : []),
+    ...(face.actions ?? []),
+  ].map((action) => ({ ...action, menuOnly: true }));
+  return (
+    <View
+      style={{
+        flexGrow: 1,
+        minHeight: cardHeight,
+        paddingHorizontal: spacing.lg,
+        paddingTop: 14,
+        paddingBottom: spacing.lg,
+        borderRadius: cardRadius,
+        borderCurve: "continuous",
+        backgroundColor: wash,
+        boxShadow: `0 0 0 2px ${t.canvas}`,
+      }}
+    >
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 9, minHeight: 28 }}>
+        <View
+          style={{
+            width: 26,
+            height: 26,
+            borderRadius: 9,
+            alignItems: "center",
+            justifyContent: "center",
+            backgroundColor: fill,
+          }}
+        >
+          <Icon name={face.from?.icon ?? face.workspace} color={onFill} size={15} />
+        </View>
+        <Text
+          numberOfLines={2}
+          maxFontSizeMultiplier={1.6}
+          style={{ color: t.ink, fontSize: 14, fontWeight: "600", flex: 1 }}
+        >
+          {[face.about ?? face.from?.label ?? workspaceName[face.workspace], face.helper]
+            .filter(Boolean)
+            .join(" · ")}
+        </Text>
+        {live && !!place && (
+          <Text
+            maxFontSizeMultiplier={1.6}
+            style={{ ...tabular, color: t.secondary, fontSize: 14 }}
+          >
+            {place}
+          </Text>
+        )}
+        {live && actions.length > 0 && (
+          // The dots keep their full touch size without making the header taller.
+          <View style={{ marginVertical: -8, marginRight: -8 }}>
+            <RowActions placement="header" label="More decision actions" actions={actions} />
+          </View>
+        )}
+      </View>
+      {!!face.picture &&
+        (openMore ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={[face.detail, moreLabel].filter(Boolean).join(". ")}
+            {...(face.onMore ? {} : { accessibilityState: { expanded: !!live?.opened } })}
+            onPress={openMore}
+            style={({ pressed }) => ({ marginTop: 10, opacity: pressed ? 0.7 : 1 })}
+          >
+            {face.picture}
+          </Pressable>
+        ) : (
+          <View
+            {...(live && face.detail ? { accessible: true, accessibilityLabel: face.detail } : {})}
+            style={{ marginTop: 10 }}
+          >
+            {face.picture}
+          </View>
+        ))}
+      <Text
+        {...(live && {
+          ref: live.heading,
+          accessibilityRole: "header" as const,
+          ...(live.swipes && {
+            accessibilityHint: `Swipe right for ${yes}${no ? `, left for ${no}` : ""}. Actions are available.`,
+          }),
+          accessibilityActions: live.disabled
+            ? []
+            : [
+                ...(canYes ? [{ name: "yes", label: yes }] : []),
+                ...(no ? [{ name: "no", label: no }] : []),
+              ],
+          onAccessibilityAction: (event: AccessibilityActionEvent) => {
+            const name = event.nativeEvent.actionName;
+            if (name === "yes" || name === "no") live.onAnswer(name);
+          },
+        })}
+        maxFontSizeMultiplier={1.8}
+        style={{
+          color: t.ink,
+          fontSize: 22,
+          fontWeight: "700",
+          lineHeight: 26,
+          letterSpacing: -0.45,
+          marginTop: spacing.md,
+          marginBottom: 3,
+        }}
+      >
+        {face.question}
+      </Text>
+      {(
+        [
+          ["detail", face.picture ? null : face.detail],
+          ["reason", face.reason],
+          ["effect", face.effect],
+        ] as const
+      ).map(
+        ([line, words]) =>
+          !!words && (
+            <Text key={line} style={{ color: t.secondary, fontSize: 15, lineHeight: 20 }}>
+              {words}
+            </Text>
+          ),
+      )}
+      {/* The answers rest at the foot of the card, however short the words above are. */}
+      <View style={{ flexGrow: 1, minHeight: 14 }} />
+      <View style={{ flexDirection: "row", gap: 10 }}>
+        {(["no", "yes"] as const).map((side) => {
+          const label = side === "yes" ? yes : no;
+          if (!label) return null;
+          const off = !!live?.disabled || (side === "yes" && !canYes);
+          const look = {
+            flex: 1,
+            minHeight: 48,
+            paddingHorizontal: spacing.sm,
+            alignItems: "center",
+            justifyContent: "center",
+            borderRadius: 24,
+            backgroundColor:
+              side === "no"
+                ? t.dark
+                  ? withAlpha(t.white, 0.12)
+                  : t.canvas
+                : face.destructive
+                  ? t.destructive
+                  : fill,
+            opacity: side === "yes" && !canYes ? 0.5 : 1,
+          } as const;
+          const words = (
+            <Text
+              key={side}
+              maxFontSizeMultiplier={1.6}
+              style={{
+                color: side === "no" ? t.ink : face.destructive ? onRed : onFill,
+                fontSize: 16,
+                fontWeight: "600",
+                textAlign: "center",
+              }}
+            >
+              {label}
+            </Text>
+          );
+          return live ? (
+            <Pressable
+              key={side}
+              accessibilityRole="button"
+              accessibilityLabel={`${label}: ${face.question}`}
+              accessibilityState={{ disabled: off }}
+              disabled={off}
+              onPress={() => live.onAnswer(side)}
+              style={look}
+            >
+              {words}
+            </Pressable>
+          ) : (
+            <View key={side} style={look}>
+              {words}
+            </View>
+          );
+        })}
+      </View>
     </View>
   );
 }

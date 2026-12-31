@@ -25,9 +25,15 @@ import {
   payrollSourceLabel,
   titleCaseMerchant,
 } from "../merchant-identity.js";
+import { payCorrectionRefused, recordPayCorrection } from "../pay-correction.js";
 import { financePostingDay } from "../posting-day.js";
 import { lockReimbursementTopology } from "../reimbursement-locks.js";
-import { carrySchedule, observedPayAdvance, payTolerance } from "../schedule-revision.js";
+import {
+  carrySchedule,
+  observedPayAdvance,
+  payTolerance,
+  relearnedPaySchedule,
+} from "../schedule-revision.js";
 import { financeSpendingLocalDate } from "../spending-contributions.js";
 import type { FinanceRecords } from "./records.js";
 import {
@@ -326,10 +332,35 @@ export function createFinanceCashflowIntelligence(
       const history = reviewed ? depositsForStream(reviewed) : deposits;
       const last = history.at(-1);
       if (!last) continue;
-      const advancement =
+      const observed =
         reviewed?.setupPayReviewedAt && reviewed.accountId === last.accountId
           ? observedPayAdvance(reviewed, history)
           : null;
+      // The parts of one job share a payday, so only pay that stands alone finds its own.
+      const alone =
+        reviewed &&
+        !reviewed.payrollTransition &&
+        !knownPay.some(
+          (row) =>
+            row.id !== reviewed.id &&
+            row.status !== "paused" &&
+            row.payrollJobId !== null &&
+            row.payrollJobId === reviewed.payrollJobId,
+        );
+      const learned =
+        alone &&
+        reviewed.setupPayReviewedAt &&
+        reviewed.accountId === last.accountId &&
+        observed?.state !== "ambiguous"
+          ? relearnedPaySchedule({ ...reviewed, ...observed?.values }, history, today)
+          : null;
+      const relearned =
+        reviewed &&
+        learned &&
+        !(await payCorrectionRefused(executor, reviewed, learned.values.cadence))
+          ? learned
+          : null;
+      const advancement = relearned ? { state: "relearned" as const, ...relearned } : observed;
       if (reviewed && advancement?.state === "ambiguous") {
         await needsPayReview(reviewed);
         continue;
@@ -349,6 +380,8 @@ export function createFinanceCashflowIntelligence(
             ),
           )
           .returning();
+        // Whatever started this read, the person is told and can undo it.
+        if (saved && relearned) await recordPayCorrection(executor, reviewed, saved, context);
         if (saved && context?.maintenance) {
           const source = await financeTransactionSource(userId, advancement.receipt, executor);
           await executor.insert(auditEvents).values(

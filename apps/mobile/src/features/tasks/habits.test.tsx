@@ -194,7 +194,7 @@ it("asks one question for a habit that is behind and sends the answer once", asy
   h.undoHabitSuggestion.mockResolvedValue(undefined);
   show(<HabitsScreen />);
   const question = "Walk Thursday at 6 PM?";
-  fireEvent.click(await screen.findByRole("button", { name: `Yes: ${question}` }));
+  fireEvent.click(await screen.findByRole("button", { name: `Add it: ${question}` }));
   await waitFor(() =>
     expect(h.success).toHaveBeenCalledWith("Added to your tasks", expect.anything()),
   );
@@ -456,7 +456,7 @@ it("skips a suggestion for the week, and drops one that changed", async () => {
   h.answerHabitSuggestion.mockResolvedValueOnce({ status: "dismissed", taskId: null });
   h.undoHabitSuggestion.mockResolvedValue(undefined);
   const view = show(<HabitsScreen />);
-  fireEvent.click(await screen.findByRole("button", { name: `No: ${question}` }));
+  fireEvent.click(await screen.findByRole("button", { name: `Skip this week: ${question}` }));
   await waitFor(() =>
     expect(h.success).toHaveBeenCalledWith("Skipped for this week", expect.anything()),
   );
@@ -469,7 +469,7 @@ it("skips a suggestion for the week, and drops one that changed", async () => {
     Object.assign(new Error("changed"), { status: 409 }),
   );
   show(<HabitsScreen />);
-  fireEvent.click(await screen.findByRole("button", { name: `Yes: ${question}` }));
+  fireEvent.click(await screen.findByRole("button", { name: `Add it: ${question}` }));
   await waitFor(() => expect(h.listHabits.mock.calls.length).toBeGreaterThan(reads + 1));
   expect(h.success).not.toHaveBeenCalledWith("Added to your tasks", expect.anything());
 });

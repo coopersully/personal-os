@@ -145,7 +145,11 @@ export function serializeFinanceAccount(
     currencyCode: row.currencyCode,
     id: row.id,
     includeInPlanning: row.includeInPlanning,
-    institution: row.institution,
+    // A connection made without the bank's name was saved under the connector's.
+    institution:
+      row.institution === "Plaid"
+        ? (item?.institutionBranding?.name ?? row.institution)
+        : row.institution,
     accountMask: row.providerAccountMask,
     institutionBranding: projectFinanceInstitutionBranding(
       item?.institutionBranding,

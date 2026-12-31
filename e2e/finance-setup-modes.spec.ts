@@ -147,9 +147,9 @@ test.describe("durable Finance manual setup", () => {
       expect(completed.automation.canSendChat).toBe(false);
       await page.goto("/finances/chat");
       const chat = page.getByRole("main");
-      const invitation = chat.getByRole("button", { name: "Connect your Finance assistant" });
+      const invitation = chat.getByRole("button", { name: "Connect your agent" });
       await chat
-        .getByRole("textbox", { name: "Message nohmi", exact: true })
+        .getByRole("textbox", { name: "Message Finances", exact: true })
         .fill("Pending fixture draft");
       await expect(chat.getByRole("button", { name: "Send message", exact: true })).toBeDisabled();
       await expect(invitation).toBeVisible();
@@ -163,7 +163,7 @@ test.describe("durable Finance manual setup", () => {
       expect(verified.completedAt).toBe(completed.completedAt);
       await page.reload();
       const message = `Disposable original host browser message ${randomUUID()}`;
-      await chat.getByRole("textbox", { name: "Message nohmi", exact: true }).fill(message);
+      await chat.getByRole("textbox", { name: "Message Finances", exact: true }).fill(message);
       await expect(chat.getByRole("button", { name: "Send message", exact: true })).toBeEnabled();
       await chat.getByRole("button", { name: "Send message", exact: true }).click();
       // The composer still contains the text until the server confirms persistence.
@@ -180,7 +180,7 @@ test.describe("durable Finance manual setup", () => {
       expect(await human.getFinanceConversationReadiness()).toMatchObject({ canSend: false });
       await page.reload();
       await chat
-        .getByRole("textbox", { name: "Message nohmi", exact: true })
+        .getByRole("textbox", { name: "Message Finances", exact: true })
         .fill("Revoked fixture draft");
       await expect(chat.getByRole("button", { name: "Send message", exact: true })).toBeDisabled();
       await expect(invitation).toBeVisible();

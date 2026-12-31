@@ -1006,7 +1006,7 @@ describe("Finance conversation turn and presentation boundaries", () => {
         {
           kind: "transaction",
           id,
-          displayLabel: "Direction unknown · 15.00 (currency unavailable) · Cash",
+          displayLabel: "Direction unknown · 15.00 · Cash",
         },
       ],
       recordRefs,

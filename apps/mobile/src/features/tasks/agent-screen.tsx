@@ -7,6 +7,7 @@ import { Action, Section, SectionNote } from "../../components/forms/form-rows";
 import { Placeholder } from "../../components/placeholder";
 import { Screen } from "../../components/screen";
 import { relativeTime } from "../../components/when";
+import { inOwnApp } from "../../navigation/app-words";
 import { useTheme } from "../../theme";
 import { useAuth } from "../auth/context";
 import { DecisionStack, decideOwn } from "../decisions/decision-stack";
@@ -35,12 +36,16 @@ export function TasksAgentScreen() {
   const closed = all.filter((item) => item.kind === "close_out");
 
   const disconnect = (id: string, version: number) => {
-    const toast = actionToast("Disconnecting Tasks agent…").loading();
+    const toast = actionToast(
+      inOwnApp("tasks", "Disconnecting agent…", "Disconnecting Tasks agent…"),
+    ).loading();
     void api
       .cancelTasksAgent(id, version)
       .then(async () => {
         await setup.refetch();
-        actionToast("Tasks agent disconnected").success({ id: toast });
+        actionToast(inOwnApp("tasks", "Agent disconnected", "Tasks agent disconnected")).success({
+          id: toast,
+        });
       })
       .catch(() =>
         actionToast("Couldn’t disconnect this agent").error({
@@ -67,7 +72,7 @@ export function TasksAgentScreen() {
 
   return (
     <Screen refreshScope={["tasks-agent", "tasks"]}>
-      <Stack.Screen options={{ title: "Tasks agent" }} />
+      <Stack.Screen options={{ title: inOwnApp("tasks", "Agent", "Tasks agent") }} />
       <Section title="Your agent">
         {setup.data ? (
           <>
@@ -91,11 +96,15 @@ export function TasksAgentScreen() {
               ))}
             <SectionNote>
               {connected
-                ? "Your Tasks agent is connected. It offers to-dos it finds in Mail, closes tasks that are clearly done, and asks about stale ones."
+                ? `Your ${inOwnApp("tasks", "agent", "Tasks agent")} is connected. It offers to-dos it finds in Mail, closes tasks that are clearly done, and asks about stale ones.`
                 : "Turn it on and it works in your own Claude or Codex. It offers to-dos from Mail as yes/no cards and closes a task by itself only when a record shows it’s done, with Undo."}
             </SectionNote>
             <Action
-              label={connected ? "Change how often it runs" : "Turn on the Tasks agent"}
+              label={
+                connected
+                  ? "Change how often it runs"
+                  : inOwnApp("tasks", "Turn on the agent", "Turn on the Tasks agent")
+              }
               onPress={() => router.push(turnOnPath(["tasks"]))}
             />
           </>

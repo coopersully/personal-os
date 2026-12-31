@@ -96,6 +96,7 @@ describe("new-sender screening through MCP", () => {
     await thread("machine", "no-reply@service.example", 1);
 
     expect(await call("get_mail_sender_screening")).toEqual({
+      after: expect.objectContaining({ address: "robin@else.example" }),
       next: {
         address: "pat@new.example",
         name: "second",
@@ -119,6 +120,7 @@ describe("new-sender screening through MCP", () => {
       ((await call("list_mail", { mailboxRole: "inbox" })) as { id: string }[]).map((r) => r.id),
     ).toContain(newest);
     expect(await call("get_mail_sender_screening")).toMatchObject({
+      after: null,
       next: { address: "robin@else.example" },
       pending: 1,
     });

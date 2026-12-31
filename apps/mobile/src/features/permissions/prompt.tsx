@@ -3,6 +3,7 @@ import * as SecureStore from "expo-secure-store";
 import { useEffect, useState } from "react";
 import { useOccupied } from "../../components/open-modals";
 import { useWorkspaceAccess } from "../../navigation/access";
+import { workspaceApp } from "../../navigation/workspace-app";
 import { useAuth } from "../auth/context";
 import { setupDue } from "../auth/first-setup-due";
 import {
@@ -33,6 +34,11 @@ export async function permissionsToAsk(today: boolean): Promise<PendingPermissio
  * asked again once a main page is clear.
  */
 export function PermissionPrompt() {
+  // Alerts, setup and the tour belong to the main app.
+  return workspaceApp ? null : <Prompt />;
+}
+
+function Prompt() {
   const ready = !!useRootNavigationState()?.key;
   const main = useSegments()[0] === "(workspaces)";
   const clear = !useOccupied() && main;

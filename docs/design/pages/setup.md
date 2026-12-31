@@ -21,7 +21,8 @@ thing. Power users open a row to go further, and nobody else has to see it.
   away, and what is left takes the room.
 - Bars beside the n count the steps. The first page has none.
 - The primary button is at the bottom right, with the way to put it off on its left and Back furthest left.
-- Movement uses `motion.scene`. A tap finishes it, and Reduce Motion shows the end state.
+- Movement uses `motion.scene` and slows into place. Nothing pops, bounces or overshoots. A tap finishes
+  it, and Reduce Motion shows the end state.
 - On a short or narrow phone the header shrinks and the drawings go before any words do. The sheet scrolls.
 
 ## The questions
@@ -74,6 +75,7 @@ thing. Power users open a row to go further, and nobody else has to see it.
   saves only the workspaces, and remembers its place in this tab for a Google return.
 - Google returns to `/setup` in the browser. On the Mac and iPhone the system browser asks, and nohmi
   finishes the connection.
+- A workspace installed as its own iPhone app only signs in. Setup belongs to the main app.
 - The workspace tour is not part of setup. It stays in Settings → Tour nohmi.
 
 ## Accessibility

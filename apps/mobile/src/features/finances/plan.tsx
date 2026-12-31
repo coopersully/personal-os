@@ -12,6 +12,7 @@ import { BudgetPlanDestinations } from "./budget-plan";
 import { FinanceCashflow } from "./cashflow";
 
 import { useCategoryIcon } from "./category-look";
+import { planLineName } from "./category-presentation";
 import { useFinance, useFinanceRead, useUpcoming } from "./data";
 import { FinanceGoals, GoalsSheet } from "./goals";
 import { netWorthPicture } from "./net-worth";
@@ -37,21 +38,26 @@ function Budget() {
   const categoryIcon = useCategoryIcon();
   const query = useFinanceRead(["budget"], (api) => api.getFinanceBudget());
   const budget = query.data?.data;
+  // The name decides the icon; "10% of take-home pay" is not about a home.
+  const lineIcon = (item: {
+    key: string;
+    legacyCategory?: string | null;
+    description?: string;
+  }) => {
+    const named = categoryIcon(item.legacyCategory ?? item.key.replace(/[-_]+/g, " "));
+    return named === "categoryTags" ? categoryIcon(item.description ?? "") : named;
+  };
   const allocations = budget && (
     <Card>
       <Copy>{budget.rationale}</Copy>
       {budget.allocations.map((item) => (
         <FinanceRow
           key={item.key}
-          title={item.description ?? item.key}
-          subtitle={financeLabel(item.kind)}
+          title={planLineName(item.key)}
+          subtitle={item.description ?? financeLabel(item.kind)}
           value={formatMoney(item.amount, "USD")}
           icon={
-            item.kind === "spending"
-              ? categoryIcon(`${item.legacyCategory ?? item.key} ${item.description ?? ""}`)
-              : item.kind === "goal"
-                ? "target"
-                : "wallet"
+            item.kind === "spending" ? lineIcon(item) : item.kind === "goal" ? "target" : "wallet"
           }
         />
       ))}
@@ -88,13 +94,13 @@ function Budget() {
             ) : (
               allocations
             )}
-            <Section title="Resources">
+            <Section title="Where it comes from">
               <Card>
                 {budget.resources.map((item) => (
                   <FinanceRow
                     key={item.key}
-                    title={item.description ?? item.key}
-                    subtitle={financeLabel(item.kind)}
+                    title={planLineName(item.key)}
+                    subtitle={item.description ?? financeLabel(item.kind)}
                     value={formatMoney(item.amount, "USD")}
                     icon="wallet"
                   />

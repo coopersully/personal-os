@@ -19,6 +19,7 @@ import {
   workspaceMaintenanceRuns,
 } from "@personal-os/database";
 import {
+  connectionAlertBody,
   decisionAlertBody,
   defaultNotificationPreferences,
   hasFullAccess,
@@ -30,7 +31,11 @@ import {
   nativePushDeviceInputSchema,
   TODAY_MORNING_DEFAULT_MINUTE,
 } from "@personal-os/domain";
-import { and, asc, eq, gt, gte, inArray, lte, ne, or, sql } from "drizzle-orm";
+import { and, asc, eq, gt, gte, inArray, lte, ne, notInArray, or, sql } from "drizzle-orm";
+import {
+  type FoundConnectionProblem,
+  findConnectionProblems,
+} from "../connectors/connection-problems.js";
 import { AppError } from "../errors.js";
 import { decryptJson, encryptJson, hashToken } from "../security.js";
 import type { TodayBriefingRead } from "../today/morning-briefing.js";
@@ -82,12 +87,21 @@ function mailAlert(source?: string) {
 const TODAY_BRIEFING = "today_briefing";
 /** A Today choice about to close. Its source is the proposal, so it can alert only once. */
 const TODAY_DECISION = "today_decision";
+/** A connection that stopped working. Its source is the connection; see connection-problems.ts. */
+const CONNECTION = "connection_problem";
+const isConnection = (source?: string) => source === CONNECTION;
 const isBriefing = (source?: string) => source === TODAY_BRIEFING;
 const isToday = (source?: string) => isBriefing(source) || source === TODAY_DECISION;
 /** How long after one alert the next of its kind may follow on the same iPhone. */
 export const FINANCE_ALERT_GAP_MS = 60 * 60_000;
 export const TODAY_ALERT_GAP_MS = 15 * 60_000;
+export const CONNECTION_ALERT_GAP_MS = 15 * 60_000;
 function alertGroup(event: { kind: string; sourceType: string }) {
+  if (isConnection(event.sourceType))
+    return {
+      gap: CONNECTION_ALERT_GAP_MS,
+      match: eq(nativePushEvents.sourceType, CONNECTION),
+    };
   if (event.sourceType === TODAY_DECISION)
     return {
       gap: TODAY_ALERT_GAP_MS,
@@ -98,7 +112,7 @@ function alertGroup(event: { kind: string; sourceType: string }) {
       gap: FINANCE_ALERT_GAP_MS,
       match: and(
         eq(nativePushEvents.kind, "attention"),
-        ne(nativePushEvents.sourceType, TODAY_DECISION),
+        notInArray(nativePushEvents.sourceType, [TODAY_DECISION, CONNECTION]),
       ),
     };
   return undefined;
@@ -161,6 +175,7 @@ async function handledSince(tx: Store, event: typeof nativePushEvents.$inferSele
   return result.rows[0]?.handled === true;
 }
 const workspaceNames: Record<NativePushWorkspace, string> = {
+  calendar: "Calendar",
   finances: "Finances",
   mail: "Mail",
   today: "Today",
@@ -235,7 +250,7 @@ function deviceAllows(
   source: string | undefined,
   device: { financeEnabled: boolean; mailEnabled: boolean },
 ) {
-  if (isToday(source)) return device.financeEnabled || device.mailEnabled;
+  if (isToday(source) || isConnection(source)) return device.financeEnabled || device.mailEnabled;
   return mailAlert(source) ? device.mailEnabled : device.financeEnabled;
 }
 /** Today needs the whole account; Mail and Finance alerts need only their own workspace. */
@@ -245,6 +260,8 @@ async function workspaceGranted(tx: Store, userId: string, source: string | unde
     .from(users)
     .where(eq(users.id, userId));
   if (!owner) return false;
+  // The problems themselves are read only for the workspaces the account can open.
+  if (isConnection(source)) return true;
   if (isToday(source)) return hasFullAccess(owner.workspaces);
   return owner.workspaces.includes(mailAlert(source) ? "mail" : "finances");
 }
@@ -290,7 +307,8 @@ export async function enqueueNativePushEvent(
       | "review_case"
       | "action_review"
       | typeof TODAY_BRIEFING
-      | typeof TODAY_DECISION;
+      | typeof TODAY_DECISION
+      | typeof CONNECTION;
     sourceRevision: string;
     createdAt: Date;
   },
@@ -315,7 +333,7 @@ export async function enqueueNativePushEvent(
       and(
         eq(nativePushDevices.userId, input.userId),
         eq(sessions.userId, input.userId),
-        isToday(input.sourceType)
+        isToday(input.sourceType) || isConnection(input.sourceType)
           ? or(eq(nativePushDevices.financeEnabled, true), eq(nativePushDevices.mailEnabled, true))
           : eq(alert ? nativePushDevices.mailEnabled : nativePushDevices.financeEnabled, true),
         gt(sessions.expiresAt, input.createdAt),
@@ -343,6 +361,28 @@ export async function enqueueNativePushEvent(
  */
 export const NATIVE_PUSH_HOURLY_LIMIT = 4;
 export const NATIVE_PUSH_DAILY_LIMIT = 12;
+
+/**
+ * A broken connection hides whatever would have been news, so a busy day of alerts never holds it
+ * back. It has this ceiling of its own instead.
+ */
+export const CONNECTION_ALERT_DAILY_LIMIT = 4;
+
+async function connectionAlertsToday(tx: Store, userId: string, excludeEventId: string, at: Date) {
+  const rows = await tx
+    .select({ id: nativePushCharges.eventId })
+    .from(nativePushCharges)
+    .innerJoin(nativePushEvents, eq(nativePushEvents.id, nativePushCharges.eventId))
+    .where(
+      and(
+        eq(nativePushCharges.userId, userId),
+        ne(nativePushCharges.eventId, excludeEventId),
+        eq(nativePushEvents.sourceType, CONNECTION),
+        gte(nativePushCharges.chargedAt, new Date(at.getTime() - 86_400_000)),
+      ),
+    );
+  return rows.length;
+}
 
 export function pushBudgetExceeded(sent: { lastHour: number; lastDay: number }) {
   return sent.lastHour >= NATIVE_PUSH_HOURLY_LIMIT || sent.lastDay >= NATIVE_PUSH_DAILY_LIMIT;
@@ -479,6 +519,10 @@ export function createNativePushService(options: {
   }
   async function sourceCurrent(tx: Store, event: typeof nativePushEvents.$inferSelect) {
     if (!(await workspaceGranted(tx, event.userId, event.sourceType))) return false;
+    if (isConnection(event.sourceType))
+      return (await findConnectionProblems(tx, event.userId, now())).some(
+        ({ id }) => id === event.sourceId,
+      );
     if (event.sourceType === TODAY_DECISION) return decisionAlertsEnabled(tx, event.userId);
     if (isBriefing(event.sourceType)) {
       // Only this morning's briefing, while the person still wants it and inside the same grace
@@ -768,11 +812,35 @@ export function createNativePushService(options: {
           !deviceAllows(row.event.sourceType, row.device) ||
           row.event.createdAt.getTime() < now().getTime() - 86_400_000 ||
           // A tap on an earlier morning's briefing still opens Today; it carries no record.
-          !(isToday(row.event.sourceType) || (await sourceCurrent(tx, row.event)))
+          // One about a connection that works again opens the day it was fixed.
+          !(
+            isToday(row.event.sourceType) ||
+            isConnection(row.event.sourceType) ||
+            (await sourceCurrent(tx, row.event))
+          )
         )
           throw new AppError("not_found", "This notification is no longer available.");
         if (isToday(row.event.sourceType))
           return { audience: row.device.audience, destination: "today" };
+        if (isConnection(row.event.sourceType)) {
+          // Today lists them all, so only a single broken connection opens its own repair. An app
+          // from before this alert knows only `destination`.
+          const problems = await findConnectionProblems(tx, principal.userId, now());
+          const [problem] = problems;
+          return {
+            audience: row.device.audience,
+            destination: "today",
+            ...(problem && problems.length === 1
+              ? {
+                  connection: {
+                    provider: problem.provider,
+                    accountId: problem.financeAccountId ?? problem.id,
+                    reconnect: problem.fix === "reconnect",
+                  },
+                }
+              : {}),
+          };
+        }
         if (mailAlert(row.event.sourceType))
           return {
             audience: row.device.audience,
@@ -986,7 +1054,9 @@ export function createNativePushService(options: {
                 eq(notificationPreferences.userId, row.event.userId),
                 inArray(
                   notificationPreferences.scope,
-                  mailAlert(row.event.sourceType) || isToday(row.event.sourceType)
+                  mailAlert(row.event.sourceType) ||
+                    isToday(row.event.sourceType) ||
+                    isConnection(row.event.sourceType)
                     ? ["global"]
                     : ["global", "finances"],
                 ),
@@ -1065,8 +1135,13 @@ export function createNativePushService(options: {
               await finish("pending", "push_budget_busy");
               return;
             }
-            const sent = await recentPushCounts(tx, row.event.userId, claimed.eventId, now());
-            if (pushBudgetExceeded(sent)) {
+            const connection = isConnection(row.event.sourceType);
+            const counted = [tx, row.event.userId, claimed.eventId, now()] as const;
+            if (
+              connection
+                ? (await connectionAlertsToday(...counted)) >= CONNECTION_ALERT_DAILY_LIMIT
+                : pushBudgetExceeded(await recentPushCounts(...counted))
+            ) {
               await finish("suppressed", "push_budget_exhausted");
               return;
             }
@@ -1078,6 +1153,15 @@ export function createNativePushService(options: {
           }
           let body = mailAlert(row.event.sourceType)?.body ?? "You have a Finance update.";
           if (closing) body = decisionAlertBody(closing.length);
+          let broken: FoundConnectionProblem[] = [];
+          if (isConnection(row.event.sourceType)) {
+            broken = await findConnectionProblems(tx, row.event.userId, now());
+            if (!broken.length) {
+              await finish("suppressed", "already_handled");
+              return;
+            }
+            body = connectionAlertBody(broken);
+          }
           if (isBriefing(row.event.sourceType)) {
             if (briefing?.status === "setup_unknown") {
               // Unknown is "not yet", never "set up": retry within the morning's window.
@@ -1102,7 +1186,13 @@ export function createNativePushService(options: {
               row.device.encryptedToken,
               options.encryptionKey,
             );
-            const workspace = alertWorkspace(row.event.sourceType);
+            const affected = new Set(broken.flatMap((problem) => problem.workspaces));
+            const [first] = affected;
+            const workspace = first
+              ? broken.length === 1 || affected.size === 1
+                ? first
+                : "today"
+              : alertWorkspace(row.event.sourceType);
             // In a savepoint, because an alert that can't say who wrote still has to go out.
             const from = alertKey
               ? await tx
@@ -1111,13 +1201,22 @@ export function createNativePushService(options: {
               : null;
             const route = {
               version: 1 as const,
-              kind: workspace === "finances" ? ("finance" as const) : workspace,
+              // The app checks this against what the person allowed; Today's needs either.
+              kind: broken.length
+                ? ("today" as const)
+                : workspace === "finances"
+                  ? ("finance" as const)
+                  : workspace === "mail"
+                    ? workspace
+                    : ("today" as const),
               eventId: row.event.id,
               audience: row.device.audience,
             };
             result = await options.transport({
               token,
               id: claimed.id,
+              // Still worth knowing when the phone is back on in the morning.
+              ...(broken.length ? { lifetimeSeconds: 86_400 } : {}),
               payload: {
                 aps: {
                   alert: {
@@ -1125,6 +1224,7 @@ export function createNativePushService(options: {
                     body,
                   },
                   sound: "default",
+                  ...(broken.length ? { "interruption-level": "time-sensitive" as const } : {}),
                   "filter-criteria": mailAlert(row.event.sourceType)?.criteria ?? "finance",
                   "thread-id": `personal-os-${workspace}`,
                   "mutable-content": 1,

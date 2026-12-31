@@ -15,9 +15,41 @@ export const AUTOMATED_LOCAL_PART_PATTERN =
 /** Subjects that read as a receipt rather than a newsletter. Same dual-engine constraint. */
 export const RECEIPT_SUBJECT_PATTERN =
   "(receipt|invoice|order confirm|your order|order #|payment received|payment confirmation|has shipped|was delivered|out for delivery)";
-/** Subjects about account safety, or that ask the person to act. These stay in the inbox. */
-export const ACCOUNT_NOTICE_SUBJECT_PATTERN =
-  "(security (alert|notice|warning|update)|new (sign|log)[- ]?in|signed in (to|from)|suspicious|unusual (activity|sign)|password (was |has been )?(changed|reset)|reset your password|two[- ](factor|step)|account (locked|suspended|disabled|recovery)|fraud|verify your (account|identity|email)|action (is )?(needed|required)|payment (failed|declined|was declined))";
+/**
+ * Subjects about account safety, or that ask the person to act. These are never filed. Written for
+ * both engines, so it has no word boundaries and no lazy repeats.
+ */
+export const ACCOUNT_NOTICE_SUBJECT_PATTERN = `(${[
+  "security (alert|notice|warning|update)",
+  // "New sign-in", "New Acme sign in", "New device logged in".
+  "new ([a-z0-9]+ )?(sign|log)[- ]?in",
+  "(device|browser|location) (was |has been |just )?(signed|logged|added|connected)[- ]?(in|on)?",
+  "signed in (to|from)",
+  "suspicious",
+  "unusual (activity|sign)",
+  "password (was |has been )?(changed|reset|updated)",
+  "(reset|change) your ([a-z0-9]+ ){0,3}password",
+  "two[- ](factor|step)",
+  "account (is |was |has been )?(now |temporarily )?(locked|suspended|disabled|restricted|limited|deactivated|closed)",
+  "account recovery",
+  "(account|service) clos(ure|ing)",
+  "shutting down",
+  "shared [a-z0-9 ]{0,40}data with",
+  "access to your ([a-z0-9]+ ){0,3}account",
+  "fraud",
+  "verify your (account|identity|email)",
+  "action (is )?(needed|required)",
+  "payment (failed|declined|was declined)",
+  "order [^,]{0,40}cancel(l)?ed",
+  "renewal notice",
+  "auto[- ]?renew",
+  "your ([a-z0-9]+ ){0,3}(subscription|plan|membership|trial|policy|card|domain) ([a-z]+ ){0,2}(expire|renew|end)",
+  "(please|ready to|waiting for you to) (review and )?sign",
+  "signature (requested|needed|required)",
+  "^completed: ",
+  "(review|read) an? (important|secure) message",
+  "one or more issues",
+].join("|")})`;
 /** Subjects carrying a one-time sign-in code, useless once it expires. */
 export const SIGN_IN_CODE_SUBJECT_PATTERN =
   "((verification|security|login|log-in|sign-in|signin|access|authentication|one-time|confirmation) (code|passcode|pin)|(code|passcode) (is|to (sign|log) in)|one-time password)";

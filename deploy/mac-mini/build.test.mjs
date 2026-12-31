@@ -86,6 +86,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const args = process.argv.slice(2);
 if (args[0] !== '--host' || args[1] !== ${JSON.stringify(socket)} || process.env.DOCKER_CONTEXT) process.exit(4);
+if (args[2] === 'version') { console.log(process.env.TEST_PLATFORM); process.exit(0); }
 if (args[2] === 'build' && fs.existsSync(path.join(args.at(-1), '.env'))) process.exit(5);
 if (args[2] === 'build' && !fs.readFileSync(path.join(args.at(-1), 'apps/api/src/release-revision.ts'), 'utf8').includes(${JSON.stringify(`const archivedRevision = "${revision}";`)})) process.exit(6);
 fs.appendFileSync(${JSON.stringify(callsPath)}, JSON.stringify(args)+'\\n');
@@ -111,7 +112,7 @@ syncBuiltinESMExports();
   const linked = join(directory, "linked");
   mkdirSync(join(directory, "temporary"));
   symlinkSync(join(directory, "temporary"), linked);
-  const build = (freeGib) =>
+  const build = (freeGib, platform = "linux/arm64") =>
     run(
       process.execPath,
       [
@@ -132,12 +133,15 @@ syncBuiltinESMExports();
           DOCKER_CONTEXT: "desktop-linux",
           DOCKER_HOST: "unix:///shared.sock",
           TEST_FREE_GIB: String(freeGib),
+          TEST_PLATFORM: platform,
           TMPDIR: linked,
         },
       },
     );
   await assert.rejects(build(5));
   assert.ok(!existsSync(installs) && !existsSync(callsPath), "a full disk stops before any work");
+  await assert.rejects(build(6, "windows/amd64"));
+  assert.ok(!existsSync(installs) && !existsSync(callsPath));
   await build(6);
   const manifest = JSON.parse(readFileSync(output, "utf8"));
   assert.equal(manifest.revision, revision);
@@ -161,6 +165,16 @@ syncBuiltinESMExports();
   assert.equal(built.args[built.args.indexOf("--revision") + 1], revision);
   assert.equal(built.env.EXPO_PUBLIC_API_BASE_URL, "https://api.nohmi.xyz");
   assert.equal(built.env.EXPO_PUBLIC_APP_URL, "https://app.nohmi.xyz");
+  rmSync(output);
+  rmSync(callsPath);
+  await build(6, "linux/amd64");
+  const rebuilt = readFileSync(callsPath, "utf8")
+    .trim()
+    .split("\n")
+    .map((line) => JSON.parse(line))
+    .filter((args) => args[2] === "build");
+  assert.equal(rebuilt.length, 3);
+  for (const call of rebuilt) assert.equal(call[call.indexOf("--platform") + 1], "linux/amd64");
 });
 
 test("builder refuses an implicit or shared Docker engine before running commands", async () => {

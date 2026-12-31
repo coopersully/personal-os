@@ -64,6 +64,18 @@ export function recurringSummary(item: RecurringItem, today: string | null) {
   return `${cadence} · ${today && date < today ? "Expected" : "Next"} ${cashflowDate(date)}`;
 }
 
+/** The account's name for an item that shares its own name: interest arrives in every savings vault. */
+export function namesakeAccount(
+  item: RecurringItem,
+  items: readonly RecurringItem[],
+  accounts: readonly { id: string; name: string }[] | undefined,
+) {
+  const shared = items.some(
+    (other) => other.id !== item.id && other.displayName === item.displayName,
+  );
+  return shared ? accounts?.find((account) => account.id === item.accountId)?.name : undefined;
+}
+
 /** The open items, confirmed ones first, apart from the paused and cancelled ones. */
 export function splitItems<T extends RecurringItem>(items: readonly T[]) {
   return {

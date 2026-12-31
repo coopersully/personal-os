@@ -1,6 +1,6 @@
 import type { ManagedMailList } from "@personal-os/domain";
-import { useQueryClient } from "@tanstack/react-query";
-import { type ComponentRef, useEffect, useRef, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { type ComponentRef, useContext, useEffect, useRef, useState } from "react";
 import { Platform, Pressable, ScrollView, Text, useWindowDimensions, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { actionToast } from "../../components/action-toast";
@@ -15,8 +15,8 @@ import { SheetHeader } from "../../components/sheet-header";
 import { spacing, useTheme } from "../../theme";
 import { useRecordLook } from "../appearance/data";
 import { LookRow } from "../appearance/look-editor";
-import { useMail } from "./data";
-import { FILED_VIEW } from "./rules";
+import { managedMailKey, useMail } from "./data";
+import { InboxControls } from "./inbox-controls";
 
 type Editor = { mode: "create" | "edit" | "rename"; list?: ManagedMailList };
 type Held = { list: ManagedMailList; anchor: Anchor };
@@ -159,15 +159,53 @@ export function MailListEditor({
   );
 }
 
+/** The person's own lists, by name, without the ones that are off or have run out. */
+export function useMailLists(enabled: boolean) {
+  const { api, owner } = useMail();
+  const managed = useQuery({
+    queryKey: managedMailKey(owner),
+    queryFn: () => api.getManagedMailState(),
+    enabled: !!owner && enabled,
+    meta: { scopedReadFeedback: true },
+  });
+  const lists =
+    managed.data?.lists
+      .filter(
+        (list) => list.enabled && (!list.expiresAt || Date.parse(list.expiresAt) > Date.now()),
+      )
+      .sort((a, b) => a.title.localeCompare(b.title) || a.id.localeCompare(b.id)) ?? [];
+  return { managed, lists };
+}
+
+/** The one row that says which mail shows: the built-in views first, then the person's lists. */
+export function MailFilters({ onChoose }: { onChoose?: () => void }) {
+  const controls = useContext(InboxControls);
+  const { lists } = useMailLists(!!controls);
+  return (
+    controls && (
+      <MailListFilters
+        views={controls.views}
+        lists={lists}
+        // One kind of update is still Updates.
+        selected={controls.chosen.split(":")[0]}
+        choose={(id) => {
+          onChoose?.();
+          controls.choose(id);
+        }}
+      />
+    )
+  );
+}
+
 export function MailListFilters({
+  views,
   lists,
-  filed = false,
   selected,
   choose,
 }: {
+  /** The built-in views, which always come first. */
+  views: readonly { id: string; title: string }[];
   lists: ManagedMailList[];
-  /** Offers the Filed chip, which lists what the plain inbox rules filed. */
-  filed?: boolean;
   selected?: string | undefined;
   choose: (id: string) => void;
 }) {
@@ -178,36 +216,37 @@ export function MailListFilters({
   const [menuOpen, setMenuOpen] = useState(false);
   const [editor, setEditor] = useState<Editor | null>(null);
   const { api, save, busy } = useSaveList();
+  // The chosen chip rests where the page's text starts.
+  const lead = Platform.OS === "web" ? 12 : spacing.page;
   const strip = useRef<ComponentRef<typeof ScrollView>>(null);
   const positions = useRef(new Map<string, number>());
   useEffect(() => {
-    // With no list chosen, All is the chip to show, at the start.
+    // With nothing chosen the row rests at its start.
     strip.current?.scrollTo({
-      x: selected ? Math.max(0, (positions.current.get(selected) ?? 0) - 12) : 0,
+      x: selected ? Math.max(0, (positions.current.get(selected) ?? 0) - lead) : 0,
       animated: true,
     });
-  }, [selected]);
-  function chip(list?: ManagedMailList | { id: string; title: string; builtIn: true }) {
-    const id = list?.id ?? "";
-    const editable = !!list && !("builtIn" in list);
-    const active = id === (selected ?? "");
+  }, [selected, lead]);
+  function chip({ id, title }: { id: string; title: string }, list?: ManagedMailList) {
+    const active = id === selected;
     return (
       <Pressable
         key={id}
         onLayout={(e) => {
           positions.current.set(id, e.nativeEvent.layout.x);
-          if (id && selected === id)
+          // The chosen chip is in place as the row appears, so nothing slides past.
+          if (active)
             strip.current?.scrollTo({
-              x: Math.max(0, e.nativeEvent.layout.x - 12),
-              animated: true,
+              x: Math.max(0, e.nativeEvent.layout.x - lead),
+              animated: false,
             });
         }}
         accessibilityRole="button"
-        accessibilityLabel={list?.title ?? "All"}
+        accessibilityLabel={title}
         accessibilityState={{ selected: active }}
-        accessibilityHint={editable ? "Touch and hold for list options" : undefined}
+        accessibilityHint={list ? "Touch and hold for list options" : undefined}
         onLongPress={
-          list && !("builtIn" in list)
+          list
             ? (e) => {
                 setHeld({ list, anchor: touchAnchor(e) });
                 setMenuOpen(true);
@@ -235,7 +274,7 @@ export function MailListFilters({
               color: active ? t.canvas : t.ink,
             }}
           >
-            {list?.title ?? "All"}
+            {title}
           </Text>
         </View>
       </Pressable>
@@ -284,9 +323,8 @@ export function MailListFilters({
             ...(Platform.OS !== "web" && { paddingHorizontal: spacing.page }),
           }}
         >
-          {chip()}
-          {filed && chip({ id: FILED_VIEW, title: "Filed", builtIn: true })}
-          {lists.map((list) => chip(list))}
+          {views.map((view) => chip(view))}
+          {lists.map((list) => chip(list, list))}
           {Platform.OS === "web" && add}
         </ScrollView>
         {/* Beside the strip, not at its end, where many lists would push it out of sight. */}

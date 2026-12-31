@@ -4,22 +4,13 @@ import { useEffect, useMemo } from "react";
 import { shownIn } from "../calendar/away";
 import { useAnsweredEvents, useCalendarScope, useCalendarToday, useNow } from "../calendar/data";
 import { withoutEvents } from "../calendar/same-event";
-import {
-  currentAnswer,
-  nextOnYourDay,
-  occurrenceEvent,
-  onYourDay,
-  todayAt,
-} from "../calendar/today";
-import { type CalendarsById, eventColor } from "../calendar/ui";
+import { currentAnswer, nextOnYourDay, occurrenceEvent, todayAt } from "../calendar/today";
+import type { CalendarsById } from "../calendar/ui";
 import { readSavedToday, saveToday } from "./saved-today";
-import type { ArcEvent } from "./today-arc";
 
 export type TodaySchedule = {
   today: CalendarToday | null;
   calendars: CalendarsById;
-  /** The timed events left today, for the drawing over the page. */
-  arc: ArcEvent[];
   now: Date;
   /** Nothing is known about today's events yet. */
   pending: boolean;
@@ -73,18 +64,9 @@ export function useTodaySchedule(enabled: boolean): TodaySchedule {
         now,
       )
     : null;
-  const timed = today
-    ? [...today.happeningNow, ...(today.next ? [today.next.occurrence] : []), ...today.later]
-    : [];
   return {
     today,
     calendars,
-    arc: timed.filter(onYourDay).map((item) => ({
-      key: `${item.event.id}-${item.startsAt}`,
-      startsAt: item.startsAt,
-      endsAt: item.endsAt,
-      color: eventColor(item.event, calendars),
-    })),
     now,
     pending: enabled && !today && !read.isError && (read.isPending || read.fetchStatus !== "idle"),
     refetch: () => (enabled ? read.refetch() : Promise.resolve()),

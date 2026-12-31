@@ -1,5 +1,97 @@
 # nohmi — Implementation Log
 
+## 2026-12-31 — Settings open on your day
+
+- Settings on iPhone starts with the day as a picture. Drag the sun for the morning briefing, the ends of Work
+  for work hours and the moon for when quiet starts. Rows under it show the times and open each page.
+- Mail, Finances and Tasks alerts switch with one tap, and workspaces are colored tiles. Notes is no longer
+  listed there: it has no settings, and its row led nowhere.
+- “All texts” is now “Texts and alerts”. Those rules always held alerts too. Web and Mac keep their layout. See
+  the [checklist](../issues/visual-settings.md).
+
+## 2026-12-31 — One design for every chat
+
+- nohmi, Mail, Tasks, Calendar and Finances share one chat: the same bubbles in the workspace's color, one mark
+  and name for each group, record pills, bars beside comparable amounts, one waiting line and one message field.
+- Tasks and Calendar have a chat page, which only the server had before. “Agent chat” and the pane beside a page
+  open the chat of the workspace the person is in; Today and Notes open nohmi's.
+- A quiet chat suggests three questions. A tap writes one in the message field and never sends it. See the
+  [checklist](../issues/workspace-chats.md).
+
+## 2026-12-31 — Mail decisions offer a reminder, a task or an event
+
+- When an email needs something other than a reply, its decision offers what would finish it: a reminder ahead
+  of a deadline, a task, or an event at the email's time. A yes makes it, and Undo takes a reminder or task back.
+- A decision without words to send no longer says “Finish this reply”. With nothing to offer, it asks whether
+  the thing is done.
+- Mail and Tasks no longer both ask about the same message. See the
+  [checklist](../issues/mail-decision-offers.md).
+
+## 2026-12-31 — Settings show what they do
+
+- Mail, Calendar, Finances and Tasks settings draw a small picture above the choices it follows: swipes, row
+  size, the Mac and web windows, the week, what counts as spending, the Spending page, a month's end and a
+  task's row. Widgets and texts have one too. The paragraphs that described those choices are gone.
+- Names say what a setting is for: “Row size”, “Open mail”, “Newsletters and ads”, “How it sorts mail” and
+  “What it should know” replace list density, conversation layout, noise handling, triage preferences and
+  workspace guidance.
+- Row size and list width change Mail's real list. They had done nothing since the Expo app.
+- Settings that still did nothing are no longer shown: snap to today, snap sensitivity, transaction view and
+  grouping, manual transactions, and Spending's bubbles. Saved values are untouched. See the
+  [checklist](../issues/visual-settings.md).
+
+## 2026-12-31 — Mail opens on Overview
+
+- Mail's Decisions and Sorted pages are one page called Overview. It comes first in the bar and is where Mail
+  opens on iPhone, in the browser and on the Mac, which had no sorted page before.
+- Decisions are at the top. Needs a reply, Waiting on, Account notices, Updates this week, Handled today and
+  You decided follow. Each starts folded to its title and count, like “Handled for you” on Today, and the
+  device remembers which ones are open.
+- Inbox keeps its address, so notifications, widgets and saved links open what they did. See the
+  [checklist](../issues/mail-overview.md).
+
+## 2026-12-30 — A broken connection can't be missed
+
+- When Google, Apple, a mail server or a bank stops letting nohmi in, or nohmi can't get through for half an
+  hour, the iPhone gets a time-sensitive notification. Tapping it opens the repair.
+- Mail, Calendar, Finances and Today show one large alert with what isn't arriving and since when. It stays
+  until the connection works again, and the workspace switcher says the same.
+- A short failure that nohmi gets past by itself no longer says that mail may be out of date. See the
+  [checklist](../issues/connection-alerts.md).
+
+## 2026-12-30 — Calendar's five views share one frame
+
+- In the browser and on the Mac, Day, Agenda, Next, Week and Month keep the title, arrows, Today, New event
+  and view switch in one place and fill the same width.
+- Day and Week always draw all 24 hours and reach the bottom of the page, also on an empty day, while loading
+  and with every calendar hidden. Month draws only its own weeks and no gray blocks.
+- A line under the title always says what day today is and how far off the day on screen is. Today is blue in
+  every view, and the day on screen is filled.
+- On iPhone, Day runs to midnight, marks today and the chosen day differently, and has a Today button. See the
+  [checklist](../issues/calendar-ux-pass-2026-12-30.md).
+
+## 2026-12-30 — Workspaces as their own iPhone apps
+
+- The iPhone build can be copied into separate Mail, Tasks, Calendar, Finances and Notes apps. Each has its
+  own icon and app switcher card, opens on its workspace and shares nohmi's sign-in. Alerts, widgets and
+  Siri stay with nohmi. They are for registered iPhones, not the App Store.
+- A session ended on the server no longer erases a newer sign-in saved on the same iPhone. See the
+  [checklist](../issues/workspace-apps.md).
+
+## 2026-12-30 — Decisions that say what they do, and one row of Mail filters
+
+- Every decision button names its result: “Remove task” or “Keep task”, “Move to Jan 3” or “Keep its date”,
+  “File it” or “Leave as is”. A card that needs it has one more line saying what stays, and an answer that
+  removes something is red. The toast says what happened in the same words.
+- The next question is drawn whole under the one in front, so it is in sight as soon as the card moves.
+- Finances asks a person only what a person can answer. Questions about record ids or a fresh read stay with
+  the agent and leave the decisions, counts and notifications. An uncategorized charge comes with a suggested
+  category, from what the person did with the same merchant, or offers a category to pick.
+- Mail's All shows every conversation, also from screened-out senders and starred or waiting ones that
+  were archived. Main is what the rules kept in front and Updates (was Filed) is the
+  rest. Views and lists share one row of chips, and the folder and account pickers are gone: every connected
+  inbox always shows. `list_mail` takes `rules: all`. See the [checklist](../issues/clear-decisions.md).
+
 ## 2026-12-30 — One setup, from the invitation to Today
 
 - Making an account and setting nohmi up is one scene in the app's own look, on iPhone, in the browser

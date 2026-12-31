@@ -1,14 +1,19 @@
 import { randomUUID } from "node:crypto";
-import type { Database } from "@personal-os/database";
+import { type Database, nativePushEvents } from "@personal-os/database";
 import {
   financeChallengeExpiredCode,
   morningBriefingDueDate,
   TODAY_MORNING_DEFAULT_MINUTE,
   TODAY_MORNING_GRACE_MINUTES,
 } from "@personal-os/domain";
-import { sql } from "drizzle-orm";
+import { and, eq, gte, like, sql } from "drizzle-orm";
+import {
+  connectionAlertCandidates,
+  findConnectionProblems,
+} from "../connectors/connection-problems.js";
 import { AppError } from "../errors.js";
 import { financePersonFactRelatedType } from "../finance/person-fact-questions.js";
+import { agentOnlyQuestion } from "../finance/person-question.js";
 import { createTextingRecoveryRuntime } from "../texting/recovery-runtime.js";
 import { closingAlertCandidates } from "../today/choices.js";
 import type { RequestLog } from "../types.js";
@@ -16,6 +21,11 @@ import { enqueueNativePushEvent, failedRunHandled } from "./native-push-service.
 
 /** Users examined per morning discovery pass. */
 const MORNING_PAGE = 100;
+const discoveryPath = {
+  morning: "today-briefing",
+  closing: "today-decision",
+  connection: "connection-problem",
+} as const;
 
 function failureFields(error: unknown) {
   return {
@@ -38,15 +48,19 @@ export function createNativePushRuntime(options: {
   let cursor: string | null = null;
   let closingCursor: string | null = null;
   let morningCursor: string | null = null;
-  const logFailure = (error: unknown, started: number, scope: "pass" | "user", closing = false) =>
+  let connectionCursor: string | null = null;
+  const logFailure = (
+    error: unknown,
+    started: number,
+    scope: "pass" | "user",
+    source: "morning" | "closing" | "connection" = "morning",
+  ) =>
     options.log?.({
       durationMs: Date.now() - started,
       ...failureFields(error),
-      event: closing
-        ? "native_push_closing_discovery_failed"
-        : "native_push_morning_discovery_failed",
+      event: `native_push_${source}_discovery_failed`,
       method: "SCHEDULER",
-      path: `/internal/native-push/${closing ? "today-decision" : "today-briefing"}/${scope}`,
+      path: `/internal/native-push/${discoveryPath[source]}/${scope}`,
       requestId: randomUUID(),
       status: 503,
     });
@@ -144,18 +158,79 @@ export function createNativePushRuntime(options: {
               });
           });
         } catch (error) {
-          logFailure(error, started, "user", true);
+          logFailure(error, started, "user", "closing");
         }
         closingCursor = owner.userId;
       }
       if (owners.length < MORNING_PAGE) closingCursor = null;
     } catch (error) {
       closingCursor = null;
-      logFailure(error, started, "pass", true);
+      logFailure(error, started, "pass", "closing");
+    }
+  }
+  /**
+   * One alert each time a connection breaks. It is the same incident until everything that was
+   * broken has worked again, and a second alert follows only when nohmi can no longer fix it alone.
+   */
+  async function discoverConnectionProblems(continuing: () => boolean) {
+    const started = Date.now();
+    try {
+      const at = now();
+      const owners = await connectionAlertCandidates(
+        options.db,
+        at,
+        connectionCursor,
+        MORNING_PAGE,
+      );
+      for (const userId of owners) {
+        if (!continuing()) return;
+        try {
+          await options.db.transaction(async (tx) => {
+            for (const problem of await findConnectionProblems(tx, userId, at)) {
+              const [told] = await tx
+                .select({ id: nativePushEvents.id })
+                .from(nativePushEvents)
+                .where(
+                  and(
+                    eq(nativePushEvents.userId, userId),
+                    eq(nativePushEvents.sourceType, "connection_problem"),
+                    eq(nativePushEvents.sourceId, problem.id),
+                    // Told to reconnect, the person needs no second alert that nohmi is trying.
+                    problem.fix === "reconnect"
+                      ? like(nativePushEvents.sourceRevision, "reconnect:%")
+                      : undefined,
+                    problem.workedAt
+                      ? gte(nativePushEvents.createdAt, problem.workedAt)
+                      : undefined,
+                  ),
+                )
+                .limit(1);
+              if (told) continue;
+              await enqueueNativePushEvent(tx, {
+                userId,
+                sourceId: problem.id,
+                kind: "attention",
+                sourceType: "connection_problem",
+                sourceRevision: `${problem.fix}:${problem.workedAt?.toISOString() ?? "never"}`,
+                createdAt: at,
+              });
+            }
+          });
+        } catch (error) {
+          logFailure(error, started, "user", "connection");
+        }
+        connectionCursor = userId;
+      }
+      if (owners.length < MORNING_PAGE) connectionCursor = null;
+    } catch (error) {
+      connectionCursor = null;
+      logFailure(error, started, "pass", "connection");
     }
   }
   return createTextingRecoveryRuntime(async (continuing) => {
     if (!options.enabled() || !continuing()) return;
+    await discoverConnectionProblems(continuing);
+    if (!continuing()) return;
     await discoverMorningSafely(continuing);
     if (options.closingChoices && continuing())
       await discoverClosingChoices(options.closingChoices, continuing);
@@ -182,7 +257,7 @@ export function createNativePushRuntime(options: {
       -- A run also notifies once per status, whichever kind an earlier release recorded it as.
       WITH sources AS (
         SELECT user_id,id AS source_id,'contextual_question'::text AS source_type,'attention'::text AS kind,action_revision::text AS revision,updated_at AS changed_at FROM finance_contextual_questions WHERE state='open'
-        UNION ALL SELECT r.user_id,r.id,'action_review','attention','pending',r.created_at FROM finance_agent_action_reviews r WHERE r.status='pending' AND NOT EXISTS(SELECT 1 FROM native_push_events e WHERE e.user_id=r.user_id AND e.source_type='action_review' AND e.source_id=r.id)
+        UNION ALL SELECT r.user_id,r.id,'action_review','attention','pending',r.created_at FROM finance_agent_action_reviews r WHERE r.status='pending' AND NOT ${agentOnlyQuestion("r")} AND NOT EXISTS(SELECT 1 FROM native_push_events e WHERE e.user_id=r.user_id AND e.source_type='action_review' AND e.source_id=r.id)
         UNION ALL SELECT r.user_id,r.id,'maintenance_run',CASE WHEN r.status='completed' THEN 'activity' ELSE 'attention' END,r.status,r.updated_at FROM workspace_maintenance_runs r WHERE r.domain='finances' AND r.status IN ('awaiting_approval','blocked','failed_recoverable','failed_terminal','completed','completed_with_questions') AND COALESCE(r.settled_result->>'code','') NOT IN (${financeChallengeExpiredCode},'finance_rulebook_changed') AND NOT ${failedRunHandled} AND NOT (r.status='completed_with_questions' AND COALESCE(r.settled_result->'questions'->>'created','')='0' AND NOT EXISTS(SELECT 1 FROM attention_items a WHERE a.user_id=r.user_id AND a.domain='finances' AND a.related_entity_type=${financePersonFactRelatedType} AND a.status='open' AND a.created_at BETWEEN r.created_at AND r.updated_at)) AND NOT EXISTS(SELECT 1 FROM native_push_events e WHERE e.user_id=r.user_id AND e.source_type='maintenance_run' AND e.source_id=r.id AND e.source_revision=r.status)
       ), eligible AS (
         SELECT s.*,s.user_id::text||':'||s.source_id::text||':'||s.source_type||':'||s.kind AS key FROM sources s

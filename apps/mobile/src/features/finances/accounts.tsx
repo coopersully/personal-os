@@ -5,8 +5,10 @@ import {
   financeGlanceMoneyWords,
 } from "@personal-os/domain";
 import { router, useLocalSearchParams } from "expo-router";
-import { type ComponentProps, useState } from "react";
+import { type ComponentProps, type ReactNode, useState } from "react";
 import { View } from "react-native";
+import { ConnectionAlert } from "../../components/connection-alert";
+import { MoreOptions } from "../../components/forms/more-options";
 import { useWorkspaceHeader } from "../../components/header-page";
 import type { IconName } from "../../components/icons";
 import { hasPictures, PictureScreen } from "../../components/picture-screen";
@@ -131,6 +133,30 @@ function AccountRows({
   );
 }
 
+/** The accounts in use, then the old copies nohmi stopped following, one tap away. */
+function InUseFirst({
+  accounts,
+  open,
+  children,
+}: {
+  accounts: readonly FinanceAccount[];
+  open: boolean;
+  children: (accounts: readonly FinanceAccount[]) => ReactNode;
+}) {
+  const inUse = accounts.filter((account) => !trackingStopped(account));
+  const stopped = accounts.filter(trackingStopped);
+  return (
+    <>
+      {!!inUse.length && children(inUse)}
+      {!!stopped.length && (
+        <MoreOptions label={`Not tracked (${stopped.length})`} open={open || !inUse.length}>
+          {children(stopped)}
+        </MoreOptions>
+      )}
+    </>
+  );
+}
+
 function useAccountTab() {
   const [tab, setTab] = useState<AccountTab>("Cash");
   const { accountSearch = "" } = useLocalSearchParams<{ accountSearch?: string }>();
@@ -158,16 +184,21 @@ function useAccountTab() {
       </Copy>
     </Card>
   );
-  return { tab, setTab, query, visible, options, empty, structure: accountStructure(all) };
+  return { tab, setTab, search, query, visible, options, empty, structure: accountStructure(all) };
 }
 
 function AccountList({ canAddAccount }: { canAddAccount: boolean }) {
-  const { tab, setTab, query, visible, options, empty, structure } = useAccountTab();
+  const { tab, setTab, search, query, visible, options, empty, structure } = useAccountTab();
   return (
     <FinanceScreen title="Accounts" tabBar>
+      <ConnectionAlert workspace="finances" />
       <Segments value={tab} options={options} onChange={setTab} />
       <ReadState query={query}>
-        {empty || <AccountRows accounts={visible} structure={structure} />}
+        {empty || (
+          <InUseFirst key={tab} accounts={visible} open={!!search}>
+            {(accounts) => <AccountRows accounts={accounts} structure={structure} />}
+          </InUseFirst>
+        )}
       </ReadState>
       <ConnectBank />
       {canAddAccount && <View style={{ height: 80 }} />}
@@ -308,6 +339,7 @@ function AccountsPicturePage({ canAddAccount }: { canAddAccount: boolean }) {
       refreshScope={financeReads}
       picture={netWorthPicture(query.data, query.isError, history.data)}
     >
+      <ConnectionAlert workspace="finances" />
       {dropped[0] ? (
         <DroppedAccounts
           accounts={dropped}
@@ -336,7 +368,9 @@ function AccountsPicturePage({ canAddAccount }: { canAddAccount: boolean }) {
       >
         <ReadState query={query}>
           {visible.length ? (
-            <AccountsSheet accounts={visible} />
+            <InUseFirst accounts={visible} open={!!search}>
+              {(accounts) => <AccountsSheet accounts={accounts} />}
+            </InUseFirst>
           ) : (
             <Copy secondary>
               {search ? "No matching accounts." : "Connect a bank and your accounts show up here."}

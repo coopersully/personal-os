@@ -9,6 +9,7 @@ import { Action } from "../../components/forms/form-rows";
 import type { PictureProps } from "../../components/picture";
 import { picturePalette } from "../../components/picture-palette";
 import { hasPictures } from "../../components/picture-screen";
+import { inOwnApp } from "../../navigation/app-words";
 import {
   type DecisionResult,
   type DecisionSide,
@@ -27,11 +28,12 @@ import {
   paydayMoney,
   wholeDollars,
 } from "../decisions/payday-cards";
+import { ordinal } from "../settings/agent-cadence";
 import { useFinance, useFinanceRead } from "./data";
 import { FogPicture, fogHeight } from "./overview-picture";
 import { SunrisePicture, sunriseHeight } from "./payday-picture";
 import { formatLocalDate } from "./presentation";
-import { IconTile, moneyTone, SheetRow, SheetRows } from "./sheet";
+import { IconTile, moneyTone, Pill, SheetRow, SheetRows } from "./sheet";
 import { Card, Copy, FinanceRow, FinanceScreen, ReadState, Section } from "./ui";
 
 export const usePayday = () => useFinanceRead(["payday"], (api) => api.getFinancePayday());
@@ -50,8 +52,7 @@ const waitingWords = (data: FinancePayday, nextPayday: string) => {
     ? `Your next paycheck is due ${next}. It lands in savings, so nohmi doesn’t count it as money to spend. Move some to checking to cover bills after that day.`
     : `Your next paycheck is due ${next}. Once it arrives, nohmi asks which goals should get some of it.`;
 };
-const unavailableWords =
-  "nohmi can’t tell what’s left until payday yet. Check your accounts, pay and bills in Finances.";
+const unavailableWords = `nohmi can’t tell what’s left until payday yet. Check your accounts, pay and bills${inOwnApp("finances", "", " in Finances")}.`;
 
 /** The top of the payday page on iPhone: the sun comes up when the paycheck has really arrived. */
 export function paydayPicture(data: FinancePayday | undefined, failed: boolean): PictureProps {
@@ -297,7 +298,71 @@ export function usePaydayChanges() {
 
   const decide = (card: PaydayCard, side: DecisionSide) =>
     decidePaydayCard(card, side, { api, current, refresh });
-  return { query, owner, busy, moved, askAgain, decide };
+  const undoCorrection = ({ incomeStreamId, revision }: Correction) =>
+    change("Undoing…", "Your payday is back as it was", () =>
+      api.undoFinancePaydayCorrection({ id: incomeStreamId, expectedRevision: revision }),
+    );
+  return { query, owner, busy, moved, askAgain, undoCorrection, decide };
+}
+
+type Correction = NonNullable<FinancePayday["correctedPayday"]>;
+const often = {
+  weekly: "every week",
+  biweekly: "every two weeks",
+  semimonthly: "twice a month",
+  monthly: "once a month",
+};
+
+/** What nohmi changed about payday by itself, and the days it read that from. */
+export function correctionWords(row: Correction) {
+  const days = row.calendarDays?.length
+    ? `the ${row.calendarDays.map(ordinal).join(" and ")}`
+    : new Date(`${row.nextDate}T12:00:00Z`).toLocaleDateString("en-US", {
+        weekday: "long",
+        timeZone: "UTC",
+      });
+  return {
+    title:
+      row.cadence === row.previousCadence
+        ? `Your payday moved to ${days}`
+        : `Your payday changed to ${often[row.cadence]}`,
+    detail: `Your pay arrives around ${days}. Next is ${formatLocalDate(row.nextDate)}.`,
+  };
+}
+
+/** Said until the next paycheck, because nohmi changed it while nobody was looking. */
+export function PaydayCorrection() {
+  const { query, busy, undoCorrection } = usePaydayChanges();
+  const row = query.data?.correctedPayday;
+  if (!row) return null;
+  const { title, detail } = correctionWords(row);
+  const undo = {
+    label: "Undo",
+    accessibilityLabel: "Undo the payday change",
+    disabled: busy,
+    onPress: () => void undoCorrection(row),
+  };
+  if (hasPictures)
+    return (
+      <SheetRows>
+        <View>
+          <SheetRow
+            title={title}
+            detail={detail}
+            leading={<IconTile icon="calendar" tone={moneyTone.green} />}
+          />
+          <View style={{ flexDirection: "row", paddingHorizontal: 16, paddingBottom: 12 }}>
+            <Pill {...undo} />
+          </View>
+        </View>
+      </SheetRows>
+    );
+  return (
+    <Card rows>
+      <FinanceRow title={title} subtitle={detail} icon="calendar" />
+      <Action {...undo} />
+    </Card>
+  );
 }
 
 /**
@@ -350,6 +415,7 @@ export function FinancePaydayScreen() {
               <Copy>{waitingWords(data, data.nextPayday)}</Copy>
             ) : null}
             {data.state === "unavailable" && <Copy>{unavailableWords}</Copy>}
+            <PaydayCorrection />
             <PaydayDecisions data={data} decide={decide} />
             {data.state === "ready" && !data.decisions.length && !data.holds.length && (
               <Copy secondary>{nothingToAsk(data)}</Copy>

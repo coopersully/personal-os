@@ -16,6 +16,7 @@ import { DecisionAlertSettings, MorningBriefingSettings } from "../briefing/morn
 import { NotificationSettings } from "../notifications/provider";
 import { Choice, confirm, Field, FormBody, Section, State, ToggleRow } from "../tasks/ui";
 import { useSettingsAction, useSettingsResource } from "./data";
+import { TextPreview } from "./previews";
 import { ProfileTime } from "./profile-time";
 import { SettingsActionRow as Action, SettingsDetailRow, SettingsRow } from "./settings-row";
 export function NotificationsSettingsScreen() {
@@ -24,9 +25,9 @@ export function NotificationsSettingsScreen() {
 }
 function policySummary(status: NotificationStatus, scope: "global" | "finances") {
   const saved = status.preferences.find((row) => row.scope === scope);
-  if (scope === "finances" && !saved) return "Uses Global Policy";
+  if (scope === "finances" && !saved) return "Same as the rest";
   const preferences = saved?.preferences ?? defaultNotificationPreferences;
-  return `${preferences.enabled ? "On" : "Off"} · ${preferences.quietMode === "any_time" ? "Any Time" : "Quiet Hours"}`;
+  return `${preferences.enabled ? "On" : "Off"} · ${preferences.quietMode === "any_time" ? "Any time" : "Quiet hours"}`;
 }
 function Notifications() {
   const access = useWorkspaceAccess();
@@ -49,15 +50,15 @@ function Notifications() {
       <NotificationSettings />
       <MorningBriefingSettings />
       <DecisionAlertSettings />
-      <Section title="Text Messages">
+      <Section title="Quiet hours and texts">
         <SettingsRow
-          label="Global Policy"
+          label="Texts and alerts"
           icon="mail"
           value={status.data ? policySummary(status.data, "global") : ""}
           onPress={() => router.push("/settings/notifications/global")}
         />
         <SettingsRow
-          label="Finances Policy"
+          label="Only Finances"
           icon="finances"
           value={status.data ? policySummary(status.data, "finances") : ""}
           onPress={() => router.push("/settings/notifications/finances")}
@@ -65,7 +66,7 @@ function Notifications() {
         <SettingsRow
           label="Texting"
           icon="mail"
-          value="Phone and Consent"
+          value="Your number"
           onPress={() => router.push("/settings/texting")}
         />
       </Section>
@@ -98,7 +99,7 @@ function PolicyPage({ scope }: { scope: "global" | "finances" }) {
     return (
       <FormBody>
         <Stack.Screen
-          options={{ title: scope === "global" ? "Global Text Policy" : "Finances Text Policy" }}
+          options={{ title: scope === "global" ? "Texts and alerts" : "Finances texts and alerts" }}
         />
         <State loading={status.isPending} retry={() => void status.refetch()} />
       </FormBody>
@@ -144,11 +145,7 @@ function NotificationPolicy({
   const savePolicy = () => {
     const parsed = notificationPreferencesSchema.safeParse(draft);
     if (!parsed.success) {
-      showInvalid(
-        parsed.error,
-        { reminderDays: "Repeat after days" },
-        "Check notification preferences.",
-      );
+      showInvalid(parsed.error, { reminderDays: "After (days)" }, "Check these settings.");
       return;
     }
     void action
@@ -158,7 +155,7 @@ function NotificationPolicy({
             expectedRevision: revision,
             preferences: parsed.data,
           }),
-        "Text-message policy saved",
+        "Text settings saved",
       )
       .then((result) => {
         if (result.ok) {
@@ -173,7 +170,7 @@ function NotificationPolicy({
     <View style={{ flex: 1 }}>
       <Stack.Screen
         options={{
-          title: scope === "global" ? "Global Text Policy" : "Finances Text Policy",
+          title: scope === "global" ? "Texts and alerts" : "Finances texts and alerts",
           ...editorDismissOptions({
             label: changed ? "Cancel" : "Close",
             disabled: action.pending,
@@ -182,55 +179,48 @@ function NotificationPolicy({
         }}
       />
       <FormBody>
-        <Section title="Delivery">
-          <SettingsDetailRow label="Timezone" value={initial.timeZone} />
-          <SettingsDetailRow
-            label="Text Delivery"
-            value={initial.capability === "available" ? "Available" : "Unavailable"}
-          />
-          {initial.reason && (
-            <SettingsDetailRow label="Delivery Reason" value={wordLabel(initial.reason)} />
-          )}
-        </Section>
-        <Section
-          title={scope === "global" ? "Global text-message policy" : "Finances text-message policy"}
-        >
+        {/* Delivery is worth a row only while texts can't go out. */}
+        {initial.capability !== "available" && (
+          <Section title="Delivery">
+            <SettingsDetailRow
+              label="Texts can’t be sent"
+              value={initial.reason ? wordLabel(initial.reason) : ""}
+              attention
+            />
+          </Section>
+        )}
+        <Section>
           <ToggleRow
-            label="Enabled"
+            label="Allow texts and alerts"
             value={draft.enabled}
             disabled={action.pending}
             onChange={(value) => update("enabled", value)}
           />
-          <Choice
+          <ToggleRow
             label="Quiet hours"
-            pair
-            icon="clock"
-            value={draft.quietMode}
+            icon="moon"
+            value={draft.quietMode === "window"}
             disabled={action.pending}
-            options={[
-              { value: "window", label: "Set hours" },
-              { value: "any_time", label: "Any time" },
-            ]}
-            onChange={(value) => update("quietMode", value as NotificationPreferences["quietMode"])}
+            onChange={(value) => update("quietMode", value ? "window" : "any_time")}
           />
           {draft.quietMode === "window" && (
             <>
               <ProfileTime
                 disabled={action.pending}
-                label="Quiet hours start"
+                label="From"
                 value={draft.quietStartMinute}
                 onChange={(value) => update("quietStartMinute", value)}
               />
               <ProfileTime
                 disabled={action.pending}
-                label="Quiet hours end"
+                label="Until"
                 value={draft.quietEndMinute}
                 onChange={(value) => update("quietEndMinute", value)}
               />
             </>
           )}
           <ToggleRow
-            label="Repeat reminders"
+            label="Remind me again"
             icon="history"
             value={draft.reminderDays !== null}
             disabled={action.pending}
@@ -241,7 +231,7 @@ function NotificationPolicy({
           />
           {draft.reminderDays !== null && (
             <Field
-              label="Repeat after days"
+              label="After (days)"
               icon="calendar"
               value={reminder}
               placeholder="7"
@@ -253,25 +243,26 @@ function NotificationPolicy({
               }}
             />
           )}
+          <TextPreview detail={draft.detail} />
           <Choice
-            label="Message detail"
+            label="Detail"
             pair
             icon="mail"
             value={draft.detail}
             disabled={action.pending}
             options={[
-              { value: "minimal", label: "Minimal" },
-              { value: "context", label: "Include context" },
+              { value: "minimal", label: "Less" },
+              { value: "context", label: "More" },
             ]}
             onChange={(value) => update("detail", value as NotificationPreferences["detail"])}
           />
           {needsReview && (
             <Action
-              label={`Load latest ${scope} policy for review`}
+              label={"Load the latest settings"}
               disabled={action.pending}
               onPress={() => {
                 void action
-                  .run((api) => api.getNotificationStatus(), "Latest policy loaded")
+                  .run((api) => api.getNotificationStatus(), "Latest settings loaded")
                   .then((result) => {
                     if (!result.ok) return;
                     const latest = result.value.preferences.find((row) => row.scope === scope);
@@ -286,10 +277,10 @@ function NotificationPolicy({
                     );
                     const retained = { ...preferences, ...localChanges };
                     const describe = (value: NotificationPreferences) =>
-                      `Enabled: ${value.enabled ? "Yes" : "No"}; quiet hours: ${value.quietMode === "any_time" ? "Any time" : `${clock(value.quietStartMinute)}–${clock(value.quietEndMinute)}`}; repeat after days: ${value.reminderDays ?? "Off"}; detail: ${value.detail}`;
+                      `Texts and alerts: ${value.enabled ? "On" : "Off"}\nQuiet hours: ${value.quietMode === "any_time" ? "Any time" : `${clock(value.quietStartMinute)}–${clock(value.quietEndMinute)}`}\nRemind me again: ${value.reminderDays === null ? "Off" : `after ${value.reminderDays} days`}\nDetail: ${value.detail === "context" ? "More" : "Less"}`;
                     confirm(
-                      "Review latest policy",
-                      `Latest saved policy:\n${describe(preferences)}\n\nYour retained edits:\n${describe(retained)}\n\nContinue to keep these edits. Save separately to apply any remaining differences.`,
+                      "These settings changed elsewhere",
+                      `Saved now:\n${describe(preferences)}\n\nYours:\n${describe(retained)}\n\nKeep yours, then save?`,
                       () => {
                         setRevision(latest?.revision ?? null);
                         setBaseline(preferences);
@@ -306,18 +297,18 @@ function NotificationPolicy({
           )}
           {scope === "finances" && revision !== null && (
             <Action
-              label="Use global text policy"
+              label="Use the same as the rest"
               disabled={action.pending || needsReview}
               onPress={() =>
                 confirm(
-                  "Use global text policy?",
-                  "Your Finance-specific text-message preferences will be removed.",
+                  "Use the same as the rest?",
+                  "Your choices for Finances will be removed.",
                   () =>
                     void action
                       .run(
                         (api) =>
                           api.resetFinanceNotificationPreferences({ expectedRevision: revision }),
-                        "Finances now uses global text policy",
+                        "Finances now matches the rest",
                       )
                       .then((result) => {
                         if (result.ok) {
@@ -335,23 +326,17 @@ function NotificationPolicy({
             />
           )}
           {scope === "finances" && revision === null && (
-            <SectionNote>Using global preferences. Saving creates a Finances override.</SectionNote>
+            <SectionNote>Same as the rest until you change something.</SectionNote>
           )}
           {changed && (
             <Action
-              label="Discard policy changes"
+              label="Discard changes"
               disabled={action.pending}
               onPress={() =>
-                confirm(
-                  "Discard policy changes?",
-                  "Unsaved text-message preferences will be lost.",
-                  () => {
-                    setDraft(baseline);
-                    setReminder(
-                      baseline.reminderDays === null ? "" : String(baseline.reminderDays),
-                    );
-                  },
-                )
+                confirm("Discard changes?", "What you changed here will be lost.", () => {
+                  setDraft(baseline);
+                  setReminder(baseline.reminderDays === null ? "" : String(baseline.reminderDays));
+                })
               }
             />
           )}

@@ -14,6 +14,7 @@ import type {
   FinanceTransaction,
   MaterialSourceReference,
 } from "@personal-os/domain";
+import { financeCategoryForProvider, isFinanceProviderCategoryCode } from "@personal-os/domain";
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import { auditValues } from "../../audit.js";
 import { requireDatabaseRecord } from "../../database.js";
@@ -113,9 +114,11 @@ export function createFinanceCategories(
   }
   async function categoryForName(
     userId: string,
-    name: string,
+    written: string,
     executor: FinanceWriteExecutor = db,
   ) {
+    // A bank's raw code never becomes a category of its own.
+    const name = financeCategoryForProvider(written) ?? written;
     const categories = await ensureCategories(userId, executor);
     const existing = categories.find((item) => item.name.toLowerCase() === name.toLowerCase());
     if (existing) return existing;
@@ -421,7 +424,12 @@ export function createFinanceCategories(
         const defaultSlugs = new Set<string>(defaultCategories.map(([, slug]) => slug));
         return [
           ...defaults,
-          ...existing.filter((item) => !defaultSlugs.has(item.slug)).map(categoryValue),
+          // A row left from when a bank's raw codes were categories. Old records still point at it.
+          ...existing
+            .filter(
+              (item) => !defaultSlugs.has(item.slug) && !isFinanceProviderCategoryCode(item.name),
+            )
+            .map(categoryValue),
         ].sort(
           (left, right) =>
             left.group.localeCompare(right.group) || left.name.localeCompare(right.name),

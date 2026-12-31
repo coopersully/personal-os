@@ -968,9 +968,10 @@ A server can close Mail and Calendar to agents where they hold Google data. The 
 from `access.grantedScopes`, and `access.withheldWorkspaces` names what is closed. See
 [closing Google data to agents](engineering/connector-reliability.md#closing-google-data-to-agents).
 
-Texting exposes `read_text_conversation` and `send_text_message`. Sending needs
-a fresh receipt from a preceding read, so the agent sees the current thread and
-timestamps first. It defaults to one concise bubble; only structured or
+Texting exposes `read_text_conversation` and `send_text_message` to any connection the person set to
+Read or Change, like every other part of nohmi. Sending takes one call. It needs a fresh receipt from a
+preceding read only when the person has texted since an agent last texted them. Without a receipt, the
+same words are refused for ten minutes, so retrying a one-call send does not text twice. It defaults to one concise bubble; only structured or
 explicitly requested large content should use a 2–3 message series.
 
 Only a token hash is stored. Revoke a host without ending human sessions or affecting another

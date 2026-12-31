@@ -233,7 +233,18 @@ describe.sequential("Mail follow-up and correction", () => {
       rules: "sorted",
       limit: 50,
     });
-    return page.some((row) => row.id === threadId);
+    const found = page.some((row) => row.id === threadId);
+    if (found) {
+      // Whatever waits on someone is in All too, wherever the conversation itself is kept.
+      const all = await service.listThreads(owner.userId, {
+        accountIds,
+        mailboxRole: "inbox",
+        limit: 200,
+        rules: "all",
+      });
+      expect(all.map((row) => row.id)).toContain(threadId);
+    }
+    return found;
   }
   afterEach(() => {
     current = start;
@@ -743,6 +754,51 @@ describe.sequential("Mail follow-up and correction", () => {
     expect(await inbox(thread.id)).toBe(false);
     await service.keepInInbox(owner.userId, thread.id, { kept: true });
     expect(await inbox(thread.id)).toBe(false);
+  });
+  it("shows filed, listed and waiting mail under All, screened-out senders included", async () => {
+    const all = async (threadId: string) =>
+      (
+        await service.listThreads(owner.userId, { mailboxRole: "inbox", rules: "all" } as never)
+      ).some((item) => item.id === threadId);
+    const change = (threadId: string, set: Partial<typeof mailThreads.$inferInsert>) =>
+      client.db.update(mailThreads).set(set).where(eq(mailThreads.id, threadId));
+
+    const filed = (await fixture("noreply@store.example")).thread;
+    await change(filed.id, { subject: "Someone posted", receivedAt: current });
+    expect(await inbox(filed.id)).toBe(false);
+    expect(await all(filed.id)).toBe(true);
+    // Mail that asks the person to act is not filed in the first place.
+    for (const subject of [
+      "Your account has been locked",
+      "Your subscription will renew soon",
+      "Your order was canceled",
+    ]) {
+      await change(filed.id, { subject });
+      expect(await inbox(filed.id), subject).toBe(true);
+    }
+
+    const { thread: receipt, input } = await fixture("receipts@store.example");
+    await service.managed.upsert(owner, receipt.id, {
+      ...input,
+      category: "receipt",
+      consequential: false,
+    });
+    expect(await inbox(receipt.id)).toBe(false);
+    expect(await all(receipt.id)).toBe(true);
+    await service.screenSenders(context(), {
+      items: [{ address: receipt.from.address, decision: "blocked" }],
+    });
+    expect(await all(receipt.id)).toBe(true);
+    expect(await inbox(receipt.id)).toBe(false);
+
+    // Starred mail stays after it is archived; unstarred mail leaves, and Trash always does.
+    const kept = (await fixture("friend@example.com")).thread;
+    await change(kept.id, { remoteMailboxIds: [], starred: false });
+    expect(await all(kept.id)).toBe(false);
+    await change(kept.id, { starred: true });
+    expect(await all(kept.id)).toBe(true);
+    await change(kept.id, { remoteMailboxIds: ["TRASH"] });
+    expect(await all(kept.id)).toBe(false);
   });
   it("asks for replies only to people, and files expired codes but never account notices", async () => {
     const needed = async (threadId: string) =>

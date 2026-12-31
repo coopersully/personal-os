@@ -310,17 +310,13 @@ function assertFullScopeJobGates(workflow) {
   }
 }
 
-test("full opt-in preserves PR events, provenance and all existing job gates", () => {
+test("main and scheduled checks retain all existing job gates", () => {
   const workflow = readFileSync(resolve(scriptDirectory, "../workflows/ci.yml"), "utf8");
-  assert.match(workflow, /types: \[opened, ready_for_review, reopened, synchronize\]/);
   assert.doesNotMatch(
     workflow,
-    /workflow_dispatch|pull_request_target|labeled|issues: write|contents: write/,
+    /workflow_dispatch|pull_request_target|issues: write|contents: write/,
   );
-  assert.match(
-    workflow,
-    /CI_FULL: \$\{\{ github.event_name == 'pull_request' && contains\(github.event.pull_request.labels.\*.name, 'ci:full'\) \}\}/,
-  );
+  assert.match(workflow, /scope_args=\(--github-push\)/);
   assertFullScopeJobGates(workflow);
   assert.match(workflow, /project: \[desktop-chromium, mobile-chromium\]/);
   assert.match(workflow, /os: \[macos-15, windows-latest\]/);
@@ -805,7 +801,7 @@ test("Git proof broadens executable/generated/mixed/unknown paths and special mo
 
 test("workflow derives selection and aggregate from one scope contract", () => {
   const workflow = readFileSync(resolve(scriptDirectory, "../workflows/ci.yml"), "utf8");
-  assert.match(workflow, /--base "\$BASE_SHA" --head "\$HEAD_SHA"/);
+  assert.match(workflow, /--json --github-output "\$GITHUB_OUTPUT"/);
   assert.match(workflow, /requiredGate\(results, JSON.parse\(scope\), lane\)/);
   assert.match(workflow, /required_jobs: \$\{\{ steps.scope.outputs.required_jobs \}\}/);
   assertFullScopeJobGates(workflow);
@@ -895,11 +891,11 @@ test("authenticated push CLI narrows the entire committed prose range", (t) => {
   assert.deepEqual(JSON.parse(pushCli(f).stdout), scope({ prose_only: true, repo: true }));
   const workflow = readFileSync(resolve(scriptDirectory, "../workflows/ci.yml"), "utf8");
   const run = workflow
-    .match(/ {6}- id: scope[\s\S]*? {8}run: \|\n([\s\S]*?)(?=\n {6}- name: Record source event)/)[1]
+    .match(/ {6}- id: scope[\s\S]*? {8}run: \|\n([\s\S]*?)(?=\n {2}repository:)/)[1]
     .split("\n")
     .map((line) => line.replace(/^ {10}/, ""))
     .join("\n");
-  for (const eventName of ["push", "pull_request"]) {
+  for (const eventName of ["push", "schedule"]) {
     const outputFile = resolve(f.root, `${eventName}-output`);
     const result = execFileSync("bash", ["-e", "-c", run], {
       cwd: f.root,
@@ -908,16 +904,19 @@ test("authenticated push CLI narrows the entire committed prose range", (t) => {
         ...f.env,
         EVENT_NAME: eventName,
         GITHUB_EVENT_NAME: eventName,
-        // A push must use the actual event file, not these empty PR fields.
-        BASE_SHA: eventName === "push" ? "" : f.before,
-        HEAD_SHA: eventName === "push" ? "" : f.after,
         RUNNER_TEMP: f.root,
         GITHUB_OUTPUT: outputFile,
         GITHUB_STEP_SUMMARY: resolve(f.root, "summary"),
       },
     });
-    assert.deepEqual(JSON.parse(result), scope({ prose_only: true, repo: true }));
-    assert.ok(readFileSync(outputFile, "utf8").includes('required_jobs=["changes","repository"]'));
+    const expected =
+      eventName === "push" ? scope({ prose_only: true, repo: true }) : scope({ full: true });
+    assert.deepEqual(JSON.parse(result), expected);
+    assert.ok(
+      readFileSync(outputFile, "utf8").includes(
+        `required_jobs=${JSON.stringify(expectedJobs(expected))}\n`,
+      ),
+    );
   }
 });
 
@@ -1038,11 +1037,6 @@ test("readiness full-source inventory matches workflow names and both complete m
     if (!match) continue;
     // Node tests and Node build are inputs that Node quality needs; the readiness
     // inventory names the canonical job that cannot succeed without them.
-    // The gate reports the protected context, which the evaluator tracks separately.
-    if (/^ {2}gate:\n/.test(block)) {
-      assert.equal(match[1], "CI required");
-      continue;
-    }
     if (/^ {2}(tests|types|build):\n/.test(block)) {
       assert.match(workflow, /^ {4}needs: \[changes, tests, types, build\]$/m);
       continue;
@@ -1199,8 +1193,6 @@ test("CLI selects the merge lane only for a ready pull request", (t) => {
   assert.ok(emit({ CI_PULL_REQUEST: "true", CI_DRAFT: "true" }, "draft").includes("lane=fast\n"));
   assert.ok(emit({ CI_PULL_REQUEST: "true", CI_FULL: "true" }, "label").includes("lane=full\n"));
   assert.ok(emit({ CI_PULL_REQUEST: "false" }, "push").includes("lane=full\n"));
-  const workflow = readFileSync(resolve(scriptDirectory, "../workflows/ci.yml"), "utf8");
-  assert.match(workflow, /CI_PULL_REQUEST: \$\{\{ github.event_name == 'pull_request' \}\}/);
 });
 
 test("CLI emits the lane and its selection from the exact draft flag", (t) => {
@@ -1241,14 +1233,10 @@ test("CLI emits the lane and its selection from the exact draft flag", (t) => {
   }
 });
 
-test("workflow defers draft matrices in the classifier and keeps read-only permissions", () => {
+test("deployment verification keeps the classifier lane and read-only permissions", () => {
   const workflow = readFileSync(resolve(scriptDirectory, "../workflows/ci.yml"), "utf8");
   const blocks = workflowJobBlocks(workflow);
   const block = (job) => blocks.find((candidate) => candidate.startsWith(`  ${job}:\n`));
-  assert.match(
-    block("changes"),
-    /CI_DRAFT: \$\{\{ github.event_name == 'pull_request' && github.event.pull_request.draft == true \}\}/,
-  );
   assert.match(block("changes"), /lane: \$\{\{ steps.scope.outputs.lane \}\}/);
   // Selection stays in the tested classifier; no job grows its own draft condition.
   for (const job of fullScopeJobs) assert.doesNotMatch(block(job), /draft/);

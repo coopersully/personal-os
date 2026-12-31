@@ -13,8 +13,10 @@ import {
 } from "react-native";
 import { workspaceSettingsPath } from "../features/settings/navigation";
 import { useWorkspaceAccess } from "../navigation/access";
+import { inOwnApp } from "../navigation/app-words";
 import { leaveTo } from "../navigation/leave-to";
 import { useStablePan } from "../navigation/use-stable-pan";
+import { workspaceApp } from "../navigation/workspace-app";
 import { useWorkspaceMotion } from "../navigation/workspace-motion";
 import { useTheme } from "../theme";
 import { Chevron } from "./chevron";
@@ -41,6 +43,7 @@ import {
 } from "./header-page";
 import { type HeaderPlace, headerPlaces } from "./header-places";
 import { Icon } from "./icons";
+import { openNohmi } from "./open-nohmi";
 import { usePageSearch } from "./page-search";
 import type { RowAction } from "./row-action-button";
 import { RowActions } from "./row-actions";
@@ -48,17 +51,29 @@ import { useLogout } from "./use-logout";
 import { useWorkspaceMenu } from "./workspace-menu";
 import { type ItemPlace, WorkspacePicker } from "./workspace-picker";
 
+const askFinances = inOwnApp("finances", "Ask your agent", "Ask Finances");
 /** Pages inside a workspace that are opened from another one, so they go back instead. */
 const detailPages: Readonly<Record<string, { title: string; parent: Href }>> = {
   "/tasks/habits": { title: "Habits", parent: "/tasks/views" },
   "/tasks/goals": { title: "Goals", parent: "/tasks/views" },
-  "/finances/assistant": { title: "Ask Finances", parent: "/finances" },
-  "/finances/chat": { title: "Ask Finances", parent: "/finances" },
+  "/finances/assistant": { title: askFinances, parent: "/finances" },
+  "/finances/chat": { title: askFinances, parent: "/finances" },
 };
+
+/** The chat "…" opens: the workspace's own, or nohmi's where there is none (Today and Notes). */
+const workspaceChat = (id: Workspace["id"]) =>
+  id === "finances"
+    ? "/finances/assistant?view=Conversation"
+    : id === "mail" || id === "tasks" || id === "calendar"
+      ? `/${id}/chat`
+      : "/agent-chat";
 
 /**
  * The iPhone header: where you are, search and "…". The name opens the menu of workspaces;
  * holding it and sliding jumps straight to one. A page adds to it with `useWorkspaceHeader`.
+ *
+ * An app that is one workspace has nowhere to switch to: its own pages show no name, which the
+ * Home Screen already gives, and every other place has Back.
  */
 export function WorkspaceBar({ sky, place }: { sky: HeaderSky; place?: HeaderPlace }) {
   const t = useTheme();
@@ -75,8 +90,15 @@ export function WorkspaceBar({ sky, place }: { sky: HeaderSky; place?: HeaderPla
   const held = useRef(place ? headerPlaces[place].path : live);
   if (!place && inWorkspace) held.current = live;
   const path = held.current;
-  const current = workspaceAt(path, menuWorkspaces);
+  const current = workspaceAt(
+    workspaceApp && path === "/" ? `/${workspaceApp}` : path,
+    menuWorkspaces,
+  );
   const search = usePageSearch(path, current, !!place);
+  const searchLabel =
+    search.noun === current.label
+      ? inOwnApp(current.id, "Search", `Search ${search.noun}`)
+      : `Search ${search.noun}`;
   const filtering = !place && !!search.text;
   // Emptying the field must not take it away while the person is still in it.
   const [editing, setEditing] = useState(false);
@@ -95,7 +117,11 @@ export function WorkspaceBar({ sky, place }: { sky: HeaderSky; place?: HeaderPla
   }, [active, live]);
 
   const { logout, signingOut } = useLogout();
-  const chat = access.full ? "/agent-chat" : "/finances/assistant?view=Conversation";
+  const chat = access.full
+    ? place
+      ? "/agent-chat"
+      : workspaceChat(current.id)
+    : "/finances/assistant?view=Conversation";
   const settings =
     place || current.id === "index" ? "/settings" : workspaceSettingsPath(current.id);
   const usual = [
@@ -112,23 +138,41 @@ export function WorkspaceBar({ sky, place }: { sky: HeaderSky; place?: HeaderPla
       : []),
     {
       id: "header-settings",
-      label: settings === "/settings" ? "Settings" : `${current.label} settings`,
+      label:
+        settings === "/settings"
+          ? "Settings"
+          : inOwnApp(current.id, "Settings", `${current.label} settings`),
       icon: "settings" as const,
       onPress: () => router.push(settings as Href),
     },
-    {
-      id: "header-logout",
-      label: "Sign out",
-      icon: "logout" as const,
-      destructive: true,
-      disabled: signingOut,
-      onPress: () => void logout(),
-    },
+    ...(workspaceApp
+      ? // Signing out is nohmi's too: it ends the sign-in for every app and clears the widgets.
+        [
+          {
+            id: "header-nohmi",
+            label: "Open nohmi",
+            icon: "home" as const,
+            onPress: () => void openNohmi(),
+          },
+        ]
+      : [
+          {
+            id: "header-logout",
+            label: "Sign out",
+            icon: "logout" as const,
+            destructive: true,
+            disabled: signingOut,
+            onPress: () => void logout(),
+          },
+        ]),
   ];
   const parent = place ? undefined : detailPages[path];
-  const detail = page?.detail ?? parent;
+  const inside = page?.detail ?? parent;
+  const name = place ? headerPlaces[place].label : current.label;
+  const visiting = !!workspaceApp && (!!place || current.id !== workspaceApp);
+  const detail = inside ?? (visiting ? { title: name } : undefined);
   // A detail page's menu is about that one thing, so its own rows stand alone.
-  const actions = detail && page?.menu ? page.menu : [...(page?.menu ?? []), ...usual];
+  const actions = inside && page?.menu ? page.menu : [...(page?.menu ?? []), ...usual];
   return (
     <View style={styles.bar}>
       {detail ? (
@@ -148,8 +192,8 @@ export function WorkspaceBar({ sky, place }: { sky: HeaderSky; place?: HeaderPla
             onFocus={() => setEditing(true)}
             onBlur={() => setEditing(false)}
             editable={search.editable}
-            accessibilityLabel={`Search ${search.noun}`}
-            placeholder={`Search ${search.noun}`}
+            accessibilityLabel={searchLabel}
+            placeholder={searchLabel}
             placeholderTextColor={tone.ink}
             returnKeyType="search"
             maxLength={200}
@@ -172,15 +216,17 @@ export function WorkspaceBar({ sky, place }: { sky: HeaderSky; place?: HeaderPla
         </View>
       ) : (
         <>
-          <PlacePill
-            tone={tone}
-            label={place ? headerPlaces[place].label : current.label}
-            icon={place ? headerPlaces[place].icon : current.icon}
-            current={place ?? current.id}
-            onPick={(id) =>
-              motion ? motion.switchWorkspace(id) : router.dismissTo(workspaceHref(id))
-            }
-          />
+          {!workspaceApp && (
+            <PlacePill
+              tone={tone}
+              label={name}
+              icon={place ? headerPlaces[place].icon : current.icon}
+              current={place ?? current.id}
+              onPick={(id) =>
+                motion ? motion.switchWorkspace(id) : router.dismissTo(workspaceHref(id))
+              }
+            />
+          )}
           <View style={styles.space} />
           <HeaderCircle
             icon="search"

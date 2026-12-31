@@ -26,7 +26,21 @@ import {
   type TextingConnection,
   textingConsentVersion,
 } from "@personal-os/domain";
-import { and, asc, desc, eq, gt, gte, inArray, isNull, lt, ne, or, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  gt,
+  gte,
+  inArray,
+  isNull,
+  lt,
+  ne,
+  notInArray,
+  or,
+  sql,
+} from "drizzle-orm";
 import { auditValues } from "../audit.js";
 import { assertPhoneAvailable } from "../auth/invitation-phone.js";
 import { requireDatabaseRecord } from "../database.js";
@@ -57,6 +71,10 @@ type Options = {
 };
 
 type EncryptedPhone = { e164: string };
+
+const optOutLine = "\nReply STOP to unsubscribe.";
+/** How long the same words count as a retry instead of a new text. */
+const repeatWindowMs = 10 * 60_000;
 
 /** Own verified-number lifecycle, consent ordering, conversation reads, and durable SMS sends. */
 /**
@@ -567,6 +585,65 @@ export function createTextingService(options: Options) {
       .digest("base64url");
   }
 
+  /**
+   * A send without a receipt, checked under the connection lock. The sender hasn't shown that it
+   * read the conversation, so it may not talk past a text the person sent or repeat itself.
+   */
+  async function requireUnpromptedSend(
+    tx: NotificationTransaction,
+    connectionId: string,
+    body: string,
+  ) {
+    // Ordinary texts carry a claim; STOP, START and HELP don't. Both sides are ordered by when nohmi
+    // stored them, so a webhook that arrives late still counts as unread.
+    const [unread] = await tx
+      .select({ id: textMessages.id })
+      .from(textMessages)
+      .innerJoin(textInboundClaims, eq(textInboundClaims.messageId, textMessages.id))
+      .where(
+        and(
+          eq(textMessages.connectionId, connectionId),
+          eq(textMessages.occurredAtSource, "provider"),
+          sql`NOT EXISTS (
+            SELECT 1 FROM text_messages answer
+            WHERE answer.connection_id = ${textMessages.connectionId}
+              AND answer.direction = 'outbound'
+              AND answer.sender_kind IS DISTINCT FROM 'system'
+              AND answer.status NOT IN ('failed', 'undelivered')
+              AND answer.created_at > ${textMessages.createdAt}
+          )`,
+        ),
+      )
+      .limit(1);
+    if (unread)
+      throw new AppError(
+        "conflict",
+        "The person texted and nothing has gone back yet. Read the conversation, then send with its receipt.",
+      );
+    const [repeated] = await tx
+      .select({ id: textMessages.id, status: textMessages.status })
+      .from(textMessages)
+      .where(
+        and(
+          eq(textMessages.connectionId, connectionId),
+          smsOutbound,
+          inArray(textMessages.body, [body, `${body}${optOutLine}`]),
+          gte(textMessages.createdAt, new Date(now().getTime() - repeatWindowMs)),
+          notInArray(textMessages.status, ["failed", "undelivered"]),
+        ),
+      )
+      .limit(1);
+    if (repeated)
+      throw new AppError(
+        "conflict",
+        "This exact text already went out or is on its way. Don't send it again; read the conversation for its status.",
+        {
+          messageId: repeated.id,
+          status: repeated.status,
+        },
+      );
+  }
+
   async function send(principal: Principal, timeZone: string, input: SendTextMessageInput) {
     const twilio = requireProvider();
     const row = await connectionRow(principal.userId);
@@ -575,19 +652,21 @@ export function createTextingService(options: Options) {
         "forbidden",
         "Texting is not active. The user may need to reply START or reconnect.",
       );
-    verifyConversationReceipt(
-      input.conversationReceipt,
-      {
-        actorId: principal.actorId,
-        connectionId: row.id,
-        consentEpoch: row.consentEpoch,
-        revision: row.conversationRevision,
-        timeZone,
-        userId: principal.userId,
-      },
-      options.encryptionKey,
-      now(),
-    );
+    const checkReceipt = (receipt: string, connection: typeof row) =>
+      verifyConversationReceipt(
+        receipt,
+        {
+          actorId: principal.actorId,
+          connectionId: connection.id,
+          consentEpoch: connection.consentEpoch,
+          revision: connection.conversationRevision,
+          timeZone,
+          userId: principal.userId,
+        },
+        options.encryptionKey,
+        now(),
+      );
+    if (input.conversationReceipt) checkReceipt(input.conversationReceipt, row);
     const isSeries = input.seriesId || input.seriesPart || input.seriesTotal;
     if (
       isSeries &&
@@ -607,7 +686,7 @@ export function createTextingService(options: Options) {
         where: and(eq(textMessages.connectionId, row.id), smsOutbound),
       }));
     const prefix = isSeries ? `nohmi (${input.seriesPart}/${input.seriesTotal}): ` : "nohmi: ";
-    const body = `${prefix}${input.body}${optOut ? "\nReply STOP to unsubscribe." : ""}`;
+    const body = `${prefix}${input.body}${optOut ? optOutLine : ""}`;
     const estimate = estimateTwilioSegments(body);
     if (estimate.segments > 10)
       throw new AppError(
@@ -638,19 +717,6 @@ export function createTextingService(options: Options) {
           predictedSegments: estimate.segments,
         },
       );
-    const dayAgo = new Date(now().getTime() - 24 * 60 * 60_000);
-    const recent = await options.db
-      .select()
-      .from(textMessages)
-      .where(
-        and(
-          eq(textMessages.userId, principal.userId),
-          smsOutbound,
-          gte(textMessages.createdAt, dayAgo),
-        ),
-      );
-    if (smsBudgetExceeded(recent, now(), estimate.segments))
-      throw new AppError("rate_limited", "Texting quota reached. Try again later.");
     const { createdMessage, phone, phoneFingerprint } = await options.db.transaction(async (tx) => {
       const [locked] = await tx
         .select()
@@ -663,19 +729,21 @@ export function createTextingService(options: Options) {
           "forbidden",
           "Texting is not active. The user may need to reply START or reconnect.",
         );
-      verifyConversationReceipt(
-        input.conversationReceipt,
-        {
-          actorId: principal.actorId,
-          connectionId: locked.id,
-          consentEpoch: locked.consentEpoch,
-          revision: locked.conversationRevision,
-          timeZone,
-          userId: principal.userId,
-        },
-        options.encryptionKey,
-        now(),
-      );
+      if (input.conversationReceipt) checkReceipt(input.conversationReceipt, locked);
+      else await requireUnpromptedSend(tx, locked.id, `${prefix}${input.body}`);
+      // Counted under the lock, so sends at the same moment can't each see room for one more.
+      const recent = await tx
+        .select()
+        .from(textMessages)
+        .where(
+          and(
+            eq(textMessages.userId, principal.userId),
+            smsOutbound,
+            gte(textMessages.createdAt, new Date(now().getTime() - 24 * 60 * 60_000)),
+          ),
+        );
+      if (smsBudgetExceeded(recent, now(), estimate.segments))
+        throw new AppError("rate_limited", "Texting quota reached. Try again later.");
       const replyToMessageIds = input.replyToMessageIds ?? [];
       if (new Set(replyToMessageIds).size !== replyToMessageIds.length)
         throw new AppError("invalid_request", "Reply references must be distinct.");

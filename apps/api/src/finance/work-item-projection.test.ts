@@ -67,6 +67,26 @@ describe("Finance review work projection", () => {
     ]);
   });
 
+  it("leaves out a question only an agent can answer", () => {
+    const question = (name: string, type: string) => ({
+      question: {
+        actionKind: "transaction",
+        expectedAnswer: [{ name, type, required: true }],
+        prompt: "What was this for?",
+      },
+    });
+    const items = projectFinanceWork({
+      includePreview: false,
+      results: {
+        financeActions: [
+          action("agent", { privatePayload: question("id", "string") }),
+          action("person", { privatePayload: question("answer", "string") }),
+        ],
+      },
+    });
+    expect(items.map((item) => item.id)).toEqual(["finance-action:person"]);
+  });
+
   it("omits the transaction line when a review case has no linked transaction", () => {
     const [item] = projectFinanceWork({
       includePreview: true,
@@ -75,7 +95,7 @@ describe("Finance review work projection", () => {
 
     expect(item).toMatchObject({
       action: { to: "/finances/review?item=review-1" },
-      summary: "A Finance decision needs signed-in judgment; nohmi will not guess.",
+      summary: "nohmi needs your answer before it can sort this charge.",
     });
     expect(item?.preview?.map((row) => row.label)).toEqual(["Decision", "Why it needs review"]);
   });

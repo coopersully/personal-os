@@ -51,7 +51,7 @@ export function scheduleFace({
     ) : (
       <WhenPicture at={at} endsAt={endsAt} timeZone={timeZone} workspace={workspace} title={name} />
     ),
-    yesLabel: workspace === "calendar" ? "Move" : "Schedule",
-    noLabel: "Keep",
+    yesLabel: workspace === "calendar" ? "Move it" : "Schedule it",
+    noLabel: from || workspace === "calendar" ? "Keep its time" : "Don’t schedule",
   };
 }

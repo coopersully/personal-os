@@ -2,15 +2,14 @@ import type { PropsWithChildren } from "react";
 export function NotificationProvider({ children }: PropsWithChildren) {
   return children;
 }
-export function NotificationSettings() {
-  return null;
-}
-
-/** Due alerts are scheduled by iOS; elsewhere there is nothing to offer. */
+/** Alerts for due tasks are iPhone-only; elsewhere there is nothing to switch. */
 export function useDueAlerts(): {
   enabled: boolean;
   pending: boolean;
-  setEnabled: (enabled: boolean) => void;
+  setEnabled: (value: boolean) => void;
 } | null {
+  return null;
+}
+export function NotificationSettings() {
   return null;
 }

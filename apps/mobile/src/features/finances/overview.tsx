@@ -3,6 +3,7 @@ import { spendingCoverage } from "@personal-os/client-features/finance";
 import { router } from "expo-router";
 import { View } from "react-native";
 import { AgentPortrait } from "../../components/agent-portrait";
+import { ConnectionAlert } from "../../components/connection-alert";
 import { hasPictures } from "../../components/picture-screen";
 import { byDisplayName } from "../../lib/display-order";
 import { balanceHint, balancesFor, balanceTotal } from "./balances";
@@ -12,7 +13,7 @@ import { useFinanceMonths } from "./months-data";
 import { OverviewDecisions } from "./overview-decisions";
 import { OverviewMetric } from "./overview-metric";
 import { OverviewPicturePage } from "./overview-phone";
-import { PaydayRow } from "./payday";
+import { PaydayCorrection, PaydayRow } from "./payday";
 import { expectedAmount, financeLabel, formatLocalDate, formatMoney } from "./presentation";
 import { FinishFinanceSetup } from "./setup";
 import { monthNavigation } from "./spending-data";
@@ -99,7 +100,7 @@ function OverviewList() {
             status={
               coverage?.amountCents == null
                 ? undefined
-                : !coverage.complete
+                : coverage.missing
                   ? "Partial total"
                   : spending.data.source.freshness !== "current"
                     ? "Needs update"
@@ -111,16 +112,16 @@ function OverviewList() {
                   Your share of spending this month. Includes pending transactions and subtracts
                   refunds.
                 </Copy>
-                <Section title="Coverage">
+                <Section title="What it counts">
                   {coverage?.messages.map((message) => (
                     <Copy key={message}>{message}</Copy>
                   ))}
                   <Copy>
                     {spending.data.snapshot.coverage === "complete"
-                      ? "All spending in this scope is covered."
+                      ? "Every day this month was checked against a bank statement."
                       : spending.data.snapshot.coverage === "partial"
                         ? "Only part of this month's spending is covered. The total may change as more data becomes available."
-                        : "Coverage hasn’t been confirmed. This total may be incomplete."}
+                        : "This adds up every charge your banks have sent. No bank statement has been checked against it."}
                   </Copy>
                   {!!spending.data.currency.unsupported.length && (
                     <Copy>Other currencies are excluded from this dollar total.</Copy>
@@ -129,10 +130,10 @@ function OverviewList() {
                 <Section title="Updates">
                   <Copy>
                     {spending.data.source.freshness === "current"
-                      ? "Sources are up to date."
+                      ? "Your accounts are up to date."
                       : spending.data.source.freshness === "unknown"
-                        ? "Source freshness hasn’t been confirmed."
-                        : "Some sources need an update."}
+                        ? "nohmi can’t tell when your accounts last updated."
+                        : "Some accounts need an update."}
                   </Copy>
                 </Section>
               </>
@@ -219,12 +220,12 @@ function OverviewList() {
       </ReadState>
     </Section>
   );
-  const changed = (
+  const changed = (!activity.data || activity.data.entries.length > 0) && (
     <Section title="What changed">
       <ReadState query={activity}>
-        <Card rows={!!activity.data?.entries.length}>
-          {activity.data?.entries.length ? (
-            activity.data.entries.map((entry) => (
+        {!!activity.data && (
+          <Card rows>
+            {activity.data.entries.map((entry) => (
               <FinanceRow
                 key={entry.id}
                 title={financeLabel(entry.action)}
@@ -243,18 +244,18 @@ function OverviewList() {
                   })
                 }
               />
-            ))
-          ) : (
-            <Copy secondary>No recorded activity yet.</Copy>
-          )}
-        </Card>
+            ))}
+          </Card>
+        )}
       </ReadState>
     </Section>
   );
   return (
     <FinanceScreen title="Overview" tabBar>
+      <ConnectionAlert workspace="finances" />
       <FinishFinanceSetup />
       <OverviewDecisions />
+      <PaydayCorrection />
       <PaydayRow />
       {metrics}
       <UsualMonthCard view={months.data} />

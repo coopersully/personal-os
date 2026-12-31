@@ -1,13 +1,13 @@
 import { financeGlanceDayWords } from "@personal-os/domain";
-import { Pressable, Text, View } from "react-native";
+import { View } from "react-native";
 import { PictureScreen } from "../../components/picture-screen";
-import { useTheme } from "../../theme";
 import { paydayMoney, wholeDollars } from "../decisions/payday-cards";
 import { useUpcoming } from "./data";
 import {
   count,
   holdingWords,
   nothingToAsk,
+  PaydayCorrection,
   PaydayDecisions,
   paydayPicture,
   paydayWords,
@@ -21,6 +21,7 @@ import {
   IconTile,
   moneyTone,
   NamedTile,
+  Pill,
   SheetNote,
   SheetRow,
   SheetRows,
@@ -95,47 +96,6 @@ function Covered({ data }: { data: Payday }) {
   );
 }
 
-function Pill({
-  label,
-  accessibilityLabel,
-  main = false,
-  disabled,
-  onPress,
-}: {
-  label: string;
-  accessibilityLabel: string;
-  main?: boolean;
-  disabled: boolean;
-  onPress: () => void;
-}) {
-  const t = useTheme();
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={accessibilityLabel}
-      accessibilityState={{ disabled }}
-      disabled={disabled}
-      onPress={onPress}
-      style={{
-        flex: 1,
-        minHeight: 44,
-        alignItems: "center",
-        justifyContent: "center",
-        borderRadius: 22,
-        backgroundColor: main ? t.finances : t.canvas,
-        opacity: disabled ? 0.5 : 1,
-      }}
-    >
-      <Text
-        maxFontSizeMultiplier={1.6}
-        style={{ color: main ? t.white : t.ink, fontSize: 15, fontWeight: "600" }}
-      >
-        {label}
-      </Text>
-    </Pressable>
-  );
-}
-
 /** Payday on iPhone: the sun, one question per goal, and what the paycheck already covers. */
 export function PaydayPhone({ tabBar = false }: { tabBar?: boolean }) {
   useFinancePageRefresh("Payday");
@@ -151,6 +111,7 @@ export function PaydayPhone({ tabBar = false }: { tabBar?: boolean }) {
       <ReadState query={query}>
         {data && (
           <>
+            <PaydayCorrection />
             <PaydayDecisions data={data} decide={decide} />
             <Covered data={data} />
             {data.state === "ready" && !data.decisions.length && !data.holds.length && (

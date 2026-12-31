@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 import type { CalendarEvent } from "@personal-os/domain";
 import { cleanup, render, screen } from "@testing-library/react";
-import type { ComponentProps, CSSProperties, PropsWithChildren } from "react";
+import type { PropsWithChildren } from "react";
 import { afterEach, expect, it, vi } from "vitest";
-import { CalendarScreen } from "./workspace";
+import { BrowserCalendarGrid } from "./grid.web";
 
 /* Events of a few minutes, one after another, on the website and the Mac. */
 
@@ -14,52 +14,20 @@ vi.mock("react", async () => {
 const zone = "America/New_York";
 const day = { year: 2026, month: 11, day: 17 };
 const h = vi.hoisted(() => ({ events: [] as unknown[] }));
-vi.mock("react-native", async () => ({
-  ...(await import("../../../test/native")),
-  // Shows where each block is drawn, which the shared stand-in leaves out.
-  Pressable: ({
-    children,
-    accessibilityLabel,
-    style,
-    testID,
-  }: PropsWithChildren<{
-    accessibilityLabel?: string;
-    style?: CSSProperties;
-    testID?: string;
-  }>) => (
-    <button
-      type="button"
-      aria-label={accessibilityLabel}
-      data-testid={testID}
-      style={testID ? style : undefined}
-    >
-      {children}
-    </button>
-  ),
-}));
+vi.mock("react-native", async () => import("../../../test/native"));
 vi.mock("expo-router", () => ({ router: {} }));
+vi.mock("../../components/connection-alert", () => ({ ConnectionAlert: () => null }));
+vi.mock("../../components/connection-problems", () => ({
+  useConnectionProblems: () => ({ known: true, problems: [] }),
+}));
 vi.mock("../../components/icons", () => ({ Icon: () => null }));
 vi.mock("react-native-svg", () => ({ default: "svg" }));
 vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ bottom: 0 }) }));
-vi.mock("../../components/picture-screen", () => ({ hasPictures: false }));
 vi.mock("../../components/screen", () => ({
   Screen: ({ children }: PropsWithChildren) => <main>{children}</main>,
 }));
-vi.mock("./held-event", async () => {
-  const { Pressable } = await import("react-native");
-  return {
-    EventRecordRow: () => null,
-    EventPressable: ({
-      style,
-      ...props
-    }: ComponentProps<typeof Pressable> & { style: (state: { pressed: boolean }) => object }) => (
-      <Pressable {...props} style={style({ pressed: false })} />
-    ),
-  };
-});
 vi.mock("./calendar-picker", () => ({ CalendarPicker: () => null }));
 vi.mock("./month-picker", () => ({ MonthPicker: () => null }));
-vi.mock("./phone-calendar", () => ({ PhoneCalendar: () => null }));
 vi.mock("./task-items", () => ({ DayTaskItems: () => null }));
 vi.mock("./agenda-days", () => ({ AgendaDays: () => null }));
 vi.mock("./today-view", () => ({ TodayView: () => null }));
@@ -67,6 +35,8 @@ vi.mock("./data", () => ({
   useCalendarScope: () => ({ timeZone: zone }),
   useToday: () => day,
   useWeekStart: () => "sunday",
+  useCalendarLayoutPreferences: () => ({ ready: true, autoFollowToday: true }),
+  useEventWrites: () => ({ isBusy: () => false }),
   useNow: () => new Date("2026-11-17T17:00:00.000Z"),
   useCalendarEvents: () => ({ data: h.events }),
   useCalendarToday: () => ({}),
@@ -107,10 +77,21 @@ function blocks() {
   });
 }
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 
 it("draws no short event over the next one in Day", () => {
-  render(<CalendarScreen browser={{ day, view: "Day" } as never} />);
+  vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(900);
+  render(
+    <BrowserCalendarGrid
+      view="Day"
+      destination={{ family: "calendar", view: "day", date: "2026-11-17" }}
+      includeWeekends
+      navigate={() => {}}
+    />,
+  );
   const drawn = blocks();
   expect(drawn).toHaveLength(4);
   for (const one of drawn)

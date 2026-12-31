@@ -3,6 +3,7 @@ import {
   type FinanceReviewCase,
   type FinanceReviewHistoryItem,
   type FinanceReviewResolution,
+  financeCategoryLabel,
   financeCategoryProposal,
   financeReviewUndoUntil,
   idSchema,
@@ -54,7 +55,8 @@ export async function answerFinanceDecision(
     side === "accept"
       ? card.proposal
       : { type: "dismiss" as const, rationale: "Declined the proposed category." };
-  const answer = side === "accept" ? `Use ${card.category}` : "Decline category";
+  const answer =
+    side === "accept" ? `Use ${financeCategoryLabel(card.category)}` : "Decline category";
   const { outcome, history } = await recordFinanceChoiceWithHistory(
     api,
     card,

@@ -10,6 +10,7 @@ import { AppError } from "../errors.js";
 import { readBudgetPlanContext } from "./budget-plan-projection.js";
 import type { FinanceTransaction } from "./context.js";
 import { createFinanceOpeningPositionService } from "./opening-position-service.js";
+import { agentOnlyQuestion } from "./person-question.js";
 
 /** Stored JSON carries transaction ids as text. Converting the JSON side keeps every
  * comparison uuid-to-uuid, so `finance_active_transactions` is reached through its primary key.
@@ -76,7 +77,8 @@ export async function readFinanceAttentionSnapshot(
         WHERE q.user_id = ${userId}::uuid AND q.state = 'open'
         UNION ALL
         SELECT 'action:' || a.id::text, NULL::uuid, CASE WHEN a.action_kind = 'question' THEN 'question' ELSE 'approval' END,
-          NULL, 'action:' || a.id::text, 'needs_person'
+          NULL, CASE WHEN ${agentOnlyQuestion("a")} THEN NULL ELSE 'action:' || a.id::text END,
+          CASE WHEN ${agentOnlyQuestion("a")} THEN 'processing' ELSE 'needs_person' END
         FROM finance_agent_action_reviews a WHERE a.user_id = ${userId}::uuid AND a.status = 'pending'
         UNION ALL
         SELECT 'start:' || p.id::text, NULL::uuid, 'approval', ${`${budget.month}-01`},

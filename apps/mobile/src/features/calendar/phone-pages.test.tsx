@@ -472,7 +472,7 @@ it("doesn’t offer a declined gap again, and needs a calendar it can write to",
   await waitFor(() =>
     expect(h.error).toHaveBeenCalledWith("Decision access required", expect.anything()),
   );
-  await press(/^No:/);
+  await press(/^Don’t hold:/);
   await waitFor(async () => expect((await saved()).declined).toHaveLength(1));
   expect(await heading(/^Dinner with Maya in/)).toBeVisible();
   undo();
@@ -854,13 +854,14 @@ it("moves between days and weeks, from the week, the month and the menu", async 
   await press("Day");
   // Next's sky may have made the clock white, and this page is paper.
   expect(document.querySelector("[data-clock='dark']")).not.toBeNull();
-  expect(screen.queryByRole("button", { name: "Menu: Go to today" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Go to today" })).toBeNull();
   await press("Thursday, December 10");
   expect(await button("Thursday, December 10, choose a date")).toHaveTextContent("Tomorrow");
   await press("Menu: Week after");
   expect(await button("Thursday, December 17, choose a date")).toBeVisible();
   await press("Menu: Week before");
-  await press("Menu: Go to today");
+  await press("Go to today");
+  expect(screen.queryByRole("button", { name: "Go to today" })).toBeNull();
   await press("Wednesday, December 9, choose a date");
   const month = await screen.findByRole("dialog");
   fireEvent.click(within(month).getByRole("button", { name: /December 11/ }));
@@ -905,6 +906,28 @@ it("never lays the summary over a warning that a calendar is out of date", async
   mount(<CalendarRoute />);
   expect(await button(/^Personal may be out of date/)).toBeVisible();
   expect(await screen.findByText(/^Dinner with Maya in/)).toBeVisible();
+  expect(screen.queryByTestId("page-summary")).toBeNull();
+});
+
+it("lets the alert for a broken connection speak for its calendars", async () => {
+  h.api.listEvents = vi.fn().mockResolvedValue([dinner]);
+  h.api.getCalendarToday = vi.fn().mockResolvedValue(answer([dinner]));
+  const stale = calendar("personal", "Personal", { lastSyncedAt: null });
+  h.api.listCalendars = vi.fn().mockResolvedValue([stale]);
+  h.api.listConnectionProblems = vi.fn().mockResolvedValue([
+    {
+      id: stale.accountId,
+      provider: "google",
+      name: "sam@example.com",
+      workspaces: ["calendar"],
+      fix: "reconnect",
+      lastWorkedAt: null,
+      financeAccountId: null,
+    },
+  ]);
+  mount(<CalendarRoute />);
+  expect(await screen.findByText("No new events")).toBeVisible();
+  expect(screen.queryByText(/may be out of date/)).toBeNull();
   expect(screen.queryByTestId("page-summary")).toBeNull();
 });
 

@@ -15,17 +15,19 @@ A successful selected job alone never establishes readiness.
 
 ## Delivery targets and protected merge
 
-Measure elapsed time from ready candidate to merge, including queues and review. Target under
-five minutes for normal features, three for small UI edits and one for prose. Never treat a
-timeout as success. Before rollout, the last 20 successful PR CI runs had a 58 minute median
-from creation to completion including queues. Measure CI duration separately from merge latency.
+As of December 30, 2026, pull requests and feature branch pushes do not start
+GitHub Actions. Run the applicable verification locally and record the exact head,
+base, commands and outcomes in the PR. Validate the Work map locally. The three-minute
+target includes setup, queues and retries. A timeout or missing result is never a pass.
 
-Protect main for administrators too. Require pull requests, resolved conversations, linear
-history and `CI required` from GitHub Actions (15368). Block deletion and force pushes. Set
-required approvals to zero and strict branch updates off. Keep independent review and the
-serialized final head/base check. A nonparticipating writer can still advance the base between
-inspection and merge. Verify the actual push before production. Existing authority covers
-ordinary protected merges, with no additional prompt.
+Keep PR review, conversation resolution, administrator enforcement, linear history,
+the final head and base check, and the restrictions on deletion and force pushes.
+The former GitHub status named `CI required` is retired. Local tools that require
+hosted PR receipts cannot certify new candidates. Preserve their historical evidence
+and never manufacture a replacement receipt.
+
+The PR event, draft, metadata and hosted receipt instructions below describe earlier
+runs only. The [main and background checks](#main-and-background-checks) remain in force.
 
 ## Git-verified feature scope
 
@@ -45,14 +47,13 @@ start CI. Do not accept narrow evidence for a change requiring escalation.
 
 ## Main and background checks
 
-The production controller consumes successful exact-main push CI. Focused pushes additionally
+The production controller reads Git main directly. Push CI remains independent for desktop releases and regression evidence. Focused pushes additionally
 build the API, exercise its health integration, export the production-mode web bundle with
 fixture configuration and check nginx delivery. The controller still builds with live configuration
 and verifies health. A scheduled full run once a day covers global coverage, both browser
-matrices and native builds. CodeQL scans JavaScript/TypeScript, Actions and Python on each pull
-request; Swift and Rust are scanned on pushes to `main` that touch them and weekly
-(`.github/workflows/codeql.yml`). Pull requests defer both matrices to the push to `main`; see the
-merge lane below. Scheduled runs cannot deploy. GitHub Actions failure notifications
+matrices and native builds. CodeQL scans JavaScript/TypeScript, Actions and Python on pushes to main.
+Swift and Rust are included on changes to those languages and in the weekly scan.
+Scheduled runs cannot deploy. GitHub Actions failure notifications
 go to subscribed maintainers. The delivery owner checks the failing job, alerts the responsible
 agent with its run URL, prioritizes repair and verifies recovery on main. A failed scheduled
 run escalates later pushes to full checks until the next successful scheduled result.

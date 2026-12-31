@@ -220,11 +220,9 @@ export function MailQuestionStack({
         : question.suggestion && chosen?.value === question.suggestion.answer
           ? question.suggestion.reason
           : question.reason,
-      yesLabel: filing
-        ? chosen
-          ? "Yes"
-          : "Choose a place"
-        : (chosen?.label ?? (question.options.length ? "Choose an answer" : "Send answer")),
+      yesLabel:
+        chosen?.label ??
+        (filing ? "Choose a place" : question.options.length ? "Choose an answer" : "Send answer"),
       noLabel: pair?.no.label ?? "Later",
       canYes: !!chosen && !saving,
       ...(pair && {

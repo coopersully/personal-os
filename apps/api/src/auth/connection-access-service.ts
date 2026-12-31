@@ -151,8 +151,7 @@ const human = (principal: Principal) => {
     throw new AppError("forbidden", "Only you can change what an app may do.");
 };
 /** The texting connector works only with its exact scope set. */
-const textingOnly = (scopes: readonly AccessScope[]) =>
-  scopes.length > 0 && scopes.every((scope) => agentAccessArea(scope) === "texting");
+const textingConnector = (audience: string | null) => audience?.endsWith("/mcp/texting") ?? false;
 const newest = (dates: (Date | null)[]) =>
   dates.reduce((last, date) => (date && (!last || date > last) ? date : last), null);
 /** A sign-in that ended longer ago than this is history, not something to reconnect. */
@@ -170,6 +169,7 @@ export function createConnectionAccessService({ db, now }: { db: Database; now: 
           .select({
             connectionId: accessTokens.authorizationConnectionId,
             clientId: accessTokens.clientId,
+            audience: accessTokens.audience,
             name: accessTokens.name,
             scopes: accessTokens.scopes,
             createdAt: accessTokens.createdAt,
@@ -254,7 +254,7 @@ export function createConnectionAccessService({ db, now }: { db: Database; now: 
                 token.scopes.filter((scope) => scope.endsWith(":execute")).map(agentAccessArea),
               ),
             ],
-            allOrNothing: textingOnly(token.scopes),
+            allOrNothing: textingConnector(token.audience),
             live: !!live,
             connectedAt: (issued.at(-1) ?? token).createdAt.toISOString(),
             lastUsedAt: lastUsedAt?.toISOString() ?? null,
@@ -314,14 +314,18 @@ export function createConnectionAccessService({ db, now }: { db: Database; now: 
         await lockConnectionGrants(tx, userId, connectionId);
         const requireGrantedScopes = await requireCredentialIssuance(tx, userId);
         const tokens = await tx
-          .select({ id: accessTokens.id, scopes: accessTokens.scopes })
+          .select({
+            id: accessTokens.id,
+            scopes: accessTokens.scopes,
+            audience: accessTokens.audience,
+          })
           .from(accessTokens)
           .where(and(ofConnection(userId, connectionId), activeHostConnectionGrant(now())))
           .orderBy(desc(accessTokens.createdAt), accessTokens.id)
           .for("update");
         const before = tokens[0]?.scopes;
         if (!before) throw new AppError("not_found", "This app is no longer connected.");
-        if (textingOnly(before))
+        if (textingConnector(tokens[0]?.audience ?? null))
           throw new AppError("invalid_request", "Texting needs all of its access to work.");
         const after = changedAccessScopes(before, choice);
         if (!after.length)

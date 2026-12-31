@@ -75,7 +75,10 @@ export function HabitsScreen() {
             />
           )}
           {query.isSuccess && !active.length && !term && (
-            <Action label="New habit" onPress={newHabit} />
+            // Under the centered line it answers.
+            <View style={{ alignItems: "center" }}>
+              <Action label="New habit" onPress={newHabit} />
+            </View>
           )}
           {archived.length > 0 && (
             <>

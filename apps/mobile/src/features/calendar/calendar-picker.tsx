@@ -185,8 +185,7 @@ function CalendarPickerSession({ onClose }: { onClose: () => void }) {
             />
           ) : !calendars.data || calendars.isError ? (
             <SettingsAccentProvider workspace="calendar">
-              {/* The row sizes the action to its label, so the label starts on the page edge. */}
-              <View style={{ flexDirection: "row", marginLeft: -spacing.md }}>
+              <View style={{ flexDirection: "row" }}>
                 <Action
                   label="Retry loading"
                   disabled={selection.pending}

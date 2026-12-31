@@ -5,6 +5,7 @@ import {
   type Database,
   mailMessages,
   mailThreads,
+  managedMailDecisions,
   reminders,
   tasksAgentItems,
 } from "@personal-os/database";
@@ -528,6 +529,23 @@ export function createTasksAgentService({
             ),
           );
         if (!message) throw new AppError("not_found", "That Mail message wasn’t found.");
+        const [asked] = await tx
+          .select({ card: managedMailDecisions.card })
+          .from(managedMailDecisions)
+          .where(
+            and(
+              eq(managedMailDecisions.threadId, message.threadId),
+              eq(managedMailDecisions.userId, userId),
+            ),
+          );
+        if (
+          asked?.card.sourceMessageId === message.id &&
+          (asked.card.offer?.kind === "reminder" || asked.card.offer?.kind === "task")
+        )
+          throw new AppError(
+            "conflict",
+            "Mail already offers this from the same message. Leave it to Mail.",
+          );
         const row = await insertOnce(tx, {
           userId,
           kind: "suggestion",
@@ -767,9 +785,9 @@ export function createTasksAgentService({
         const question =
           input.proposal.action === "reschedule"
             ? `Move “${task.title}” to ${day(input.proposal.dueAt, task.timezone)}?`
-            : `Drop “${task.title}”?`;
+            : `Remove “${task.title}” from your tasks?`;
         await postToChannel(tx, userId, {
-          text: `${input.reason} ${question} It’s in your decisions; no keeps it as it is.`,
+          text: `${input.reason} ${question} It’s in your decisions, and nothing changes until you answer.`,
           idempotencyKey: `tasks-agent-stale:${row.id}`,
           recordRefs: [
             { kind: "tasks_agent_item", id: row.id },

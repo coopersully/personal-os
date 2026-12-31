@@ -23,6 +23,8 @@ vi.mock("@tanstack/react-query", async () => {
 const h = vi.hoisted(() => ({
   owner: "owner-a",
   platform: "ios",
+  workspaceApp: null as string | null,
+  openMainApp: vi.fn(async (_path?: string) => true),
   link: {
     create: vi.fn(),
     open: vi.fn(),
@@ -33,6 +35,7 @@ const h = vi.hoisted(() => ({
     },
   },
   params: {} as Record<string, string>,
+  setParams: vi.fn(),
   push: vi.fn(),
   navigate: vi.fn(),
   back: vi.fn(),
@@ -54,6 +57,12 @@ const h = vi.hoisted(() => ({
     exchangePlaidToken: vi.fn(),
     completePlaidReconnect: vi.fn(),
   },
+}));
+vi.mock("../../navigation/workspace-app", () => ({
+  get workspaceApp() {
+    return h.workspaceApp;
+  },
+  openMainApp: h.openMainApp,
 }));
 vi.mock("react-native-plaid-link-sdk", () => ({ createPlaidLinkSession: h.link.create }));
 vi.mock("react-native", async () => {
@@ -263,6 +272,7 @@ beforeEach(() => {
   h.api.getFinanceOnboarding.mockResolvedValue(onboardingFixture());
   h.owner = "owner-a";
   h.platform = "ios";
+  h.workspaceApp = null;
   h.params = {};
   h.link.config = null;
   h.link.open.mockReset().mockResolvedValue(undefined);
@@ -459,6 +469,16 @@ it("offers no bank connection outside the iPhone build", async () => {
   mount(<FinanceAccountScreen />);
   await screen.findByText("Updates are paused");
   expect(screen.queryByRole("button", { name: /Reconnect account/ })).toBeNull();
+});
+
+it("starts signing in by itself when an alert sent the person here", async () => {
+  h.params = { id: linked.id, reconnect: "1" };
+  h.api.listFinanceAccounts.mockResolvedValue(accounts([lapsed]));
+  mount(<FinanceAccountScreen />);
+  await waitFor(() => expect(h.api.getPlaidLinkToken).toHaveBeenCalledWith(linked.id, "ios"), {
+    timeout: 3000,
+  });
+  await finishLink("success");
 });
 
 it("signs in again for an account that needs it and verifies with the server", async () => {
@@ -1017,4 +1037,17 @@ it.each([
   expect(h.success).not.toHaveBeenCalled();
   expect(h.error).not.toHaveBeenCalled();
   expectResultSaidOnce();
+});
+
+it("connects a bank in nohmi from the Finances app, where the bank's own app returns", async () => {
+  h.workspaceApp = "finances";
+  mount(<FinanceAccountsScreen />);
+  await screen.findByRole("button", { name: /Everyday checking/ });
+  press("Connect a bank or card with Plaid");
+  await waitFor(() => expect(h.openMainApp).toHaveBeenCalledWith("finances/accounts"));
+  expect(h.api.getPlaidStatus).not.toHaveBeenCalled();
+  expect(h.error).not.toHaveBeenCalled();
+  h.openMainApp.mockResolvedValueOnce(false);
+  press("Connect a bank or card with Plaid");
+  await waitFor(() => expect(h.error).toHaveBeenCalledOnce());
 });

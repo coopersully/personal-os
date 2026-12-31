@@ -15,6 +15,7 @@ import { AppError } from "../../errors.js";
 import { tidyFinanceReviews } from "../answered-reviews.js";
 import { observesCardPurchases, settleCardPayments } from "../card-payment.js";
 import type { FinanceMutationContext } from "../context.js";
+import { internalTransferPairs } from "../internal-transfer.js";
 import {
   linkLedgerTransactions,
   reservedLedgerTransactions,
@@ -302,13 +303,31 @@ export function createFinanceLedgerReconciliation(
         relationship: "transfer" as const,
       }));
       const cardIds = new Set(cards.flatMap((pair) => pair.ids));
-      const pairs = [
-        ...cards,
-        ...returnedPaymentPairs(planned.filter((row) => !cardIds.has(row.id))).map((pair) => ({
+      const returns = returnedPaymentPairs(planned.filter((row) => !cardIds.has(row.id))).map(
+        (pair) => ({
           ids: [pair.payment, pair.returned],
           proof: "returned_payment" as const,
           rationale: "The bank returned this exact payment to the same account.",
           relationship: "reversal" as const,
+        }),
+      );
+      const settledIds = new Set([...cardIds, ...returns.flatMap((pair) => pair.ids)]);
+      const pairs = [
+        ...cards,
+        ...returns,
+        ...internalTransferPairs(
+          planned.filter(
+            (row) =>
+              !settledIds.has(row.id) &&
+              !row.transferGroupId &&
+              row.reconciliationStatus !== "matched",
+          ),
+          (id) => accountById.get(id)?.providerItemRecordId,
+        ).map((pair) => ({
+          ids: [pair.sent, pair.received],
+          proof: "internal_transfer" as const,
+          rationale: "The bank names both sides of this move between your own accounts.",
+          relationship: "transfer" as const,
         })),
       ];
       // Entries already linked, split, reimbursable or given another category keep that choice.

@@ -4,7 +4,7 @@ import type { PropsWithChildren } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ConnectionAccountScreen, ConnectionsSettingsScreen } from "./connections";
 import { GlobalNotificationPolicyScreen, NotificationsSettingsScreen } from "./notifications";
-import { openOutside } from "./open-outside";
+import { openOutside, openSignIn } from "./open-outside";
 import { TextingSettingsScreen } from "./texting";
 
 vi.mock("react", async () => {
@@ -19,6 +19,7 @@ const h = vi.hoisted(() => ({
   workspaces: undefined as string[] | undefined,
   resources: {} as Record<string, unknown>,
   pending: false,
+  desktop: true,
   navigate: vi.fn(),
   modalDismiss: undefined as (() => void) | undefined,
   allowSwipeDismissal: undefined as boolean | undefined,
@@ -45,6 +46,7 @@ const h = vi.hoisted(() => ({
 vi.mock("../../components/forms/details-body", () => ({
   DetailsBody: ({ children }: PropsWithChildren) => <div>{children}</div>,
 }));
+vi.mock("../shell/desktop-host", () => ({ isDesktopHost: () => h.desktop }));
 vi.mock("../auth/context", () => ({
   useOptionalAuth: () => null,
   useAuth: () => ({
@@ -164,6 +166,8 @@ vi.mock("../../components/screen", () => ({
   ),
 }));
 vi.mock("../../theme", () => ({
+  mixed: (color: string) => color,
+  withAlpha: (color: string) => color,
   useTheme: () => ({
     ink: "#202024",
     secondary: "#626268",
@@ -356,22 +360,20 @@ beforeEach(() => {
     },
   };
 });
-it("hands Google authorization to the browser only after explicit confirmation and refreshes on return", async () => {
+it("hands Google authorization to the browser only when asked and refreshes on return", async () => {
   h.api.getGoogleAuthorizationUrl.mockResolvedValue("https://accounts.google.com/oauth");
   render(<ConnectionsSettingsScreen />);
   expect(h.api.getGoogleAuthorizationUrl).not.toHaveBeenCalled();
   fireEvent.click(screen.getByText("Connect Google"));
   expect(h.api.getGoogleAuthorizationUrl).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByText("Continue in browser"));
-  expect(h.api.getGoogleAuthorizationUrl).not.toHaveBeenCalled();
-  await act(async () => h.confirmation?.());
+  await act(async () => fireEvent.click(screen.getByText("Continue in browser")));
   expect(h.api.getGoogleAuthorizationUrl).toHaveBeenCalledWith({
     returnTo: "/settings?section=connections",
     services: ["mail", "calendar"],
   });
   expect(h.open).toHaveBeenCalledWith("https://accounts.google.com/oauth");
   expect(h.success).toHaveBeenCalledWith({
-    unseen: "Browser opened. Come back to nohmi from there to finish.",
+    unseen: "Finish in your browser, then come back to nohmi.",
   });
   act(() =>
     h.listeners.forEach((listener) => {
@@ -379,6 +381,20 @@ it("hands Google authorization to the browser only after explicit confirmation a
     }),
   );
   expect(h.refetch).toHaveBeenCalled();
+});
+it("signs in through this tab in a browser, which would block a new window", async () => {
+  const assign = vi.fn();
+  vi.stubGlobal("window", { location: { assign } });
+  h.desktop = false;
+  try {
+    await openSignIn("https://accounts.google.com/oauth");
+    await expect(openSignIn("http://accounts.google.com")).rejects.toThrow();
+  } finally {
+    h.desktop = true;
+    vi.unstubAllGlobals();
+  }
+  expect(assign).toHaveBeenCalledExactlyOnceWith("https://accounts.google.com/oauth");
+  expect(h.open).not.toHaveBeenCalled();
 });
 it("rejects non-HTTPS authorization handoffs", async () => {
   await expect(openOutside("file:///etc/passwd")).rejects.toThrow();
@@ -457,11 +473,11 @@ it("saves notification policy with the observed revision and rejects invalid qui
   const view = render(<NotificationsSettingsScreen />);
   expect(screen.getByText("Native notification controls")).toBeTruthy();
   view.rerender(<GlobalNotificationPolicyScreen />);
-  fireEvent.change(screen.getAllByLabelText("Quiet hours start")[0], { target: { value: "480" } });
+  fireEvent.change(screen.getAllByLabelText("From")[0], { target: { value: "480" } });
   fireEvent.click(screen.getByText("Save policy"));
   expect(h.error).toHaveBeenCalledWith("Quiet hours must have distinct start and end times.");
   expect(h.api.saveNotificationPreferences).not.toHaveBeenCalled();
-  fireEvent.change(screen.getAllByLabelText("Quiet hours start")[0], { target: { value: "1300" } });
+  fireEvent.change(screen.getAllByLabelText("From")[0], { target: { value: "1300" } });
   fireEvent.click(screen.getByText("Save policy"));
   await waitFor(() =>
     expect(h.api.saveNotificationPreferences).toHaveBeenCalledWith("global", {
@@ -469,7 +485,7 @@ it("saves notification policy with the observed revision and rejects invalid qui
       preferences: { ...preferences, quietStartMinute: 1300 },
     }),
   );
-  expect((screen.getAllByLabelText("Quiet hours start")[0] as HTMLInputElement).value).toBe("1300");
+  expect((screen.getAllByLabelText("From")[0] as HTMLInputElement).value).toBe("1300");
 });
 
 it("guards native iCloud dismissal with the same dirty confirmation and pending lock as header close", () => {
@@ -508,24 +524,22 @@ it("reloads and reviews a conflicted text policy without losing edits or silentl
     ],
   });
   render(<GlobalNotificationPolicyScreen />);
-  fireEvent.change(screen.getAllByLabelText("Quiet hours start")[0], { target: { value: "1300" } });
+  fireEvent.change(screen.getAllByLabelText("From")[0], { target: { value: "1300" } });
   fireEvent.click(screen.getByText("Save policy"));
-  await waitFor(() =>
-    expect(screen.getByText("Load latest global policy for review")).toBeTruthy(),
-  );
+  await waitFor(() => expect(screen.getByText("Load the latest settings")).toBeTruthy());
   expect((screen.getByText("Save policy").closest("button") as HTMLButtonElement).disabled).toBe(
     true,
   );
-  fireEvent.click(screen.getByText("Load latest global policy for review"));
+  fireEvent.click(screen.getByText("Load the latest settings"));
   await waitFor(() =>
     expect(h.confirm).toHaveBeenCalledWith(
-      "Review latest policy",
-      expect.stringContaining("Your retained edits"),
+      "These settings changed elsewhere",
+      expect.stringContaining("Yours:"),
     ),
   );
   expect(h.api.saveNotificationPreferences).toHaveBeenCalledTimes(1);
   act(() => h.confirmation?.());
-  expect((screen.getAllByLabelText("Quiet hours start")[0] as HTMLInputElement).value).toBe("1300");
+  expect((screen.getAllByLabelText("From")[0] as HTMLInputElement).value).toBe("1300");
   fireEvent.click(screen.getByText("Save policy"));
   await waitFor(() =>
     expect(h.api.saveNotificationPreferences).toHaveBeenLastCalledWith("global", {
@@ -542,12 +556,10 @@ it("reconciles an uncertain policy response already committed without duplicatin
     ],
   });
   render(<GlobalNotificationPolicyScreen />);
-  fireEvent.change(screen.getAllByLabelText("Quiet hours start")[0], { target: { value: "1300" } });
+  fireEvent.change(screen.getAllByLabelText("From")[0], { target: { value: "1300" } });
   fireEvent.click(screen.getByText("Save policy"));
-  await waitFor(() =>
-    expect(screen.getByText("Load latest global policy for review")).toBeTruthy(),
-  );
-  fireEvent.click(screen.getByText("Load latest global policy for review"));
+  await waitFor(() => expect(screen.getByText("Load the latest settings")).toBeTruthy());
+  fireEvent.click(screen.getByText("Load the latest settings"));
   await waitFor(() => expect(h.confirmation).toBeTruthy());
   act(() => h.confirmation?.());
   expect((screen.getByText("Save policy").closest("button") as HTMLButtonElement).disabled).toBe(

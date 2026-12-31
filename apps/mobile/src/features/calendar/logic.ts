@@ -92,11 +92,6 @@ export function dayTitle(day: LocalDate, today: LocalDate) {
   );
 }
 
-/** The same where only a few letters fit: "Today", or "Wed". */
-export function shortDayTitle(day: LocalDate, today: LocalDate) {
-  return sameLocalDate(day, today) ? "Today" : formatDay(day, "weekday");
-}
-
 /** Bounded instant range for `count` local days starting at `from`. */
 export function calendarRange(from: LocalDate, count: number, timeZone: string) {
   return localDateRange(from, addLocalDays(from, count), timeZone);
@@ -224,14 +219,6 @@ export function overlapsAnother(event: CalendarEvent, layouts: readonly DayEvent
       Date.parse(other.startsAt) < Date.parse(event.endsAt) &&
       Date.parse(other.endsAt) > Date.parse(event.startsAt),
   );
-}
-
-/** Hours the day timeline draws: the working day, widened to contain every event. */
-export function timelineHours(layouts: DayEventLayout[]) {
-  return {
-    startHour: Math.min(8, ...layouts.map((layout) => Math.floor(layout.startMinute / 60))),
-    endHour: Math.max(18, ...layouts.map((layout) => Math.ceil(layout.endMinute / 60))),
-  };
 }
 
 /**

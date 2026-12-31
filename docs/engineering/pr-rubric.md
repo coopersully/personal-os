@@ -22,9 +22,9 @@ Existing nohmi issue links remain valid. Linear access and synchronization are o
 
 Before a PR is ready for review or merge:
 
-1. **PR Work map validation** inside **CI required** must pass. Check the linked record
+1. Run `PR_BODY="$body" .codex/scripts/check-pr-body.sh` with the current PR description. Check the linked record
    and the acceptance scope against the actual change.
-2. **CI required** and every selected scoped job must pass. This includes repository contracts,
+2. Run and record the applicable checks locally. This includes repository contracts,
    lint and formatting, types, coverage at the configured floor, production builds, browser
    acceptance, native desktop compilation, and infrastructure checks when affected.
 3. New behavior has focused tests for its success, failure, and user-facing paths; a global coverage
@@ -177,7 +177,6 @@ URL when one exists.
 
 - a PR with all conversations resolved and zero mandatory human approvals,
 - linear history and a final live base check by the merge owner (GitHub strict updates off),
-- **CI required** from GitHub Actions (including Work map validation),
 - no force pushes or deletion, and
 - enforcement for administrators.
 

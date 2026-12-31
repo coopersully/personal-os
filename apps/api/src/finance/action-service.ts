@@ -43,6 +43,7 @@ import {
   type FinanceSafeChange,
   financeActionKindSchema,
   financeActionReviewSchema,
+  financeCategoryLabel,
   financeConversationCausalClaimSchema,
   financeMaintenanceCandidateItemDraftSchema,
   financeProviderSourceActionInputSchema,
@@ -98,6 +99,7 @@ import { reservedLedgerTransactions } from "./ledger-relationships.js";
 import { createFinanceMaintenanceControlRecovery } from "./maintenance-control-recovery.js";
 import { evaluateMerchantEvidence } from "./merchant-evidence.js";
 import { normalizedMerchant as normalizedMerchantRuleKey } from "./merchant-identity.js";
+import { profileQuestionPrompt } from "./person-question.js";
 import { profileMonthlyNet, reliableMonthlyCapacity } from "./planning.js";
 import { readFinancePlanningDate } from "./posting-day.js";
 import { financeQuestionLimit } from "./question-limit.js";
@@ -450,7 +452,9 @@ function question(
     choices: [],
     expectedAnswer,
     id: randomUUID(),
-    prompt: "Please provide the missing Finance evidence before this change is applied.",
+    prompt:
+      (actionKind === "profile" && profileQuestionPrompt({ expectedAnswer })) ||
+      "Please provide the missing Finance evidence before this change is applied.",
     sourceRefs: [],
     why,
   };
@@ -1080,7 +1084,7 @@ export function createFinanceActionService({
           changes.push({
             entityId: item.id,
             entityType: "finance_transaction",
-            summary: `Categorize ${item.merchant} as ${category.name}.`,
+            summary: `Categorize ${item.merchant} as ${financeCategoryLabel(category.name)}.`,
           });
           if (!preview || decision.learnMerchant !== "always") continue;
           const scope = preview({

@@ -660,7 +660,7 @@ it("lets messages scroll away under the header", async () => {
       <FinanceAssistantScreen />
     </WorkspaceHeaderInset.Provider>,
   );
-  expect(await screen.findByText(/^Ask what you can spend/)).toBeTruthy();
+  expect(await screen.findByText("Ask about your money")).toBeTruthy();
   // The page itself starts at the top of the screen, and only its content is moved down.
   expect(h.screen).toMatchObject({ edgeToEdge: true, scroll: false });
   expect(h.scroll?.contentContainerStyle?.paddingTop).toBeGreaterThan(109);
@@ -669,18 +669,17 @@ it("lets messages scroll away under the header", async () => {
 
 it("mentions connecting an assistant quietly, and only while there is none", async () => {
   mount(<FinanceAssistantScreen />);
-  await screen.findByLabelText("Message nohmi");
-  expect(screen.queryByRole("button", { name: "Connect your Finance assistant" })).toBeNull();
+  await screen.findByLabelText("Message Finances");
+  expect(screen.queryByRole("button", { name: "Connect your agent" })).toBeNull();
   cleanup();
   h.api.getFinanceConversationReadiness.mockResolvedValue({
     canSend: false,
     reason: "registration_missing",
   });
   mount(<FinanceAssistantScreen />);
-  const connect = await screen.findByRole("button", { name: "Connect your Finance assistant" });
-  expect(connect.querySelector("[data-icon]")).toBeNull();
+  const connect = await screen.findByRole("button", { name: "Connect your agent" });
   fireEvent.click(connect);
-  expect(h.router.navigate).toHaveBeenCalledWith("/settings");
+  expect(h.router.push).toHaveBeenCalledWith("/settings/agents");
 });
 
 it("opens the conversation at the message a link names", async () => {
@@ -948,7 +947,7 @@ it("says nothing about an account once its page is gone", async () => {
 
 const compose = async (text: string) => {
   mount(<FinanceAssistantScreen />);
-  const field = await screen.findByLabelText("Message nohmi");
+  const field = await screen.findByLabelText("Message Finances");
   fireEvent.change(field, { target: { value: text } });
   await waitFor(() => expect(screen.getByRole("button", { name: "Send message" })).toBeEnabled());
   press("Send message");
@@ -1048,7 +1047,7 @@ it("never lets go of an attachment over another unfinished draft", async () => {
   );
   const view = render(show());
   const write = async (text: string) =>
-    fireEvent.change(await screen.findByLabelText("Message nohmi"), { target: { value: text } });
+    fireEvent.change(await screen.findByLabelText("Message Finances"), { target: { value: text } });
   await write("How much is left?");
   about();
   view.rerender(show());
@@ -1072,7 +1071,7 @@ it("says when the attached transaction loads, or is not the one asked about", as
   expect(await screen.findByText("Loading transaction…")).toBeTruthy();
   reading.answer({ data: { ...lunch, id: "someone-else" } });
   expect(await screen.findByText("Transaction unavailable")).toBeTruthy();
-  fireEvent.change(screen.getByLabelText("Message nohmi"), { target: { value: "Hm" } });
+  fireEvent.change(screen.getByLabelText("Message Finances"), { target: { value: "Hm" } });
   expect(screen.getByRole("button", { name: "Send message" })).toBeDisabled();
 });
 

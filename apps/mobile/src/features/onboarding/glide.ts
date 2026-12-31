@@ -1,6 +1,6 @@
 import { useLayoutEffect, useState } from "react";
-import { Animated, Easing } from "react-native";
-import { motionIsStill, playMotion } from "../../components/motion";
+import { Animated } from "react-native";
+import { motionIsStill, playMotion, settle } from "../../components/motion";
 import { motion } from "../../theme";
 
 type Place = Readonly<Record<string, number>>;
@@ -11,8 +11,6 @@ type Flight<P extends Place> = {
   from: P;
   to: P;
 };
-
-const settling = Easing.out(Easing.back(0.9));
 
 export function between<P extends Place>(from: P, to: P, at: number): P {
   const place: Record<string, number> = {};
@@ -53,7 +51,7 @@ export function useGlide<P extends Place>(to: P) {
       Animated.timing(flight.value, {
         toValue: 1,
         duration: motion.scene,
-        easing: settling,
+        easing: settle,
         useNativeDriver: false,
       }),
       () => {

@@ -10,7 +10,7 @@ access rejection are verified over HTTPS. Authenticated browser acceptance is
 still pending; the local network initially cached negative API/MCP DNS responses.
 The Mac Mini is the sole production host. The previous deployment workflows were
 removed and the frozen migration evidence is preserved privately.
-See [continuous production](continuous.md) for CI-gated main updates, maintenance,
+See [continuous production](continuous.md) for locally built main updates, maintenance,
 installation and recovery.
 The [attended cutover plan](../../docs/implementation/plans/2026-09-08-attended-mac-cutover.md) and
 [continuous deployment plan](../../docs/implementation/plans/2026-09-09-mac-continuous-production.md) record the original migration.
@@ -85,7 +85,7 @@ already deployed. Install the new controller before it can deploy the merge comm
 1. Add DNS and tunnel ingress for the new names, including the website and `www`. They answer 404
    until step 7, and the previous names keep working.
 2. Confirm no operation is running, then unload the continuous controller. The current release
-   keeps serving. Merge, and wait for the merge commit's push CI to pass.
+   keeps serving. Merge and verify the resulting main revision.
 3. Copy `api.env`, `mcp.env`, `gateway.conf`, `config.json`, `compose.json`, `activation.json`,
    `continuous-state.json` and the installed controller folder to a private backup. Record the running image names.
 4. Install the merge commit's `deploy/mac-mini` files as the controller, and the same
@@ -103,8 +103,7 @@ already deployed. Install the new controller before it can deploy the merge comm
    gateway or Compose mismatch, not a wrong environment value, so reread the edited URLs. A wrong
    value stops the API only after the old release has stopped.
 
-   Load the controller only once push CI is green for the merge commit or a newer one. Before
-   that it falls back to the newest green commit, which would run old code with the new values.
+   Load the controller after checking the merged revision and host configuration.
    It then builds the merge commit with the new addresses, backs up, and recreates the
    application and gateway.
 8. Confirm the served website bundle calls `https://api.nohmi.xyz`, and check sign-in, agent
@@ -335,7 +334,7 @@ exports with two workers, and passes the result to the `web` image as the `web-e
 context. The host therefore needs `corepack` and access to the npm registry. The installed packages
 alone measured 1.4 GB, so the build refuses to start with less than 6 GiB free on the host. The commit's
 own build scripts run on the host as `nohmi-production`, outside Docker, with the controller's
-environment; the controller passes only commits on main with green CI to this step.
+environment; the controller passes only verified main revisions to this step.
 
 ## Diagnostics and centralized monitoring
 

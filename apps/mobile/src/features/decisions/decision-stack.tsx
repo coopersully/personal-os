@@ -7,6 +7,7 @@ import {
   type UndoOutcome,
 } from "../../components/action-toast";
 import { playMotion, settle } from "../../components/motion";
+import { workspaceApp } from "../../navigation/workspace-app";
 import { motion, useReduceMotion } from "../../theme";
 import {
   DecisionCard,
@@ -36,6 +37,9 @@ export type OwnDecision = StackDecision & {
  */
 let answeredAt = 0;
 const justAnswered = () => Date.now() - answeredAt < 5_000;
+
+/** The question already in sight under a card that left, which has no way left to come forward. */
+let uncovered: string | undefined;
 
 /** Answers a stack of `OwnDecision`s. */
 export const decideOwn = (decision: OwnDecision, side: DecisionSide) => decision.decide(side);
@@ -82,7 +86,8 @@ export function DecisionStack<T extends StackDecision>({
    * beside the stack already says it.
    */
   count?: string | null | undefined;
-  /** Questions that come after these but are drawn by another owner. They only add to the count. */
+  /** Questions that come after these but are drawn by another owner. With a `face` the next one
+   * already shows under the last of these. */
   behind?: readonly WaitingCard[];
   /** This stack takes over from another owner's, so its first card comes forward too. */
   enters?: boolean;
@@ -128,6 +133,10 @@ export function DecisionStack<T extends StackDecision>({
     };
   }, [top]);
   const total = waiting.length + behind.length;
+  const after: readonly WaitingCard[] = [
+    ...waiting.slice(1).map((face) => ({ ...face, face })),
+    ...behind,
+  ];
   const place = count === undefined ? (total > 1 ? `1 of ${total}` : null) : count;
   const [drag] = useState(() => new Animated.Value(0));
   const width = useRef(320);
@@ -147,7 +156,9 @@ export function DecisionStack<T extends StackDecision>({
     front.current = topKey;
     // The last card may have left the stack sideways; the next one starts in its place.
     drag.setValue(0);
-    if (reduceMotion || before === undefined || topKey === undefined) return;
+    const seen = uncovered !== undefined && uncovered === presented.current?.question;
+    uncovered = undefined;
+    if (reduceMotion || before === undefined || topKey === undefined || seen) return;
     forward.setValue(0);
     const stop = playMotion(
       Animated.timing(forward, {
@@ -177,6 +188,7 @@ export function DecisionStack<T extends StackDecision>({
   }
   function restore() {
     answeredAt = 0;
+    uncovered = undefined;
     if (reduceMotion) drag.setValue(0);
     else Animated.spring(drag, { toValue: 0, useNativeDriver: false }).start();
   }
@@ -192,7 +204,7 @@ export function DecisionStack<T extends StackDecision>({
       presented.current.yesLabel !== decision.yesLabel ||
       presented.current.noLabel !== decision.noLabel ||
       busy.current ||
-      presented.current[side === "yes" ? "canYes" : "canNo"] === false
+      (side === "yes" ? presented.current.canYes === false : !presented.current.noLabel)
     )
       return restore();
     busy.current = true;
@@ -240,7 +252,9 @@ export function DecisionStack<T extends StackDecision>({
     if (result.outcome === "denied")
       actionToast("Decision access required").error({
         ...toast,
-        description: "Check your signed-in account and workspace permissions.",
+        description: workspaceApp
+          ? "Check your signed-in account and its permissions."
+          : "Check your signed-in account and workspace permissions.",
       });
     else if (result.outcome === "partial")
       actionToast(result.title).error({
@@ -255,6 +269,7 @@ export function DecisionStack<T extends StackDecision>({
 
   /** Moves the card off to the side it was answered on. */
   function leave(side: DecisionSide, then?: () => void) {
+    uncovered = after[0]?.face?.question;
     const toValue = (side === "yes" ? 1 : -1) * (width.current + 32);
     playMotion(
       Animated.timing(drag, { toValue, duration: motion.leave, useNativeDriver: false }),
@@ -272,7 +287,7 @@ export function DecisionStack<T extends StackDecision>({
   }
 
   if (!top) return null;
-  const can = { yes: top.canYes !== false, no: top.canNo !== false };
+  const can = { yes: top.canYes !== false, no: !!top.noLabel };
   const pan = PanResponder.create({
     onMoveShouldSetPanResponder: (_, g) =>
       !busy.current && Math.abs(g.dx) > 12 && Math.abs(g.dx) > Math.abs(g.dy) * 1.5,
@@ -290,7 +305,7 @@ export function DecisionStack<T extends StackDecision>({
       key={top.key}
       face={top}
       place={place}
-      waiting={[...waiting.slice(1), ...behind]}
+      waiting={after}
       forward={forward}
       heading={heading}
       {...(!top.still && { swipes: true, drag, panHandlers: pan.panHandlers })}

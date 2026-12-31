@@ -1112,7 +1112,7 @@ Answer the suggested time in list_habits for the person: yes plans one task at t
 
 ## answer_mail_decision
 
-Settle one waiting Mail decision for the person by its conversation id: snooze it for some days, dismiss it, mark it resolved, or not_this_kind to stop asking about this kind from this sender. Does not send mail. Read get_managed_mail_decision first and answer only as the person said.
+Settle one waiting Mail decision for the person by its conversation id: snooze it for some days, dismiss it, mark it resolved, or not_this_kind to stop asking about this kind from this sender. Does not send mail or make what a decision offers: create the reminder, task or event with its own tool, then resolve. Read get_managed_mail_decision first and answer only as the person said.
 
 - Domain: mail; stage: commit; policy: approve_each.
 - Grants (all): mail:read, mail:write.
@@ -1783,7 +1783,7 @@ Archive one loaded Project. Archive is destructive visibility and organization l
 
 ## ask_about_stale_task
 
-Tasks agent only. Ask once per task revision, as a yes/no card and a Tasks channel post, whether to drop a stale task (cancel it) or move its due date. No keeps it. Pass the task's current revision.
+Tasks agent only. Ask once per task revision, as a yes/no card and a Tasks channel post, whether to remove a stale task (cancel it) or move its due date. nohmi writes the question and names both answers on the buttons (Remove task or Keep task, Move to a date or Keep its date), so reason says only why you ask and never how to answer. Pass the task's current revision.
 
 - Domain: tasks; stage: commit; policy: approved_rule.
 - Grants (all): tasks:read, tasks:write.
@@ -10761,7 +10761,7 @@ Read the counts behind the inbox status line, all from plain rules with no model
 
 ## get_mail_sender_screening
 
-Read the new-sender card: the newest sender the user has never corresponded with whose first inbox message arrived in the last 14 days and who has not been answered, plus how many are waiting. Machine addresses and people the user has written to are never screened.
+Read the new-sender card: the newest sender the user has never corresponded with whose first inbox message arrived in the last 14 days and who has not been answered, the one after it, plus how many are waiting. Machine addresses and people the user has written to are never screened.
 
 - Domain: mail; stage: inspect; policy: read_only.
 - Grants (all): mail:read.
@@ -12854,9 +12854,10 @@ List or search cached conversations across connected accounts, newest first. Whe
       "maxLength": 200
     },
     "rules": {
-      "description": "Apply the plain inbox rules: sorted hides receipts and newsletters and brings back conversations the user answered last 3 to 14 days ago; filed lists only what the rules filed. Omit for the provider inbox.",
+      "description": "Apply the plain inbox rules: sorted hides receipts and newsletters and brings back conversations the user answered last 3 to 14 days ago; filed lists only what the rules filed; all lists every inbox conversation from every sender, plus starred ones and ones waiting on others even when archived. Omit for the provider inbox.",
       "type": "string",
       "enum": [
+        "all",
         "sorted",
         "filed"
       ]
@@ -13255,7 +13256,7 @@ Read the suggested times waiting for the person's yes or no in Tasks or Calendar
 
 ## list_screened_mail_senders
 
-List senders the user let in or screened out, newest answer first. Screened-out senders are hidden from the sorted inbox; their mail is not deleted.
+List senders the user let in or screened out, newest answer first. Screened-out senders are hidden from the sorted inbox (Main) but still listed with rules all; their mail is not deleted.
 
 - Domain: mail; stage: inspect; policy: read_only.
 - Grants (all): mail:read.
@@ -17767,7 +17768,7 @@ Publish the morning card order or refresh existing cards. Read the current dashb
 
 ## put_managed_mail_decision
 
-Prepare or revise one evidence-backed decision from an owned thread and its exact source revision. Use expectedVersion 0 for creation. A revision of an open or snoozed decision keeps the saved urgency, deadlineAt, consequential and expectedReplyAt you leave out; send null to clear a date. A new decision, or one that follows a resolved or dismissed one, starts as digest, not consequential and without dates. Ordered reply segments support editable details, dates and times. Does not send mail.
+Prepare or revise one evidence-backed decision from an owned thread and its exact source revision. When the email needs something other than a reply, leave candidates empty and give an offer: a reminder ahead of a deadline, a task, or an event at the time the email gives. The person’s yes makes it; you never do. Use expectedVersion 0 for creation. A revision of an open or snoozed decision keeps the saved offer, urgency, deadlineAt, consequential and expectedReplyAt you leave out; send null to clear an offer or a date. A new decision, or one that follows a resolved or dismissed one, starts as digest, not consequential and without dates. Ordered reply segments support editable details, dates and times. Does not send mail.
 
 - Domain: mail; stage: commit; policy: approve_each.
 - Grants (all): mail:read, mail:write.
@@ -17907,6 +17908,179 @@ Prepare or revise one evidence-backed decision from an owned thread and its exac
           "segments"
         ]
       }
+    },
+    "offer": {
+      "anyOf": [
+        {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "reminder"
+                },
+                "title": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 120,
+                  "description": "What to do, as the reminder will say it."
+                },
+                "at": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                    },
+                    {
+                      "type": "string",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                    }
+                  ],
+                  "description": "When to remind the person, ahead of the deadline."
+                }
+              },
+              "required": [
+                "kind",
+                "title",
+                "at"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "task"
+                },
+                "title": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 120,
+                  "description": "What to do, as the task will say it."
+                },
+                "dueAt": {
+                  "default": null,
+                  "description": "Only a deadline the email gives.",
+                  "anyOf": [
+                    {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                        },
+                        {
+                          "type": "string",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "kind",
+                "title"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "event"
+                },
+                "event": {
+                  "type": "object",
+                  "properties": {
+                    "title": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 500
+                    },
+                    "startsAt": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                        },
+                        {
+                          "type": "string",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                        }
+                      ]
+                    },
+                    "endsAt": {
+                      "anyOf": [
+                        {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                            },
+                            {
+                              "type": "string",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "allDay": {
+                      "default": false,
+                      "type": "boolean"
+                    },
+                    "timezone": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 100
+                    },
+                    "location": {
+                      "default": null,
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "maxLength": 1000
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "title",
+                    "startsAt",
+                    "endsAt",
+                    "timezone"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "kind",
+                "event"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ]
     },
     "obligationKey": {
       "type": "string",
@@ -18327,7 +18501,7 @@ Read one cached conversation, its plain-text messages and its brief: the saved s
 
 ## read_nohmi_guide
 
-Open one short page on how a part of nohmi works, what it is for and which tools to use. Read only the page you need. basics: What nohmi is for and how its parts fit. today: The day in a sentence, what needs you, and the briefing. mail: What needs a reply, what was handled, screening, drafts and rules. tasks: Tasks, lists, projects, reminders, habits and goals. calendar: What’s next, free time, events, clashes and what may be added. finances: Accounts, budget, bills, goals and money questions. notes: Your own pages. storage: Storage accounts, their files and Undo. memory: What nohmi remembers, who may change it, and how to correct it. rituals: The morning and evening checklists and how they differ from habits. devices: Watching and waking the person’s computers. upkeep: Upkeep, the coordinator, own automations and Undo. access: Off, Read and Change, what still asks, and what only the person can do.
+Open one short page on how a part of nohmi works, what it is for and which tools to use. Read only the page you need. basics: What nohmi is for and how its parts fit. today: The day in a sentence, what needs you, and the briefing. mail: What needs a reply, what was handled, screening, drafts and rules. tasks: Tasks, lists, projects, reminders, habits and goals. calendar: What’s next, free time, events, clashes and what may be added. finances: Accounts, budget, bills, goals and money questions. notes: Your own pages. storage: Storage accounts, their files and Undo. memory: What nohmi remembers, who may change it, and how to correct it. rituals: The morning and evening checklists and how they differ from habits. devices: Watching and waking the person’s computers. texting: Texts to and from the person. upkeep: Upkeep, the coordinator, own automations and Undo. access: Off, Read and Change, what still asks, and what only the person can do.
 
 - Domain: assistant; stage: context; policy: read_only.
 - Grants (any): orientation only.
@@ -18352,6 +18526,7 @@ Open one short page on how a part of nohmi works, what it is for and which tools
         "memory",
         "rituals",
         "devices",
+        "texting",
         "upkeep",
         "access"
       ]
@@ -18366,7 +18541,7 @@ Open one short page on how a part of nohmi works, what it is for and which tools
 
 ## read_text_conversation
 
-Read the user's complete recent SMS context before replying. Returns every message with ISO and local date/time, the current local date/time, and a short-lived receipt required by send_text_message. Call this immediately before every send; reread if the receipt expires or the conversation changes. When hasEarlierMessages is true, page back with beforeCursor to read the whole history.
+Read the person's texts with nohmi, newest page first, and whether texting is set up. Read it before answering a text: pass the returned conversationReceipt to send_text_message, and read again if it expires or the conversation changes. When hasEarlierMessages is true, page back with beforeCursor.
 
 - Domain: texting; stage: inspect; policy: read_only.
 - Grants (all): texting:read.
@@ -24031,7 +24206,7 @@ Send the exact saved draft revision confirmed by confirmedUpdatedAt. Inspect rec
 
 ## send_text_message
 
-Send an SMS only after reading and understanding the conversation. Texting should convey the answer quickly: use one concise, information-dense bubble by default. Use 2–3 messages only for structured lists/data or large content the user explicitly requested. Three SMS segments require necessity; 4–6 require explicit length review; 7–10 are exceptional; over 10 is rejected. Avoid greetings, throat-clearing, repetition, markdown tables, and splitting one idea across bubbles. A provider timeout can leave a queued message with uncertain delivery; reread the conversation and do not resend it until the user or delivery status resolves the uncertainty.
+Text the person on their own verified phone, the only number nohmi texts. Say it in one short, plain message. One call is enough to tell them something. To answer a text they sent, call read_text_conversation first and pass its conversationReceipt. Three segments need necessity; a longer text is refused once with a token to confirm it; over 10 is refused. Limits: 6 an hour, 15 a day. If delivery is uncertain, read the conversation instead of sending again.
 
 - Domain: texting; stage: commit; policy: approved_rule.
 - Grants (all): texting:write.
@@ -24084,9 +24259,9 @@ Send an SMS only after reading and understanding the conversation. Texting shoul
       ]
     },
     "conversationReceipt": {
+      "description": "From read_text_conversation. Needed only when the person has texted since the last text to them.",
       "type": "string",
-      "minLength": 1,
-      "description": "Receipt from the immediately preceding read_text_conversation call."
+      "minLength": 1
     },
     "exceptionalLengthToken": {
       "description": "Retry token returned only after the exceptional 7–10 segment stop.",
@@ -24118,8 +24293,7 @@ Send an SMS only after reading and understanding the conversation. Texting shoul
     }
   },
   "required": [
-    "body",
-    "conversationReceipt"
+    "body"
   ],
   "$schema": "https://json-schema.org/draft/2020-12/schema"
 }

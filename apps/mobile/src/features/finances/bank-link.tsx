@@ -8,9 +8,12 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { useEffect, useRef, useState } from "react";
 import { actionToast, dismissToast } from "../../components/action-toast";
+import { connectionProblemsKey } from "../../components/connection-problems";
+import { useRepairFromAlert } from "../../components/connection-repair";
 import { Action, Actions } from "../../components/forms/form-rows";
 import { hasPictures } from "../../components/picture-screen";
 import { relativeTime } from "../../components/when";
+import { openMainApp, workspaceApp } from "../../navigation/workspace-app";
 import { useAuth } from "../auth/context";
 import { useFinance } from "./data";
 import {
@@ -112,6 +115,15 @@ export function useBankLink() {
   /** Without an account this connects a new bank; with one it signs in again for that account. */
   async function start(account?: FinanceAccount) {
     if (!owner || busy.current) return;
+    // A bank that signs in through its own app returns to the main app, so it starts there too.
+    if (workspaceApp) {
+      const place = account
+        ? `finance-account?id=${encodeURIComponent(account.id)}`
+        : "finances/accounts";
+      if (!(await openMainApp(place)))
+        actionToast("Couldn’t open nohmi").error("Banks connect in the main nohmi app.");
+      return;
+    }
     busy.current = true;
     began.current = session.epoch();
     setPending(true);
@@ -161,6 +173,7 @@ export function useBankLink() {
       if (mounted.current) setPending(false);
       // Accounts, status and freshness are re-read whatever the outcome was.
       void client.invalidateQueries({ queryKey: ["finances", owner] });
+      void client.invalidateQueries({ queryKey: connectionProblemsKey(owner) });
     }
   }
   async function resume(connectionId: string) {
@@ -240,7 +253,9 @@ export function needsBankSignIn(account: FinanceAccount) {
 /** Account page row: sign in again with the bank for an account that needs it. */
 export function ReconnectBank({ account }: { account: FinanceAccount }) {
   const link = useBankLink();
-  if (!canLinkBank() || !needsBankSignIn(account)) return null;
+  const wanted = canLinkBank() && needsBankSignIn(account);
+  useRepairFromAlert(wanted ? () => void link.start(account) : undefined);
+  if (!wanted) return null;
   if (hasPictures)
     return (
       <SheetRow

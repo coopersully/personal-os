@@ -104,7 +104,7 @@ export function createPersonalOsMcpServer(options: ServerOptions): McpServer {
 
   registerPersonalOsContextTool(tools, discovery);
   registerGuideTool(tools);
-  if (more) registerMoreTools(tools, more);
+  if (more) registerMoreTools(tools, more, scopes, options.api);
   registerAgentAccountTools(tools, options.api);
   registerAssistantTools(tools, options.api);
   registerPlanningTools(tools, options.api);

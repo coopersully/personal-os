@@ -696,7 +696,7 @@ it("draws the rail and the workspace's page sidebar on a wide window", async () 
   // One page title above the content, named plainly outside the Mac app.
   expect(screen.getByRole("heading", { name: "To-do" })).toBeInTheDocument();
   fireEvent.click(screen.getByRole("link", { name: "Mail" }));
-  expect(h.push).toHaveBeenCalledWith("/mail");
+  expect(h.push).toHaveBeenCalledWith("/mail/overview");
   fireEvent.click(screen.getByRole("link", { name: "Today" }));
   expect(h.push).toHaveBeenLastCalledWith("/today");
   fireEvent.click(screen.getByRole("link", { name: "All lists" }));
@@ -706,7 +706,7 @@ it("draws the rail and the workspace's page sidebar on a wide window", async () 
   expect(h.push).toHaveBeenLastCalledWith("/settings");
 });
 
-it("shows Finance counts and Mail decisions in the sidebar like the iPhone dock", async () => {
+it("shows Finance counts and Mail’s Overview in the sidebar like the iPhone dock", async () => {
   h.me = () => json(200, { user: account() });
   h.path = "/finances/spending";
   h.financeBadge = { value: "3", label: "3 unread messages" };
@@ -725,11 +725,14 @@ it("shows Finance counts and Mail decisions in the sidebar like the iPhone dock"
   expect(
     screen.getByRole("link", { name: "Inbox, 2" }).querySelector("[data-icon]"),
   ).toHaveAttribute("data-filled", "true");
-  expect(screen.queryByRole("link", { name: "Decisions" })).toBeNull();
+  // Overview is there with or without an agent, and comes first.
+  const pages = screen.getByRole("navigation", { name: "Mail pages" });
+  expect(pages.querySelector('[role="link"]')).toHaveAttribute("aria-label", "Overview");
   mail.unmount();
   h.mailAgent = true;
   shell();
-  expect(await screen.findByRole("link", { name: "Decisions" })).toBeInTheDocument();
+  fireEvent.click(await screen.findByRole("link", { name: "Overview" }));
+  expect(h.push).toHaveBeenLastCalledWith("/mail/overview");
   fireEvent.click(screen.getByRole("link", { name: "Chat" }));
   expect(h.push).toHaveBeenCalledWith("/mail/chat");
 });
@@ -812,6 +815,7 @@ it("re-reads a workspace's settings after a web Settings page saves them", async
 it("docks the manager pane beside the routed screen on a wide window, with an app-bar toggle", async () => {
   window.localStorage.removeItem("agent-chat-hidden");
   h.me = () => json(200, { user: account() });
+  h.path = "/memory";
   const view = shell();
   const pane = await screen.findByRole("complementary", { name: "Agent chat" });
   expect(pane).toContainElement(screen.getByRole("textbox", { name: "Message agent" }));
@@ -820,7 +824,7 @@ it("docks the manager pane beside the routed screen on a wide window, with an ap
   expect(toggle).toHaveAttribute("aria-expanded", "true");
   // Moving between routes keeps the same pane (and its draft) mounted.
   const draft = screen.getByRole("textbox", { name: "Message agent" });
-  h.path = "/calendar";
+  h.path = "/reviews";
   view.rerender(
     <ExpoBrowserShell>
       <p>routed screen</p>
@@ -847,7 +851,7 @@ it("docks the manager pane beside the routed screen on a wide window, with an ap
   expect(screen.queryByRole("button", { name: "Hide agent chat" })).toBeNull();
 });
 
-it("shows the workspace's own conversation in Mail and Finances, and nohmi elsewhere", async () => {
+it("shows the workspace's own chat beside its pages, and nohmi elsewhere", async () => {
   h.me = () => json(200, { user: account() });
   const view = shell();
   const pane = await screen.findByRole("complementary", { name: "Agent chat" });
@@ -860,7 +864,13 @@ it("shows the workspace's own conversation in Mail and Finances, and nohmi elsew
     );
   };
   for (const [path, title, field] of [
-    ["/tasks", "nohmi", "Message agent"],
+    ["/tasks", "Tasks", "Message tasks"],
+    ["/task-editor", "Tasks", "Message tasks"],
+    // The week is nohmi's own plan.
+    ["/tasks/plan", "nohmi", "Message agent"],
+    ["/calendar", "Calendar", "Message calendar"],
+    ["/calendar-event", "Calendar", "Message calendar"],
+    ["/memory", "nohmi", "Message agent"],
     ["/mail", "Mail", "Message mail"],
     ["/finances", "Finances", "Message Finances"],
     // Records the conversation links to keep it beside them.
@@ -1008,7 +1018,7 @@ it("opens the full conversation from the app bar on a narrow window", async () =
   await screen.findByText("routed screen");
   expect(screen.queryByRole("complementary", { name: "Agent chat" })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Open agent chat" }));
-  expect(h.push).toHaveBeenCalledWith("/messages");
+  expect(h.push).toHaveBeenCalledWith("/tasks/chat");
 });
 
 it("clears the web cache when another account signs in", async () => {
@@ -1079,7 +1089,7 @@ it("drives the Mac title bar and menus, and reports which panes are open", async
       }),
     );
     expect(send("mail")).toBe(true);
-    expect(h.push).toHaveBeenLastCalledWith("/mail");
+    expect(h.push).toHaveBeenLastCalledWith("/mail/overview");
     expect(send("reminder")).toBe(true);
     expect(h.push).toHaveBeenLastCalledWith({
       pathname: "/task-editor",
@@ -1115,6 +1125,7 @@ it("floats the agent chat inside the Mac window and docks it again with the same
   });
   try {
     h.me = () => json(200, { user: account() });
+    h.path = "/memory";
     shell();
     const draft = await screen.findByRole("textbox", { name: "Message agent" });
     fireEvent.click(screen.getByRole("button", { name: "Float agent chat" }));

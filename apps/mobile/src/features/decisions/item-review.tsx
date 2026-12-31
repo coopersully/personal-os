@@ -219,7 +219,10 @@ export function MailQuestionsReview() {
 }
 
 /** What one review item asks, on the shared card. Its fields open under it. */
-function itemFace(item: AgentAccessWorkItem, workspace: ReviewWorkspace): DecisionFace {
+function itemFace(
+  item: AgentAccessWorkItem,
+  workspace: ReviewWorkspace,
+): Omit<DecisionFace, "yesLabel" | "noLabel"> {
   return {
     workspace,
     question: item.title,
@@ -348,8 +351,9 @@ function AttentionCard({
     <DecisionCard
       face={{
         ...itemFace(item, workspace),
-        yesLabel: "Mark resolved",
+        yesLabel: "Mark done",
         noLabel: "Dismiss",
+        effect: "Either one takes it off this list.",
         actions: [{ id: "later", label: "Later", icon: "clock", onPress: onDone }],
       }}
       disabled={disabled}
@@ -394,7 +398,7 @@ function ActionCard({
       face={{
         ...itemFace(item, workspace),
         ...(here
-          ? { yesLabel: "Later", canNo: false }
+          ? { yesLabel: "Later", noLabel: null }
           : { yesLabel: action.label, noLabel: "Later" }),
       }}
       onAnswer={(side) => {

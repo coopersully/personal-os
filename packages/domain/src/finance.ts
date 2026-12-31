@@ -412,6 +412,8 @@ export type FinanceGuidedPreferences = z.infer<typeof financeGuidedPreferencesSc
 /** Display-only institution branding, never a payment credential or exact card artwork. */
 export const financeInstitutionBrandingSchema = z.object({
   institutionId: z.string().min(1).max(160),
+  /** Missing on artwork saved before names were kept. */
+  name: z.string().trim().min(1).max(160).nullable().optional(),
   logo: z
     .string()
     .max(44_000)
@@ -852,6 +854,8 @@ export const financeTransactionSchema = z.object({
   manualEntry: z.boolean().optional(),
   matchingCategoryAmount: moneySchema.optional(),
   hasOpenReview: z.boolean().optional(),
+  /** Flagged only until the other side of the person's own transfer is matched. */
+  matchingTransfer: z.boolean().optional(),
   editRevision: z
     .string()
     .regex(/^[0-9a-f]{64}$/u)

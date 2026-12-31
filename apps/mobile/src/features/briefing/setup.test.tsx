@@ -546,7 +546,7 @@ it("still reports a failed time change when a later switch change saves", async 
 
 it("keeps the decision alert off until asked, and restores it when a save fails", async () => {
   mount(<DecisionAlertSettings />);
-  const name = "Before a decision closes";
+  const name = "Before one runs out";
   expect(await screen.findByRole("checkbox", { name })).not.toBeChecked();
   fireEvent.click(screen.getByRole("checkbox", { name }));
   await waitFor(() => expect(h.api.updateDecisionAlerts).toHaveBeenCalledWith({ enabled: true }));
@@ -573,8 +573,6 @@ it("says how to receive the briefing when this iPhone has no push opt-in", async
   h.push_state = { enabled: false, mailEnabled: false };
   mount(<MorningBriefingSettings />);
   expect(
-    await screen.findByText(
-      "Turn on Finance or Mail notifications above to get it on this iPhone.",
-    ),
+    await screen.findByText("Turn on Finances or Mail alerts to get it on this iPhone."),
   ).toBeVisible();
 });

@@ -5,8 +5,7 @@
 1. Public endpoints show current availability.
 2. The private continuous-controller status shows the deployed revision, phase, candidate,
    maintenance marker, operation lock, and sanitized failure state.
-3. The exact-main `push` run of `.github/workflows/ci.yml` shows whether that SHA is eligible for the
-   controller to deploy.
+3. The exact-main `push` run of `.github/workflows/ci.yml` is independent verification evidence.
 
 Do not equate failed CI or a controller error with an outage; the previous release may remain
 healthy. Conversely, green CI does not prove that the controller deployed its SHA.
@@ -18,8 +17,7 @@ gh run list --workflow ci.yml --branch main --event push --limit 20
 gh run view <run-id> --log-failed
 ```
 
-The Mac controller accepts only a successful exact-SHA `push` run on `main`. Pull-request CI,
-workflow runs for another SHA, and successful historical runs do not make current main eligible.
+The Mac controller checks Git ancestry and verifies locally built images. Actions results are independent.
 
 ## Controller drilldown
 

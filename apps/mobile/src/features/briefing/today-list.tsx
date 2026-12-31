@@ -2,6 +2,7 @@ import type { TodayGlanceWorkspace } from "@personal-os/domain";
 import { Children, type PropsWithChildren, type ReactNode } from "react";
 import { Platform, Pressable, Text, useWindowDimensions, View } from "react-native";
 import { Chevron } from "../../components/chevron";
+import { type Fold, FoldTitle, sectionHeading } from "../../components/fold";
 import { Icon, type IconName } from "../../components/icons";
 import { Arrive } from "../../components/motion";
 import { RowPressable } from "../../components/row-pressable";
@@ -22,6 +23,7 @@ export function TodaySection({
   title,
   aside,
   plain = false,
+  fold,
   children,
 }: PropsWithChildren<{
   title: string;
@@ -29,27 +31,34 @@ export function TodaySection({
   aside?: string | null;
   /** Leaves out the shared surface, for content with its own cards. */
   plain?: boolean;
+  /** Makes the title a button that shows and hides what is under it. */
+  fold?: Fold;
 }>) {
   const t = useTheme();
+  const count = !!aside && (
+    <Text maxFontSizeMultiplier={1.6} style={[tabular, { color: t.secondary, fontSize: 15 }]}>
+      {aside}
+    </Text>
+  );
   return (
     <Arrive style={{ gap: 10 }}>
-      <View style={{ flexDirection: "row", alignItems: "baseline", gap: spacing.sm }}>
-        <View style={{ flex: 1 }}>
-          <Text
-            accessibilityRole="header"
-            maxFontSizeMultiplier={1.6}
-            style={{ color: t.ink, fontSize: 20, fontWeight: "700", letterSpacing: -0.2 }}
-          >
-            {title}
-          </Text>
+      {fold ? (
+        <FoldTitle title={title} aside={aside} fold={fold} />
+      ) : (
+        <View style={{ flexDirection: "row", alignItems: "baseline", gap: spacing.sm }}>
+          <View style={{ flex: 1 }}>
+            <Text
+              accessibilityRole="header"
+              maxFontSizeMultiplier={1.6}
+              style={[sectionHeading, { color: t.ink }]}
+            >
+              {title}
+            </Text>
+          </View>
+          {count}
         </View>
-        {!!aside && (
-          <Text maxFontSizeMultiplier={1.6} style={[tabular, { color: t.secondary, fontSize: 15 }]}>
-            {aside}
-          </Text>
-        )}
-      </View>
-      {plain ? (
+      )}
+      {fold && !fold.open ? null : plain ? (
         children
       ) : (
         <View

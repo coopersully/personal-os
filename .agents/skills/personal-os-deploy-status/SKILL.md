@@ -33,10 +33,9 @@ A scheduled run cannot authorize deployment or prove the live service is unhealt
 
 ## Interpret
 
-- `live`: the controller reports main as deployed, exact-main push CI passed, and all public endpoints respond.
-- `in_progress`: exact-main CI or a controller deployment of main is active; endpoints may still serve the prior release.
-- `not_live`: healthy endpoints exist and exact-main CI passed, but the controller still reports an older revision.
-- `ci_failed`: exact-main push CI failed, so the controller must not deploy it.
+- `live` means the controller reports main as deployed and all public endpoints respond.
+- `not_live` means endpoints are healthy and the controller reports a different revision.
+- Report push checks separately. The host selects Git main directly, regardless of Actions state.
 - `controller_blocked`: the local controller reports a blocked deployment transaction.
 - `controller_locked`: an operation lock exists; it may be live or orphaned and requires owner
   inspection before another operation.
@@ -47,7 +46,7 @@ A scheduled run cannot authorize deployment or prove the live service is unhealt
 - `unknown`: required evidence was unavailable or contradictory.
 
 Public health proves availability, not the deployed revision. Only the private controller state can
-prove which SHA is live; exact-main CI proves eligibility, not deployment. The checker never treats
+prove which SHA is live; exact-main CI reports independent checks. The checker never treats
 a retained lock as proof of progress because owner liveness is not exposed by the installed
 controller. A failed CI run does not prove production is down.
 

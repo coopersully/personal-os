@@ -27,10 +27,12 @@ it("reads payday and sends each answer to its own route", async () => {
   await api.answerFinancePayday(answer);
   await api.markFinancePaydayMoved(change);
   await api.undoFinancePaydayAnswer(change);
+  await api.undoFinancePaydayCorrection(change);
   expect(request.mock.calls.slice(1)).toEqual([
     ["/v1/finances/payday/answer", { method: "POST", body: JSON.stringify(answer) }],
     ["/v1/finances/payday/moved", { method: "POST", body: JSON.stringify(change) }],
     ["/v1/finances/payday/undo", { method: "POST", body: JSON.stringify(change) }],
+    ["/v1/finances/payday/schedule/undo", { method: "POST", body: JSON.stringify(change) }],
   ]);
 });
 

@@ -3,6 +3,8 @@ import { addLocalDays, localDateToIso, sameLocalDate } from "@personal-os/domain
 import { router, Stack } from "expo-router";
 import { useMemo, useState } from "react";
 import { Pressable, Text, View } from "react-native";
+import { ConnectionAlert } from "../../components/connection-alert";
+import { useConnectionProblems } from "../../components/connection-problems";
 import { useWorkspaceHeader } from "../../components/header-page";
 import { Placeholder } from "../../components/placeholder";
 import { RoundButton } from "../../components/round-button";
@@ -34,6 +36,7 @@ import {
   Patch,
   Quiet,
   quietColor,
+  RowButton,
   RowGroup,
   ViewSegments,
 } from "./phone-parts";
@@ -63,6 +66,7 @@ export function PhoneCalendar() {
   const { save } = useCalendarAnswers();
   const answer = useCalendarToday(next);
   const calendars = useCalendars();
+  const { problems } = useConnectionProblems("calendar");
   const tasksInCalendar = useTasksInCalendar();
   const taskItems = useCalendarTaskItems(
     day,
@@ -91,17 +95,6 @@ export function PhoneCalendar() {
       : []),
     ...(!next && day && today
       ? [
-          ...(sameLocalDate(day, today)
-            ? []
-            : [
-                {
-                  id: "calendar-today",
-                  label: "Go to today",
-                  short: "Today",
-                  icon: "today" as const,
-                  onPress: () => setPicked(null),
-                },
-              ]),
           {
             id: "calendar-jump",
             label: "Choose a date",
@@ -147,9 +140,15 @@ export function PhoneCalendar() {
   ];
   if (!day || !today || !timeZone) return <NoTimeZone menu={menu} />;
   const shown = calendars.data?.filter((calendar) => calendar.isSelected);
-  const stale = shown?.filter((calendar) => calendarFreshness(calendar, timeZone).attention) ?? [];
+  const stale =
+    // The alert already speaks for every calendar behind a broken connection.
+    shown?.filter(
+      (calendar) =>
+        calendarFreshness(calendar, timeZone).attention &&
+        !problems.some(({ id }) => id === calendar.accountId),
+    ) ?? [];
   const segments = <ViewSegments value={view} options={views} onChange={setView} />;
-  const notices = stale.length > 0 && (
+  const staleRow = stale.length > 0 && (
     <RowGroup>
       <PageRow
         title={
@@ -162,6 +161,12 @@ export function PhoneCalendar() {
         onPress={openCalendars}
       />
     </RowGroup>
+  );
+  const notices = (problems.length > 0 || staleRow) && (
+    <>
+      <ConnectionAlert workspace="calendar" />
+      {staleRow}
+    </>
   );
   if (next)
     return (
@@ -191,11 +196,20 @@ export function PhoneCalendar() {
       <HeaderMenu menu={menu} />
       <Screen chrome onRefresh={refresh}>
         <View style={{ gap: 12, paddingBottom: canAdd ? 84 : 0 }}>
-          <DayTitle
-            title={view === "Day" ? dayTitle(day, today) : "Coming up"}
-            day={day}
-            onPress={() => setJumping(true)}
-          />
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 12, minHeight: 44 }}>
+            <DayTitle
+              title={view === "Day" ? dayTitle(day, today) : "Coming up"}
+              day={day}
+              onPress={() => setJumping(true)}
+            />
+            {!sameLocalDate(day, today) && (
+              <RowButton
+                label="Today"
+                accessibilityLabel="Go to today"
+                onPress={() => setPicked(null)}
+              />
+            )}
+          </View>
           {segments}
           {view === "Day" && (
             <WeekStrip
@@ -292,7 +306,13 @@ function DayTitle({ title, day, onPress }: { title: string; day: LocalDate; onPr
       accessibilityRole="button"
       accessibilityLabel={`${formatDay(day)}, choose a date`}
       onPress={onPress}
-      style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "baseline", columnGap: 8 }}
+      style={{
+        flex: 1,
+        flexDirection: "row",
+        flexWrap: "wrap",
+        alignItems: "baseline",
+        columnGap: 8,
+      }}
     >
       <PageTitle title={title} />
       <Text maxFontSizeMultiplier={1.6} style={{ color: t.secondary, fontSize: 17 }}>

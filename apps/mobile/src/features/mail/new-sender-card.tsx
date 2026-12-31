@@ -1,9 +1,35 @@
 import type { MailSenderScreenCandidate } from "@personal-os/domain";
-import type { WaitingCard } from "../decisions/decision-card";
+import type { DecisionFace, WaitingCard } from "../decisions/decision-card";
 import { LetterPicture } from "../decisions/decision-pictures";
 import { DecisionStack } from "../decisions/decision-stack";
 import type { useScreenSender } from "./rules";
 import { SenderAvatar } from "./sender-avatar";
+
+/** What one new sender's card asks. */
+export function senderFace(
+  sender: MailSenderScreenCandidate,
+  open: (threadId: string) => void,
+): DecisionFace {
+  const who = sender.name?.trim() || sender.address;
+  const words = sender.subject.trim() || sender.snippet.trim();
+  return {
+    workspace: "mail",
+    helper: "New sender",
+    question: `Let ${who} in?`,
+    reason: sender.name?.trim()
+      ? `It’s their first email to you, from ${sender.address}.`
+      : "It’s their first email to you.",
+    effect: "Screened out mail skips Main. It’s still in All.",
+    detail: `${who}. ${words}`,
+    picture: (
+      <LetterPicture leading={<SenderAvatar from={sender} size={24} />} from={who} words={words} />
+    ),
+    more: "Read it",
+    onMore: () => open(sender.threadId),
+    yesLabel: "Let in",
+    noLabel: "Screen out",
+  };
+}
 
 /**
  * One yes/no question for the first mail from someone the person has never corresponded with. Yes
@@ -12,6 +38,7 @@ import { SenderAvatar } from "./sender-avatar";
  */
 export function NewSenderStack({
   sender,
+  after,
   pending,
   screen,
   open,
@@ -19,6 +46,8 @@ export function NewSenderStack({
   behind: others = [],
 }: {
   sender: MailSenderScreenCandidate;
+  /** Who is asked about next, when that is known. */
+  after?: MailSenderScreenCandidate | null | undefined;
   /** Every sender who waits, this one included. */
   pending: number;
   screen: ReturnType<typeof useScreenSender>;
@@ -28,41 +57,17 @@ export function NewSenderStack({
   /** What Mail asks besides new senders. */
   behind?: readonly WaitingCard[];
 }) {
-  const who = sender.name?.trim() || sender.address;
-  const words = sender.subject.trim() || sender.snippet.trim();
   const behind: WaitingCard[] = [
     ...Array.from({ length: Math.max(0, pending - 1) }, (_, index) => ({
       key: `waiting-sender-${index}`,
       workspace: "mail" as const,
+      ...(index === 0 && after && { face: senderFace(after, open) }),
     })),
     ...others,
   ];
   return (
     <DecisionStack
-      decisions={[
-        {
-          key: `sender:${sender.address}`,
-          workspace: "mail" as const,
-          helper: "New sender",
-          question: `Let ${who} in?`,
-          reason: sender.name?.trim()
-            ? `It’s their first email to you, from ${sender.address}.`
-            : "It’s their first email to you.",
-          detail: `${who}. ${words}`,
-          picture: (
-            <LetterPicture
-              leading={<SenderAvatar from={sender} size={24} />}
-              from={who}
-              words={words}
-            />
-          ),
-          more: "Read it",
-          onMore: () => open(sender.threadId),
-          yesLabel: "Let in",
-          noLabel: "Screen out",
-          quiet: true,
-        },
-      ]}
+      decisions={[{ ...senderFace(sender, open), key: `sender:${sender.address}`, quiet: true }]}
       behind={behind}
       enters={enters}
       decide={async (_, side) => {

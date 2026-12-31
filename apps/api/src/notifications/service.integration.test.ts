@@ -150,7 +150,13 @@ describe.sequential("durable notifications", () => {
       userId: owner,
       requestingAgentId: "agent",
       actionKind: "question",
-      privatePayload: { question: "Private payload" },
+      privatePayload: {
+        question: {
+          actionKind: "transaction",
+          expectedAnswer: [{ name: "answer", type: "string", required: true }],
+          prompt: "Private payload",
+        },
+      },
       fingerprint: crypto.randomUUID(),
       createdAt: current,
       updatedAt: current,

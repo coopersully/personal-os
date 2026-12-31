@@ -57,14 +57,10 @@ function Texting() {
   const leave = (finish: () => void) => {
     if (action.pending) return;
     if (dirty)
-      confirm(
-        "Leave phone setup?",
-        "The code already requested may still arrive. Your unsaved phone setup will be cleared.",
-        () => {
-          setLeaving(true);
-          finish();
-        },
-      );
+      confirm("Leave phone setup?", "What you entered here will be lost.", () => {
+        setLeaving(true);
+        finish();
+      });
     else finish();
   };
   const disableDismissal = usePreventRemove(!leaving && (dirty || action.pending), ({ repeat }) =>
@@ -116,7 +112,7 @@ function Texting() {
     return (
       <DetailsBody refreshScope={["settings"]}>
         <Stack.Screen options={{ title: "Texting", ...dismissOptions }} />
-        <Section title="Texting">
+        <Section>
           <SettingsDetailRow label="Availability" value="Unavailable" />
           {connection.data.id && (
             <>
@@ -140,17 +136,11 @@ function Texting() {
               />
             </>
           )}
-          <SectionNote>
-            Texting is unavailable on this deployment. Phone setup and verification are unavailable
-            until the service is configured.
-          </SectionNote>
+          <SectionNote>Texting isn’t set up on this server yet.</SectionNote>
         </Section>
         {(challenge || dirty) && (
           <Section title="Phone Setup">
-            <SectionNote>
-              A code already requested may still arrive. Cancel phone setup to clear this local
-              setup.
-            </SectionNote>
+            <SectionNote>A code may still arrive.</SectionNote>
             <Action label="Cancel phone setup" disabled={action.pending} onPress={cancel} />
           </Section>
         )}
@@ -196,7 +186,7 @@ function Texting() {
   return (
     <FormBody>
       <Stack.Screen options={{ title: "Texting", ...dismissOptions }} />
-      <Section title="Texting">
+      <Section>
         {connection.data ? (
           <>
             <SettingsDetailRow
@@ -205,9 +195,7 @@ function Texting() {
             />
             <SectionNote warning={connection.data.state !== "active"}>
               {connection.data.state ? wordLabel(connection.data.state) : "Not connected"}
-              {!connection.data.providerReady
-                ? " · Texting is unavailable on this deployment."
-                : ""}
+              {!connection.data.providerReady ? " · Texting isn’t set up on this server yet." : ""}
             </SectionNote>
             {connection.data.senderPhoneNumber && (
               <SectionNote selectable>

@@ -14,6 +14,7 @@ import { actionToast } from "../../components/action-toast";
 import { SectionNote } from "../../components/forms/section-content";
 import { ownReason } from "../../lib/plain-reason";
 import { useWorkspaceAccess } from "../../navigation/access";
+import { workspaceApp } from "../../navigation/workspace-app";
 import { useAuth } from "../auth/context";
 import { Action, Section, ToggleRow } from "../tasks/ui";
 import { showWorkspace } from "./alert-key";
@@ -71,8 +72,9 @@ const report = () =>
 
 export function NotificationProvider({ children }: PropsWithChildren) {
   const { state, session } = useAuth();
-  // Due alerts read Tasks, so an account without it never schedules one.
-  const tasks = useWorkspaceAccess().includes("tasks");
+  // Due alerts read Tasks, so an account without it never schedules one. Only the main app does, or
+  // each workspace's own app would repeat them.
+  const tasks = useWorkspaceAccess().includes("tasks") && !workspaceApp;
   const owner = state.status === "signedIn" && tasks ? state.user.id : null;
   const ownerRef = useRef(owner);
   ownerRef.current = owner;
@@ -326,10 +328,9 @@ export function NotificationProvider({ children }: PropsWithChildren) {
     </Context.Provider>
   );
 }
-/** Alerts for due tasks on this phone, for setup to offer. */
+/** Task and reminder alerts on this iPhone, for a page that switches them. */
 export function useDueAlerts() {
-  const state = useContext(Context);
-  return state && { enabled: state.enabled, pending: state.pending, setEnabled: state.setEnabled };
+  return useContext(Context);
 }
 export function NotificationSettings() {
   const state = useContext(Context);
@@ -338,33 +339,26 @@ export function NotificationSettings() {
   return (
     <>
       <FinancePushSettings />
-      <Section title="Notifications on this iPhone">
+      <Section title="On this iPhone">
         {tasks && (
           <ToggleRow
-            label="Task & reminder due alerts"
+            label="Tasks and reminders"
             value={state.enabled}
             disabled={state.pending}
             onChange={state.setEnabled}
           />
         )}
-        {tasks && (
-          <SectionNote>
-            {state.status}. Schedules the next 50 due alerts. Changes made elsewhere update when you
-            reopen nohmi. Focus may delay delivery.
-          </SectionNote>
+        {tasks && state.status === "Not allowed by iOS" && (
+          <SectionNote warning>{state.status}</SectionNote>
         )}
         {state.enabled && (
           <Action label="Send test notification" disabled={state.pending} onPress={state.test} />
         )}
         {state.enabled && (
-          <Action
-            label="Refresh device schedule"
-            disabled={state.pending}
-            onPress={state.refresh}
-          />
+          <Action label="Refresh alerts" disabled={state.pending} onPress={state.refresh} />
         )}
         <Action
-          label="Open iOS notification settings"
+          label="Open iPhone settings"
           onPress={() => {
             void Linking.openSettings().catch(() =>
               actionToast("Couldn’t open iOS Settings.").error(),

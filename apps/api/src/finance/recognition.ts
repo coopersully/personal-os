@@ -206,6 +206,30 @@ function transferContribution(
   };
 }
 
+/**
+ * A payment that never went through: the bank put all of it back in the account it left. Neither
+ * side is spending or income in any month. A shop's refund is different, because the purchase
+ * happened, so it still comes off spending on the day it arrives.
+ */
+function paymentCameBack(
+  link: RecognitionRelationship,
+  transactionById: ReadonlyMap<string, RecognitionTransaction>,
+): boolean {
+  const rows = link.transactionIds.flatMap((id) => transactionById.get(id) ?? []);
+  if (rows.length !== link.transactionIds.length || rows.some((row) => row.pending)) return false;
+  if (new Set(rows.map((row) => row.accountId)).size !== 1) return false;
+  const credits = rows.filter((row) => direction(row) === "income");
+  const debits = rows.filter((row) => direction(row) === "expense");
+  const total = (items: typeof rows) => items.reduce((sum, row) => sum + row.amount, 0);
+  return (
+    credits.length > 0 &&
+    credits.length + debits.length === rows.length &&
+    total(credits) === total(debits) &&
+    // A refund link counts only when the bank calls the credit a transfer, not a shop's refund.
+    (link.relationship === "reversal" || credits.every((row) => row.direction === "transfer"))
+  );
+}
+
 function relationshipSetKey(transactionIds: readonly string[]): string {
   return [...new Set(transactionIds)].toSorted().join(":");
 }
@@ -457,6 +481,10 @@ function recognize(input: RecognitionInput): {
         const row = transactionById.get(id);
         return row && direction(row) === "expense";
       });
+      if (paymentCameBack(relationship, transactionById)) {
+        for (const id of relationship.transactionIds) excludedTransactionIds.add(id);
+        continue;
+      }
       for (const id of relationship.transactionIds) {
         refundTransactionIds.add(id);
         const [purchase] = purchases;

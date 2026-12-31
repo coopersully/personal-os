@@ -83,7 +83,7 @@ it("recounts what needs the person when an item is marked resolved", async () =>
   h.listAttentionItems.mockResolvedValue([{ id, version: 2 }]);
   h.updateAttentionItem.mockResolvedValue({ id, version: 3 });
   show(<ItemReview workspace="tasks" item={`attention:${id}`} />);
-  const resolve = await screen.findByRole("button", { name: "Mark resolved: Pay the plumber" });
+  const resolve = await screen.findByRole("button", { name: "Mark done: Pay the plumber" });
   await waitFor(() => expect(resolve).toBeEnabled());
   expect(glance).toHaveBeenCalledOnce();
   fireEvent.click(resolve);
@@ -98,7 +98,7 @@ it("recounts what needs the person when a Mail question is answered", async () =
         domain: "mail",
         kind: "review",
         priority: "person_review",
-        title: "Answer a Mail stewardship question",
+        title: "Answer a question about Mail",
         summary: "Is this a receipt?",
         action: { label: "Answer in Mail", to: `/mail/review?question=${id}` },
       },
@@ -167,7 +167,9 @@ it("recounts what needs the person when a conversation is filed from its card", 
   });
   h.answerMailQuestion.mockResolvedValue({});
   show(<MailQuestionsReview />);
-  const file = await screen.findByRole("button", { name: "Yes: Keep for reference?" });
+  const file = await screen.findByRole("button", {
+    name: "Keep for reference: Keep for reference?",
+  });
   expect(glance).toHaveBeenCalledOnce();
   fireEvent.click(file);
   await waitFor(() => expect(glance).toHaveBeenCalledTimes(2));

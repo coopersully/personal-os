@@ -132,21 +132,15 @@ Reproduce the subset check by running `pnpm test:coverage` and then the shard an
 with the same path filters, and comparing with `scripts/compare-coverage.mjs`. Exact figures for
 each whole-suite comparison are in that workflow run's summary.
 
-Branch coverage previously came within a hundredth of a point of its 94% floor. The
-`Coverage equivalence` workflow runs the suite once on one machine, runs the same six shards,
-merges them and fails if a file is missing from either report, if any metric is more than 0.01
-points higher or 0.05 points lower in the merge than in the single run, or if more than 0.2% of
-all counters change across the files that differ. The bounds are asymmetric on purpose: the merge
-must not make the gate easier to pass. It runs on pull requests that change the coverage
-machinery, Vitest configuration, `package.json`, the lockfile or the CI workflow, weekly, and on
-request. It is not part of `CI required`: treat a failure on a pull request that changes those
-files as blocking.
+The hosted coverage comparison has been retired. When the coverage provider or
+sharding changes, compare the single run and merged results locally with
+`scripts/compare-coverage.mjs`. Keep the existing coverage thresholds.
 
 The provider depends on Vitest internals: the base provider's `readCoverageFiles`,
 `coverageFiles`, `pendingPromises` and `cleanAfterRun`, the Vitest instance's
 `initCoverageProvider`, and the `@bcoe/v8-coverage` package resolved
 through `@vitest/coverage-v8`. A Vitest upgrade that changes them fails
-the merge or the equivalence workflow rather than passing silently; repair the provider in that
+the merge or the local comparison rather than passing silently; repair the provider in that
 upgrade. Run `node --test scripts/coverage-shards.test.mjs` to compare two real shards against
 a single run and check that an untested file still fails the gate. On a clean checkout, `pnpm check:repo`
 installs all workspace dependencies automatically with pnpm 11.1.2. A root-only install

@@ -13,6 +13,7 @@ import {
   type AgentConnectionGuide,
   assistantDomains,
   calendarHostScopes,
+  connectionProblemsSchema,
   coordinatorHostScopes,
   desktopActivityQuerySchema,
   featureAccessPolicies,
@@ -62,6 +63,7 @@ import { createDesktopActivityService } from "./computers/desktop-activity-servi
 import { createDesktopReleaseService } from "./computers/desktop-release-service.js";
 import { createComputerService } from "./computers/service.js";
 import { officialAgentSkill } from "./config.js";
+import { findConnectionProblems } from "./connectors/connection-problems.js";
 import { createGooglePubSubAuth } from "./connectors/google-pubsub-auth.js";
 import { createPinterestService } from "./connectors/pinterest-service.js";
 import { createConnectorService } from "./connectors/service.js";
@@ -1337,6 +1339,15 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
       throw new AppError("forbidden", "Verify your email before connecting an account.");
     await next();
   };
+  app.use("/v1/connection-problems", authenticate, requireHuman);
+  app.get("/v1/connection-problems", async (context) => {
+    const found = await findConnectionProblems(
+      dependencies.db,
+      context.get("principal").userId,
+      now(),
+    );
+    return context.json(connectionProblemsSchema.parse({ problems: found }));
+  });
   app.use("/v1/connectors", authenticate, async (context, next) => {
     if (context.get("principal").actorType === "agent")
       for (const scope of ["mail:read", "calendar:read", "reminders:read"] as const)

@@ -3,6 +3,21 @@ import { isAbsolute, resolve } from "node:path";
 const services = ["api", "mcp", "web", "postgres", "gateway", "tunnel"];
 const digest = /^(?:[a-zA-Z0-9./:_-]+@)?sha256:[a-f0-9]{64}$/;
 
+// The host adapter selects the engine. Never accept a shared default socket.
+export function validateDockerHost(host) {
+  const socket = typeof host === "string" && host.startsWith("unix://") ? host.slice(7) : "";
+  if (
+    !isAbsolute(socket) ||
+    resolve(socket) !== socket ||
+    /[\s$]/.test(socket) ||
+    !(
+      /^\/.*\/\.colima\/nohmi-production\/docker\.sock$/.test(socket) ||
+      socket === "/run/nohmi-production/docker.sock"
+    )
+  )
+    throw new Error("Use the dedicated nohmi-production Docker socket.");
+}
+
 export function validateConfig(config) {
   const allowed = new Set([
     "version",
@@ -25,8 +40,7 @@ export function validateConfig(config) {
     throw new Error(
       "Runtime root must be an absolute path ending in /nohmi-production, without whitespace or interpolation.",
     );
-  if (!/^unix:\/\/\/[^\s]+\/\.colima\/nohmi-production\/docker\.sock$/.test(config.dockerHost))
-    throw new Error("Use the dedicated nohmi-production Colima socket.");
+  validateDockerHost(config.dockerHost);
   if (!/^[a-f0-9]{40}$/.test(config.revision))
     throw new Error("A full release commit is required.");
   if (

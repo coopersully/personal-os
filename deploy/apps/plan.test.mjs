@@ -5,12 +5,16 @@ import {
   buildNumber,
   canInstallPhone,
   canReplaceMac,
+  eventually,
   hasPower,
   lostAppleConnection,
   lostConnection,
+  missingApps,
   nextStep,
+  placedOn,
   recordFailure,
   recordLostConnection,
+  reselect,
 } from "./plan.mjs";
 
 const a = "a".repeat(40);
@@ -70,12 +74,28 @@ test("builds wait for power, and installs wait for a moment that interrupts nobo
   assert.ok(canInstallPhone({ locked: false, waitingMs: 1_800_000 }));
 });
 
+test("a phone that is slow to name the new build is asked again, but not forever", async () => {
+  const answers = ["old", "old", "new"];
+  assert.ok(await eventually(() => answers.shift() === "new", { waitMs: 0 }));
+  let asked = 0;
+  const never = () => {
+    asked += 1;
+    return false;
+  };
+  assert.equal(await eventually(never, { tries: 3, waitMs: 0 }), false);
+  assert.equal(asked, 3);
+});
+
 test("a dropped phone connection keeps the build and backs off; a bad build still fails", () => {
   const dropped = new Error("/usr/bin/xcrun devicectl failed: ...", {
     cause: '"Connection invalid" (IXRemoteErrorDomain error 6)',
   });
   assert.ok(lostConnection(dropped));
   assert.ok(lostConnection(Object.assign(new Error("spawnSync"), { code: "ETIMEDOUT" })));
+  const unreachable = new Error("devicectl failed", {
+    cause: "Failed to allocate RSD device. (com.apple.mobiledevice error -402653181 (0xE8000003))",
+  });
+  assert.ok(lostConnection(unreachable));
   assert.ok(!lostConnection(new Error("The phone does not report the new build.")));
   assert.ok(!lostConnection(new Error("x failed: ApplicationVerificationFailed")));
   let waiting = { revision: a, path: "x", since: 0 };
@@ -94,4 +114,22 @@ test("signing is retried only when the network dropped", () => {
   assert.ok(lostAppleConnection("error: exportArchive No Accounts"));
   assert.ok(lostAppleConnection("error: exportArchive Unable to log in with account 'x'."));
   assert.ok(!lostAppleConnection('error: exportArchive No profiles for "app" were found'));
+});
+
+test("a workspace app deleted from the phone stays deleted", () => {
+  const apps = [{ workspace: "mail" }, { workspace: "tasks" }, { workspace: "notes" }];
+  const missing = (builds, placed) =>
+    missingApps(apps, builds, "2", placed).map(({ workspace }) => workspace);
+  assert.deepEqual(missing({}), ["mail", "tasks", "notes"]);
+  assert.deepEqual(missing({ mail: "2", tasks: "1" }, ["mail", "tasks"]), ["tasks", "notes"]);
+  assert.deepEqual(missing({ mail: "1" }, ["mail", "tasks", "notes"]), ["mail"]);
+});
+
+test("another phone or another choice of workspaces starts over", () => {
+  const app = { installed: a, selected: ["mail"], placed: { phone: "one", apps: ["mail"] } };
+  assert.deepEqual(placedOn(app, "one"), ["mail"]);
+  assert.deepEqual(placedOn(app, "two"), []);
+  assert.deepEqual(placedOn({}, "one"), []);
+  assert.equal(reselect(app, ["mail"]), app);
+  assert.equal(nextStep(reselect(app, ["mail", "tasks"]), a), "build");
 });

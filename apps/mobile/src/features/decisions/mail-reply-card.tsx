@@ -9,6 +9,7 @@ import { router } from "expo-router";
 import { type Ref, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { actionToast, dismissToast } from "../../components/action-toast";
 import type { RowAction } from "../../components/row-action-button";
+import { inOwnApp } from "../../navigation/app-words";
 import { useAuth } from "../auth/context";
 import { useMail, useMailThreadRead } from "../mail/data";
 import { sendingTo } from "../mail/held-send";
@@ -348,7 +349,10 @@ export function MailReplyCard({
           }[action],
         ).success(
           action === "not_this_kind"
-            ? { id, description: "Change this under Mail settings, Learned preferences." }
+            ? {
+                id,
+                description: `Change this under ${inOwnApp("mail", "Settings", "Mail settings")}, Learned preferences.`,
+              }
             : { id },
         );
         if (action !== "save") onAnswered?.();
@@ -380,7 +384,9 @@ export function MailReplyCard({
         more: "Open Sent and Drafts",
         onMore: openMail,
         yesLabel: "Check again",
-        noLabel: recovery.unclaimed ? "Cancel send" : "Open Mail",
+        noLabel: recovery.unclaimed
+          ? "Cancel send"
+          : inOwnApp("mail", "Open mailboxes", "Open Mail"),
         quiet: true,
         still: true,
         actions,

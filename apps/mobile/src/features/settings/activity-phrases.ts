@@ -90,6 +90,8 @@ export const phrases: Readonly<Record<string, Phrase>> = {
   "finance.occurrence_match.confirmed": ["bill payment", "bill payments", "matched"],
   "finance.occurrence_match.reversed": ["bill payment", "bill payments", "unmatched"],
   "finance.income_stream_updated": [...paycheck, "updated"],
+  "finance.payday_corrected": ["payday", "paydays", "corrected"],
+  "finance.payday_correction_undone": ["payday", "paydays", "put back"],
   "finance.payday_choice_held": ["part of a paycheck", null, "set aside"],
   "finance.payday_choice_moved": ["payday transfer", "payday transfers", "made"],
   "finance.payday_choice_declined": ["payday question", "payday questions", "answered"],

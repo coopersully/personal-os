@@ -1,5 +1,7 @@
 import {
   type AccessScope,
+  type AgentAccessArea,
+  agentAccessArea,
   isScheduledAgentScopeSet,
   isTextingRoutineScopeSet,
 } from "@personal-os/domain";
@@ -253,6 +255,12 @@ export function searchTools(tools: readonly FoundTool[], query: string, limit = 
   const named = new Set(query.split(/[^a-z_]+/));
   const exact = tools.filter((tool) => named.has(tool.name));
   if (exact.length) return exact.slice(0, limit);
+  return rankTools(tools, query)
+    .slice(0, limit)
+    .map(({ tool }) => tool);
+}
+
+function rankTools(tools: readonly FoundTool[], query: string) {
   const wanted = [...new Set(words(query))];
   return tools
     .map((tool) => {
@@ -268,7 +276,30 @@ export function searchTools(tools: readonly FoundTool[], query: string, limit = 
       return { score, tool };
     })
     .filter(({ score }) => score > 0)
-    .sort((a, b) => b.score - a.score)
-    .slice(0, limit)
-    .map(({ tool }) => tool);
+    .sort((a, b) => b.score - a.score);
 }
+
+/** The part of nohmi a search was about, when its tools fit better than every tool this connection has. */
+export function unheldMatch(
+  scopes: ReadonlySet<AccessScope>,
+  query: string,
+): AgentAccessArea | undefined {
+  const held = new Set([...scopes].map(agentAccessArea));
+  const entries = Object.entries(personalOsToolCatalog) as [string, PersonalOsToolDefinition][];
+  const missing = (tool: PersonalOsToolDefinition) =>
+    tool.requiredScopes.map(agentAccessArea).find((area) => !held.has(area));
+  const best = (unheld: boolean) =>
+    rankTools(
+      entries
+        .filter(([, tool]) => !tool.compatibility && !!missing(tool) === unheld)
+        .map(([name]) => ({ name, inputSchema: undefined })),
+      query,
+    )[0];
+  const wanted = best(true);
+  if (!wanted || wanted.score <= (best(false)?.score ?? 0)) return undefined;
+  const definition = definitionOf(wanted.tool.name);
+  return definition && missing(definition);
+}
+
+export const turnedOffHint =
+  "This connection has no access here, though nohmi may have the data. Tell the person they can turn it on for this app on the Agents page (links.agentAccess). It works right away, with no new sign-in.";

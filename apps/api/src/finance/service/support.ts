@@ -148,7 +148,7 @@ export const financeMaintenanceClaimMs = 2 * 60_000;
 export const financeSyncBatchLimit = 25;
 
 export const categoryRules: Array<[RegExp, string]> = [
-  [/uber(?!\W*eats)|lyft|mta|transit|amtrak|airlines/i, "Transportation"],
+  [/uber(?!\W*eats)|lyft|mta|transit|amtrak|airlines/i, "Auto & Transport"],
   [/whole foods|trader joe|grocery|market/i, "Groceries"],
   [/restaurant|cafe|coffee|doordash|uber\W*eats/i, "Dining"],
   [/netflix|spotify|subscription|adobe/i, "Subscriptions"],
@@ -160,6 +160,7 @@ export const defaultCategories = [
   ["Auto & Transport", "transport"],
   ["Bills & Utilities", "bills"],
   ["Cash & ATM", "cash"],
+  ["Debt Payments", "debt-payments"],
   ["Dining", "dining"],
   ["Education", "education"],
   ["Entertainment", "entertainment"],
@@ -172,6 +173,7 @@ export const defaultCategories = [
   ["Insurance", "insurance"],
   ["Investments", "investments"],
   ["Personal Care", "personal-care"],
+  ["Services", "services"],
   ["Shopping", "shopping"],
   ["Subscriptions", "subscriptions"],
   ["Taxes", "taxes"],
@@ -193,7 +195,10 @@ export type TransactionCursor = {
 };
 
 export type TransactionListQuery = Omit<FinanceTransactionQuery, "sortBy" | "sortDirection"> &
-  Partial<Pick<FinanceTransactionQuery, "sortBy" | "sortDirection">>;
+  Partial<Pick<FinanceTransactionQuery, "sortBy" | "sortDirection">> & {
+    /** "Needs review" then means the person, and leaves out what upkeep settles. */
+    forPerson?: boolean;
+  };
 
 /** The record filters of a transaction list; budget scope, search, paging and sort stay separate. */
 export function transactionFilterConditions(
@@ -266,7 +271,8 @@ export function transactionFilterConditions(
 
 export function categoryGroup(name: string) {
   if (["Income", "Transfers", "Investments"].includes(name)) return "Financial";
-  if (["Housing", "Bills & Utilities", "Insurance", "Taxes"].includes(name)) return "Essential";
+  if (["Housing", "Bills & Utilities", "Debt Payments", "Insurance", "Taxes"].includes(name))
+    return "Essential";
   return "Spending";
 }
 
@@ -696,9 +702,26 @@ export async function upkeepQuestionsToAsk(
   );
   const isWaiting = (row: (typeof rows)[number]) =>
     waitingQuestions.has(row.question) || askedTransactions.has(row.transactionId);
+  // A question the person already said no to stays answered; upkeep never asks it again.
+  const declined = new Set(
+    (
+      await tx
+        .selectDistinct({ transactionId: financeReviewCases.transactionId })
+        .from(financeReviewCases)
+        .where(
+          and(
+            eq(financeReviewCases.userId, userId),
+            inArray(financeReviewCases.transactionId, transactionIds),
+            eq(financeReviewCases.status, "resolved"),
+            eq(financeReviewCases.resolvedByActorType, "user"),
+            sql`${financeReviewCases.resolution}->>'type' = 'dismiss'`,
+          ),
+        )
+    ).map((row) => row.transactionId),
+  );
   const since = recentQuestionSince(at);
   const fresh = rows
-    .filter((row) => !isWaiting(row))
+    .filter((row) => !isWaiting(row) && !declined.has(row.transactionId))
     .map((row) => ({
       id: row.id,
       impactAmount: transactionById.get(row.transactionId)?.amount ?? 0,

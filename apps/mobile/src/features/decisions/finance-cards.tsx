@@ -9,7 +9,7 @@ import { Pressable, Text, View } from "react-native";
 import type { UndoOutcome } from "../../components/action-toast";
 import { Icon } from "../../components/icons";
 import { radius, spacing, useTheme } from "../../theme";
-import { categoryIcon } from "../finances/category-presentation";
+import { categoryIcon, categoryLabel } from "../finances/category-presentation";
 import type { useFinance } from "../finances/data";
 import { formatLocalDate, formatMoney } from "../finances/presentation";
 import { ThingPicture } from "./decision-pictures";
@@ -113,8 +113,8 @@ export function useFinanceCards({
       ]),
       workspace: "finances",
       question: batch
-        ? `Use ${review.category} for ${included.length} ${included.length === 1 ? "transaction" : "transactions"}?`
-        : `Use ${review.category}?`,
+        ? `File ${included.length} ${included.length === 1 ? "charge" : "charges"} under ${categoryLabel(review.category)}?`
+        : `File this under ${categoryLabel(review.category)}?`,
       detail: `${tx.merchant} · ${formatMoney(total / 100, tx.currencyCode)}`,
       reason: review.proposal.type === "classify_transaction" ? review.proposal.meaning : undefined,
       picture: (
@@ -142,8 +142,8 @@ export function useFinanceCards({
           )}
         </View>
       ),
-      yesLabel: "Accept",
-      noLabel: "Decline",
+      yesLabel: included.length > 1 ? `File all ${included.length}` : "File it",
+      noLabel: "Leave as is",
       reviews: group,
       included,
     };
@@ -187,11 +187,11 @@ export async function decideFinanceCard(
     title:
       side === "yes"
         ? many
-          ? `${included.length} categories accepted`
-          : "Category accepted"
+          ? `${included.length} charges filed under ${categoryLabel(included[0]?.category)}`
+          : `Filed under ${categoryLabel(included[0]?.category)}`
         : many
-          ? `${included.length} proposals declined`
-          : "Proposal declined",
+          ? `${included.length} charges left as they were`
+          : "Left as it was",
     undo:
       undoable.length === included.length
         ? async () => {

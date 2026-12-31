@@ -1,4 +1,4 @@
-/** The dawn and night an opened ritual, its card on Today and its editor share. */
+/** The dawn and night an opened ritual and its editor share. */
 export type RitualPhase = "morning" | "evening";
 export type RitualPalette = {
   top: string;

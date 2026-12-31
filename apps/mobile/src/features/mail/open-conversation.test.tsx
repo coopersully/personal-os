@@ -11,8 +11,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { type PropsWithChildren, useSyncExternalStore } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { TestInboxControls } from "../../../test/inbox-controls";
 import { BrowserMailWorkspace } from "./browser-workspace.web";
-import { InboxControls } from "./inbox-controls";
 import { RecapSheet } from "./recap-sheet";
 import { MailThreadList } from "./thread-list";
 
@@ -278,9 +278,9 @@ it("follows each change to a conversation that is open but not in the loaded lis
   try {
     render(
       wrap(
-        <InboxControls.Provider value={{ accountIds: undefined, title: "Inbox", heading: "All" }}>
+        <TestInboxControls views={[]}>
           <MailThreadList scope={{ kind: "inbox" }} />
-        </InboxControls.Provider>,
+        </TestInboxControls>,
       ),
     );
     expect(await screen.findByText("Text of Subject 9")).toBeVisible();
@@ -429,8 +429,7 @@ it("asks before another draft or view replaces what was typed in the Drafts list
   const confirm = vi.spyOn(globalThis, "confirm").mockReturnValue(false);
   const type = (value: string) => fireEvent.change(field("Message"), { target: { value } });
   const leave = async () => {
-    fireEvent.click(screen.getByRole("button", { name: /^Drafts, / }));
-    await act(async () => fireEvent.click(screen.getByText("Unread")));
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Unread" })));
   };
   try {
     render(wrap(<BrowserMailWorkspace />));

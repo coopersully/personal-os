@@ -250,14 +250,8 @@ export function Picture({
           </Text>
         )}
       </KeyElement>
-      {/* A button holds still while the words above it pop. */}
       {!!actions && <View style={{ paddingHorizontal: 18 }}>{actions}</View>}
-      <KeyElement
-        ready={!waiting}
-        after={motion.step * 2}
-        wide
-        style={{ marginTop: 12 - tuck * scale }}
-      >
+      <KeyElement ready={!waiting} style={{ marginTop: 12 - tuck * scale }}>
         <View
           pointerEvents="none"
           accessible={!!artLabel}

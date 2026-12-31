@@ -5,7 +5,22 @@ import {
   financeTransactions,
 } from "@personal-os/database";
 import { type FinanceReviewCase, toCents } from "@personal-os/domain";
-import { and, asc, desc, eq, gt, gte, ilike, inArray, lt, lte, or, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  gt,
+  gte,
+  ilike,
+  inArray,
+  lt,
+  lte,
+  ne,
+  or,
+  type SQL,
+  sql,
+} from "drizzle-orm";
 import { AppError } from "../../errors.js";
 import { categoryBudgetStatus } from "../category-budget-status.js";
 import type { FinanceTransaction as SourceAdmissionTransaction } from "../context.js";
@@ -34,11 +49,14 @@ export function createFinanceTransactionLists(
   async function listReviewQueuePage(
     userId: string,
     {
+      forPerson = false,
       id,
       limit = 50,
       offset = 0,
       transactionId,
     }: {
+      /** Leaves out moves between the person's own accounts, which are matched and never asked. */
+      forPerson?: boolean;
       id?: string | undefined;
       limit?: number;
       offset?: number;
@@ -49,6 +67,7 @@ export function createFinanceTransactionLists(
     const where = and(
       eq(financeReviewCases.userId, userId),
       id ? eq(financeReviewCases.id, id) : undefined,
+      forPerson ? ne(financeReviewCases.reason, "possible_transfer") : undefined,
       transactionId ? eq(financeReviewCases.transactionId, transactionId) : undefined,
       inArray(financeReviewCases.status, ["deferred", "open"]),
     );
@@ -135,13 +154,21 @@ export function createFinanceTransactionLists(
     // Upkeep can defer a question while keeping its flag. Enrichment can also open a case
     // independently. Match either before paging without multiplying transactions by case count.
     // Qualify the outer id explicitly. A single-table SELECT may otherwise strip table names.
-    const hasOpenReview = sql<boolean>`exists (
+    const openCase = (reason: SQL) => sql<boolean>`exists (
       select 1 from ${financeReviewCases}
       where ${financeReviewCases.transactionId} = ${financeTransactions}.${sql.identifier(financeTransactions.id.name)}
         and ${financeReviewCases.userId} = ${userId}
         and ${financeReviewCases.status} in ('open', 'deferred')
+        and ${financeReviewCases.reason} ${reason}
     )`;
-    const needsReview = sql`(${financeTransactions.needsReview} or ${hasOpenReview})`;
+    const hasOpenReview = openCase(sql`is not null`);
+    // Its only open question is which of the person's own accounts it moved between. That is matched
+    // for them, so it waits on upkeep and never on them.
+    const matchingTransfer = sql<boolean>`(${openCase(sql`= 'possible_transfer'`)}
+      and not ${openCase(sql`<> 'possible_transfer'`)})`;
+    const needsReview = query.forPerson
+      ? sql`((${financeTransactions.needsReview} or ${hasOpenReview}) and not ${matchingTransfer})`
+      : sql`(${financeTransactions.needsReview} or ${hasOpenReview})`;
     if (query.review === "needs_review") conditions.push(needsReview);
     if (query.review === "resolved") conditions.push(sql`not ${needsReview}`);
     const sortColumn =
@@ -173,6 +200,7 @@ export function createFinanceTransactionLists(
         displayName,
         manualEntry: manualEntryReceipt,
         hasOpenReview,
+        matchingTransfer,
       })
       .from(financeTransactions)
       .where(and(...conditions))
@@ -190,6 +218,7 @@ export function createFinanceTransactionLists(
     items.forEach((item, index) => {
       item.manualEntry = page[index]?.manualEntry === true;
       item.hasOpenReview = page[index]?.hasOpenReview === true;
+      item.matchingTransfer = page[index]?.matchingTransfer === true;
       const share = shares?.get(item.id);
       if (share !== undefined) item.matchingCategoryAmount = Math.abs(share) / 100;
     });

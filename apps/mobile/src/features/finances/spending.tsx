@@ -32,10 +32,10 @@ import { useCategoryIcon } from "./category-look";
 import { categoryLabel, transactionCategoryLabel } from "./category-presentation";
 import { useFinance, useFinanceRead } from "./data";
 import { useManualCreation } from "./manual-creation";
+import { monthName } from "./money-pictures";
 import { openMonths } from "./months-data";
 import {
   dateRangeLabel,
-  financeLabel,
   formatLocalDate,
   formatMoney,
   recordAmount,
@@ -929,11 +929,18 @@ function SpendingVisit({ origin }: { origin: FinanceSpendingQuery | null }) {
     setView(next);
     setEvidence(null);
   };
-  const periodOptions = periods.map((item) => ({ value: item, label: periodLabels[item] }));
+  const periodOptions = periods.map((item) => ({
+    value: item,
+    label:
+      // A month opened from Months or a bill is that month, whatever today is.
+      item === "month" && origin && !today?.startsWith(origin.scope.from.slice(0, 7))
+        ? monthName(origin.scope.from)
+        : periodLabels[item],
+  }));
   const openList = mode === "Transactions" && listed;
   const usesSaved = origin && (
     <FinanceRow
-      title="Use saved Spending settings"
+      title="Back to current spending"
       onPress={() => router.setParams({ origin: undefined, period: undefined })}
     />
   );
@@ -993,15 +1000,15 @@ function SpendingVisit({ origin }: { origin: FinanceSpendingQuery | null }) {
     ));
   const coverage = query.data && spendingCoverage(query.data);
   const statementGap = query.data?.source.historyGaps?.find((gap) => gap.statementSupported);
-  const basis = query.data && (
-    <Copy secondary>
-      {financeLabel(query.data.snapshot.coverage)} coverage ·{" "}
-      {query.data.source.freshness === "unknown"
-        ? "freshness not confirmed"
-        : financeLabel(query.data.source.freshness)}
-      {query.data.currency.unsupported.length ? " · other currencies excluded" : ""}
-    </Copy>
-  );
+  const notes = query.data
+    ? [
+        ["stale", "unavailable"].includes(query.data.source.freshness)
+          ? "Some accounts need an update."
+          : "",
+        query.data.currency.unsupported.length ? "Other currencies are left out." : "",
+      ].filter(Boolean)
+    : [];
+  const basis = notes.length > 0 && <Copy secondary>{notes.join(" ")}</Copy>;
   const showMode = (next: SpendingMode) => {
     setMode(next);
     router.setParams({ mode: next });
@@ -1234,7 +1241,7 @@ function SpendingVisit({ origin }: { origin: FinanceSpendingQuery | null }) {
                     : formatMoney(coverage.amountCents / 100, "USD")
                 }
                 hint={
-                  coverage?.amountCents != null && !coverage.complete
+                  coverage?.amountCents != null && coverage.missing
                     ? `Partial total · ${spendingBasisLine(saved)}`
                     : spendingBasisLine(saved)
                 }
@@ -1261,7 +1268,7 @@ function SpendingVisit({ origin }: { origin: FinanceSpendingQuery | null }) {
           )}
         </ReadState>
       ) : null}
-      {mode === "Summary" && <StatementCoverage gap={statementGap} />}
+      {(mode === "Transactions" || statementGap) && <StatementCoverage gap={statementGap} />}
     </FinanceScreen>
   );
 }

@@ -679,7 +679,7 @@ it("holds an unconfirmed approval until the latest state is read", async () => {
     ),
   );
   expect(button("Approve: Categorization?").disabled).toBe(true);
-  expect(button("Dismiss: Categorization?").disabled).toBe(true);
+  expect(button("Don’t change: Categorization?").disabled).toBe(true);
   await act(async () => release([actionReview]));
   await waitFor(() => expect(button("Approve: Categorization?").disabled).toBe(false));
   expect(h.success).not.toHaveBeenCalled();
@@ -717,17 +717,15 @@ it("frees an unconfirmed review once a later read still lists it as pending", as
   const retry = h.error.mock.calls.find(([message]) => message === "Couldn’t load finance data");
   await act(async () => retry?.[1].action.onClick());
   await waitFor(() => expect(button("Approve: Categorization?").disabled).toBe(false));
-  expect(button("Dismiss: Categorization?").disabled).toBe(false);
+  expect(button("Don’t change: Categorization?").disabled).toBe(false);
 });
 
 it("dismisses an action review", async () => {
   h.api.dismissFinanceActionReview.mockResolvedValue({ ...actionReview, status: "dismissed" });
   mount(reviewsPage());
   await screen.findByText("Move Corner market to Groceries");
-  press("Dismiss: Categorization?");
-  await waitFor(() =>
-    expect(h.success).toHaveBeenCalledWith("Review dismissed", { id: "feedback" }),
-  );
+  press("Don’t change: Categorization?");
+  await waitFor(() => expect(h.success).toHaveBeenCalledWith("Left as it was", { id: "feedback" }));
   expect(h.api.dismissFinanceActionReview).toHaveBeenCalledWith("ar-1");
   expectResultSaidOnce();
 });
@@ -736,7 +734,7 @@ it("does not call an already applied review dismissed", async () => {
   h.api.dismissFinanceActionReview.mockResolvedValue({ ...actionReview, status: "applied" });
   mount(reviewsPage());
   await screen.findByText("Move Corner market to Groceries");
-  press("Dismiss: Categorization?");
+  press("Don’t change: Categorization?");
   await waitFor(() =>
     expect(h.info).toHaveBeenCalledWith("Nothing was dismissed. This review was already applied.", {
       id: "feedback",
@@ -749,7 +747,7 @@ it("reports a dismissal the server rejected and one it could not confirm", async
   h.api.dismissFinanceActionReview.mockRejectedValueOnce(rejection(404));
   mount(reviewsPage());
   await screen.findByText("Move Corner market to Groceries");
-  press("Dismiss: Categorization?");
+  press("Don’t change: Categorization?");
   await waitFor(() =>
     expect(h.error).toHaveBeenCalledWith(
       "Nothing was dismissed. This review is no longer available.",
@@ -757,8 +755,8 @@ it("reports a dismissal the server rejected and one it could not confirm", async
     ),
   );
   h.api.dismissFinanceActionReview.mockRejectedValueOnce(new Error("offline"));
-  await waitFor(() => expect(button("Dismiss: Categorization?").disabled).toBe(false));
-  press("Dismiss: Categorization?");
+  await waitFor(() => expect(button("Don’t change: Categorization?").disabled).toBe(false));
+  press("Don’t change: Categorization?");
   await waitFor(() =>
     expect(h.error).toHaveBeenCalledWith(
       "Couldn’t confirm the dismissal. Checking the latest state before you try again.",
@@ -1948,8 +1946,10 @@ it("names a maintained update and summarises a long list of changes", async () =
     }),
   );
   h.api.dismissFinanceActionReview.mockRejectedValue(rejection(400));
-  await waitFor(() => expect(button("Dismiss: Keep these finance updates?").disabled).toBe(false));
-  press("Dismiss: Keep these finance updates?");
+  await waitFor(() =>
+    expect(button("Don’t change: Keep these finance updates?").disabled).toBe(false),
+  );
+  press("Don’t change: Keep these finance updates?");
   await waitFor(() =>
     expect(h.error).toHaveBeenCalledWith("Couldn’t dismiss this review. Nothing was changed.", {
       id: "feedback",
@@ -2258,9 +2258,9 @@ it("retains an exact typed Finance answer on needs_input without reporting succe
   mount(reviewsPage());
   const field = await screen.findByLabelText("Income");
   fireEvent.change(field, { target: { value: "ten" } });
-  expect(button(/^Answer:/).disabled).toBe(true);
+  expect(button(/^Save answer:/).disabled).toBe(true);
   fireEvent.change(field, { target: { value: "1500" } });
-  press(/^Answer:/);
+  press(/^Save answer:/);
   await waitFor(() => expect(h.info).toHaveBeenCalled());
   expect(h.api.answerFinanceQuestion).toHaveBeenCalledWith(
     id,
@@ -2272,26 +2272,24 @@ it("retains an exact typed Finance answer on needs_input without reporting succe
   expectResultSaidOnce();
 });
 
-it("sends a question with a nested answer to the chat instead of asking for code", async () => {
+it("never puts an agent's own question to the person", async () => {
   const id = "11111111-1111-4111-8111-111111111111";
   h.params = { view: "For you", review: `finance-question:${id}` };
   h.api.listFinanceQuestions.mockResolvedValue([
     {
       id,
-      actionKind: "profile",
+      actionKind: "categorization",
       revision: "f".repeat(64),
       choices: [],
-      why: "The plan needs it.",
-      prompt: "How is your pay split?",
-      expectedAnswer: [{ name: "split", type: "object_array", required: true }],
+      why: "The change was refused.",
+      prompt: "Provide verified evidence using answer_finance_question.",
+      expectedAnswer: [{ name: "decisions", type: "object_array", required: true }],
     },
   ]);
   mount(reviewsPage());
-  expect(await screen.findByText("How is your pay split?")).toBeTruthy();
-  expect(screen.queryByRole("textbox")).toBeNull();
-  expect(screen.queryByRole("button", { name: /^Answer:/ })).toBeNull();
-  press(/^Answer in chat:/);
-  expect(h.navigate).toHaveBeenCalledWith("/finances/assistant?view=Conversation");
+  expect(await screen.findByText(/your agent’s to answer/)).toBeTruthy();
+  expect(screen.queryByText(/answer_finance_question/)).toBeNull();
+  expect(screen.queryByRole("button", { name: /answer/i })).toBeNull();
 });
 
 it("answers a reimbursement expense without exposing structured payloads", async () => {
@@ -2320,9 +2318,9 @@ it("answers a reimbursement expense without exposing structured payloads", async
   press("Someone owes me");
   const amount = screen.getByLabelText("Amount owed (USD)");
   fireEvent.change(amount, { target: { value: "10.50" } });
-  expect(button(/^Answer:/).disabled).toBe(true);
+  expect(button(/^Save answer:/).disabled).toBe(true);
   fireEvent.change(screen.getByLabelText("Reason"), { target: { value: "Lunch split" } });
-  press(/^Answer:/);
+  press(/^Save answer:/);
   await waitFor(() => expect(h.success).toHaveBeenCalled());
   const [key, answer, revision] = h.api.answerFinanceQuestion.mock.calls[0];
   expect(key).toBe(id);
@@ -2368,7 +2366,7 @@ it("pages questions and approvals independently and only offers pending rows", a
   // Pages of settled rows are read past without anyone asking, until something still waits.
   await screen.findByText("Review the source records with your Finance agent before continuing.");
   expect(h.api.listFinanceQuestions).toHaveBeenCalledWith(50, undefined, "q-49");
-  expect(button(/^Answer:/).disabled).toBe(true);
+  expect(button(/^Save answer:/).disabled).toBe(true);
   expect(screen.getByText("1 of 2")).toBeTruthy();
   // The one that can't be answered yet goes to the back.
   press("More decision actions");
@@ -2402,13 +2400,13 @@ it("distinguishes an explicit empty pay account from a selected account in an ap
   const first = await screen.findByRole("button", { name: /^Apple/ });
   const last = screen.getByRole("button", { name: /^Zed/ });
   expect(first.compareDocumentPosition(last) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  expect(button(/^Answer:/)).toBeDisabled();
+  expect(button(/^Save answer:/)).toBeDisabled();
   press("Leave unset");
-  expect(button(/^Answer:/)).toBeEnabled();
+  expect(button(/^Save answer:/)).toBeEnabled();
   press("Enter a value");
-  expect(button(/^Answer:/)).toBeDisabled();
+  expect(button(/^Save answer:/)).toBeDisabled();
   fireEvent.click(first);
-  press(/^Answer:/);
+  press(/^Save answer:/);
   await waitFor(() =>
     expect(h.success).toHaveBeenCalledWith("Answer saved and applied.", { id: "feedback" }),
   );
@@ -2445,7 +2443,7 @@ it.each([
     type("Notes", "Renewal, Bonus");
     expect(screen.queryByLabelText("Planning")).toBeNull();
     expect(screen.queryByLabelText("Debts")).toBeNull();
-    press(/^Answer:/);
+    press(/^Save answer:/);
     await waitFor(() => expect(h.error).toHaveBeenCalledWith(copy, { id: "feedback" }));
     expect(h.api.listFinanceQuestions).toHaveBeenCalledTimes(2);
     expect(screen.getByLabelText("Notes")).toHaveValue("Renewal, Bonus");

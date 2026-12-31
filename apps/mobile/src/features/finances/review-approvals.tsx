@@ -13,9 +13,12 @@ import {
   loadCompleteFinanceReview,
   needsFinanceManifest,
 } from "@personal-os/api-client";
-import type { FinanceActionReview, FinanceQuestion } from "@personal-os/domain";
+import {
+  type FinanceActionReview,
+  type FinanceQuestion,
+  personCanAnswerFinanceQuestion,
+} from "@personal-os/domain";
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
-import { router } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { TextInput, View } from "react-native";
 import { actionToast, dismissToast } from "../../components/action-toast";
@@ -84,7 +87,8 @@ export function useFinanceApprovals({ approvalId, questionId }: Target = {}) {
   const waiting = settled
     ? [
         ...found.questions
-          .filter(({ resolution }) => !resolution)
+          // An agent's question about its own refused change asks the person nothing.
+          .filter((item) => !item.resolution && personCanAnswerFinanceQuestion(item))
           .map((question) => ({
             key: JSON.stringify([owner, question.id, question.revision]),
             workspace: "finances" as const,
@@ -179,7 +183,10 @@ export function ActionReviews(target: Target = {}) {
   const answered = targeted
     ? [
         ...found.questions.map(
-          ({ resolution }) => resolution && `question was already ${resolution}`,
+          (item) =>
+            (item.resolution && `question was already ${item.resolution}`) ||
+            (!personCanAnswerFinanceQuestion(item) &&
+              "question is your agent’s to answer, so there is nothing for you to do"),
         ),
         ...found.approvals.map(
           ({ status }) => status !== "pending" && `review was already ${status}`,
@@ -228,11 +235,9 @@ function ActionQuestion({ question, card }: { question: FinanceQuestion; card: C
   }, []);
   const needsAccounts = question.expectedAnswer.some(isAccountAnswer);
   const accounts = useFinanceRead(["accounts"], (api) => api.listFinanceAccounts(), needsAccounts);
-  // A nested answer has no fields a person could fill in, so it is given in the conversation.
+  // Nobody should have to type a nested answer, so an optional one is left out.
   const nested = (field: (typeof fields)[number]) =>
     field.type === "object" || field.type === "object_array";
-  const structured =
-    fields.some((field) => field.required && nested(field)) || fields.every(nested);
   const value = encodeFinanceAnswer(question, draft, accounts.data?.accounts);
   async function submit() {
     if (!owner || busy.current || !value || !question.revision) return;
@@ -268,66 +273,62 @@ function ActionQuestion({ question, card }: { question: FinanceQuestion; card: C
     }
   }
   const blocked = unanswerable(question);
-  const body =
-    blocked || structured ? null : (
-      <SettingsAccentProvider workspace="finances">
-        {fields.map((field) => {
-          // An optional nested answer is left out: nobody should have to type one.
-          if (nested(field)) return null;
-          const options = financeAnswerOptions(question, field, accounts.data?.accounts);
-          const raw = draft[field.name];
-          const set = (value: string | null) =>
-            setDraft((current) => ({ ...current, [field.name]: value }));
-          const label = financeAnswerLabel(field, question);
-          return (
-            <View key={field.name} style={{ gap: 8 }}>
-              <Copy>
-                {label}
-                {field.required ? "" : " (optional)"}
-              </Copy>
-              {options ? (
-                options.map((option) => (
-                  <FinanceRow
-                    key={option.value}
-                    title={option.label}
-                    value={raw === option.value ? "Selected" : undefined}
-                    onPress={pending ? undefined : () => set(option.value)}
-                  />
-                ))
-              ) : (
-                <TextInput
-                  accessibilityLabel={label}
-                  value={raw ?? ""}
-                  maxLength={4000}
-                  keyboardType={field.type === "number" ? "decimal-pad" : "default"}
-                  placeholder={
-                    field.type === "string_array" ? "Separate values with commas" : field.example
-                  }
-                  editable={!pending && raw !== null}
-                  onChangeText={set}
-                  style={{ color: t.ink, minHeight: 44, fontSize: 17 }}
-                />
-              )}
-              {field.nullable && (
+  const body = blocked ? null : (
+    <SettingsAccentProvider workspace="finances">
+      {fields.map((field) => {
+        if (nested(field)) return null;
+        const options = financeAnswerOptions(question, field, accounts.data?.accounts);
+        const raw = draft[field.name];
+        const set = (value: string | null) =>
+          setDraft((current) => ({ ...current, [field.name]: value }));
+        const label = financeAnswerLabel(field, question);
+        return (
+          <View key={field.name} style={{ gap: 8 }}>
+            <Copy>
+              {label}
+              {field.required ? "" : " (optional)"}
+            </Copy>
+            {options ? (
+              options.map((option) => (
                 <FinanceRow
-                  title={raw === null ? "Enter a value" : "Leave unset"}
-                  onPress={pending ? undefined : () => set(raw === null ? "" : null)}
+                  key={option.value}
+                  title={option.label}
+                  value={raw === option.value ? "Selected" : undefined}
+                  onPress={pending ? undefined : () => set(option.value)}
                 />
-              )}
-            </View>
-          );
-        })}
-      </SettingsAccentProvider>
-    );
+              ))
+            ) : (
+              <TextInput
+                accessibilityLabel={label}
+                value={raw ?? ""}
+                maxLength={4000}
+                keyboardType={field.type === "number" ? "decimal-pad" : "default"}
+                placeholder={
+                  field.type === "string_array" ? "Separate values with commas" : field.example
+                }
+                editable={!pending && raw !== null}
+                onChangeText={set}
+                style={{ color: t.ink, minHeight: 44, fontSize: 17 }}
+              />
+            )}
+            {field.nullable && (
+              <FinanceRow
+                title={raw === null ? "Enter a value" : "Leave unset"}
+                onPress={pending ? undefined : () => set(raw === null ? "" : null)}
+              />
+            )}
+          </View>
+        );
+      })}
+    </SettingsAccentProvider>
+  );
   return (
     <View style={{ gap: 12 }}>
       {needsAccounts && <ReadState query={accounts}>{null}</ReadState>}
       <DecisionCard
         {...card}
         disabled={pending}
-        onAnswer={() =>
-          structured ? router.navigate("/finances/assistant?view=Conversation") : void submit()
-        }
+        onAnswer={() => void submit()}
         face={{
           workspace: "finances",
           question: question.prompt,
@@ -335,9 +336,9 @@ function ActionQuestion({ question, card }: { question: FinanceQuestion; card: C
           reason: blocked
             ? "Review the source records with your Finance agent before continuing."
             : question.why,
-          yesLabel: structured && !blocked ? "Answer in chat" : "Answer",
-          canYes: !blocked && (structured || !!value),
-          canNo: false,
+          yesLabel: "Save answer",
+          canYes: !blocked && !!value,
+          noLabel: null,
           actions: card.actions,
           ...(body && { body }),
         }}
@@ -411,7 +412,7 @@ function ActionReviewCard({
       } else {
         const result = await api.dismissFinanceActionReview(review.id);
         if (!current()) return void dismissToast(id);
-        if (result.status === "dismissed") actionToast("Review dismissed").success({ id });
+        if (result.status === "dismissed") actionToast("Left as it was").success({ id });
         else
           actionToast(`Nothing was dismissed. This review was already ${result.status}.`).info({
             id,
@@ -485,7 +486,8 @@ function ActionReviewCard({
           detail: `${counted}. ${first}`,
           reason: short,
           yesLabel: "Approve",
-          noLabel: "Dismiss",
+          noLabel: "Don’t change",
+          effect: "Nothing changes unless you approve.",
           canYes: !incomplete,
           actions: card.actions,
           // Approve applies every change, so every change can be read first.

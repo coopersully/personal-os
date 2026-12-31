@@ -1,5 +1,6 @@
 import { Redirect, Stack, useLocalSearchParams } from "expo-router";
 import type { ComponentType } from "react";
+import { workspaceApp } from "../../navigation/workspace-app";
 import { GoalsSettingsScreen } from "../goals/settings";
 import { MemoryScreen } from "../knowledge/screen";
 import { RitualsSettingsScreen } from "../rituals/settings";
@@ -53,7 +54,9 @@ export function SettingsScreen() {
   if (!destination || !Screen) return <Redirect href="/settings" />;
   return (
     <>
-      <Stack.Screen options={{ title: destination.label }} />
+      <Stack.Screen
+        options={{ title: workspaceApp === destination.id ? "Settings" : destination.label }}
+      />
       <Screen />
     </>
   );

@@ -301,7 +301,9 @@ export function createFinanceMonthsService({
     const gaps = await providerGapRanges(tx, ids, at);
     const facts: MonthFacts = {
       categories,
-      bills: obligations.filter((row) => row.kind !== "savings" && row.status !== "needs_review"),
+      bills: obligations.filter(
+        (row) => row.kind !== "savings" && (row.status === "active" || row.status === "paused"),
+      ),
       streams,
     };
 

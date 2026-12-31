@@ -1,9 +1,15 @@
-import type { TodayGlance, TodayGlanceWorkspace } from "@personal-os/domain";
+import {
+  connectionProblemTitle,
+  connectionProblemWorkspaceSchema,
+  type TodayGlance,
+  type TodayGlanceWorkspace,
+} from "@personal-os/domain";
 import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "../features/auth/context";
 import { glanceClock, glanceKey } from "../features/briefing/live-data";
 import { awayZone, useRereadInZone } from "../features/calendar/shown-zone";
 import { useWorkspaceAccess } from "../navigation/access";
+import { useConnectionProblems } from "./connection-problems";
 
 export type WorkspaceStatuses = Partial<Record<string, string>>;
 
@@ -72,5 +78,10 @@ export function useWorkspaceStatuses(open: boolean): WorkspaceStatuses {
     meta: { scopedReadFeedback: true },
   });
   useRereadInZone(open ? data?.timeZone : undefined, refetch);
-  return data ? workspaceStatuses(data) : {};
+  const { problems } = useConnectionProblems(undefined, open);
+  // What isn't arriving matters more than what the glance could still count.
+  const broken = connectionProblemWorkspaceSchema.options
+    .filter((workspace) => problems.some(({ workspaces }) => workspaces.includes(workspace)))
+    .map((workspace) => [workspace, connectionProblemTitle(problems, workspace)]);
+  return { ...(data ? workspaceStatuses(data) : {}), ...Object.fromEntries(broken) };
 }

@@ -867,6 +867,14 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           "ChangeFinancePayday",
         ),
       },
+      "/v1/finances/payday/schedule/undo": {
+        post: workspaceOperation(
+          "Put back a confirmed pay schedule that nohmi corrected by itself. Only the person can; id is the income stream",
+          "FinancePayday",
+          ["finances:read", "finances:write"],
+          "ChangeFinancePayday",
+        ),
+      },
       "/v1/finances/budget-start": {
         get: workspaceOperation("Approved first maintained month or null", "FinanceBudgetStart", [
           "finances:read",
@@ -3169,6 +3177,14 @@ export function createOpenApiDocument(apiBaseUrl: string) {
         post: {
           security,
           responses: { 200: { description: "Event trashed with restorable revisions" } },
+        },
+      },
+      "/v1/connection-problems": {
+        get: {
+          security,
+          responses: {
+            200: { description: "Connections that stopped bringing anything in, until they work" },
+          },
         },
       },
       "/v1/connectors": {

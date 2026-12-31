@@ -425,6 +425,12 @@ describe.sequential("notes", () => {
     expect(await list({ view: "folded", q: "dune" })).toEqual(["Dune"]);
     await service().trash(dune.id, as());
     expect(await list({ view: "folded" })).toEqual(["Kept", "Diary", "Part", "Plan", "Books"]);
+    // A collection inside another is placed by its own pages.
+    later(1);
+    const poems = await create({ title: "Poems", kind: "collection", parentId: books.id });
+    later(1);
+    await create({ title: "Ode", parentId: poems.id });
+    expect((await list({ view: "folded" })).slice(0, 2)).toEqual(["Kept", "Poems"]);
   });
 
   it("checks a page's values against its collection", async () => {

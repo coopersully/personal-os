@@ -84,7 +84,7 @@ const childCount = (principal: Principal) =>
 const newestInside = (principal: Principal) =>
   sql<
     NoteSummary["newest"]
-  >`(select json_build_object('id', c.id, 'title', c.title, 'updatedAt', c.updated_at) from ${notePages} c where c.user_id = ${outer("user_id")} and c.parent_id = ${outer("id")} and c.trashed_at is null and ${outer("kind")} = 'collection'${principal.actorType === "user" ? sql`` : sql` and not c.private`} order by c.updated_at desc, c.id limit 1)`;
+  >`(select json_build_object('id', c.id, 'title', c.title, 'updatedAt', c.updated_at) from ${notePages} c where c.user_id = ${outer("user_id")} and c.parent_id = ${outer("id")} and c.trashed_at is null and c.kind = 'page' and ${outer("kind")} = 'collection'${principal.actorType === "user" ? sql`` : sql` and not c.private`} order by c.updated_at desc, c.id limit 1)`;
 
 type SummaryRow = Omit<Pick<Row, keyof NoteSummary & keyof Row>, never> & {
   preview: string;
@@ -339,7 +339,7 @@ export function createNotesService({ db, now }: { db: Database; now: () => Date 
       const parentIsTrashed = sql`exists (select 1 from ${notePages} p where p.user_id = ${outer("user_id")} and p.id = ${outer("parent_id")} and p.trashed_at = ${outer("trashed_at")})`;
       const folded = query.view === "folded" && !terms.length && !query.parentId;
       const inCollection = sql`exists (select 1 from ${notePages} p where p.user_id = ${outer("user_id")} and p.id = ${outer("parent_id")} and p.kind = 'collection')`;
-      const changedInside = sql`(select max(c.updated_at) from ${notePages} c where c.user_id = ${outer("user_id")} and c.parent_id = ${outer("id")} and c.trashed_at is null and ${outer("kind")} = 'collection'${principal.actorType === "user" ? sql`` : sql` and not c.private`})`;
+      const changedInside = sql`(select max(c.updated_at) from ${notePages} c where c.user_id = ${outer("user_id")} and c.parent_id = ${outer("id")} and c.trashed_at is null and c.kind = 'page' and ${outer("kind")} = 'collection'${principal.actorType === "user" ? sql`` : sql` and not c.private`})`;
       const order: SQL[] =
         query.view === "all"
           ? [asc(sql`lower(${notePages.title})`), asc(notePages.id)]
@@ -366,7 +366,14 @@ export function createNotesService({ db, now }: { db: Database; now: () => Date 
         .where(
           and(
             visiblePages(principal),
-            folded ? or(isNotNull(notePages.pinnedAt), sql`not ${inCollection}`) : undefined,
+            folded
+              ? or(
+                  isNotNull(notePages.pinnedAt),
+                  // A collection inside another keeps its own row, or its pages would be nowhere.
+                  eq(notePages.kind, "collection"),
+                  sql`not ${inCollection}`,
+                )
+              : undefined,
             // Trash lists what was moved there, not every page that went with it.
             query.view === "trash"
               ? and(isNotNull(notePages.trashedAt), sql`not ${parentIsTrashed}`)
@@ -394,10 +401,9 @@ export function createNotesService({ db, now }: { db: Database; now: () => Date 
         pages: rows.slice(0, query.limit).map((row) => ({
           ...summary(row),
           ...(folded && {
-            newest: row.newest && {
-              ...row.newest,
-              updatedAt: new Date(row.newest.updatedAt).toISOString(),
-            },
+            newest: row.newest
+              ? { ...row.newest, updatedAt: new Date(row.newest.updatedAt).toISOString() }
+              : null,
           }),
         })),
         nextOffset: rows.length > query.limit ? query.offset + query.limit : null,

@@ -1,10 +1,14 @@
 // @vitest-environment jsdom
 import { cleanup, render, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import * as webFlags from "../shell/flag-store";
+import * as iosFlags from "../shell/flag-store.ios";
 import * as web from "./drafts";
 import * as ios from "./drafts.ios";
 import { useFieldKeys } from "./field-keys";
 import { line } from "./notes.test-support";
+import * as webPlaces from "./places";
+import * as iosPlaces from "./places.ios";
 import { Runner } from "./runner";
 import type { StoredDraft } from "./session";
 import { tappedCharacter } from "./tap";
@@ -174,4 +178,25 @@ it("puts the caret near the letter that was tapped", () => {
   expect(tap(500, 300)).toBe(13);
   expect(tap(5, 5, null as never)).toBeNull();
   expect(tap(5, 5, [{ text: "", x: 0, y: 0, width: 0, height: 20 }] as never)).toBe(0);
+});
+
+describe.each([
+  ["a browser", webPlaces, webFlags],
+  ["an iPhone", iosPlaces, iosFlags],
+])("what %s remembers on its own", (_, places, flags) => {
+  it("keeps where the person was on a page, until there is nothing to keep", () => {
+    expect(places.readPlace("a")).toEqual({ folded: [], at: null });
+    places.keepPlace("a", { folded: ["s"], at: "b" });
+    expect(places.readPlace("a")).toEqual({ folded: ["s"], at: "b" });
+    places.keepPlace("a", places.nowhere);
+    expect(places.readPlace("a")).toEqual(places.nowhere);
+  });
+
+  it("keeps which pages are open in the tree", () => {
+    expect(flags.readFlag("tree.a")).toBe(false);
+    flags.saveFlag("tree.a", true);
+    expect(flags.readFlag("tree.a")).toBe(true);
+    flags.saveFlag("tree.a", false);
+    expect(flags.readFlag("tree.a")).toBe(false);
+  });
 });

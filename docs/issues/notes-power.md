@@ -31,8 +31,10 @@ The order was chosen on December 31, 2026: each step merges as it is ready. The 
 - The sidebar holds Recent, Pinned, Pages as a tree, Collections and Trash.
 - A page icon is one emoji or the name of a nohmi icon. The server turns a word like “book” into its icon and
   refuses anything else with the names it takes.
-- A page closed without a title or a word goes to Trash, unless the person chose something for it: a place, a
-  look, a pin or privacy. It can be put back from there.
+- A page begun on this device and closed without a title or a word goes to Trash, unless the person chose
+  something for it: a place, a look, a pin or privacy. Pages that were there before are left alone.
+- An independent review on December 31, 2026 found ten things. Nine are fixed. The tenth is kept: Notes shows
+  its sky while it loads, as every picture page does, also to someone with no pages yet.
 - Folded sections and the last line are kept on this device.
 - A note opened from a sheet on iPhone no longer has an empty strip above it.
 

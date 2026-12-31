@@ -8,6 +8,7 @@ import { NotesAbout } from "./about";
 import { CollectionsPage, PagesPage, RecentPage, TrashPage } from "./list-pages";
 import { MarkdownSheet } from "./markdown-sheet";
 import { line, notePage, notesServer, record, refused, uuid } from "./notes.test-support";
+import { newNote } from "./open";
 import { NotePage } from "./page-screen";
 import { setNoteSearch } from "./search";
 
@@ -411,29 +412,60 @@ describe("a page", () => {
     expect(h.server.api.trashNote).not.toHaveBeenCalled();
   });
 
-  it("moves a page left empty to Trash, and keeps one the person chose something for", async () => {
-    h.server.add(
-      notePage(1, { title: "", blocks: [line("a", "")] }),
-      notePage(2, { title: "", blocks: [line("a", "")], color: "green" }),
-      notePage(3, { title: "", blocks: [line("a", "")], parentId: uuid(2) }),
-      notePage(4, { title: "Kept" }),
-    );
-    for (const n of [1, 2, 3, 4]) {
-      const view = open(uuid(n));
-      await title();
-      await leave(view);
-    }
-    await waitFor(() => expect(page(1).trashedAt).not.toBeNull());
-    expect([2, 3, 4].map((n) => page(n).trashedAt)).toEqual([null, null, null]);
-    // It is housekeeping, so it says nothing, and a failure leaves the page where it is.
-    expect(h.success).not.toHaveBeenCalled();
-    h.server.add(notePage(5, { title: "" }));
-    h.server.api.trashNote.mockRejectedValueOnce(refused(429));
-    const view = open(uuid(5));
+  /** A page begun here, written on and emptied again. */
+  const begin = async (more: Partial<Note> = {}) => {
+    newNote();
+    const id: string = h.push.mock.lastCall?.[0]?.params.id;
+    h.server.add({ ...notePage(1, { title: "", blocks: [line("a", "")], ...more }), id });
+    return id;
+  };
+  const visit = async (id: string) => {
+    const view = open(id);
     await title();
     await leave(view);
-    expect(page(5).trashedAt).toBeNull();
+    await act(async () => {});
+    return h.server.pages.get(id)?.trashedAt;
+  };
+  it("moves a page begun here and left empty to Trash, and says nothing", async () => {
+    const id = await begin();
+    expect(await visit(id)).not.toBeNull();
+    expect(h.success).not.toHaveBeenCalled();
+    // Put back, it is a page like any other.
+    await act(async () => void (await h.server.api.restoreNote(id)));
+    expect(await visit(id)).toBeNull();
+  });
+
+  it("keeps an empty page that was there before, was chosen something for or can't be reached", async () => {
+    h.server.add(notePage(2, { title: "", blocks: [line("a", "")] }));
+    expect(await visit(uuid(2))).toBeNull();
+    expect(await visit(await begin({ color: "green" }))).toBeNull();
+    expect(await visit(await begin({ parentId: uuid(2) }))).toBeNull();
+    expect(await visit(await begin({ title: "Kept" }))).toBeNull();
+    h.server.api.trashNote.mockRejectedValueOnce(refused(429));
+    expect(await visit(await begin())).toBeNull();
     expect(h.error).not.toHaveBeenCalled();
+  });
+
+  it("puts an empty page back when it is opened again while it leaves", async () => {
+    const id = await begin();
+    let trash = () => {};
+    const { trashNote } = h.server.api;
+    const really = trashNote.getMockImplementation();
+    trashNote.mockImplementationOnce(async (page: string) => {
+      await new Promise<void>((done) => {
+        trash = done;
+      });
+      return (await really?.(page)) as Note;
+    });
+    const view = open(id);
+    await title();
+    await leave(view);
+    await waitFor(() => expect(trashNote).toHaveBeenCalled());
+    open(id);
+    await title();
+    await act(async () => trash());
+    await waitFor(() => expect(h.server.api.restoreNote).toHaveBeenCalledWith(id));
+    expect(h.server.pages.get(id)?.trashedAt).toBeNull();
   });
 
   it("keeps words on the device while nohmi can't be reached, and sends them later", async () => {

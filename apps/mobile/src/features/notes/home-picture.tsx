@@ -278,7 +278,9 @@ export const lastPagePicture = (last: LastPage | undefined): PictureProps => ({
 /** The same in a browser and on the Mac, with the words beside the drawing where there is room. */
 export function LastPageBanner({ last }: { last: LastPage | undefined }) {
   const [width, setWidth] = useState(useWindowDimensions().width);
-  const beside = width >= 860;
+  const beside = width >= 960;
+  // Room for the words shrinks before they go under the drawing.
+  const large = width >= 1120;
   const size = width >= 620 ? "wide" : "phone";
   const { height, width: across } = places[size];
   return (
@@ -300,10 +302,10 @@ export function LastPageBanner({ last }: { last: LastPage | undefined }) {
               accessibilityRole="header"
               style={{
                 color: palette.ink,
-                fontSize: beside ? 44 : 33,
-                lineHeight: beside ? 48 : 37,
+                fontSize: beside ? (large ? 44 : 34) : 33,
+                lineHeight: beside ? (large ? 48 : 38) : 37,
                 fontWeight: "700",
-                letterSpacing: beside ? -1.4 : -0.9,
+                letterSpacing: large ? -1.4 : -0.9,
               }}
             >
               {last.title}

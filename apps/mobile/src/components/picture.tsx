@@ -176,6 +176,8 @@ export function Picture({
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const width = artWidth ?? windowWidth;
   const scale = Math.min(width / pictureWidth, 1.4);
+  // Views keep their proportions and stand in the middle, where a drawing would stretch.
+  const viewsLeft = (width - pictureWidth * scale) / 2;
   // Keeps the tabs under the drawing above the round button on a 667-point-high phone.
   const canvas =
     typeof art === "function" && windowHeight < 700 ? Math.round(artHeight * 0.64) : artHeight;
@@ -269,7 +271,7 @@ export function Picture({
               <View
                 style={{
                   position: "absolute",
-                  left: (width - pictureWidth * scale) / 2,
+                  left: viewsLeft,
                   width: pictureWidth,
                   height: canvas,
                   transform: [{ scale }],
@@ -298,9 +300,9 @@ export function Picture({
             onPress={spot.onPress}
             style={({ pressed }) => ({
               position: "absolute",
-              left: (spot.x * width) / pictureWidth,
+              left: views ? viewsLeft + spot.x * scale : (spot.x * width) / pictureWidth,
               top: spot.y * scale,
-              width: (spot.width * width) / pictureWidth,
+              width: views ? spot.width * scale : (spot.width * width) / pictureWidth,
               height: spot.height * scale,
               borderRadius: 20,
               backgroundColor: pressed ? "rgba(255,255,255,0.12)" : "transparent",

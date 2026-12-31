@@ -8,7 +8,7 @@ import { plainReason } from "../../lib/plain-reason";
 import { useShownInterval } from "../../navigation/shown";
 import { useAuth } from "../auth/context";
 import { forgetDraft, readDraft, readDrafts, writeDraft } from "./drafts";
-import { isBegunHere } from "./open";
+import { forgetBegun, isBegunHere } from "./open";
 import { sessions, stopNoteSessions } from "./open-sessions";
 import { pageKey, refreshLists } from "./queries";
 import { isBlank, type NewPage, NoteSession } from "./session";
@@ -57,8 +57,8 @@ function useSessions() {
 }
 const missing = (error: unknown) => error instanceof ApiClientError && error.status === 404;
 /**
- * A page that was emptied, or begun and never written on, leaves for Trash as it is closed, so
- * Untitled pages don't pile up. Anything chosen for it by hand keeps it.
+ * A page begun here and left without a title or a word goes to Trash as it is closed, so Untitled
+ * pages don't pile up. Anything chosen for it by hand keeps it, and so does opening it again.
  */
 async function clearBlank(
   session: NoteSession,
@@ -66,7 +66,8 @@ async function clearBlank(
 ) {
   const empty = ({ title, blocks }: Pick<Note, "title" | "blocks">) =>
     !title.trim() && isBlank(blocks);
-  if (!session.read().note || !empty(session.read())) return;
+  const reopened = () => !!sessions.get(session.id)?.open;
+  if (!isBegunHere(session.id) || !session.read().note || !empty(session.read())) return;
   try {
     // Another device or an agent may have written on it since.
     const note = await api.getNote(session.id);
@@ -77,7 +78,10 @@ async function clearBlank(
       note.color ||
       note.kind === "collection" ||
       note.childCount;
-    if (empty(note) && !chosen && !note.parentId && !note.trashedAt) await api.trashNote(note.id);
+    if (!empty(note) || chosen || note.parentId || note.trashedAt || reopened()) return;
+    forgetBegun(note.id);
+    await api.trashNote(note.id);
+    if (reopened()) await api.restoreNote(note.id);
   } catch {
     // It stays in the list, where the person can move it to Trash.
   }

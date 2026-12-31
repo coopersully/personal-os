@@ -1,5 +1,5 @@
-import { useGlobalSearchParams, useNavigation, usePathname } from "expo-router";
-import type { PropsWithChildren } from "react";
+import { useGlobalSearchParams, useNavigation, usePathname, useRoute } from "expo-router";
+import { type PropsWithChildren, useState } from "react";
 import { Platform, View } from "react-native";
 import { initialWindowMetrics, SafeAreaProvider } from "react-native-safe-area-context";
 import { WorkspaceAddButton, WorkspaceAskButton } from "../../components/workspace-add-button";
@@ -49,8 +49,13 @@ function WorkspaceFrame() {
  * and has no room to leave for it. It measures its own edges there instead of the window's.
  */
 function OwnInsets({ children }: PropsWithChildren) {
-  const state = useNavigation().getState();
-  const above = Platform.OS === "ios" && (state?.index ?? 0) > 0;
+  const navigation = useNavigation();
+  const { key } = useRoute();
+  // Settled once: a change would mount every workspace again and lose what is open in it.
+  const [above] = useState(() => {
+    const base = navigation.getState()?.routes[0]?.key;
+    return Platform.OS === "ios" && !!base && base !== key;
+  });
   return above ? (
     <SafeAreaProvider initialMetrics={initialWindowMetrics}>{children}</SafeAreaProvider>
   ) : (

@@ -29,6 +29,8 @@ export const openNote = (id: string) => openRecord({ kind: "page", id });
 /** Pages begun since the app was opened. The address of any other new page was reloaded. */
 const begun = new Set<string>();
 export const isBegunHere = (id: string) => begun.has(id);
+/** From here on it is a page like any other, so one put back from Trash stays. */
+export const forgetBegun = (id: string) => void begun.delete(id);
 
 /** Opens an empty page. Nothing is made on the server until something is written on it. */
 export function newNote(

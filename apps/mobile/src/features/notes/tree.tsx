@@ -11,6 +11,8 @@ import { useNoteActions } from "./note-rows";
 import { openNote } from "./open";
 import { noteTitle, useNotes } from "./queries";
 
+/** Pages deeper than this line up, so their names keep some room. */
+const deepest = 5;
 /** Past this the page itself lists the rest. */
 const insideLimit = 200;
 const sizes = {
@@ -72,7 +74,7 @@ export function TreeRow({
           flexDirection: "row",
           alignItems: "center",
           minHeight: at.row,
-          paddingLeft: depth * at.step,
+          paddingLeft: Math.min(depth, deepest) * at.step,
           borderRadius: 10,
           backgroundColor: selected || held ? withAlpha(t.notes, 0.16) : "transparent",
         }}

@@ -66,7 +66,7 @@ const h = vi.hoisted(() => ({
   responders: [] as PanResponderCallbacks[],
   animations: [] as { duration: number; direction: number; useNativeDriver: boolean }[],
   changeReduced: undefined as undefined | ((value: boolean) => void),
-  above: 0,
+  route: "base",
   financeBadge: undefined as undefined | { value: string; label: string },
 }));
 vi.mock("expo-router", () => ({
@@ -78,7 +78,8 @@ vi.mock("expo-router", () => ({
   useFocusEffect: () => {},
   useLocalSearchParams: () => h.params,
   useGlobalSearchParams: () => ({}),
-  useNavigation: () => ({ getState: () => ({ index: h.above }) }),
+  useNavigation: () => ({ getState: () => ({ routes: [{ key: "base" }, { key: "above" }] }) }),
+  useRoute: () => ({ key: h.route }),
   useIsFocused: () => h.focused,
   Stack: Object.assign(
     () => {
@@ -280,7 +281,7 @@ beforeEach(() => {
   h.platform.OS = "web";
   h.scheme = "light";
   h.bottom = 34;
-  h.above = 0;
+  h.route = "base";
   h.reduced = false;
   h.responders = [];
   h.animations = [];
@@ -1156,7 +1157,7 @@ it("measures its own edges when it is opened from a sheet", async () => {
   await act(async () => {});
   expect(screen.queryByTestId("own-insets")).toBeNull();
   view.unmount();
-  h.above = 2;
+  h.route = "above";
   render(layout());
   await act(async () => {});
   expect(screen.getByTestId("own-insets")).toBeVisible();

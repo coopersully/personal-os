@@ -9,7 +9,7 @@
   A collection is one row, placed by its newest page.
 - Every page is in a tree that unfolds in place, beside the page on the Mac and in a browser and under Pages
   on iPhone. Agent chat stays closed beside a page until it is asked for.
-- This device remembers folded sections. A page left without a title or a word moves to Trash by itself. A
+- This device remembers folded sections. A new page left without a title or a word moves to Trash by itself. A
   page icon is one emoji or a nohmi icon, also when an agent picks it. See the
   [checklist](../issues/notes-power.md).
 

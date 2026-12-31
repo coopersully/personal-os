@@ -130,11 +130,12 @@ The order was chosen on December 31, 2026: each step merges as it is ready. The 
   deleting a page for good also deletes what the agent kept of its words.
 - [ ] Turned on once in a real Claude, which only the person's own account can show.
 
-## iPhone
+## iPhone: formatting as you type
 
+- The line being written shows bold, italics, code and links as they will look. The marks stay, in a lighter
+  ink, because the field holds the page's own Markdown.
 - A page with three headings or more has **Contents** in its menu, where there is no room for them beside it.
-- [ ] Formatting that shows while a line is written. It is built and tested, and ships after it has been
-  watched in an iPhone simulator with fast typing, autocorrect and undo.
+- [ ] Both watched in an iPhone simulator, with fast typing, autocorrect and undo.
 
 ## Decisions
 

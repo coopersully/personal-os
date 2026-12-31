@@ -4,12 +4,14 @@ import {
   type NoteBlock,
   type NoteExample,
   type NoteRecord,
+  noteLimits,
   noteRecordHref,
   plainInline,
 } from "@personal-os/domain";
 import { memo, type ReactNode, type RefObject, useLayoutEffect, useRef, useState } from "react";
 import {
   type LayoutChangeEvent,
+  Platform,
   Pressable,
   type StyleProp,
   Text,
@@ -32,7 +34,7 @@ import { CodeFoot, codeText, HighlightedCode } from "./code-block";
 import { CollectionOnPage } from "./collection";
 import type { Caret, Selection } from "./editing";
 import { type FieldKeys, fieldKeys } from "./field-keys";
-import { InlineText } from "./inline-text";
+import { InlineText, WrittenText } from "./inline-text";
 import { PictureBlock } from "./picture";
 import { isCollection, RecordCard } from "./record-block";
 import { TableBlockView } from "./table-block";
@@ -95,6 +97,9 @@ function BlockField({
 }) {
   const t = useTheme();
   const field = useRef<TextInputInstance>(null);
+  const [cuts, setCuts] = useState(0);
+  // On iPhone the words in the field look like they will while they are written. Code stays code.
+  const plain = code || Platform.OS === "web";
   useLayoutEffect(() => {
     if (!caret || !field.current) return;
     field.current.focus();
@@ -106,15 +111,22 @@ function BlockField({
   }, [caret]);
   return (
     <TextInput
+      // A line that is full keeps what it had, and the field has to be told so.
+      key={cuts}
+      autoFocus={cuts > 0}
       ref={field}
       multiline
       scrollEnabled={false}
       accessibilityLabel={hint || "Text"}
-      value={text}
+      {...(plain ? { value: text } : { children: <WrittenText source={text} /> })}
       placeholder={hint}
       placeholderTextColor={withAlpha(t.ink, 0.32)}
       selectionColor={t.notes}
-      onChangeText={(next) => host.type(id, next)}
+      onChangeText={(next) => {
+        host.type(id, next);
+        if (!plain && next.length > noteLimits.blockText && !next.includes("\n"))
+          setCuts((now) => now + 1);
+      }}
       onSelectionChange={({ nativeEvent }) => host.select(id, nativeEvent.selection)}
       onFocus={() => host.focused(id)}
       onBlur={() => host.blurred(id)}

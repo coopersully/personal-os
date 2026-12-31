@@ -26,6 +26,16 @@ three times its real housing cost, categories were wrong, and the pages were har
 - [x] Plan lines show names and not keys, and an empty ring and limits notice are gone.
 - [x] Overview leaves out "What changed" when nothing has. Overview and Plan drop "Detailed view".
 
+## Payday
+
+- [x] **nohmi stopped knowing the next payday.** Pay confirmed as every two weeks really came twice a
+  month. One deposit fell outside the three-day window, and a confirmed schedule was never read again.
+  It now corrects itself from steady deposits.
+- [x] The correction is said on Overview and Payday, with Undo. Undoing it stops nohmi from making the
+  same correction again.
+- [x] Pay that comes a few business days early is recognized as twice a month, though no date repeats.
+- [ ] After deployment: see the next paycheck move the payday on in production.
+
 ## Second pass, after the first release
 
 - [x] **Someone's share came off the wrong part of a split.** Rent and a deposit paid together, with a
@@ -35,11 +45,13 @@ three times its real housing cost, categories were wrong, and the pages were har
   charge in another. Relinking the same two entries as a reversal now replaces the link.
 - [x] **Cut-off shop names ran into the city** ("Corner Piznew") and kept "AplPay". Both go, everywhere.
 - [x] **Rent was called a one-off when the landlord changed.** A purchase that size most months in the
-  same category is a habit. Each part of a split is judged by itself.
+  same category is a habit, whether or not it is listed as a bill. Each part of a split is judged by itself.
 - [x] **Moves between a person's own accounts looked flagged** in Transactions, and filled the first page
   of "Needs your input", which then said nothing was waiting.
 - [x] **Hundreds of settled questions buried the Finances chat.** A question whose review closed is left
   out, and out of the unread count, unless the person replied to it.
+- [x] A group of transfers that was matched some other way leaves the chat too: approving it did nothing.
+- [x] Budget said "No category limits set" above a list of planned amounts.
 - [x] Accounts nohmi no longer follows sit under "Not tracked", so an old copy of a card isn't listed as
   a second card.
 - [x] Interest from several savings accounts names the account on each row.
@@ -63,6 +75,8 @@ three times its real housing cost, categories were wrong, and the pages were har
 
 ## Evidence
 
+- `pay-calendar.test.ts` and `payday-service.integration.test.ts`: early pay, the wider window, a wrong
+  confirmed schedule corrected once, and the cases that stay with the person.
 - `plain-finance-categories-migration.integration.test.ts`: the move, against PostgreSQL.
 - `recognition`, `returned-payment`, `internal-transfer`, `spending-contributions` and `months` tests.
 - `spending-contributions`, `account-ledger-service`, `shops`, `merchant-identity`, `months-projection`,

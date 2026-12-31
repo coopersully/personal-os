@@ -19,6 +19,7 @@ import {
   financeConversations,
   financeConversationTurns,
   financeHostInstructionReceipts,
+  financeReviewBatchRuns,
   financeReviewCases,
   financeTransactions,
   migrateDatabase,
@@ -204,6 +205,48 @@ describe.sequential("durable Finance conversation intake", () => {
     expect(
       await createFinanceConversationUnreadService({ db: database.db }).readUnread(f.userId),
     ).toMatchObject({ unreadCount: "2", latestAgentSequence: "104" });
+  });
+
+  it("leaves out a group of decisions once its entries changed some other way", async () => {
+    const f = await fixture();
+    const batch = async (expectedTransactionRevision: string) => {
+      const [row] = await database.db
+        .insert(financeReviewBatchRuns)
+        .values({
+          userId: f.userId,
+          actorType: "agent",
+          actorId: "upkeep",
+          idempotencyKey: randomUUID(),
+          fingerprint: "a".repeat(64),
+          manifest: [
+            { decision: { transactionId: f.transaction.id, expectedTransactionRevision } },
+          ],
+        })
+        .returning();
+      if (!row) throw new Error("batch");
+      return row.id;
+    };
+    const waiting = await batch(String(f.transaction.contextualRevision));
+    const stale = await batch("0");
+    const group = (sequence: number, id: string, text: string) => ({
+      userId: f.userId,
+      sequence: BigInt(sequence),
+      authorKind: "agent" as const,
+      text,
+      recordRefs: [{ kind: "review_batch" as const, id }],
+      idempotencyKey: text,
+      createdAt: new Date(),
+    });
+    await insertFinanceChatMessages(database.db, [
+      group(1, stale, "Paired elsewhere"),
+      group(2, waiting, "Still waiting"),
+    ]);
+    const service = createFinanceConversationService({ db: database.db });
+    const shown = (await service.history(f.userId, "0", 50, {})).messages.map((m) => m.text);
+    expect(shown).toEqual(["Still waiting"]);
+    expect(
+      await createFinanceConversationUnreadService({ db: database.db }).readUnread(f.userId),
+    ).toMatchObject({ unreadCount: "1" });
   });
 
   async function canonicalRun(userId: string) {

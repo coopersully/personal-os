@@ -4,7 +4,14 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { DecisionStack, decideOwn } from "../decisions/decision-stack";
-import { FinancePaydayScreen, PaydayRow, PaydayUnread, usePaycheckDecisions } from "./payday";
+import {
+  correctionWords,
+  FinancePaydayScreen,
+  PaydayCorrection,
+  PaydayRow,
+  PaydayUnread,
+  usePaycheckDecisions,
+} from "./payday";
 
 vi.mock("../../components/dropdown", () => import("../../../test/dropdown"));
 vi.mock("react", async () => {
@@ -62,6 +69,7 @@ const h = vi.hoisted(() => ({
     answerFinancePayday: vi.fn(),
     markFinancePaydayMoved: vi.fn(),
     undoFinancePaydayAnswer: vi.fn(),
+    undoFinancePaydayCorrection: vi.fn(),
     updateFinanceIncomeStream: vi.fn(),
   },
 }));
@@ -316,4 +324,56 @@ it("offers a retry when the paycheck question can’t load", async () => {
   h.api.getFinancePayday.mockResolvedValue({ ...base, suggestedPaycheck });
   await press("Retry loading");
   await screen.findByText("Is this your paycheck?");
+});
+
+const correction = {
+  incomeStreamId: "00000000-0000-4000-8000-000000000031",
+  revision: 4,
+  name: "Harbor payroll",
+  cadence: "semimonthly" as const,
+  calendarDays: [11, 27],
+  previousCadence: "biweekly" as const,
+  nextDate: "2026-12-27",
+};
+
+it("says when it corrected the payday by itself, and puts it back in one press", async () => {
+  open({ correctedPayday: correction }, <PaydayCorrection />);
+  await screen.findByText("Your payday changed to twice a month");
+  expect(
+    screen.getByText(/Your pay arrives around the 11th and 27th\. Next is Dec 27/),
+  ).toBeTruthy();
+  h.api.undoFinancePaydayCorrection.mockResolvedValue(base);
+  h.api.getFinancePayday.mockResolvedValue(base);
+  await press("Undo the payday change");
+  await waitFor(() => expect(screen.queryByText(/Your payday changed/)).toBeNull());
+  expect(h.api.undoFinancePaydayCorrection).toHaveBeenCalledWith({
+    id: correction.incomeStreamId,
+    expectedRevision: 4,
+  });
+  // The note leaving is the confirmation, so there is nothing to press afterwards.
+  expect(h.toast.success).toHaveBeenCalledExactlyOnceWith("Your payday is back as it was", {
+    id: "toast",
+  });
+});
+
+it("keeps the payday note and says so when undoing it fails", async () => {
+  open({ correctedPayday: correction }, <PaydayCorrection />);
+  h.api.undoFinancePaydayCorrection.mockRejectedValue(new Error("offline"));
+  await press("Undo the payday change");
+  await waitFor(() => expect(h.toast.error).toHaveBeenCalledTimes(1));
+  expect(screen.getByText("Your payday changed to twice a month")).toBeTruthy();
+});
+
+it("names the new day when only the day changed", () => {
+  expect(
+    correctionWords({
+      ...correction,
+      cadence: "biweekly",
+      calendarDays: null,
+      nextDate: "2026-12-25",
+    }),
+  ).toEqual({
+    title: "Your payday moved to Friday",
+    detail: "Your pay arrives around Friday. Next is Dec 25.",
+  });
 });

@@ -1028,12 +1028,18 @@ describe("finance routes", () => {
     await expect(queue.json()).resolves.toEqual({ nextOffset: 1, reviews: [], total: 2 });
     expect(listReviewQueuePage).toHaveBeenLastCalledWith(id, {
       id: undefined,
+      forPerson: false,
       limit: 1,
       offset: 1,
     });
     expect((await app.request("/v1/finances/review?offset=-1")).status).toBe(400);
     expect((await app.request(`/v1/finances/review?limit=1&id=${id}`)).status).toBe(200);
-    expect(listReviewQueuePage).toHaveBeenLastCalledWith(id, { id, limit: 1, offset: 0 });
+    expect(listReviewQueuePage).toHaveBeenLastCalledWith(id, {
+      id,
+      forPerson: false,
+      limit: 1,
+      offset: 0,
+    });
     for (const [path, read] of [
       ["action-reviews", listReviews],
       ["questions", listQuestions],

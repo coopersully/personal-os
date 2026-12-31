@@ -96,6 +96,18 @@ export const financePaydaySchema = z.object({
       receivedDate: isoDateSchema,
     })
     .nullish(),
+  /** nohmi corrected this confirmed schedule by itself. It can be undone until the next paycheck. */
+  correctedPayday: z
+    .object({
+      incomeStreamId: idSchema,
+      revision: z.number().int().positive(),
+      name: z.string(),
+      cadence: z.enum(["weekly", "biweekly", "semimonthly", "monthly"]),
+      calendarDays: z.array(z.number().int()).nullable(),
+      previousCadence: z.enum(["weekly", "biweekly", "semimonthly", "monthly"]),
+      nextDate: isoDateSchema,
+    })
+    .nullish(),
   billsBeforePaydayCents: centsSchema.nullable(),
   billsBeforePaydayCount: z.number().int().nonnegative().nullable(),
   /** After bills, the protected minimum and everything already held. Negative when short. */

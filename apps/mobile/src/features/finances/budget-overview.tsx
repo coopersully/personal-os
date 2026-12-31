@@ -324,7 +324,7 @@ export function BudgetOverview() {
                 </Copy>
               ))}
             </>
-          ) : (
+          ) : budget ? null : (
             <Copy secondary>No category limits set for this month.</Copy>
           )}
         </ReadState>

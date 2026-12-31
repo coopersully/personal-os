@@ -48,6 +48,8 @@ const channelAuthor = (author: "user" | "agent") =>
  * Leaves out a question nohmi asked that no longer needs an answer: its review closed without the
  * person writing back, or it was about matching a move between their own accounts. Otherwise months
  * of settled questions bury the conversation. Anything the person replied to stays with its reply.
+ * A group of decisions goes too, once every entry in it changed some other way: approving it could
+ * no longer do anything. One the person approved stays, with what came of it.
  */
 export function worthShowing(ownerId: string) {
   const m = financeChatMessages;
@@ -58,7 +60,21 @@ export function worthShowing(ownerId: string) {
         and open_case.reason <> 'possible_transfer')
     and ${m.caseId} not in (select reply.case_id from ${financeChatMessages} reply
       where reply.user_id = ${ownerId}::uuid and reply.author_kind = 'user'
-        and reply.case_id is not null))`;
+        and reply.case_id is not null))
+    and not (${m.authorKind} = 'agent' and ${m.recordRefs} @> '[{"kind":"review_batch"}]'::jsonb
+      and not exists (select 1
+        from jsonb_array_elements(${m.recordRefs}) ref
+        join finance_review_batch_runs batch
+          on batch.user_id = ${ownerId}::uuid and batch.id::text = ref->>'id'
+        cross join lateral jsonb_array_elements(batch.manifest) entry
+        where ref->>'kind' = 'review_batch'
+          and (exists (select 1 from finance_review_batch_approvals approval
+              where approval.user_id = batch.user_id and approval.batch_id = batch.id)
+            or exists (select 1 from finance_active_transactions item
+              where item.user_id = batch.user_id
+                and item.id::text = coalesce(entry->'decision', entry)->>'transactionId'
+                and item.contextual_revision::text =
+                  coalesce(entry->'decision', entry)->>'expectedTransactionRevision'))))`;
 }
 
 /** The view's columns as a nested selection, e.g. `select({ message: financeChatMessageFields })`. */

@@ -40,6 +40,11 @@ export function registerFinancePaydayRoutes({
       payday: await payday.markMoved(actor(c), await parseBody(c, changeFinancePaydaySchema)),
     }),
   );
+  app.post(`${root}/schedule/undo`, requireScope("finances:write"), async (c) =>
+    c.json({
+      payday: await payday.undoCorrection(actor(c), await parseBody(c, changeFinancePaydaySchema)),
+    }),
+  );
   app.post(`${root}/undo`, requireScope("finances:write"), async (c) =>
     c.json({ payday: await payday.undo(actor(c), await parseBody(c, changeFinancePaydaySchema)) }),
   );

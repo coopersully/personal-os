@@ -37,11 +37,14 @@ are in [loading and motion](../design/loading-and-motion.md#motion-in-the-expo-a
 - iPhone simulator, commit `820c1720`: first visits to six pages arrive filled in; Plan, Overview, Spending
   in 0.3 s brings Spending in from the left; 13 mixed switches keep scroll and rows. It found header
   buttons that vanished between dark and light pages, fixed since.
+- iPhone simulator, commit `c66832cf`: header buttons readable in every frame checked, single and quick
+  taps, both ways in Tasks and Mail; plain pages and workspace switches unchanged.
 
 - `components/workspace-bar.test.tsx`, `components/workspace-tabs.test.tsx`, `components/motion.test.tsx`.
 
 ## Remaining
 
-- [ ] Watch the header's last fix in the iPhone simulator.
+- Nothing blocks this. The clock and battery can turn white up to 0.1 s before a dark page arrives. The
+  likely cause is that the page sets its own status bar color in `picture-chrome.tsx`.
 - Known and left: between a dark and a light page, a scrolled page loses its header blur as it starts to
   leave. Keeping it would lay a strip of its color over the page coming in.

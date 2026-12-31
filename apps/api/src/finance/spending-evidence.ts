@@ -1,4 +1,9 @@
-import { type Database, financeAccounts, financeTransactionCoverage } from "@personal-os/database";
+import {
+  type Database,
+  financeAccounts,
+  financeCategories,
+  financeTransactionCoverage,
+} from "@personal-os/database";
 import { type FinanceSpendingScope, financeProvenanceSchema } from "@personal-os/domain";
 import { and, eq, gte, inArray, lte } from "drizzle-orm";
 import { AppError } from "../errors.js";
@@ -62,6 +67,13 @@ export async function loadFinanceSpendingEvidence(
         )
         .orderBy(financeTransactionCoverage.id)
     : [];
+  // Only a split can file one part of a payment as moved, so most readings skip this.
+  const [transfers] = allocations.some((row) => row.allocationOrder > 0)
+    ? await tx
+        .select({ id: financeCategories.id })
+        .from(financeCategories)
+        .where(and(eq(financeCategories.userId, userId), eq(financeCategories.slug, "transfers")))
+    : [];
   const eventById = new Map(events.map((row) => [row.id, row]));
   return {
     userId,
@@ -81,6 +93,7 @@ export async function loadFinanceSpendingEvidence(
     coverageIntervals,
     coverage: "unknown",
     missingLinks: result.ledger.missingLinks,
+    transferCategoryId: transfers?.id ?? null,
     relationships: relationships.flatMap((row) => {
       const event = eventById.get(row.economicEventId);
       const provenance = financeProvenanceSchema.safeParse(row.provenance);

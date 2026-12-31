@@ -26,11 +26,32 @@ three times its real housing cost, categories were wrong, and the pages were har
 - [x] Plan lines show names and not keys, and an empty ring and limits notice are gone.
 - [x] Overview leaves out "What changed" when nothing has. Overview and Plan drop "Detailed view".
 
+## Second pass, after the first release
+
+- [x] **Someone's share came off the wrong part of a split.** Rent and a deposit paid together, with a
+  roommate's share of the rent, could lower the deposit. The share now comes off the first part listed.
+- [x] **The Transfers part of a split counted as spending,** such as cash still in a wallet.
+- [x] **A dispute linked as a refund couldn't be corrected.** The credit counted in its own month and the
+  charge in another. Relinking the same two entries as a reversal now replaces the link.
+- [x] **Cut-off shop names ran into the city** ("Corner Piznew") and kept "AplPay". Both go, everywhere.
+- [x] **Rent was called a one-off when the landlord changed.** A purchase that size most months in the
+  same category is a habit. Each part of a split is judged by itself.
+- [x] **Moves between a person's own accounts looked flagged** in Transactions, and filled the first page
+  of "Needs your input", which then said nothing was waiting.
+- [x] **Hundreds of settled questions buried the Finances chat.** A question whose review closed is left
+  out, and out of the unread count, unless the person replied to it.
+- [x] Accounts nohmi no longer follows sit under "Not tracked", so an old copy of a card isn't listed as
+  a second card.
+- [x] Interest from several savings accounts names the account on each row.
+- [x] A plan line keyed in one lowercase word reads as a name. Icons match whole words, so personal care
+  is not a car and take-home pay is not a house.
+
 ## Remaining
 
-- [ ] After deployment: correct the affected records on the production account, then check every month's
-  housing and category totals against its transactions.
-- [ ] Click through every page again on production, wide and narrow.
+- [x] Correct the affected records on the production account and check every month's housing and
+  category totals (Dec 30, 2026).
+- [x] Click through every page again on production, wide.
+- [ ] After deployment: look at the second pass on production, and at a phone's width.
 - [ ] Remove "Detailed view" from Accounts and Spending once their last tools have moved.
 
 ## Limits
@@ -44,4 +65,6 @@ three times its real housing cost, categories were wrong, and the pages were har
 
 - `plain-finance-categories-migration.integration.test.ts`: the move, against PostgreSQL.
 - `recognition`, `returned-payment`, `internal-transfer`, `spending-contributions` and `months` tests.
+- `spending-contributions`, `account-ledger-service`, `shops`, `merchant-identity`, `months-projection`,
+  `appearance`, `conversation-service` and `service.integration` tests, and the Finances screens: the second pass.
 - `service.guards.integration.test.ts`: returned wires and moves inside one bank are linked once.

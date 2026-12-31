@@ -923,10 +923,10 @@ export function registerFinanceRoutes({
   );
   app.get("/v1/finances/transactions", async (context) =>
     context.json(
-      await finances.listTransactions(
-        context.get("principal").userId,
-        financeTransactionQuerySchema.parse(context.req.query()),
-      ),
+      await finances.listTransactions(context.get("principal").userId, {
+        ...financeTransactionQuerySchema.parse(context.req.query()),
+        forPerson: context.get("principal").actorType === "user",
+      }),
     ),
   );
   app.get("/v1/finances/transactions/:id", async (context) =>
@@ -997,6 +997,7 @@ export function registerFinanceRoutes({
         id: idSchema.optional().parse(context.req.query("id")),
         limit: financeTransactionQuerySchema.shape.limit.parse(context.req.query("limit") ?? 50),
         offset: pageOffset(context),
+        forPerson: context.req.query("forPerson") === "true",
       }),
     ),
   );

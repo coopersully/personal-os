@@ -116,7 +116,8 @@ function Attention() {
     queryKey,
     enabled: !!owner,
     initialPageParam: 0,
-    queryFn: ({ pageParam }) => api.getFinanceReviewQueuePage({ limit: 50, offset: pageParam }),
+    queryFn: ({ pageParam }) =>
+      api.getFinanceReviewQueuePage({ forPerson: true, limit: 50, offset: pageParam }),
     getNextPageParam: (page) => page.nextOffset ?? undefined,
   });
   const reviews = [
@@ -125,8 +126,7 @@ function Attention() {
         page.reviews.map((review) => [review.id, review] as const),
       ),
     ).values(),
-    // Moves between a person's own accounts are matched for them, and never asked about.
-  ].filter((review) => review.reason !== "possible_transfer");
+  ];
   return (
     <Section title="Needs your input">
       <ReadState query={{ ...query, feedbackKey: JSON.stringify(queryKey) }}>

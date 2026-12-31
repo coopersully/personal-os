@@ -7,8 +7,28 @@ const paidWith =
 const states =
   "AL|AK|AZ|AR|CA|CO|CT|DC|DE|FL|GA|HI|IA|ID|IL|IN|KS|KY|LA|MA|MD|ME|MI|MN|MO|MS|MT|NC|ND|NE|NH|NJ|NM|NV|NY|OH|OK|OR|PA|RI|SC|SD|TN|TX|UT|VA|VT|WA|WI|WV|WY";
 
+/** Words that really end in "new". */
+const endsInNew = /^(?:re|a|k|si)new$/i;
+/**
+ * American Express cuts a name short and runs the city into what is left: "Joes Piznew" for Joe's
+ * Pizza in New York. It also writes "AplPay" before whatever Apple Pay paid for.
+ */
+export function withoutCardNoise(raw: string) {
+  const name = raw
+    .trim()
+    .replace(/\s+/g, " ")
+    .replace(/^aplpay (?=\S)/i, "")
+    .replace(/\d{3}-\d{3}-\d{4}$/, "")
+    .trim();
+  const last = name.slice(name.lastIndexOf(" ") + 1);
+  if (!/\p{L}new$/iu.test(last) || endsInNew.test(last)) return name || raw.trim();
+  const cut = name.slice(0, -3);
+  // One letter left over says nothing: "Upside Pnew" is Upside.
+  return cut.replace(/(\S) [^\s]$/u, "$1");
+}
+
 export function shopName(raw: string) {
-  const given = raw.trim().replace(/\s+/g, " ");
+  const given = withoutCardNoise(raw);
   // A name in ordinary letters was already cleaned up, or typed by the person.
   const shouted = given === given.toUpperCase() && /[A-Z]/.test(given);
   let name = given.replace(paidWith, (prefix) =>

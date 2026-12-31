@@ -224,15 +224,24 @@ function actionResult<T, Key extends string>(
 }
 
 type FinanceReviewQuery = {
+  /** Only what a person is asked; matching their own transfers is done for them. */
+  forPerson?: boolean;
   limit?: number;
   offset?: number;
   reviewId?: string | undefined;
   transactionId?: string | undefined;
 };
 
-function reviewQuery({ limit = 50, offset, reviewId, transactionId }: FinanceReviewQuery) {
+function reviewQuery({
+  forPerson,
+  limit = 50,
+  offset,
+  reviewId,
+  transactionId,
+}: FinanceReviewQuery) {
   const query = new URLSearchParams({ limit: String(limit) });
   if (offset !== undefined) query.set("offset", String(offset));
+  if (forPerson) query.set("forPerson", "true");
   if (reviewId !== undefined) query.set("id", reviewId);
   if (transactionId !== undefined) query.set("transactionId", transactionId);
   return query.toString();

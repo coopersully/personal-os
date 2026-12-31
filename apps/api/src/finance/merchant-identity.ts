@@ -1,4 +1,7 @@
-import { financeBillMerchantKey as normalizedMerchant } from "@personal-os/domain";
+import {
+  financeBillMerchantKey as normalizedMerchant,
+  withoutCardNoise,
+} from "@personal-os/domain";
 
 const everyWordCapital = (value: string) =>
   value
@@ -11,13 +14,10 @@ const everyWordCapital = (value: string) =>
  * gets right ("Joe's Pizza", "Chick-fil-A", "MTA") and settles the ones it shouts.
  */
 export function titleCaseMerchant(value: string) {
-  const given = value
-    .normalize("NFKC")
+  const given = withoutCardNoise(value.normalize("NFKC"))
     .replace(/[®™]/gu, "")
     // A star before digits is a processor's reference, which can tell two pay sources apart.
     .replace(/\*(?!\d)/g, " ")
-    // American Express runs a cut-off "NEW YORK" into the name before it.
-    .replace(/(\p{Ll}{3})new$/u, "$1")
     .trim()
     .replace(/\s+/g, " ");
   if (!given) return value.trim();

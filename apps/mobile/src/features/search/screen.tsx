@@ -229,7 +229,9 @@ export function SearchScreen() {
         {!text ? (
           <Text style={[styles.note, { color: t.secondary }]}>
             {workspaceApp
-              ? "Find anything here, or a setting."
+              ? workspaceApp === "notes"
+                ? "Type to filter your notes."
+                : "Find anything here, or a setting."
               : `Find anything in ${nameList([...scope.map(titleCase), ...(memory ? ["Memory"] : []), "Settings"])}.`}
           </Text>
         ) : (
@@ -309,8 +311,10 @@ function settingsRows(
   const available = settingsDestinations
     .filter(({ id }) => opensSettings(access, id) && (!workspaceApp || id === workspaceApp))
     .map(({ id }) => id);
-  return searchSettings(text, available).map(({ id, label, group, icon }) => ({
-    rank: searchTitleRank(label, text),
+  // An app of its own calls its page "Settings", so that word finds it too.
+  const named = !!workspaceApp && "settings".startsWith(text.trim().toLowerCase());
+  return searchSettings(named ? "" : text, available).map(({ id, label, group, icon }) => ({
+    rank: searchTitleRank(named ? "Settings" : label, text),
     row: {
       key: `settings:${id}`,
       workspace: null,

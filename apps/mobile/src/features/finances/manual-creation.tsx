@@ -47,7 +47,7 @@ export function ManualCreationGate({
         <FinanceScreen editor title="Manual entry">
           <Copy secondary>
             {canAddAccount
-              ? `Finish setting up ${inOwnApp("finances", "your accounts", "Finances")} before adding transactions.`
+              ? `${inOwnApp("finances", "Finish setup", "Finish setting up Finances")} before adding transactions.`
               : `Manual entry is hidden in ${inOwnApp("finances", "Settings", "Finances settings")}.`}
           </Copy>
         </FinanceScreen>

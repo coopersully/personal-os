@@ -332,6 +332,20 @@ it("keeps a Finances account's search in Finances", () => {
   expect(screen.queryByRole("heading", { name: "Do" })).toBeNull();
 });
 
+it("finds an app's own settings by the name it shows", () => {
+  h.workspaceApp = "mail";
+  h.params = { q: "settings" };
+  render(<Search />);
+  expect(screen.getByRole("button", { name: /^Settings/ })).toBeVisible();
+});
+
+it("promises only what the Notes app can find", () => {
+  h.workspaceApp = "notes";
+  h.params = {};
+  render(<Search />);
+  expect(screen.getByText("Type to filter your notes.")).toBeVisible();
+});
+
 it("stays inside an app that is one workspace", () => {
   h.workspaceApp = "mail";
   h.params = { q: "mail" };

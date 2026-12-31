@@ -823,7 +823,7 @@ function Conversation({
               enabled={!!ready && !sending}
               submit={() => void send()}
               change={change}
-              name={name}
+              name={name && workspace === "mail" ? inOwnApp("mail", "your agent", name) : name}
             />
             <Pressable
               accessibilityRole="button"

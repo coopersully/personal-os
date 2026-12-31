@@ -8,7 +8,18 @@ vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
   return createRequire(`${process.cwd()}/package.json`)("react");
 });
-vi.mock("react-native", () => import("../../test/native"));
+vi.mock("react-native", async () => ({
+  ...(await import("../../test/native")),
+  Pressable: ({
+    accessibilityLabel,
+    style,
+  }: {
+    accessibilityLabel: string;
+    style: { backgroundColor: string };
+  }) => (
+    <button type="button" aria-label={accessibilityLabel} data-background={style.backgroundColor} />
+  ),
+}));
 vi.mock("./icons", () => ({ Icon: () => null }));
 afterEach(cleanup);
 
@@ -22,7 +33,9 @@ it("keeps a visible shape on a group's surface", () => {
       <InGroup value>{chip("In a group")}</InGroup>
     </>,
   );
-  const look = (name: string) => screen.getByRole("button", { name }).style.backgroundColor;
-  expect(look("In a group")).not.toBe("");
+  const look = (name: string) =>
+    screen.getByRole("button", { name }).getAttribute("data-background");
+  expect(look("On a page")).toBeTruthy();
+  expect(look("In a group")).toBeTruthy();
   expect(look("In a group")).not.toBe(look("On a page"));
 });

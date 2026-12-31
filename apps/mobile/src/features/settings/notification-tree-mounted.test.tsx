@@ -163,15 +163,15 @@ beforeEach(() => {
 afterEach(cleanup);
 it("places device controls first and links compact summaries to dedicated native policy pages", async () => {
   render(wrap(<NotificationsSettingsScreen />));
-  await screen.findByText("On · Quiet Hours");
-  const global = screen.getByRole("button", { name: /^Global Policy/ });
+  await screen.findByText("On · Quiet hours");
+  const global = screen.getByRole("button", { name: /^All texts/ });
   expect(screen.queryByText("Save policy")).toBeNull();
-  expect(screen.queryByLabelText("Repeat after days")).toBeNull();
+  expect(screen.queryByLabelText("After (days)")).toBeNull();
   expect(
     screen.getByText("iPhone device notifications").compareDocumentPosition(global) &
       Node.DOCUMENT_POSITION_FOLLOWING,
   ).toBeTruthy();
-  expect(global).toHaveTextContent("On · Quiet Hours");
+  expect(global).toHaveTextContent("On · Quiet hours");
   // The morning briefing setting sits in the device notifications tree.
   const briefing = screen.getByRole("region", { name: "Morning briefing setting" });
   // After the device controls, before the policy summaries.
@@ -180,12 +180,12 @@ it("places device controls first and links compact summaries to dedicated native
       Node.DOCUMENT_POSITION_FOLLOWING,
   ).toBeTruthy();
   expect(briefing.compareDocumentPosition(global) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  expect(screen.getByRole("button", { name: /Finances Policy/ })).toHaveTextContent(
-    "Uses Global Policy",
+  expect(screen.getByRole("button", { name: /Finances texts/ })).toHaveTextContent(
+    "Same as all texts",
   );
   fireEvent.click(global);
   expect(h.push).toHaveBeenLastCalledWith("/settings/notifications/global");
-  fireEvent.click(screen.getByRole("button", { name: /Finances Policy/ }));
+  fireEvent.click(screen.getByRole("button", { name: /Finances texts/ }));
   expect(h.push).toHaveBeenLastCalledWith("/settings/notifications/finances");
   fireEvent.click(screen.getByRole("button", { name: /Texting/ }));
   expect(h.push).toHaveBeenLastCalledWith("/settings/texting");
@@ -196,26 +196,26 @@ it("keeps the device root usable after a failed policy read and retries authorit
   expect(screen.getByText("iPhone device notifications")).toBeVisible();
   fireEvent.click(await screen.findByText("Retry loading"));
   await waitFor(() =>
-    expect(screen.getByRole("button", { name: /^Global Policy/ })).toHaveTextContent(
-      "On · Quiet Hours",
+    expect(screen.getByRole("button", { name: /^All texts/ })).toHaveTextContent(
+      "On · Quiet hours",
     ),
   );
   expect(h.error).toHaveBeenCalled();
 });
 it("retains invalid correction on child page and keeps revision recovery explicit after failed Save", async () => {
   render(wrap(<GlobalNotificationPolicyScreen />));
-  const reminder = await screen.findByLabelText("Repeat after days");
+  const reminder = await screen.findByLabelText("After (days)");
   fireEvent.change(reminder, { target: { value: "0" } });
   fireEvent.click(screen.getByText("Save policy"));
   expect(h.api.saveNotificationPreferences).not.toHaveBeenCalled();
-  expect(screen.getByLabelText("Repeat after days")).toHaveValue("0");
+  expect(screen.getByLabelText("After (days)")).toHaveValue("0");
   fireEvent.change(reminder, { target: { value: "9" } });
   h.api.saveNotificationPreferences.mockRejectedValueOnce(new Error("Changed elsewhere"));
   fireEvent.click(screen.getByText("Save policy"));
-  await screen.findByText("Load latest global policy for review");
-  expect(screen.getByLabelText("Repeat after days")).toHaveValue("9");
+  await screen.findByText("Load the latest settings");
+  expect(screen.getByLabelText("After (days)")).toHaveValue("9");
   h.api.getNotificationStatus.mockResolvedValue(notificationStatus(4));
-  fireEvent.click(screen.getByText("Load latest global policy for review"));
+  fireEvent.click(screen.getByText("Load the latest settings"));
   await waitFor(() => expect(h.buttons.some((b) => b.text === "Continue")).toBe(true));
   act(() => h.buttons.find((b) => b.text === "Continue")?.onPress?.());
   expect(h.api.saveNotificationPreferences).toHaveBeenCalledOnce();
@@ -228,8 +228,8 @@ it("retains invalid correction on child page and keeps revision recovery explici
 });
 it("Finance child inherits global values and saves an explicit override only for Finance", async () => {
   render(wrap(<FinanceNotificationPolicyScreen />));
-  await screen.findByText("Using global preferences. Saving creates a Finances override.");
-  fireEvent.change(screen.getByLabelText("Repeat after days"), { target: { value: "10" } });
+  await screen.findByText("Same as all texts until you change something.");
+  fireEvent.change(screen.getByLabelText("After (days)"), { target: { value: "10" } });
   fireEvent.click(screen.getByText("Save policy"));
   await waitFor(() =>
     expect(h.api.saveNotificationPreferences).toHaveBeenCalledWith("finances", {
@@ -241,7 +241,7 @@ it("Finance child inherits global values and saves an explicit override only for
 it("unavailable deployment offers honest read-only status, legal links and refresh without setup inputs", async () => {
   h.api.getTextingConnection.mockResolvedValue({ ...disconnected, providerReady: false });
   render(wrap(<TextingSettingsScreen />));
-  await screen.findByText(/Phone setup and verification are unavailable/);
+  await screen.findByText(/Texting isn’t set up on this server yet/);
   expect(screen.queryByLabelText("Mobile number")).toBeNull();
   expect(screen.queryByLabelText("Verification code")).toBeNull();
   expect(screen.queryByText("Send verification code")).toBeNull();
@@ -258,7 +258,7 @@ it("read retry and unavailable-to-available refresh expose setup only after conf
   h.api.getTextingConnection.mockResolvedValueOnce({ ...disconnected, providerReady: false });
   render(wrap(<TextingSettingsScreen />));
   fireEvent.click(await screen.findByText("Retry loading"));
-  await screen.findByText(/Phone setup and verification are unavailable/);
+  await screen.findByText(/Texting isn’t set up on this server yet/);
   h.api.getTextingConnection.mockResolvedValue(disconnected);
   fireEvent.click(screen.getByText("Refresh texting status"));
   await screen.findByLabelText("Mobile number");
@@ -269,7 +269,7 @@ it("read retry and unavailable-to-available refresh expose setup only after conf
 it("does not expose setup or claim a refreshed capability after an unavailable-status refresh fails", async () => {
   h.api.getTextingConnection.mockResolvedValue({ ...disconnected, providerReady: false });
   render(wrap(<TextingSettingsScreen />));
-  await screen.findByText(/Phone setup and verification are unavailable/);
+  await screen.findByText(/Texting isn’t set up on this server yet/);
   h.api.getTextingConnection.mockRejectedValueOnce(new Error("Offline"));
   fireEvent.click(screen.getByText("Refresh texting status"));
   await waitFor(() => expect(h.error).toHaveBeenCalledTimes(1));
@@ -277,7 +277,7 @@ it("does not expose setup or claim a refreshed capability after an unavailable-s
     "Couldn’t confirm the result. Check your connection and refresh before retrying.";
   expect(h.error).toHaveBeenCalledWith(feedback, { id: "toast" });
   expect(screen.queryByLabelText("Mobile number")).toBeNull();
-  expect(screen.getByText(/Phone setup and verification are unavailable/)).toBeVisible();
+  expect(screen.getByText(/Texting isn’t set up on this server yet/)).toBeVisible();
   expect(h.success).not.toHaveBeenCalled();
   expect(screen.queryByText("Offline")).toBeNull();
   expect(screen.queryByText(feedback)).toBeNull();
@@ -294,11 +294,11 @@ it("does not expose setup or claim a refreshed capability after an unavailable-s
 });
 it("isolates retained policy drafts when authenticated owner changes", async () => {
   const view = render(wrap(<GlobalNotificationPolicyScreen />));
-  fireEvent.change(await screen.findByLabelText("Repeat after days"), { target: { value: "9" } });
+  fireEvent.change(await screen.findByLabelText("After (days)"), { target: { value: "9" } });
   h.owner = "second-owner";
   h.epoch = 2;
   view.rerender(wrap(<GlobalNotificationPolicyScreen />));
-  await waitFor(() => expect(screen.getByLabelText("Repeat after days")).toHaveValue("7"));
+  await waitFor(() => expect(screen.getByLabelText("After (days)")).toHaveValue("7"));
   expect(h.api.saveNotificationPreferences).not.toHaveBeenCalled();
 });
 
@@ -311,12 +311,12 @@ it("keeps floating Save outside scroll content and guards dirty or pending polic
       }),
   );
   render(wrap(<GlobalNotificationPolicyScreen />));
-  await screen.findByLabelText("Repeat after days");
+  await screen.findByLabelText("After (days)");
   const save = screen.getByRole("button", { name: "Save policy" });
   expect(screen.getByTestId("form-scroll").contains(save)).toBe(false);
   expect(save).toBeDisabled();
   expect(h.prevent).toBe(false);
-  fireEvent.change(screen.getByLabelText("Repeat after days"), { target: { value: "9" } });
+  fireEvent.change(screen.getByLabelText("After (days)"), { target: { value: "9" } });
   expect(save).not.toBeDisabled();
   expect(h.prevent).toBe(true);
   fireEvent.click(save);
@@ -386,13 +386,13 @@ it("retains setup dismissal protection through outage and safely cancels an alre
   await screen.findByLabelText("Verification code");
   h.api.getTextingConnection.mockResolvedValue({ ...disconnected, providerReady: false });
   act(() => h.foreground?.());
-  await screen.findByText(/Phone setup and verification are unavailable/);
+  await screen.findByText(/Texting isn’t set up on this server yet/);
   expect(screen.queryByLabelText("Verification code")).toBeNull();
   expect(h.prevent).toBe(true);
   expect(h.dismissAction?.label).toBe("Cancel");
   act(() => h.dismissAction?.onPress());
   expect(h.back).not.toHaveBeenCalled();
-  expect(h.alertMessage).toContain("code already requested may still arrive");
+  expect(h.alertMessage).toContain("What you entered here will be lost");
   fireEvent.click(screen.getByText("Cancel phone setup"));
   act(() => h.buttons.find((button) => button.text === "Continue")?.onPress?.());
   await waitFor(() => expect(h.prevent).toBe(false));
@@ -410,9 +410,9 @@ it("retries an unavailable policy child from the server without showing empty ed
   h.api.getNotificationStatus.mockRejectedValueOnce(new Error("Offline"));
   render(wrap(<GlobalNotificationPolicyScreen />));
   const retry = await screen.findByText("Retry loading");
-  expect(screen.queryByLabelText("Repeat after days")).toBeNull();
+  expect(screen.queryByLabelText("After (days)")).toBeNull();
   fireEvent.click(retry);
-  await screen.findByLabelText("Repeat after days");
+  await screen.findByLabelText("After (days)");
   expect(h.api.getNotificationStatus).toHaveBeenCalledTimes(2);
   expect(h.api.saveNotificationPreferences).not.toHaveBeenCalled();
 });
@@ -429,6 +429,6 @@ it("gives a Finances-only account its iPhone alerts and reads no cross-workspace
   h.workspaces = ["finances"];
   render(wrap(<NotificationsSettingsScreen />));
   expect(screen.getByText("iPhone device notifications")).toBeVisible();
-  expect(screen.queryByRole("button", { name: /Policy|Texting/ })).toBeNull();
+  expect(screen.queryByRole("button", { name: /texts|Texting/ })).toBeNull();
   expect(h.api.getNotificationStatus).not.toHaveBeenCalled();
 });

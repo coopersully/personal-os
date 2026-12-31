@@ -65,14 +65,19 @@ vi.mock("../../components/picture-chrome", () => ({ hasPictures: false }));
 vi.mock("react-native", () => ({
   Platform: { OS: "ios" },
   Text: ({ children }: PropsWithChildren) => <span>{children}</span>,
-  View: ({ children }: PropsWithChildren) => <div>{children}</div>,
+  View: ({ children, testID }: PropsWithChildren<{ testID?: string }>) => (
+    <div data-testid={testID}>{children}</div>
+  ),
 }));
+vi.mock("../../components/icons", () => ({ Icon: () => null }));
 vi.mock("expo-router", () => ({
   router: { push: (...args: unknown[]) => h.push(...args), back: h.back },
   Stack: { Screen: () => null },
   useLocalSearchParams: () => h.params,
 }));
 vi.mock("../../theme", () => ({
+  mixed: (color: string) => color,
+  withAlpha: (color: string) => color,
   spacing: { xs: 4, sm: 8, md: 12, lg: 16, page: 20 },
   useTheme: () => ({}),
 }));

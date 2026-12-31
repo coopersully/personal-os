@@ -123,6 +123,10 @@ describe("Mail settings and decisions from an agent", () => {
     const reply = { id: "write_my_own", label: "Mine", segments: [{ type: "text", text: "Yes" }] };
     const edit = { action: "edit", expectedVersion: 1, candidates: [reply] };
     expect(await send(["PATCH", `/v1/mail/managed/decisions/${id}`, edit])).toBeGreaterThan(399);
+    for (const action of ["accept", "reopen"])
+      expect(
+        await send(["PATCH", `/v1/mail/managed/decisions/${id}`, { action, expectedVersion: 1 }]),
+      ).toBe(403);
     const body = { expectedVersion: 1, body: "Yes" };
     expect(await send(["POST", `/v1/mail/managed/decisions/${id}/send`, body])).toBe(403);
     expect(done).toHaveBeenCalledTimes(calls.length);

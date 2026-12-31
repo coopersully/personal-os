@@ -6,7 +6,7 @@ import { reminderPrioritySchema } from "./reminder.js";
  * The Tasks agent's own writes (docs/specs/workspace-agents.md, "Who owns what").
  *
  * - It finds to-dos and deadlines in Mail and offers each as a yes/no card; the person says yes
- *   before anything is added. Mail never creates tasks.
+ *   before anything is added. Mail can only offer one on its own decision.
  * - It completes a task by itself only when evidence shows it is done (decided December 8),
  *   records the evidence and offers Undo. It never deletes a task.
  * - It asks about stale tasks as yes/no cards in the Tasks channel: drop, or move the due date.

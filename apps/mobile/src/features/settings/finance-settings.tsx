@@ -29,9 +29,20 @@ import { byDisplayName } from "../../lib/display-order";
 import { wordLabel } from "../../presentation-words";
 import { useAuth } from "../auth/context";
 import { errorMessage } from "../tasks/data";
-import { Action, Choice, confirm, Field, FormBody, Section, State, ToggleRow } from "../tasks/ui";
+import {
+  Action,
+  Choice,
+  confirm,
+  Field,
+  FormBody,
+  NavigationRow,
+  Section,
+  State,
+  ToggleRow,
+} from "../tasks/ui";
 import { useSettingsAction, useSettingsResource } from "./data";
 import { useWorkspacePreferenceQueue } from "./preferences-hook";
+import { SettingsDetailRow } from "./settings-row";
 
 function financeAccountLabel(account: Pick<FinanceAccount, "institution" | "name">) {
   return `${account.name} · ${account.institution}`;
@@ -168,18 +179,28 @@ export function FinanceConfigurationSettings() {
   const config = configuration.data;
   return (
     <>
-      <Section title="Financial configuration">
-        <Action
-          label="Household, planning and financial profile"
+      <Section title="About you">
+        <NavigationRow
+          icon="profile"
+          label="Household, debts and goals"
           onPress={() => router.push("/settings/finances/profile")}
         />
-        <Action label="Payroll details" onPress={() => router.push("/settings/finances/payroll")} />
-        {Object.entries(config.capabilities).map(([key, value]) => (
-          <SectionNote key={key}>
-            {human(key)}: {human(value.state)}
-            {value.reason ? ` · ${value.reason}` : ""}
-          </SectionNote>
-        ))}
+        <NavigationRow
+          icon="wallet"
+          label="Pay"
+          onPress={() => router.push("/settings/finances/payroll")}
+        />
+        {/* What works needs no row; only what is missing something does. */}
+        {Object.entries(config.capabilities)
+          .filter(([, value]) => value.state !== "ready")
+          .map(([key, value]) => (
+            <SettingsDetailRow
+              key={key}
+              label={human(key)}
+              value={value.reason ?? human(value.state)}
+              attention
+            />
+          ))}
       </Section>
       {config.preferences.state === "loaded" && config.accounts.state === "loaded" ? (
         <FinanceAccountSets
@@ -232,7 +253,7 @@ function FinanceAccountSets({
     });
   };
   return (
-    <Section title="Accounts included in shared views">
+    <>
       {(["spendAccountIds", "cashAccountIds", "investmentAccountIds"] as const).map((key) => {
         const eligible = accounts.filter((account) =>
           financeAccountEligibleForPreference(account.kind, key),
@@ -246,14 +267,14 @@ function FinanceAccountSets({
             key={key}
             title={
               key === "spendAccountIds"
-                ? "Spending"
+                ? "Accounts in Spending"
                 : key === "cashAccountIds"
-                  ? "Cash"
-                  : "Investments"
+                  ? "Accounts in cash"
+                  : "Accounts in investments"
             }
           >
             <ToggleRow
-              label="Follow all eligible accounts"
+              label="Every account"
               value={preferences[key] === null}
               disabled={action.pending || queue.pending || blocked || queue.blocked}
               onChange={(enabled) => save(key, enabled ? null : [])}
@@ -316,7 +337,7 @@ function FinanceAccountSets({
           }
         />
       )}
-    </Section>
+    </>
   );
 }
 export function FinancialProfileSettingsScreen() {

@@ -154,7 +154,7 @@ beforeEach(() => {
 afterEach(cleanup);
 it("shows an explicit Finance toggle and sends action outcomes only through Sonner", async () => {
   render(<Settings />);
-  const toggle = await screen.findByRole("switch", { name: "Finance notifications" });
+  const toggle = await screen.findByRole("switch", { name: "Finances alerts" });
   await waitFor(() => expect(toggle).not.toBeDisabled());
   fireEvent.click(toggle);
   await waitFor(() =>
@@ -191,7 +191,7 @@ it("clears only presented Finance notifications and removes listeners on logout"
 it("reports permission denial through Sonner without inline action-result copy", async () => {
   h.permission.mockResolvedValue({ granted: false, canAskAgain: false });
   render(<Settings />);
-  const toggle = await screen.findByRole("switch", { name: "Finance notifications" });
+  const toggle = await screen.findByRole("switch", { name: "Finances alerts" });
   await waitFor(() => expect(toggle).not.toBeDisabled());
   fireEvent.click(toggle);
   await waitFor(() =>
@@ -280,7 +280,7 @@ it("requests permission on opt-in and allows revoking a successful subscription"
   h.permission.mockResolvedValue({ granted: false, canAskAgain: true });
   h.request.mockResolvedValue({ granted: false, ios: { status: 3 } });
   render(<Settings />);
-  const toggle = screen.getByRole("switch", { name: "Finance notifications" });
+  const toggle = screen.getByRole("switch", { name: "Finances alerts" });
   await waitFor(() => expect(h.lastResponse).toHaveBeenCalled());
   fireEvent.click(toggle);
   await waitFor(() => expect(toggle).toBeChecked());
@@ -300,7 +300,7 @@ it("requests permission on opt-in and allows revoking a successful subscription"
 it("keeps unsupported builds from attempting registration", async () => {
   h.extra.apnsEnvironment = undefined;
   render(<Settings />);
-  expect(screen.getByRole("switch", { name: "Finance notifications" })).toBeDisabled();
+  expect(screen.getByRole("switch", { name: "Finances alerts" })).toBeDisabled();
   expect(h.register).not.toHaveBeenCalled();
   expect(h.removes).toHaveLength(0);
 });
@@ -328,7 +328,7 @@ it("offers no push to setup flows when the build cannot deliver it", () => {
 it("offers a retry when the native token API returns an unsupported token", async () => {
   h.token.mockResolvedValueOnce({ type: "android", data: "invalid-token" });
   render(<Settings />);
-  const toggle = screen.getByRole("switch", { name: "Finance notifications" });
+  const toggle = screen.getByRole("switch", { name: "Finances alerts" });
   await waitFor(() => expect(h.lastResponse).toHaveBeenCalled());
   fireEvent.click(toggle);
   await waitFor(() =>
@@ -349,7 +349,7 @@ it("drops a pending permission result when logout replaces the session", async (
   h.permission.mockReturnValueOnce(permission.promise);
   const view = render(<Settings />);
   await waitFor(() => expect(h.lastResponse).toHaveBeenCalled());
-  fireEvent.click(screen.getByRole("switch", { name: "Finance notifications" }));
+  fireEvent.click(screen.getByRole("switch", { name: "Finances alerts" }));
   await waitFor(() => expect(h.permission).toHaveBeenCalledOnce());
   h.owner = "";
   h.epoch += 1;
@@ -481,7 +481,7 @@ it("toggles Mail alerts independently from Finance and confirms the change with 
       <MailPushSettings />
     </FinancePushProvider>,
   );
-  const mail = await screen.findByRole("switch", { name: "Allow Mail notifications" });
+  const mail = await screen.findByRole("switch", { name: "Mail alerts" });
   await waitFor(() => expect(mail).toBeEnabled());
   fireEvent.click(mail);
   await waitFor(() =>
@@ -489,7 +489,7 @@ it("toggles Mail alerts independently from Finance and confirms the change with 
       id: "finance-toast",
     }),
   );
-  expect(screen.getByRole("switch", { name: "Finance notifications" })).not.toBeChecked();
+  expect(screen.getByRole("switch", { name: "Finances alerts" })).not.toBeChecked();
   expect(screen.queryByText("Mail notifications enabled. iOS controls delivery.")).toBeNull();
   fireEvent.click(mail);
   await waitFor(() =>

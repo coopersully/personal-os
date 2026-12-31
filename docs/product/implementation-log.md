@@ -9,6 +9,17 @@
 - A short failure that nohmi gets past by itself no longer says that mail may be out of date. See the
   [checklist](../issues/connection-alerts.md).
 
+## 2026-12-30 — Calendar's five views share one frame
+
+- In the browser and on the Mac, Day, Agenda, Next, Week and Month keep the title, arrows, Today, New event
+  and view switch in one place and fill the same width.
+- Day and Week always draw all 24 hours and reach the bottom of the page, also on an empty day, while loading
+  and with every calendar hidden. Month draws only its own weeks and no gray blocks.
+- A line under the title always says what day today is and how far off the day on screen is. Today is blue in
+  every view, and the day on screen is filled.
+- On iPhone, Day runs to midnight, marks today and the chosen day differently, and has a Today button. See the
+  [checklist](../issues/calendar-ux-pass-2026-12-30.md).
+
 ## 2026-12-30 — Workspaces as their own iPhone apps
 
 - The iPhone build can be copied into separate Mail, Tasks, Calendar, Finances and Notes apps. Each has its

@@ -3,6 +3,7 @@ import { parseCalendarDestination } from "@personal-os/client-features/navigatio
 import type { Calendar, CalendarEvent } from "@personal-os/domain";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { BrowserCalendarLayout } from "./browser-route";
 import { BrowserCalendarGrid } from "./grid.web";
 import { LaneLabel } from "./lane-label.web";
 import { CalendarEventNavigation } from "./ui";
@@ -44,6 +45,7 @@ const event = (id: string, change: Partial<CalendarEvent>) =>
 
 const h = vi.hoisted(() => ({
   events: [] as unknown[],
+  items: [] as unknown[],
   calendars: [] as unknown[] | undefined,
   problems: [] as { id: string }[],
   pending: false,
@@ -81,6 +83,7 @@ vi.mock("../../theme", () => ({
     warning: "#aa6600",
   }),
   workspaceColor: () => "#ff3b30",
+  withAlpha: (color: string) => color,
 }));
 vi.mock("../../components/chevron", () => ({ Chevron: () => <span /> }));
 vi.mock("./calendar-picker", () => ({
@@ -91,11 +94,27 @@ vi.mock("./calendar-picker", () => ({
     </div>
   ),
 }));
+vi.mock("../../components/screen", () => ({
+  Screen: ({ children }: { children: React.ReactNode }) => <main>{children}</main>,
+}));
+vi.mock("./agenda-days", () => ({ AgendaDays: () => <p>agenda</p> }));
+vi.mock("./today-view", () => ({ TodayView: () => <p>next</p> }));
+vi.mock("./task-items", () => ({
+  DayTaskItems: ({ items }: { items: unknown[] }) => <p>{items.length} listed</p>,
+}));
+vi.mock("./month-picker", () => ({
+  MonthPicker: ({ onPick }: { onPick: (day: object) => void }) => (
+    <button type="button" onClick={() => onPick({ year: 2027, month: 2, day: 3 })}>
+      February 3
+    </button>
+  ),
+}));
 vi.mock("./ui", async () => {
   const { createContext } = await import("react");
   return {
     CalendarEventNavigation: createContext((_: unknown) => {}),
     eventColor: () => "#3366ff",
+    nowColor: "#d1004b",
   };
 });
 vi.mock("./data", () => ({
@@ -121,12 +140,16 @@ vi.mock("./data", () => ({
       refetch: h.refetch,
     };
   },
+  useCalendarToday: () => ({}),
+  useCalendarRefresh: () => async () => {},
+  useCalendarTaskItems: () => ({ data: h.items }),
+  useTasksInCalendar: () => ({ shown: true, ready: true, toggle: () => {} }),
   useEventWrites: () => ({ move: h.move, isBusy: () => false }),
 }));
 
 const open = vi.fn();
 const navigate = vi.fn();
-function grid(view: "Week" | "Month", search: string, includeWeekends = true) {
+function grid(view: BrowserCalendarLayout, search: string, includeWeekends = true) {
   const parsed = parseCalendarDestination("/calendar", new URLSearchParams(search));
   if (parsed?.status !== "valid") throw new Error(search);
   return render(
@@ -153,6 +176,7 @@ if (!("PointerEvent" in window)) Object.assign(window, { PointerEvent: TestPoint
 beforeEach(() => {
   h.epoch++;
   h.pending = false;
+  h.items = [];
   h.readError = false;
   h.autoFollowToday = true;
   h.timeZone = "America/Chicago";
@@ -217,14 +241,14 @@ describe("week grid", () => {
       const allDay = screen.getByLabelText("Thursday, November 19 all-day events");
       resize(390, 844);
       expect(picker).toHaveTextContent(/^Calendars$/);
-      expect(allDay).toHaveStyle({ maxHeight: "34px" });
+      expect(allDay).toHaveStyle({ maxHeight: "50px" });
       fireEvent.click(screen.getByRole("button", { name: "Add comparison zone" }));
       const zone = screen.getByLabelText("Comparison rail zone");
       expect(zone).toHaveValue("America/New_York");
       expect(screen.queryByText(/Home zone:/)).toBeNull();
       scroller.scrollTop = 240;
       resize(900, 768);
-      expect(picker).toHaveTextContent("Choose calendars");
+      expect(picker).toHaveTextContent(/^Calendars$/);
       expect(allDay).toHaveStyle({ maxHeight: "95px" });
       expect(screen.getByText(/Home zone: Europe\/London/)).toBeVisible();
       resize(900, 360);
@@ -753,7 +777,7 @@ describe("week grid", () => {
 });
 
 describe("month grid", () => {
-  it("lists six weeks around the month, its first events and how many more each day has", () => {
+  it("lists the weeks that touch the month, its first events and how many more each day has", () => {
     h.events = [
       ...(h.events as CalendarEvent[]),
       ...[1, 2, 3].map((hour) =>
@@ -767,7 +791,7 @@ describe("month grid", () => {
     grid("Month", "view=month&date=2026-11-17");
     expect(screen.getByRole("heading").textContent).toBe("November 2026");
     expect(h.eventsFrom).toEqual({ year: 2026, month: 11, day: 1 });
-    expect(h.eventsDays).toBe(42);
+    expect(h.eventsDays).toBe(35);
     const tuesday = screen.getByLabelText("Tuesday, November 17");
     expect(within(tuesday).getAllByRole("button")).toHaveLength(5);
     fireEvent.click(within(tuesday).getByLabelText("1 more on Tuesday, November 17, 2026"));
@@ -790,10 +814,110 @@ describe("month grid", () => {
   });
 });
 
-it("shows loading before the first read arrives", () => {
-  h.pending = true;
-  grid("Week", "");
-  expect(screen.getByLabelText("Loading calendar")).toBeTruthy();
+it.each(["Day", "Week", "Month"] as const)(
+  "draws the whole %s grid while its events are read and when every calendar is hidden",
+  (view) => {
+    const cells = view === "Month" ? 35 : view === "Week" ? 7 * 24 : 24;
+    const drawn = () => document.querySelectorAll("[data-grid-slot]").length;
+    h.pending = true;
+    const loading = grid(view, "date=2026-11-17");
+    expect(drawn()).toBe(cells);
+    expect(document.querySelector("[data-workspace-scroll]")).toHaveAttribute("aria-busy", "true");
+    expect(screen.queryByText(/Loading/)).toBeNull();
+    loading.unmount();
+    h.pending = false;
+    h.events = [];
+    h.calendars = [{ ...calendar(work, "Work", true), isSelected: false }];
+    grid(view, "date=2026-11-17");
+    expect(drawn()).toBe(cells);
+    expect(screen.getByText(/Every calendar is hidden/)).toBeVisible();
+  },
+);
+
+it("keeps one toolbar in one place across all five views", () => {
+  const pressed = () =>
+    within(screen.getByRole("group", { name: "Calendar view" }))
+      .getAllByRole("button")
+      .map((button) => `${button.textContent}${button.ariaPressed === "true" ? "*" : ""}`);
+  const titles = {
+    Day: ["Tuesday, November 17", "Today"],
+    Agenda: ["November 17 – 30, 2026", "Today is Tuesday, Nov 17"],
+    Next: ["Tuesday, November 17", "Today"],
+    Week: ["November 15 – 21, 2026", "Today is Tuesday, Nov 17"],
+    Month: ["November 2026", "Today is Tuesday, Nov 17"],
+  };
+  for (const [view, [title, line]] of Object.entries(titles)) {
+    const page = grid(view as BrowserCalendarLayout, "");
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(title);
+    expect(document.querySelector("[data-calendar-today-line]")?.textContent).toBe(line);
+    expect(pressed()).toEqual(
+      ["Day", "Agenda", "Next", "Week", "Month"].map((name) => (name === view ? `${name}*` : name)),
+    );
+    expect(screen.getByRole("button", { name: "New event" })).toBeVisible();
+    // Next always answers for today, so it has nowhere to page to.
+    expect(screen.queryAllByRole("button", { name: /^(Previous|Next) \w/ })).toHaveLength(
+      view === "Next" ? 0 : 2,
+    );
+    page.unmount();
+  }
+});
+
+it("marks today and the day on screen differently in every grid", () => {
+  const mark = (name: RegExp) => screen.getByLabelText(name).style;
+  const other = grid("Day", "view=day&date=2026-11-19");
+  // Today keeps its ring while another day is open, and that day is filled.
+  expect(mark(/^View Tuesday, November 17, 2026/).boxShadow).toContain("rgb(255, 59, 48)");
+  expect(screen.getByLabelText(/^View Tuesday, November 17, 2026/)).toHaveAttribute(
+    "aria-current",
+    "date",
+  );
+  expect(mark(/^View Thursday, November 19, 2026, has events/).backgroundColor).toBe(
+    "rgb(17, 17, 17)",
+  );
+  expect(screen.getByText("Tue · Today")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Go to today" }));
+  expect(navigate).toHaveBeenLastCalledWith("/calendar?view=day");
+  other.unmount();
+  navigate.mockReset();
+  for (const view of ["Day", "Week", "Month"] as const) {
+    const page = grid(view, `view=${view.toLowerCase()}`);
+    expect(mark(/^View Tuesday, November 17, 2026/).backgroundColor).toBe("rgb(255, 59, 48)");
+    fireEvent.click(screen.getByRole("button", { name: "Go to today" }));
+    expect(navigate).not.toHaveBeenCalled();
+    page.unmount();
+  }
+});
+
+it("lists a day's due items on request and jumps to a picked date", () => {
+  h.items = [{ kind: "task", record: { id: "t", dueAt: "2026-11-17T20:00:00.000Z" } }];
+  grid("Day", "view=day&date=2026-11-17");
+  expect(screen.queryByText("1 listed")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "1 due, show" }));
+  expect(screen.getByText("1 listed")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "1 due, hide" }));
+  expect(screen.queryByText("1 listed")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Choose a date" }));
+  fireEvent.click(screen.getByRole("button", { name: "February 3" }));
+  expect(navigate).toHaveBeenLastCalledWith("/calendar?view=day&date=2027-02-03");
+  expect(screen.queryByRole("button", { name: "February 3" })).toBeNull();
+});
+
+it("fills a tall page to midnight and gives a tall month cell more events", () => {
+  const height = vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(1440);
+  try {
+    const week = grid("Week", "view=week&date=2026-11-17");
+    expect(screen.getByLabelText("Tuesday, November 17 timeline").style.height).toBe("1440px");
+    week.unmount();
+    h.events = Array.from({ length: 9 }, (_, index) =>
+      event(`many-${index}`, { title: `Many ${index}` }),
+    );
+    grid("Month", "view=month&date=2026-11-17");
+    expect(
+      within(screen.getByLabelText("Tuesday, November 17")).getAllByLabelText(/^Many/),
+    ).toHaveLength(9);
+  } finally {
+    height.mockRestore();
+  }
 });
 
 it("asks for a timezone before drawing a calendar", () => {
@@ -1137,12 +1261,12 @@ it.each([true, false])(
       event(standup, {
         title: "Middle",
         startsAt: "2026-11-17T15:15:00.000Z",
-        endsAt: "2026-11-17T15:30:00.000Z",
+        endsAt: "2026-11-17T15:45:00.000Z",
       }),
       event(readOnly, {
         title: "Late",
-        startsAt: "2026-11-17T15:30:00.000Z",
-        endsAt: "2026-11-17T16:00:00.000Z",
+        startsAt: "2026-11-17T15:45:00.000Z",
+        endsAt: "2026-11-17T16:15:00.000Z",
       }),
     ];
     grid("Week", "view=week&date=2026-11-17");

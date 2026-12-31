@@ -13,7 +13,6 @@ import {
   formatHour,
   layoutDayEvents,
   reminderLabel,
-  timelineHours,
   timelineTitleLines,
   timeZoneName,
   weekDays,
@@ -162,13 +161,7 @@ describe("calendar day model", () => {
     });
   });
 
-  it("draws the working day and widens it for early or late events", () => {
-    expect(timelineHours([])).toEqual({ startHour: 8, endHour: 18 });
-    const early = event("early", "2026-11-13T11:30:00.000Z", "2026-11-13T12:00:00.000Z");
-    expect(timelineHours(layoutDayEvents([early, overnight], friday, zone))).toEqual({
-      startHour: 6,
-      endHour: 24,
-    });
+  it("names hours on a twelve-hour clock", () => {
     expect([0, 9, 12, 15, 24].map(formatHour)).toEqual(["12 AM", "9 AM", "12 PM", "3 PM", "12 AM"]);
   });
 });

@@ -82,7 +82,8 @@ export function WeekStrip({
         const count = (events ?? []).filter((event) =>
           eventOccursOnDay(event, date, timeZone),
         ).length;
-        const ink = selected ? t.white : t.ink;
+        // Today is always blue, as a ring until it is the day on screen. The day on screen is filled.
+        const ink = selected ? (current ? t.white : t.canvas) : current ? t.calendar : t.ink;
         return (
           <Pressable
             key={date.day}
@@ -101,18 +102,23 @@ export function WeekStrip({
               maxWidth: 48,
               minHeight: 64,
               alignItems: "center",
-              paddingVertical: 8,
+              paddingVertical: 6,
               borderRadius: 16,
-              backgroundColor: selected ? t.calendar : "transparent",
+              borderWidth: 2,
+              borderColor: current ? t.calendar : "transparent",
+              backgroundColor: selected ? (current ? t.calendar : t.ink) : "transparent",
             }}
           >
-            <Text maxFontSizeMultiplier={1.2} style={{ color: ink, fontSize: 12 }}>
+            <Text
+              maxFontSizeMultiplier={1.2}
+              style={{ color: ink, fontSize: 12, fontWeight: current ? "700" : "400" }}
+            >
               {formatDay(date, "weekday")}
             </Text>
             <Text
               maxFontSizeMultiplier={1.2}
               style={{
-                color: selected ? t.white : current ? t.calendar : t.ink,
+                color: ink,
                 fontSize: 18,
                 fontWeight: "700",
               }}
@@ -247,7 +253,11 @@ function Timeline({
         >
           <Quiet
             words={
-              passed ? `Earlier today, ${passed} event${passed === 1 ? "" : "s"}` : "Earlier today"
+              minuteNow === null
+                ? "Earlier hours"
+                : passed
+                  ? `Earlier today, ${passed} event${passed === 1 ? "" : "s"}`
+                  : "Earlier today"
             }
           />
         </RowPressable>
@@ -304,14 +314,16 @@ function Timeline({
                   height: top(gap.end) - top(gap.start) - 9,
                   alignItems: "center",
                   justifyContent: "center",
-                  borderWidth: 1.5,
-                  borderColor: line,
-                  borderRadius: 13,
                 }}
               >
                 <Text
                   maxFontSizeMultiplier={1.4}
-                  style={{ color: t.secondary, fontSize: 14, backgroundColor: t.canvas }}
+                  style={{
+                    paddingHorizontal: 8,
+                    color: t.secondary,
+                    fontSize: 14,
+                    backgroundColor: t.canvas,
+                  }}
                 >
                   {`Free until ${minuteWord(gap.end)}`}
                 </Text>

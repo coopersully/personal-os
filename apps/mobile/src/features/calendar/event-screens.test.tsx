@@ -5,7 +5,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { PropsWithChildren, ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import CalendarRoute from "../../app/(workspaces)/calendar";
+import { BrowserCalendar } from "../../../test/browser-calendar";
 import CalendarEventRoute from "../../app/calendar-event";
 import CalendarEventEditRoute from "../../app/calendar-event-edit";
 import { leaveEditor } from "../shell/leave-guard";
@@ -225,11 +225,11 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it("offers Add event on the agenda for the chosen day, only when a calendar can take events", async () => {
-  mount(<CalendarRoute />);
+it("offers New event in Day for the chosen day, only when a calendar can take events", async () => {
+  mount(<BrowserCalendar search="?view=day" />);
   await screen.findByRole("button", { name: /^Standup/ });
   press("Next day");
-  press("Add event");
+  press("New event");
   expect(h.push).toHaveBeenCalledWith({
     pathname: "/calendar-event-edit",
     params: { day: "2026-11-14" },
@@ -237,9 +237,9 @@ it("offers Add event on the agenda for the chosen day, only when a calendar can 
   cleanup();
 
   h.api.listCalendars.mockResolvedValue([holidays]);
-  mount(<CalendarRoute />);
-  await screen.findByText(/^Nothing scheduled|^Every calendar|Standup/);
-  await waitFor(() => expect(screen.queryByRole("button", { name: "Add event" })).toBeNull());
+  mount(<BrowserCalendar search="?view=day" />);
+  await screen.findByRole("button", { name: /^Standup/ });
+  await waitFor(() => expect(screen.queryByRole("button", { name: "New event" })).toBeNull());
 });
 
 it("saves an event found in an email as it is, without leaving the email", async () => {

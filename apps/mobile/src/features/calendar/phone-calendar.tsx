@@ -36,6 +36,7 @@ import {
   Patch,
   Quiet,
   quietColor,
+  RowButton,
   RowGroup,
   ViewSegments,
 } from "./phone-parts";
@@ -94,17 +95,6 @@ export function PhoneCalendar() {
       : []),
     ...(!next && day && today
       ? [
-          ...(sameLocalDate(day, today)
-            ? []
-            : [
-                {
-                  id: "calendar-today",
-                  label: "Go to today",
-                  short: "Today",
-                  icon: "today" as const,
-                  onPress: () => setPicked(null),
-                },
-              ]),
           {
             id: "calendar-jump",
             label: "Choose a date",
@@ -206,11 +196,20 @@ export function PhoneCalendar() {
       <HeaderMenu menu={menu} />
       <Screen chrome onRefresh={refresh}>
         <View style={{ gap: 12, paddingBottom: canAdd ? 84 : 0 }}>
-          <DayTitle
-            title={view === "Day" ? dayTitle(day, today) : "Coming up"}
-            day={day}
-            onPress={() => setJumping(true)}
-          />
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 12, minHeight: 44 }}>
+            <DayTitle
+              title={view === "Day" ? dayTitle(day, today) : "Coming up"}
+              day={day}
+              onPress={() => setJumping(true)}
+            />
+            {!sameLocalDate(day, today) && (
+              <RowButton
+                label="Today"
+                accessibilityLabel="Go to today"
+                onPress={() => setPicked(null)}
+              />
+            )}
+          </View>
           {segments}
           {view === "Day" && (
             <WeekStrip
@@ -307,7 +306,13 @@ function DayTitle({ title, day, onPress }: { title: string; day: LocalDate; onPr
       accessibilityRole="button"
       accessibilityLabel={`${formatDay(day)}, choose a date`}
       onPress={onPress}
-      style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "baseline", columnGap: 8 }}
+      style={{
+        flex: 1,
+        flexDirection: "row",
+        flexWrap: "wrap",
+        alignItems: "baseline",
+        columnGap: 8,
+      }}
     >
       <PageTitle title={title} />
       <Text maxFontSizeMultiplier={1.6} style={{ color: t.secondary, fontSize: 17 }}>

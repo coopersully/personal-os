@@ -789,6 +789,53 @@ describe("recognized Spending contributions", () => {
     );
   });
 
+  it("takes someone's share off the first part of a split, whatever its id", () => {
+    const part = (id: string, allocationOrder: number, amount: number, categoryId: string) => ({
+      id,
+      allocationOrder,
+      amount,
+      categoryId,
+      state: "active" as const,
+      transactionId: "expense",
+      treatment: "personal" as const,
+    });
+    const evidence = input({
+      transactions: [
+        tx("expense", { category: null, categoryId: null }),
+        tx("share", { amount: 300, direction: "income", providerDirection: "income" }),
+      ],
+      allocations: [part("z", 0, 600, "rent"), part("a", 1, 400, "deposit")],
+      relationships: [link("reimbursement", ["expense", "share"])],
+    });
+    const spent = projectFinanceSpending(evidence, scope).contributions.filter(
+      (item) => item.transactionId === "expense",
+    );
+    expect(spent.map((item) => [item.categoryId, item.netCents])).toEqual([
+      ["rent", 300],
+      ["deposit", 400],
+    ]);
+  });
+
+  it("leaves a part of a split filed as moved out of spending", () => {
+    const part = (id: string, allocationOrder: number, amount: number, categoryId: string) => ({
+      id,
+      allocationOrder,
+      amount,
+      categoryId,
+      state: "active" as const,
+      transactionId: "expense",
+      treatment: "personal" as const,
+    });
+    const evidence = input({
+      transactions: [tx("expense", { category: null, categoryId: null })],
+      allocations: [part("a", 0, 600, "moved"), part("b", 1, 400, "cash")],
+    });
+    expect(projectFinanceSpending(evidence, scope).netCents).toBe(1_000);
+    expect(
+      projectFinanceSpending({ ...evidence, transferCategoryId: "moved" }, scope).netCents,
+    ).toBe(400);
+  });
+
   it("uses account currency and transaction direction fallback, and honors excluded accounts", () => {
     const evidence = input({
       accounts: [account, { ...account, id: "excluded", includeInPlanning: false }],

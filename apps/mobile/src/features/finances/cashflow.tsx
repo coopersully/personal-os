@@ -17,6 +17,7 @@ import {
 import {
   confirmedWithoutSchedule,
   isObligation,
+  namesakeAccount,
   occurrenceStateLabel,
   openOccurrences,
   type RecurringItem,
@@ -90,7 +91,16 @@ export function FinanceCashflow() {
           key={`${kind}:${item.id}`}
           title={item.displayName}
           // This list holds only dates still to come.
-          subtitle={recurringSummary(item, null)}
+          subtitle={[
+            recurringSummary(item, null),
+            namesakeAccount(
+              item,
+              next.map((other) => other.item),
+              accounts.data?.accounts,
+            ),
+          ]
+            .filter(Boolean)
+            .join(" · ")}
           value={`${kind === "income" ? "" : "−"}${recurringAmount(item, accounts.data?.accounts)}`}
           icon={itemIcon(item)}
           onPress={() => page("item", { kind, id: item.id })}
@@ -180,7 +190,13 @@ function ItemRows({ items, kind }: { items: readonly RecurringItem[]; kind: Recu
         <FinanceRow
           key={item.id}
           title={item.displayName}
-          subtitle={`${recurringStatusLabel(item.status)} · ${recurringSummary(item, today)}`}
+          subtitle={[
+            recurringStatusLabel(item.status),
+            recurringSummary(item, today),
+            namesakeAccount(item, items, accounts.data?.accounts),
+          ]
+            .filter(Boolean)
+            .join(" · ")}
           value={recurringAmount(item, accounts.data?.accounts)}
           valueTone={item.status === "needs_review" ? "attention" : undefined}
           icon={icon(item)}

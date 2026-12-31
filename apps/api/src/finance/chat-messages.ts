@@ -4,6 +4,7 @@ import {
   financeChatDeferredPosts,
   financeChatMessageFacts,
   financeChatMessages,
+  financeReviewCases,
   workspaceChatMessages,
 } from "@personal-os/database";
 import type { FinanceConversationSendInput } from "@personal-os/domain";
@@ -42,6 +43,23 @@ export const financeChatTextLength = (text: string) => [...text.replace(/^ +| +$
 
 const channelAuthor = (author: "user" | "agent") =>
   author === "user" ? ("person" as const) : ("agent" as const);
+
+/**
+ * Leaves out a question nohmi asked that no longer needs an answer: its review closed without the
+ * person writing back, or it was about matching a move between their own accounts. Otherwise months
+ * of settled questions bury the conversation. Anything the person replied to stays with its reply.
+ */
+export function worthShowing(ownerId: string) {
+  const m = financeChatMessages;
+  return sql`not (${m.authorKind} = 'agent' and ${m.sourceOperationId} is not null
+    and ${m.caseId} is not null
+    and ${m.caseId} not in (select open_case.id from ${financeReviewCases} open_case
+      where open_case.user_id = ${ownerId}::uuid and open_case.status in ('open', 'deferred')
+        and open_case.reason <> 'possible_transfer')
+    and ${m.caseId} not in (select reply.case_id from ${financeChatMessages} reply
+      where reply.user_id = ${ownerId}::uuid and reply.author_kind = 'user'
+        and reply.case_id is not null))`;
+}
 
 /** The view's columns as a nested selection, e.g. `select({ message: financeChatMessageFields })`. */
 export const financeChatMessageFields = {

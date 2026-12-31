@@ -854,6 +854,8 @@ export const financeTransactionSchema = z.object({
   manualEntry: z.boolean().optional(),
   matchingCategoryAmount: moneySchema.optional(),
   hasOpenReview: z.boolean().optional(),
+  /** Flagged only until the other side of the person's own transfer is matched. */
+  matchingTransfer: z.boolean().optional(),
   editRevision: z
     .string()
     .regex(/^[0-9a-f]{64}$/u)

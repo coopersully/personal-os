@@ -117,7 +117,10 @@ export function dateRangeLabel(
   return through ? `Through ${local(through)}` : "";
 }
 
-export function reviewStatus(item: Pick<FinanceTransaction, "needsReview" | "hasOpenReview">) {
+export function reviewStatus(
+  item: Pick<FinanceTransaction, "needsReview" | "hasOpenReview" | "matchingTransfer">,
+) {
+  if (item.matchingTransfer) return null;
   if (item.hasOpenReview) return item.needsReview ? "Flagged · Open review" : "Open review";
   if (item.needsReview) return item.hasOpenReview === false ? "Flagged for review" : "Needs review";
   return null;

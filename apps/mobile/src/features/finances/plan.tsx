@@ -38,6 +38,15 @@ function Budget() {
   const categoryIcon = useCategoryIcon();
   const query = useFinanceRead(["budget"], (api) => api.getFinanceBudget());
   const budget = query.data?.data;
+  // The name decides the icon; "10% of take-home pay" is not about a home.
+  const lineIcon = (item: {
+    key: string;
+    legacyCategory?: string | null;
+    description?: string;
+  }) => {
+    const named = categoryIcon(item.legacyCategory ?? item.key.replace(/[-_]+/g, " "));
+    return named === "categoryTags" ? categoryIcon(item.description ?? "") : named;
+  };
   const allocations = budget && (
     <Card>
       <Copy>{budget.rationale}</Copy>
@@ -48,11 +57,7 @@ function Budget() {
           subtitle={item.description ?? financeLabel(item.kind)}
           value={formatMoney(item.amount, "USD")}
           icon={
-            item.kind === "spending"
-              ? categoryIcon(`${item.legacyCategory ?? item.key} ${item.description ?? ""}`)
-              : item.kind === "goal"
-                ? "target"
-                : "wallet"
+            item.kind === "spending" ? lineIcon(item) : item.kind === "goal" ? "target" : "wallet"
           }
         />
       ))}

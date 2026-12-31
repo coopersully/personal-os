@@ -195,7 +195,10 @@ export type TransactionCursor = {
 };
 
 export type TransactionListQuery = Omit<FinanceTransactionQuery, "sortBy" | "sortDirection"> &
-  Partial<Pick<FinanceTransactionQuery, "sortBy" | "sortDirection">>;
+  Partial<Pick<FinanceTransactionQuery, "sortBy" | "sortDirection">> & {
+    /** "Needs review" then means the person, and leaves out what upkeep settles. */
+    forPerson?: boolean;
+  };
 
 /** The record filters of a transaction list; budget scope, search, paging and sort stay separate. */
 export function transactionFilterConditions(

@@ -164,14 +164,16 @@ export function projectFinanceMonth(
       category.billCents += part.netCents;
       billsCents += part.netCents;
     } else if (part.netCents > 0) {
-      const charge = charges.get(row.id) ?? {
+      // Each part of a split is its own purchase: a deposit paid with the rent is not rent.
+      const key = `${row.id}:${id}`;
+      const charge = charges.get(key) ?? {
         transactionId: row.id,
         name: shop,
         cents: 0,
         categoryId: id,
       };
       charge.cents += part.netCents;
-      charges.set(row.id, charge);
+      charges.set(key, charge);
     }
   }
 
@@ -369,12 +371,17 @@ export function monthNotes(
           : `Most months have ${lower(words[usual] ?? String(usual))}.`,
       ),
     );
-  // A purchase this size somewhere that has one most months is a habit, not a one-off.
+  // A purchase this size most months, at one place or in one category, is a habit: rent stays rent
+  // when the landlord changes.
   const oneOff = projected.charges.find(
     (charge) =>
       charge.cents >= Math.max(oneOffCents, average.outCents * oneOffShare) &&
       others.filter(({ projected: other }) =>
-        other.charges.some((past) => past.name === charge.name && past.cents * 2 >= charge.cents),
+        other.charges.some(
+          (past) =>
+            (past.name === charge.name || past.categoryId === charge.categoryId) &&
+            past.cents * 2 >= charge.cents,
+        ),
       ).length *
         2 <
         others.length,

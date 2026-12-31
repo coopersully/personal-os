@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import type { NoteBlock } from "@personal-os/domain";
-import { TextSelection } from "prosemirror-state";
+import { NodeSelection, TextSelection } from "prosemirror-state";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NoteSession } from "../session";
 import type { EditorNeeds } from "../use-editor";
@@ -62,11 +62,36 @@ function type(text: string) {
   }
 }
 function press(key: string, held: KeyboardEventInit = {}) {
-  const event = new KeyboardEvent("keydown", { key, cancelable: true, bubbles: true, ...held });
+  // ProseMirror looks at the number of a key too, and has a say in what these do.
+  const keyCode = { Backspace: 8, Enter: 13, Escape: 27, Delete: 46 }[key] ?? 0;
+  const event = new KeyboardEvent("keydown", {
+    key,
+    keyCode,
+    cancelable: true,
+    bubbles: true,
+    ...held,
+  });
   page.view?.dom.dispatchEvent(event);
   return event.defaultPrevented;
 }
 const command = { ctrlKey: true };
+/** The clipboard, which jsdom does not have. */
+class Clip {
+  kept = new Map<string, string>();
+  getData = (kind: string) => this.kept.get(kind) ?? "";
+  setData = (kind: string, text: string) => void this.kept.set(kind, text);
+}
+function clip(kind: "copy" | "cut" | "paste", clipboardData: Clip | string) {
+  const data = typeof clipboardData === "string" ? new Clip() : clipboardData;
+  if (typeof clipboardData === "string") data.setData("text/plain", clipboardData);
+  const event = Object.assign(new Event(kind, { bubbles: true, cancelable: true }), {
+    clipboardData: data,
+  });
+  page.view?.dom.dispatchEvent(event);
+  return data;
+}
+const record = `nohmi:page/${pageId}`;
+const js = { type: "code", language: "js" };
 
 // jsdom lays nothing out, and the editor asks where the caret is to scroll to it.
 Object.assign(Range.prototype, {
@@ -124,7 +149,7 @@ describe("writing", () => {
   it("types over a selection that crosses lines", () => {
     open([line("a", "First line"), line("b", "middle"), line("c", "last line")]);
     at("a", 6, "c", 5);
-    press("Backspace") || page.view?.dispatch(page.state.tr.deleteSelection());
+    expect(press("Backspace")).toBe(true);
     expect(now()).toEqual(["text:First line"]);
     page.undo("undo");
     expect(now()).toEqual(["text:First line", "text:middle", "text:last line"]);
@@ -237,5 +262,203 @@ describe("an edit from another device", () => {
     expect(page.state.doc.textContent).toBe("aboveminetheirs, longer");
     expect(page.state.selection.$head.parent.attrs.id).toBe("a");
     expect(page.state.selection.$head.parentOffset).toBe(2);
+  });
+  it("is kept when it comes while a word is being composed", () => {
+    open([line("a", ""), line("b", "theirs")]);
+    at("a", 0);
+    const view = page.view as unknown as { input: { composing: boolean } };
+    const compose = (text: string) => page.view?.dispatch(page.state.tr.insertText(text));
+    view.input.composing = true;
+    compose("か");
+    page.session.change({
+      blocks: [line("a", "か"), line("b", "theirs, edited"), line("c", "their new line")],
+    });
+    compose("な");
+    expect(now()).toEqual(["text:かな", "text:theirs, edited", "text:their new line"]);
+    view.input.composing = false;
+    page.view?.dom.dispatchEvent(new Event("compositionend", { bubbles: true }));
+    vi.runAllTimers();
+    expect(page.state.doc.textContent).toBe("かなtheirs, editedtheir new line");
+  });
+  it("moves an open address with its words, and closes it when they are gone", () => {
+    open([line("a", "our plan")]);
+    at("a", 4, "a", 8);
+    press("k", command);
+    page.session.change({ blocks: [line("new", "a remote line"), line("a", "our plan")] });
+    expect(page.setAddress("localhost:3000")).toBe(true);
+    expect(now()).toEqual(["text:a remote line", "text:our [plan](https://localhost:3000)"]);
+    at("a", 0, "a", 3);
+    press("k", command);
+    expect(page.setAddress("javascript:alert(1)")).toBe(false);
+    expect(page.read().address).not.toBeNull();
+    page.session.change({ blocks: [line("new", "a remote line")] });
+    expect(page.read().address).toBeNull();
+  });
+});
+
+describe("taking words out", () => {
+  it("deletes what is selected with either key, held or not", () => {
+    for (const [key, held] of [
+      ["Backspace", {}],
+      ["Delete", {}],
+      ["Backspace", command],
+    ] as const) {
+      open([line("a", "keep this"), line("b", "const a", js), line("c", "and that")]);
+      at("a", 4, "c", 3);
+      expect(press(key, held)).toBe(true);
+      expect(now()).toEqual(["text:keep that"]);
+      leave();
+    }
+  });
+  it("takes a divider out at once, and selects a table first and takes it out with the next press", () => {
+    open([
+      line("a", "one"),
+      { id: "d", indent: 0, type: "divider" },
+      { id: "t", indent: 0, type: "table", rows: [["x"]] },
+      line("b", "two"),
+    ]);
+    at("b", 0);
+    press("Backspace");
+    expect(now()).toEqual(["text:one", "divider", "table", "text:two"]);
+    press("Backspace");
+    expect(now()).toEqual(["text:one", "divider", "text:two"]);
+    at("b", 0);
+    press("Backspace");
+    expect(now()).toEqual(["text:one", "text:two"]);
+  });
+  it("removes picked lines with a command held, and nothing out of sight", () => {
+    open([line("a", "one"), line("b", "two here")]);
+    at("b", 8);
+    press("Escape");
+    press("Backspace", command);
+    expect(now()).toEqual(["text:one"]);
+  });
+});
+
+describe("copy and paste", () => {
+  it("keeps whole lines as they are, and part of a line as words", () => {
+    open([line("a", "**One** thing"), line("b", "done", { type: "todo", checked: true })]);
+    at("a", 0, "b", 4);
+    const lines = clip("cut", new Clip());
+    expect(lines.getData("text/plain")).toBe("**One** thing\n\n- [x] done");
+    expect(now()).toEqual(["text:"]);
+    clip("paste", lines);
+    expect(now()).toEqual(["text:**One** thing", "todo:done"]);
+    at("a", 0, "a", 3);
+    clip("paste", clip("copy", new Clip()));
+    expect(now()[0]).toBe("text:**One** thing");
+  });
+  it("puts a word of code into a sentence, and lines of text into code", () => {
+    open([line("a", "use  here"), line("b", "const foo = 1", js)]);
+    at("b", 6, "b", 9);
+    const word = clip("copy", new Clip());
+    at("a", 4);
+    clip("paste", word);
+    expect(now()[0]).toBe("text:use foo here");
+    at("b", 0);
+    clip("paste", "// *a*\n");
+    expect(now()[1]).toBe("code:// *a*\nconst foo = 1");
+  });
+  it("puts lines after picked ones, also when the line picked is code", () => {
+    open([line("b", "const foo = 1", js)]);
+    at("b", 3);
+    press("Escape");
+    clip("paste", "after");
+    expect(now()).toEqual(["code:const foo = 1", "text:after"]);
+  });
+  it("links words with a pasted address, and writes it out where there are none", () => {
+    open([line("a", "our plan"), { id: "d", indent: 0, type: "divider" }]);
+    at("a", 4, "a", 8);
+    clip("paste", "https://a.b/c");
+    expect(now()[0]).toBe("text:our [plan](https://a.b/c)");
+    page.view?.dispatch(
+      page.state.tr.setSelection(
+        NodeSelection.create(page.state.doc, lineAt(page.state.doc, "d")?.pos as number),
+      ),
+    );
+    clip("paste", "https://a.b/d");
+    expect(now()).toEqual(["text:our [plan](https://a.b/c)", "divider", "text:https://a.b/d"]);
+  });
+  it("reads the page of another app, without what could run", () => {
+    open([line("a", "")]);
+    at("a", 0);
+    const html = new Clip();
+    html.setData("text/plain", "x");
+    html.setData(
+      "text/html",
+      '<h2>Plan</h2><ul><li><b>Pack</b> <a href="javascript:x()">now</a></li></ul>',
+    );
+    clip("paste", html);
+    expect(now()).toEqual(["heading:Plan", "bullet:**Pack** now"]);
+  });
+});
+
+describe("code, records and an empty page", () => {
+  it("moves selected lines of code in and out", () => {
+    open([line("a", "one\ntwo\nthree", js)]);
+    at("a", 1, "a", 6);
+    press("Tab");
+    expect(now()).toEqual(["code:  one\n  two\nthree"]);
+    press("Tab", { shiftKey: true });
+    expect(now()).toEqual(["code:one\ntwo\nthree"]);
+    at("a", 3);
+    press("Tab");
+    expect(now()).toEqual(["code:one  \ntwo\nthree"]);
+  });
+  it("writes a record's name when a line becomes code, and keeps it bold otherwise", () => {
+    open([line("a", `see **[](${record}) due**`)]);
+    page.setRecords(
+      new Map([[record, { state: "ok", title: "Lisbon" }]]) as unknown as Parameters<
+        typeof page.setRecords
+      >[0],
+    );
+    at("a", 0);
+    type("x");
+    expect(now()).toEqual([`text:xsee **[](${record}) due**`]);
+    page.turn(["a"], "code");
+    expect(now()).toEqual(["code:xsee Lisbon due"]);
+  });
+  it("turns the line that was picked, not what it holds", () => {
+    open([
+      line("a", "Part", { type: "toggle" }),
+      line("b", "box", { type: "todo", checked: true, indent: 1 }),
+    ]);
+    page.pick("a");
+    expect(page.chosen()).toEqual(["a"]);
+    press("2", { ...command, altKey: true, code: "Digit2" });
+    expect(now()).toEqual(["heading:Part", "todo:box"]);
+  });
+  it("turns the first line of an empty page", () => {
+    open([]);
+    page.view?.focus();
+    press("1", { ...command, altKey: true, code: "Digit1" });
+    type("Hello");
+    expect(now()).toEqual(["heading:Hello"]);
+  });
+  it("leaves Undo alone when nothing can change, and AltGr to the keyboard", () => {
+    open([line("a", "one")]);
+    at("a", 3);
+    type("!");
+    page.undo("undo");
+    press("Tab");
+    page.undo("redo");
+    expect(now()).toEqual(["text:one!"]);
+    press("8", { ...command, altKey: true, code: "Digit8", modifierAltGraph: true });
+    expect(now()).toEqual(["text:one!"]);
+  });
+  it("opens the link the caret is in with ⌥↩", () => {
+    open([line("a", "go [there](https://a.b/c) now")]);
+    at("a", 5);
+    press("Enter", { altKey: true });
+    expect(followed).toHaveBeenCalledWith("https://a.b/c");
+  });
+  it("can be read without being changed", () => {
+    open([line("a", "box", { type: "todo", checked: false })]);
+    page.setReadOnly(true);
+    const box = page.view?.dom.querySelector<HTMLElement>("[role=checkbox]");
+    box?.click();
+    expect(box?.getAttribute("aria-disabled")).toBe("true");
+    clip("paste", "more");
+    expect(now()).toEqual(["todo:box"]);
   });
 });

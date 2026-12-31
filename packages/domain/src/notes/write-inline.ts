@@ -2,22 +2,37 @@ import {
   escapeInline,
   type InlineSpan,
   type InlineStyle,
+  inlineAddress,
   inlineTags,
   parseInline,
 } from "./inline.js";
 
 type Mark = Exclude<keyof InlineStyle, "code">;
-type Hands = { bold: string; italic: string };
+/** `bare` writes an address as itself. In angle brackets it ends where it should, whatever follows. */
+type Hands = { bold: string; italic: string; bare: boolean };
 /** Written outside in when two marks cover the same words. */
 const order: readonly Mark[] = ["href", ...inlineTags, "bold", "strike", "italic"];
 const same = (a: InlineStyle, b: InlineStyle) =>
   !!a.code === !!b.code && order.every((mark) => (a[mark] ?? false) === (b[mark] ?? false));
 
+/** Words with the addresses written out in them as links, the way they are read back. */
+function withAddresses(text: string, style: InlineStyle): InlineSpan[] {
+  const spans: InlineSpan[] = [];
+  let from = 0;
+  for (const { index } of text.matchAll(/(?<![\p{L}\p{N}])https?:\/\//giu)) {
+    if (index < from) continue;
+    const href = inlineAddress.exec(text.slice(index, index + 2100))?.[0];
+    if (!href) continue;
+    spans.push({ ...style, text: text.slice(from, index) }, { ...style, text: href, href });
+    from = index + href.length;
+  }
+  return [...spans, { ...style, text: text.slice(from) }].filter((span) => span.text);
+}
 /** Neighbors that look the same are one span, and a written-out address is a link. */
 function tidy(spans: readonly InlineSpan[]): InlineSpan[] {
   const found = spans.flatMap((span) => {
     const { text, ...style } = span;
-    return style.href || style.code ? [span] : parseInline(escapeInline(text), style);
+    return style.href || style.code ? [span] : withAddresses(text, style);
   });
   const joined: InlineSpan[] = [];
   for (const span of found) {
@@ -57,7 +72,9 @@ function wrap(mark: Mark, inner: string, span: InlineSpan, hands: Hands, words: 
   const href = span.href as string;
   if (words !== href) return `[${inner}](${href})`;
   // An address is its own words. A record without words shows what it is called.
-  return href.startsWith("nohmi:") ? `[](${href})` : /^https?:/i.test(href) ? href : `<${href}>`;
+  if (href.startsWith("nohmi:")) return `[](${href})`;
+  if (hands.bare && /^https?:/i.test(href)) return href;
+  return /^(?:https?|mailto):/i.test(href) ? `<${href}>` : `[${inner}](${href})`;
 }
 function write(
   spans: readonly InlineSpan[],
@@ -83,22 +100,35 @@ function write(
       continue;
     }
     const inside = spans.slice(at, outer.end);
-    out += wrap(
+    const wrapped = wrap(
       outer.mark,
       write(inside, hands, words, new Set([...open, outer.mark])),
       span,
       hands,
       inside.map(({ text }) => text).join(""),
     );
+    // Before a bracket it would ask for a picture.
+    if (wrapped.startsWith("[") && out.endsWith("!")) out = `${out.slice(0, -1)}\\!`;
+    out += wrapped;
     at = outer.end;
   }
   return out;
 }
-const hands: readonly Hands[] = [
-  { bold: "**", italic: "*" },
-  { bold: "**", italic: "_" },
-  { bold: "__", italic: "*" },
+const hands: readonly Hands[] = [true, false].flatMap((bare) => [
+  { bold: "**", italic: "*", bare },
+  { bold: "**", italic: "_", bare },
+  { bold: "__", italic: "*", bare },
+]);
+/** What is given up, first to last, when Markdown can't say all of it around these words. */
+const givenUp: readonly (readonly (keyof InlineStyle)[])[] = [
+  ["italic"],
+  ["bold", "strike"],
+  inlineTags,
+  ["code"],
+  ["href"],
 ];
+/** Every sign written as itself, which always reads back as the same words. */
+const literal = (text: string) => text.replace(/[!-/:-@[-`{-~]/g, "\\$&");
 const equal = (a: readonly InlineSpan[], b: readonly InlineSpan[]) =>
   a.length === b.length &&
   a.every((span, index) => {
@@ -119,9 +149,13 @@ export function writeInline(pieces: readonly InlineSpan[]): string {
       const written = write(spans, pair, words);
       if (equal(tidy(parseInline(written)), spans)) return written;
     }
-  if (spans.some(({ italic }) => italic))
-    return writeInline(spans.map(({ italic: _i, ...span }) => span));
-  if (spans.some(({ bold, strike }) => bold || strike))
-    return writeInline(spans.map(({ bold: _b, strike: _s, ...span }) => span));
-  return write(spans, hands[0] as Hands, escapeInline);
+  const marks = givenUp.find((names) => spans.some((span) => names.some((name) => span[name])));
+  if (!marks) return literal(spans.map(({ text }) => text).join(""));
+  return writeInline(
+    spans.map((span) => {
+      const rest = { ...span };
+      for (const name of marks) delete rest[name];
+      return rest;
+    }),
+  );
 }

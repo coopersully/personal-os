@@ -27,6 +27,23 @@ describe("writing inline Markdown", () => {
     for (const text of ["2*3*4", "*not slanted*", "a\\b", "[x](y)", "`tick", "<u>x</u>"])
       expect(parseInline(writeInline([{ text }]))).toEqual([{ text }]);
   });
+  it("keeps what stands right beside a link or an address", () => {
+    const page = "nohmi:page/11111111-1111-4111-8111-111111111111";
+    expect(writeInline([{ text: "Wow!" }, { text: "Lisbon", href: page }])).toBe(
+      `Wow\\![Lisbon](${page})`,
+    );
+    for (const text of [
+      "see https://x.y/a[1]",
+      "https://x.y/a_",
+      "https://x.y/a\\b*",
+      "(https://x.y)",
+    ]) {
+      const once = writeInline([{ text }]);
+      expect(words(parseInline(once))).toBe(text);
+      // Written again and again it stays the same.
+      expect(writeInline(parseInline(once))).toBe(once);
+    }
+  });
   it("moves spaces out of bold", () => {
     expect(writeInline([{ text: "a" }, { text: " b ", bold: true }, { text: "c" }])).toBe(
       "a **b** c",
@@ -54,12 +71,18 @@ describe("writing inline Markdown", () => {
       "<u>",
       "\n",
       "x y",
+      "!",
+      "https://x.y/a",
+      " http://q.r/s_t*",
+      "<br>",
+      ">",
+      ".",
     ];
     let dropped = 0;
-    for (let round = 0; round < 4000; round += 1) {
+    for (let round = 0; round < 6000; round += 1) {
       const spans = Array.from({ length: 1 + next(5) }, (): InlineSpan => {
         const text = Array.from({ length: 1 + next(3) }, () => bits[next(bits.length)]).join("");
-        const pick = next(8);
+        const pick = next(9);
         return {
           text,
           ...((pick === 1 || pick === 5) && { bold: true as const }),
@@ -67,6 +90,7 @@ describe("writing inline Markdown", () => {
           ...(pick === 3 && { strike: true as const }),
           ...(pick === 4 && { code: true as const }),
           ...(pick === 6 && { href: "https://a.b/c" }),
+          ...(pick === 8 && { text: "nohmi:page/1", href: "nohmi:page/1" }),
           ...(pick === 7 && { mark: true as const }),
         };
       });
@@ -75,6 +99,6 @@ describe("writing inline Markdown", () => {
       if (back.some(({ bold }) => bold) !== spans.some(({ bold, text }) => bold && text.trim()))
         dropped += 1;
     }
-    expect(dropped).toBeLessThan(200);
+    expect(dropped).toBeLessThan(400);
   });
 });

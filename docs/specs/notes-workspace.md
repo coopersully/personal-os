@@ -177,7 +177,7 @@ The stored blocks are the contract, and two editors draw them.
 **On iPhone** each block is a native text field. A block shows its formatting until the caret enters it, then
 its Markdown. A web editor there would bring its own keyboard, selection and scrolling.
 
-- Return splits, Backspace at the start joins, the arrows cross blocks, Tab indents.
+- Return splits, and Backspace at the start joins.
 - On iPhone a bar above the keyboard has + , to-do, bold, indent, outdent and done.
 - Undo covers typing, splitting, moving and deleting, and is kept by the page in both editors.
 - **Known limit on iPhone**: a text selection stays inside one block. To act on several, a block's menu has

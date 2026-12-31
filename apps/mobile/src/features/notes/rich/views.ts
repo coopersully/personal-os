@@ -9,6 +9,7 @@ export type Island = { key: string; dom: HTMLElement; block: NoteBlock };
 export type ViewHost = {
   check: (id: string) => void;
   fold: (id: string) => void;
+  readOnly: () => boolean;
   /** What a record is called now. */
   title: (href: string) => string | undefined;
   islands: { add: (island: Island) => void; drop: (key: string) => void };
@@ -51,9 +52,10 @@ class LineView implements NodeView {
       this.lead.addEventListener("click", () =>
         (kind === "todo" ? host.check : host.fold)(this.node.attrs.id),
       );
-    } else this.lead.ariaHidden = "true";
+    } else if (kind !== "number") this.lead.ariaHidden = "true";
     this.contentDOM = element("div", "note-words");
     this.dom = element("div", "note-line", [this.lead, this.contentDOM]);
+    if (kind === "todo") this.lead.setAttribute("aria-disabled", String(host.readOnly()));
     this.draw(decorations);
   }
   private draw(decorations: readonly Decoration[]) {

@@ -6,6 +6,7 @@ import {
   htmlToBlocks,
   isSafeNoteHref,
   markdownToBlocks,
+  mergeBlocks,
   type NoteBlock,
   type NoteRecord,
   type NoteRecordRef,
@@ -13,11 +14,12 @@ import {
   normalizeBlocks,
   noteBlocksSchema,
   noteRecordHref,
+  sameBlocks,
   shifted,
   writeInline,
 } from "@personal-os/domain";
 import { toggleMark } from "prosemirror-commands";
-import { Fragment, type MarkType, Slice } from "prosemirror-model";
+import { Fragment, type MarkType, type Node, Slice } from "prosemirror-model";
 import {
   EditorState,
   NodeSelection,
@@ -145,7 +147,7 @@ export class RichPage {
   /** Where a selection of whole lines began, and the end that moves. */
   private span: { anchor: string; head: string } | null = null;
   private records: ReadonlyMap<string, NoteRecord> | undefined;
-  /** What the session was last given from here. */
+  /** The page as it is drawn. The session may be ahead of it, while a word is being composed. */
   private written: readonly NoteBlock[] | null = null;
 
   constructor(
@@ -184,12 +186,26 @@ export class RichPage {
 
   // The page's words
 
-  private blocks = () => this.session.read().blocks;
+  private stored = () => this.session.read().blocks;
+  /** An empty page has the one empty line that is drawn. */
+  private blocks = () => {
+    const stored = this.stored();
+    return stored.length ? stored : blocksFrom(this.state.doc);
+  };
   private find = (id: string | null | undefined) => this.blocks().find((one) => one.id === id);
   private hidden = () => foldedBlocks(this.blocks(), this.shown.folded);
   private here = (): Place | null => placeOf(this.state.selection);
   private get line() {
     return lineOf(this.state.selection.$head);
+  }
+  /** The selected lines themselves, without what comes along inside them. */
+  chosen(): string[] {
+    if (!this.span) return this.touched();
+    const { anchor, head } = this.span;
+    const hidden = this.hidden();
+    const ids = this.blocks().map(({ id }) => id);
+    const [from, to] = [ids.indexOf(anchor), ids.indexOf(head)].sort((a, b) => a - b);
+    return ids.slice(from, (to as number) + 1).filter((id) => !hidden.has(id));
   }
   /** The lines the selection touches, or the ones that are selected whole. */
   private touched(): string[] {
@@ -207,9 +223,27 @@ export class RichPage {
     const before = this.state;
     this.state = before.apply(tr);
     this.view?.updateState(this.state);
+    if (tr.docChanged && this.shown.address) this.show({ address: this.follow(tr) });
     if (tr.docChanged && !tr.getMeta(fromPage)) this.wrote(before, tr.getMeta("step") === true);
     if (tr.docChanged || tr.selectionSet) this.moved();
   };
+  /** Where the words being linked are now, or null when they are gone. */
+  private follow({ mapping, doc }: Transaction): Address | null {
+    const { address } = this.shown;
+    if (!address) return null;
+    const [start, end] = [mapping.mapResult(address.from, 1), mapping.mapResult(address.to, -1)];
+    const [from, to] = [start.pos, Math.max(start.pos, end.pos)];
+    const gone = address.from < address.to ? start.pos >= end.pos : start.deleted;
+    if (
+      gone ||
+      !isLine(doc.resolve(from).parent) ||
+      !doc.resolve(from).sameParent(doc.resolve(to))
+    ) {
+      this.away = false;
+      return null;
+    }
+    return { ...address, from, to };
+  }
   /** Sends what was typed to the session. A run of typing in one line is undone as one. */
   private wrote(before: EditorState, own: boolean) {
     const { doc } = this.state;
@@ -237,14 +271,18 @@ export class RichPage {
       }
       pos += node.nodeSize;
     });
+    const drawn = this.written;
+    const stored = this.stored();
     this.written = fixed;
-    this.session.change({ blocks: fixed }, step, placeOf(before.selection));
+    // What came from elsewhere and is not drawn yet is kept beside what was typed.
+    const all = drawn && drawn !== stored ? mergeBlocks(drawn, fixed, stored) : fixed;
+    this.session.change({ blocks: all }, step, placeOf(before.selection));
     if (tr.docChanged) this.dispatch(tr);
   }
   /** Draws what the session holds now, and puts the caret at `to` when there is one. */
   private sync(to: Place | null = null) {
     const was = this.here();
-    const tr = bringTo(this.state, this.blocks()) ?? this.state.tr.setMeta(fromPage, true);
+    const tr = bringTo(this.state, this.stored()) ?? this.state.tr.setMeta(fromPage, true);
     const at = to ?? was;
     const selection = at && (to || tr.docChanged) && selectionAt(tr.doc, at);
     if (selection) tr.setSelection(selection);
@@ -272,16 +310,22 @@ export class RichPage {
     this.show({ folded });
   }
   private onSession = () => {
-    if (this.blocks() === this.written) return;
+    if (this.stored() === this.written) return;
     // A word being composed is finished first. What changed elsewhere is drawn right after.
     if (this.view?.composing) return;
-    this.written = this.blocks();
+    this.written = this.stored();
     this.sync();
   };
   /** A change of whole lines. `to` is where the caret goes, among the words as drawn. */
   private commit(blocks: NoteBlock[], to: Place | null, step: string | null = null) {
-    this.written = blocks;
-    this.session.change({ blocks }, step, this.here());
+    const old = this.blocks();
+    const changed =
+      old.length !== blocks.length ||
+      blocks.some((one, at) => one !== old[at] && !sameBlocks([one], [old[at] as NoteBlock]));
+    if (changed) {
+      this.written = blocks;
+      this.session.change({ blocks }, step, this.here());
+    }
     this.sync(to);
   }
   /** A change made by the shared editing rules, whose caret counts in Markdown. */
@@ -324,6 +368,13 @@ export class RichPage {
   }
   /** Lists open while something is typed, not when the caret only passes by a `/`. */
   private typing = false;
+  /** The words of a line, with what each record in it is called. */
+  private readonly saidIn = (node: Node, from = 0, to = node.content.size) =>
+    node.textBetween(from, to, "\n", ({ type, attrs }) => {
+      if (type !== schema.nodes.mention) return "";
+      const record = this.records?.get(attrs.href);
+      return (record?.state === "ok" && record.title.trim()) || attrs.href;
+    });
   private readonly textOf = (line: NonNullable<ReturnType<typeof lineOf>>) =>
     line.textBetween(0, line.content.size, undefined, "\ufffc");
 
@@ -372,6 +423,7 @@ export class RichPage {
       nodeViews: nodeViews({
         check: this.check,
         fold: this.fold,
+        readOnly: () => this.readOnly,
         title: (href) => {
           const record = this.records?.get(href);
           return record?.state === "ok" ? record.title.trim() || "Untitled" : undefined;
@@ -468,6 +520,8 @@ export class RichPage {
     if (readOnly === this.readOnly) return;
     this.readOnly = readOnly;
     this.view?.setProps({});
+    for (const box of this.view?.dom.querySelectorAll("[role=checkbox]") ?? [])
+      box.setAttribute("aria-disabled", String(readOnly));
   }
   setRecords(records: ReadonlyMap<string, NoteRecord> | undefined) {
     if (records === this.records) return;
@@ -498,9 +552,12 @@ export class RichPage {
     }
     toggleMark(type)(this.state, (tr) => this.dispatch(tr.setMeta("step", true)));
   }
-  /** Takes the selected words out first, so a key acts at one place. */
+  /** Takes the selected words out, across lines too, or the record, table or divider selected. */
   private clear() {
-    if (!this.state.selection.empty) this.dispatch(this.state.tr.deleteSelection());
+    const { selection } = this.state;
+    if (selection instanceof NodeSelection) this.remove(new Set([selection.node.attrs.id]));
+    else if (!selection.empty)
+      this.dispatch(this.state.tr.deleteSelection().setMeta("step", true).scrollIntoView());
   }
   private enter() {
     const { selection } = this.state;
@@ -522,12 +579,11 @@ export class RichPage {
     );
     const span = { start: before.length, end: before.length };
     const folded = this.shown.folded.has(id);
-    const next = split(blocks.length ? blocks : blocksFrom(this.state.doc), id, span, folded);
-    this.apply(next);
+    this.apply(split(blocks, id, span, folded));
   }
   private backspace() {
     const { selection } = this.state;
-    if (!selection.empty || selection.$head.parentOffset || !selection.$head.depth) return false;
+    if (selection.$head.parentOffset || !selection.$head.depth) return false;
     const line = selection.$head.parent;
     const { id } = line.attrs;
     const index = selection.$head.index(0);
@@ -564,8 +620,7 @@ export class RichPage {
   private forward() {
     const { selection, doc } = this.state;
     const { $head } = selection;
-    if (!selection.empty || !$head.depth || $head.parentOffset < $head.parent.content.size)
-      return false;
+    if (!$head.depth || $head.parentOffset < $head.parent.content.size) return false;
     const index = $head.index(0);
     const below = index + 1 < doc.childCount ? doc.child(index + 1) : null;
     if (!below || isCode($head.parent) || this.hidden().has(below.attrs.id)) return true;
@@ -612,7 +667,7 @@ export class RichPage {
       const text =
         one.type === "code"
           ? writeInline(one.text ? [{ text: one.text }] : [])
-          : this.textOf(nodeOf(one));
+          : this.saidIn(nodeOf(one));
       return { ...one, text };
     });
     for (const id of ids) blocks = reshape(blocks, id, shape);
@@ -700,7 +755,8 @@ export class RichPage {
     const by = key === "ArrowUp" ? -1 : key === "ArrowDown" ? 1 : 0;
     if (command) {
       if (key.toLowerCase() === "a") this.pickAll(this.blocks().map(({ id }) => id));
-      else return this.shared(event);
+      else if (key === "Backspace" || key === "Delete") this.remove(picked);
+      else if (key !== "Enter") return this.shared(event);
       return true;
     }
     if (by && altKey) this.move(picked, by);
@@ -727,22 +783,30 @@ export class RichPage {
   private key(event: KeyboardEvent): boolean {
     // While an input method is choosing a character, its keys are its own.
     if (event.isComposing || event.keyCode === 229) return false;
-    const { key, shiftKey: shift, altKey: alt } = event;
-    const command = isApple() ? event.metaKey : event.ctrlKey;
+    const { key, shiftKey: shift } = event;
+    // On many keyboards AltGr writes brackets, and Windows says it is Ctrl and Alt.
+    const writes = event.getModifierState("AltGraph");
+    const alt = event.altKey && !writes;
+    const command = !writes && (isApple() ? event.metaKey : event.ctrlKey);
     const { picked, slash, linking } = this.shown;
     if (this.readOnly) return false;
     if (picked) return this.pickedKey(picked, event, command);
     if (slash && this.slashKey(slash, key)) return true;
     if (linking && !command && this.linkKey(linking, key)) return true;
-    if (command) return this.commandKey(event) || this.shared(event);
     const { selection } = this.state;
+    if ((key === "Backspace" || key === "Delete") && !selection.empty) {
+      this.clear();
+      return true;
+    }
+    if (command) return this.commandKey(event) || this.shared(event);
+    if (alt && key === "Enter" && this.openHere()) return true;
     if (alt && (key === "ArrowUp" || key === "ArrowDown")) {
       this.move(new Set(this.touched()), key === "ArrowUp" ? -1 : 1);
       return true;
     }
     if (key === "Tab") {
       if (this.line && isCode(this.line) && selection.$from.sameParent(selection.$to))
-        this.dispatch(this.state.tr.insertText("  "));
+        this.codeTab(shift);
       else this.indent(this.touched(), shift ? -1 : 1);
       return true;
     }
@@ -769,6 +833,41 @@ export class RichPage {
       return true;
     }
     return false;
+  }
+  /** Moves the selected lines of code in or out. With only a caret, two spaces go where it is. */
+  private codeTab(out: boolean) {
+    const { selection, tr } = this.state;
+    const { $from, $to, empty } = selection;
+    if (empty && !out) return this.dispatch(tr.insertText("  "));
+    const text = $from.parent.textContent;
+    const start = $from.start();
+    const first = text.lastIndexOf("\n", $from.parentOffset - 1) + 1;
+    // A selection that ends at the start of a line leaves that line alone.
+    const last = empty ? $to.parentOffset : $to.parentOffset - 1;
+    for (let at = first; at <= Math.max(first, last); ) {
+      const pos = tr.mapping.map(start + at);
+      const spaces = /^(?: {1,2}|\t)/.exec(text.slice(at))?.[0].length ?? 0;
+      if (!out) tr.insertText("  ", pos);
+      else if (spaces) tr.delete(pos, pos + spaces);
+      const next = text.indexOf("\n", at);
+      if (next < 0) break;
+      at = next + 1;
+    }
+    if (tr.docChanged) this.dispatch(tr.setMeta("step", true));
+  }
+  /** Opens the link the caret is in, as a click does. */
+  private openHere() {
+    const { $head } = this.state.selection;
+    const near = [$head.nodeAfter, $head.nodeBefore];
+    const href = near
+      .map((node) =>
+        node?.type === schema.nodes.mention
+          ? node.attrs.href
+          : node && marks.link.isInSet(node.marks)?.attrs.href,
+      )
+      .find(Boolean);
+    if (href) openLink(href);
+    return !!href;
   }
   /** At the end of a line that ends in code, Right goes on in plain words. */
   private leaveCode() {
@@ -815,7 +914,7 @@ export class RichPage {
     const { shiftKey: shift, altKey: alt, code } = event;
     const key = event.key.toLowerCase();
     const digit = /^Digit(\d)$/.exec(code)?.[1];
-    if (alt && digit) this.turn(this.touched(), numbered[Number(digit)] as BlockShape);
+    if (alt && digit) this.turn(this.chosen(), numbered[Number(digit)] as BlockShape);
     else if (alt) return false;
     else if (key === "z") this.undo(shift ? "redo" : "undo");
     else if (key === "y" && !shift) this.undo("redo");
@@ -825,7 +924,7 @@ export class RichPage {
   }
   undo = (by: "undo" | "redo") => {
     const to = this.session[by]() as Place | null;
-    this.written = this.blocks();
+    this.written = this.stored();
     this.sync(to && this.find(to.id) ? to : null);
   };
 
@@ -871,17 +970,19 @@ export class RichPage {
       ? this.blocks().filter(({ id }) => picked.has(id))
       : blocksFrom(doc.cut(selection.from, selection.to));
     const [first] = blocks;
-    // Part of a line is only its words.
-    if (!whole && first?.type !== "code")
-      blocks = [{ ...textBlock((first as { text: string }).text) }];
+    // Part of a line is only its words, also when the line is code.
+    if (!whole && first && hasBlockText(first)) {
+      const { text } = first;
+      if (first.type !== "code") blocks = [textBlock(text)];
+      else if (text.length < selection.$from.parent.content.size)
+        blocks = [textBlock(writeInline([{ text }]))];
+    }
     event.preventDefault();
     clipboardData.setData(ownFormat, JSON.stringify(blocks));
     clipboardData.setData("text/html", blocksToHtml(blocks, { title: recordTitle(this.records) }));
     clipboardData.setData(
       "text/plain",
-      whole
-        ? this.markdown(blocks).trimEnd()
-        : doc.textBetween(selection.from, selection.to, "\n", ""),
+      whole ? this.markdown(blocks).trimEnd() : this.saidIn(doc, selection.from, selection.to),
     );
     if (!cut || this.readOnly) return true;
     if (picked) this.remove(picked);
@@ -892,19 +993,21 @@ export class RichPage {
     if (!copied || this.readOnly) return false;
     const text = copied.getData("text/plain").replace(/\r\n?/g, "\n");
     const { selection } = this.state;
-    if (this.line && isCode(this.line) && selection.$from.sameParent(selection.$to)) {
+    const picked = this.shown.picked;
+    const inOne = !picked && !!selection.$from.depth && selection.$from.sameParent(selection.$to);
+    if (inOne && isCode(selection.$from.parent)) {
       this.dispatch(this.state.tr.insertText(text).setMeta("step", true).scrollIntoView());
       return true;
     }
     const address = text.trim();
-    if (!selection.empty && !this.shown.picked && !/\s/.test(address) && isSafeNoteHref(address)) {
+    if (inOne && !selection.empty && !/\s/.test(address) && isSafeNoteHref(address)) {
       this.link(selection.from, selection.to, address);
       return true;
     }
     const found = this.blocksIn(copied, text);
     if (!found.length) return true;
-    if (this.shown.picked) {
-      const last = this.blocks().findLast(({ id }) => this.shown.picked?.has(id));
+    if (picked) {
+      const last = this.blocks().findLast(({ id }) => picked.has(id));
       this.span = null;
       this.show({ picked: null });
       this.apply(insertAfter(this.blocks(), last?.id ?? null, found));
@@ -1060,18 +1163,22 @@ export class RichPage {
     this.away = true;
     this.show({ address: { from, to, href } });
   }
-  /** The address that was written, or null when it was left as it was. Empty takes a link off. */
-  setAddress = (written: string | null) => {
+  /**
+   * The address that was written, or null when it was left as it was. Empty takes a link off. False
+   * when it is not an address nohmi opens, and then the field stays.
+   */
+  setAddress = (written: string | null): boolean => {
     const { address } = this.shown;
-    if (!address) return;
+    if (!address) return true;
+    const typed = written?.trim() ?? "";
+    // `localhost:3000` has a port, not a scheme.
+    const href = !typed || /^[a-z][a-z+.-]*:(?!\d)/i.test(typed) ? typed : `https://${typed}`;
+    if (href && !isSafeNoteHref(href)) return false;
     this.show({ address: null });
-    if (written !== null) {
-      const typed = written.trim();
-      const href = !typed || /^[a-z]+:/i.test(typed) ? typed : `https://${typed}`;
-      if (!href || isSafeNoteHref(href)) this.link(address.from, address.to, href);
-    }
+    if (written !== null) this.link(address.from, address.to, href);
     this.away = false;
     this.focus();
+    return true;
   };
   private link(from: number, to: number, address: string) {
     // A bracket in the address would end the link early.
@@ -1161,7 +1268,7 @@ export class RichPage {
     if ("record" in choice) return this.needs.onRecord(choice.record);
     if ("shape" in choice) {
       if (block && hasBlockText(block)) {
-        this.turn(this.touched(), choice.shape);
+        this.turn(this.chosen(), choice.shape);
         return this.focus();
       }
       const next = insertAfter(this.blocks(), id, [textBlock()]);
@@ -1234,7 +1341,7 @@ export class RichPage {
   todo = () => {
     const block = this.find(this.line?.attrs.id);
     if (!block || !hasBlockText(block)) return;
-    this.turn(this.touched(), shapeOf(block) === "todo" ? "text" : "todo");
+    this.turn(this.chosen(), shapeOf(block) === "todo" ? "text" : "todo");
   };
   private go(to: Place) {
     if (this.view) this.sync(to);

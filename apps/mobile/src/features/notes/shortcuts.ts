@@ -31,6 +31,7 @@ export const shortcutGroups: readonly { title: string; rows: readonly Shortcut[]
       { keys: "⇧⌘H", does: "Highlight" },
       { keys: "⌘E", does: "Code" },
       { keys: "⌘K", does: "Link the selected words" },
+      { keys: "⌥↩", does: "Open the link the caret is in" },
       { keys: "⌘↩", does: "Check a to-do, or start a line under this one" },
       { keys: "⌘Z ⇧⌘Z", does: "Undo and redo" },
     ],

@@ -37,7 +37,7 @@ export function inlineContent(source: string): Fragment {
       if (!span.text) return [];
       const { href } = span;
       return href && href === span.text && parseNoteRecordHref(href)
-        ? [schema.nodes.mention.create({ href })]
+        ? [schema.nodes.mention.create({ href }, null, marksOf({ ...span, href: undefined }))]
         : [schema.text(span.text, marksOf(span))];
     }),
   );
@@ -45,12 +45,14 @@ export function inlineContent(source: string): Fragment {
   return content;
 }
 const spanOf = (node: Node): InlineSpan => {
-  if (!node.isText) return { text: node.attrs.href, href: node.attrs.href };
   const span: InlineSpan = { text: node.text ?? "" };
   for (const { type, attrs } of node.marks)
     if (type === schema.marks.link) span.href = attrs.href as string;
     else (span as unknown as Record<string, unknown>)[type.name] = true;
-  return span;
+  if (node.isText) return span;
+  // It shows what the record is called now, and a name is never code.
+  const { code: _code, ...style } = span;
+  return { ...style, text: node.attrs.href, href: node.attrs.href };
 };
 /** The words of a line as inline Markdown. */
 export function inlineSource(content: Fragment): string {

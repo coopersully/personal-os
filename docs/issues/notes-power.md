@@ -67,6 +67,10 @@ The order was chosen on December 31, 2026: each step merges as it is ready. The 
   ⌘⌥0 to 9 turn a line into something else, and ⌘U, ⌘⇧S and ⌘⇧H underline, strike and highlight.
 - `writeInline` in `packages/domain/src/notes/` writes styled words as Markdown and reads them back.
 - The iPhone editor lost what only a browser used.
+- An independent review found seventeen things, the worst that an edit from another device was undone when it
+  came while a word was being composed, that selected lines could not be deleted, and that an address before a
+  bracket gained a character. All are fixed but one, which is kept: a line past 20,000 characters is not cut,
+  the page says why it can't be saved and keeps the words.
 - [ ] iPhone shows formatting as it is typed. It has to be watched on an iPhone, so it comes by itself.
 
 ## Decisions

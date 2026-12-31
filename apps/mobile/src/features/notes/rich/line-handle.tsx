@@ -125,7 +125,8 @@ export function LineHandle({ page }: { page: RichPage }) {
     setMenu({ x: rect.left, y: rect.top, width: rect.width, height: rect.height });
   };
   const block = over && page.session.read().blocks.find(({ id }) => id === over.id);
-  const many = (page.read().picked?.size ?? 0) > 1;
+  // What a line holds comes along when it moves, but it is still one line that was chosen.
+  const many = !!page.read().picked && page.chosen().length > 1;
   const ids = () => page.read().picked ?? new Set(over ? [over.id] : []);
   const shape = block ? shapeOf(block) : null;
   const groups = (): DropdownGroup[] => {
@@ -145,7 +146,7 @@ export function LineHandle({ page }: { page: RichPage }) {
                     iconScale: choice.iconScale,
                     choice: "radio",
                     selected: !many && shape === choice.shape,
-                    onPress: () => page.turn([...ids()], choice.shape),
+                    onPress: () => page.turn(page.chosen(), choice.shape),
                   },
                 ]
               : [],
@@ -208,6 +209,9 @@ export function LineHandle({ page }: { page: RichPage }) {
           {...({
             onPointerDown: (event: { nativeEvent: PointerEvent }) =>
               press(event.nativeEvent, over.id),
+            // A screen reader or voice control clicks without a pointer.
+            onClick: (event: { nativeEvent: MouseEvent }) =>
+              event.nativeEvent.detail === 0 && open(over.id),
             onMouseDown: (event: { preventDefault: () => void }) => event.preventDefault(),
           } as object)}
           style={

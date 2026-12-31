@@ -10,6 +10,9 @@ import {
   financeCategoryLabel,
   financeCategoryProposal,
   groupFinanceDecisions,
+  type ManagedMailDecision,
+  mailAskWords,
+  managedMailAsk,
   type OpenDecision,
   type OpenDecisions,
   type OpenDecisionWorkspace,
@@ -18,6 +21,7 @@ import {
   type ScheduleProposal,
   scheduleActBy,
   scheduleQuestion,
+  standingMailOffer,
   type TasksAgentItem,
 } from "@personal-os/domain";
 import { and, eq } from "drizzle-orm";
@@ -114,6 +118,18 @@ export function createOpenDecisionsService(dependencies: OpenDecisionsDependenci
 
   // Mail: replies and rules, then questions, then new senders. Only senders ask without an agent.
   const path = "/mail/decisions";
+  /** A reply asks who it goes to; anything else asks what would finish it, in its card's words. */
+  function mailWords(decision: ManagedMailDecision, timeZone: string) {
+    const from = short(person(decision.sourceSender), 60);
+    const ask = managedMailAsk(decision);
+    if (ask === "reply") return { question: `Reply to ${from}?`, detail: short(decision.title) };
+    const words = mailAskWords(decision, now(), timeZone);
+    const isOffer = !!standingMailOffer(decision, now());
+    return {
+      question: short(words.question),
+      detail: short(isOffer ? words.detail : `From ${from}. ${words.detail}`),
+    };
+  }
   async function mailAgentAsks(principal: Principal, later: PutOff): Promise<Queue> {
     const { schedules } = await dependencies.mailHosts.setup(principal);
     if (!schedules.some((schedule) => schedule.state === "active")) return { asked: [] };
@@ -126,13 +142,12 @@ export function createOpenDecisionsService(dependencies: OpenDecisionsDependenci
     return {
       asked: [
         ...state.decisions
-          .filter((reply) => reply.state === "open")
-          .map((reply) => ({
-            id: `reply:${reply.threadId}`,
-            question: `Reply to ${short(person(reply.sourceSender), 60)}?`,
-            detail: short(reply.title),
+          .filter((decision) => decision.state === "open")
+          .map((decision) => ({
+            id: `reply:${decision.threadId}`,
+            ...mailWords(decision, later.timeZone),
             path,
-            closes: reply.deadlineAt,
+            closes: decision.deadlineAt,
           })),
         ...rules
           .filter(

@@ -121,7 +121,14 @@ describe("open decisions", () => {
       managed: {
         state: async () => ({
           decisions: [
-            { threadId: id(30), sourceSender: "Dana <d@b.test>", title: "Dinner", state: "open" },
+            {
+              threadId: id(30),
+              sourceSender: "Dana <d@b.test>",
+              title: "Dinner",
+              state: "open",
+              category: "reply",
+              candidates: [],
+            },
             { threadId: id(31), sourceSender: "e@b.test", title: "Done", state: "resolved" },
           ],
         }),
@@ -143,6 +150,37 @@ describe("open decisions", () => {
     },
   });
   const later = [{ workspace: "mail", id: id(23), revision: "3" }];
+
+  it("asks a Mail decision that needs no reply in its card's words", async () => {
+    const ask = async (more: object) => {
+      const state = async () => ({
+        decisions: [
+          {
+            threadId: id(30),
+            sourceSender: "Dana <d@b.test>",
+            title: "Fill out the form",
+            state: "open",
+            category: "decision",
+            candidates: [],
+            ...more,
+          },
+        ],
+      });
+      const open = mail(true);
+      const read = service({ ...open, mail: { ...open.mail, managed: { state } } }).read;
+      return row(await read(), "mail")?.front;
+    };
+    expect(
+      await ask({ offer: { kind: "task", title: "Fill out the form", dueAt: null } }),
+    ).toMatchObject({
+      question: "Add “Fill out the form” to your tasks?",
+      detail: "No due date",
+    });
+    expect(await ask({})).toMatchObject({
+      question: "Fill out the form",
+      detail: "From Dana. Read the email",
+    });
+  });
 
   it("counts Mail's replies, rules, questions and new senders once its agent is on", async () => {
     const on = row(await service(mail(true), database(later)).read(), "mail");

@@ -29,8 +29,12 @@ the one in front. A tap opens the stack in nohmi that asks it.
 
 ## Evidence
 
-- [ ] Tests: `open-decisions-service.test.ts`, `glance.integration.test.ts`,
+- [x] Tests: `open-decisions-service.test.ts`, `glance.integration.test.ts`,
       `entitlements.integration.test.ts` and `OpenDecisionsTests.swift`.
-- [ ] Rendered on macOS and in an iPhone simulator in each size and looked at: light, tinted, locked,
+- [x] Rendered on macOS and in an iPhone simulator in each size and looked at: light, tinted, locked,
       out of date and empty.
-- [ ] Full checks passed on the final commit.
+- [x] Full test suite with coverage on the branch before main was merged in (statements 96.71%, branches
+      94.04%). One finance database test timed out under load and passed alone. After the merge: lint,
+      type checks and the tests of what changed.
+- [ ] Browser acceptance: runs on main after the merge.
+- [ ] Both apps built with this widget.

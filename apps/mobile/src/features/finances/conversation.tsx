@@ -3,18 +3,28 @@ import { financeReferenceLabel } from "@personal-os/client-features/finance";
 import type { FinanceConversationMessage } from "@personal-os/domain";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { router, useFocusEffect } from "expo-router";
-import { type ComponentRef, useCallback, useEffect, useRef, useState } from "react";
-import { AppState, Keyboard, Platform, Pressable, ScrollView, Text, View } from "react-native";
+import { type ComponentRef, Fragment, useCallback, useEffect, useRef, useState } from "react";
+import { AppState, Keyboard, Platform, ScrollView, View } from "react-native";
 import { actionToast } from "../../components/action-toast";
-import { agentMessageText } from "../../components/agent-message-text";
+import { chatIsQuiet, chatLayout } from "../../components/chat/layout";
+import { MessageBody } from "../../components/chat/message-body";
+import {
+  ChatMessage,
+  ChatRecords,
+  ChatTime,
+  ChatWaiting,
+  ChatWelcome,
+} from "../../components/chat/parts";
+import { chatTint } from "../../components/chat/voice";
+import type { IconName } from "../../components/icons";
 import { hasPictures } from "../../components/picture-screen";
-import { WorkspaceChatQueue } from "../../components/workspace-chat-queue";
 import { useWorkspaceHeaderInset } from "../../components/workspace-header-inset";
-import { radius, spacing, useTheme, withAlpha } from "../../theme";
+import { spacing, useTheme, workspaceColor } from "../../theme";
+import { useAuth } from "../auth/context";
 import { ConversationComposer, DockedConversationComposer } from "./conversation-composer";
 import { conversationUnreadKey, useConversationUnread } from "./conversation-unread";
-import { useFinance } from "./data";
-import { Copy, FinanceRow, ReadState, readShown } from "./ui";
+import { useFinance, useFinanceRead } from "./data";
+import { FinanceRow, ReadState, readShown } from "./ui";
 
 const referenceLabels = {
   transaction: "Attached transaction",
@@ -24,6 +34,15 @@ const referenceLabels = {
   review_case: "Open this charge",
   contextual_question: "View question",
 } as const;
+
+const referenceIcons: Record<keyof typeof referenceLabels, IconName> = {
+  transaction: "receipt",
+  account: "wallet",
+  budget_plan: "target",
+  review_batch: "check",
+  review_case: "receipt",
+  contextual_question: "info",
+};
 
 type RecordRef = NonNullable<FinanceConversationMessage["recordRefs"]>[number];
 const refKey = (ref: RecordRef) =>
@@ -48,16 +67,6 @@ function openRef(ref: RecordRef) {
     },
   });
 }
-const day = (value: string) =>
-  new Date(value).toLocaleDateString(undefined, { month: "short", day: "numeric" });
-const time = (value: string) =>
-  new Date(value).toLocaleString(undefined, {
-    month: "short",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  });
-
 const bySequence = (a: FinanceConversationMessage, b: FinanceConversationMessage) => {
   const left = BigInt(a.sequence);
   const right = BigInt(b.sequence);
@@ -111,6 +120,7 @@ function Transcript({
   const paused = docked && !focused;
   const { api, owner } = useFinance();
   const t = useTheme();
+  const timeZone = useAuth().state.user?.planningTimezone ?? "UTC";
   const frame = useRef<ComponentRef<typeof View>>(null);
   const transcript = useRef<ComponentRef<typeof ScrollView>>(null);
   const nearBottom = useRef(!target);
@@ -198,10 +208,25 @@ function Transcript({
       .flatMap((page) => page.messages) ?? [],
     source.data?.messages,
   );
-  // What the newest reply points at waits above the composer, as the quick answers to it.
-  const latest = messages.at(-1);
-  const asking = hasPictures && !docked && latest?.authorKind === "agent" ? latest : undefined;
-  const replies = openable(asking?.recordRefs);
+  const entries = messages.map(({ authorKind, createdAt }) => ({
+    mine: authorKind === "user",
+    at: createdAt,
+  }));
+  // Until the messages are known there is nothing to follow, so nothing is suggested.
+  const quiet = !!query.data && chatIsQuiet(entries);
+  const layout = chatLayout(entries, timeZone);
+  // The composer reads this too. With no agent to answer, it offers to connect one instead.
+  const answers = useFinanceRead(
+    ["conversation-readiness"],
+    (api) => api.getFinanceConversationReadiness(),
+    !paused,
+  ).data?.canSend;
+  // Only what is written while the chat is open arrives. A page of older messages is just there.
+  const settled = useRef(false);
+  const loaded = !!query.data;
+  useEffect(() => {
+    if (loaded) settled.current = true;
+  }, [loaded]);
   // A message without a usable sequence cannot be placed, so nothing is marked read around it.
   const sequences = messages.map((message) =>
     /^\d+$/.test(String(message.sequence)) ? BigInt(message.sequence) : null,
@@ -277,7 +302,7 @@ function Transcript({
               }}
               contentContainerStyle={{
                 flexGrow: 1,
-                gap: spacing.md,
+                gap: 4,
                 paddingTop: top + spacing.sm,
                 paddingBottom: spacing.sm,
               }}
@@ -295,123 +320,59 @@ function Transcript({
               {messages.map((message, index) => {
                 const mine = message.authorKind === "user";
                 const referenced = !!target && message.id === target && !!source.data;
-                const refs = message === asking ? [] : openable(message.recordRefs);
-                const earlier = messages[index - 1];
-                const words = mine ? message.text : agentMessageText(message.text);
+                const refs = openable(message.recordRefs);
+                const { time, first, last } = layout[index] ?? { first: true, last: true };
+                const newest = index === messages.length - 1;
                 return (
-                  <View
-                    key={message.id}
-                    accessibilityLabel={referenced ? "Referenced message" : undefined}
-                    onLayout={
-                      referenced
-                        ? ({ nativeEvent }) => {
-                            if (targetShown.current) return;
-                            targetShown.current = true;
-                            transcript.current?.scrollTo({
-                              y: Math.max(0, nativeEvent.layout.y - top - spacing.md),
-                              animated: false,
-                            });
-                          }
-                        : undefined
-                    }
-                    style={{ gap: spacing.xs, alignItems: mine ? "flex-end" : "flex-start" }}
-                  >
-                    {hasPictures ? (
-                      // Only a new day is worth a line between bubbles.
-                      earlier &&
-                      day(earlier.createdAt) !== day(message.createdAt) && (
-                        <Text
-                          style={{
-                            alignSelf: "center",
-                            color: t.secondary,
-                            fontSize: 12,
-                            paddingVertical: spacing.sm,
-                          }}
-                        >
-                          {day(message.createdAt)}
-                        </Text>
-                      )
-                    ) : (
-                      <Text
-                        style={{
-                          color: t.secondary,
-                          fontSize: 12,
-                          textAlign: mine ? "right" : "left",
-                        }}
-                      >
-                        {mine ? "You" : "nohmi"} · {time(message.createdAt)}
-                      </Text>
-                    )}
-                    <View
-                      style={{
-                        maxWidth: hasPictures && !mine ? "92%" : "88%",
-                        ...(hasPictures
-                          ? { paddingHorizontal: 14, paddingVertical: 10, borderRadius: 20 }
-                          : { padding: spacing.md, borderRadius: radius.panel }),
-                        backgroundColor: !mine
-                          ? t.surface
-                          : hasPictures
-                            ? t.ink
-                            : withAlpha(t.ink, 0.08),
-                        ...(referenced ? { borderWidth: 2, borderColor: t.finances } : {}),
-                      }}
+                  <Fragment key={message.id}>
+                    {time && <ChatTime>{time}</ChatTime>}
+                    <ChatMessage
+                      channel="finances"
+                      mine={mine}
+                      first={first}
+                      last={last}
+                      joins={settled.current && newest}
+                      marked={referenced}
+                      label={referenced ? "Referenced message" : undefined}
+                      onLayout={
+                        referenced
+                          ? ({ nativeEvent }) => {
+                              if (targetShown.current) return;
+                              targetShown.current = true;
+                              transcript.current?.scrollTo({
+                                y: Math.max(0, nativeEvent.layout.y - top - spacing.md),
+                                animated: false,
+                              });
+                            }
+                          : undefined
+                      }
                     >
-                      <Text
-                        selectable
-                        accessibilityLabel={
-                          hasPictures
-                            ? `${mine ? "You" : "nohmi"}, ${time(message.createdAt)}: ${words}`
-                            : undefined
-                        }
-                        style={{
-                          color: mine && hasPictures ? t.canvas : t.ink,
-                          fontSize: 16,
-                          lineHeight: hasPictures ? 21 : 23,
-                        }}
-                      >
-                        {words}
-                      </Text>
-                      {hasPictures
-                        ? refs.length > 0 && (
-                            // A row is as wide as its page, which a bubble as wide as its words has not.
-                            <View
-                              style={{
-                                flexDirection: "row",
-                                flexWrap: "wrap",
-                                gap: 8,
-                                marginTop: 10,
-                              }}
-                            >
-                              {refs.map((ref) => (
-                                <RefPill
-                                  key={refKey(ref)}
-                                  label={refLabel(ref, refs)}
-                                  color={t.canvas}
-                                  onPress={() => openRef(ref)}
-                                />
-                              ))}
-                            </View>
-                          )
-                        : refs.map((ref) => (
-                            <FinanceRow
-                              key={refKey(ref)}
-                              title={refLabel(ref, refs)}
-                              onPress={() => openRef(ref)}
-                            />
-                          ))}
-                    </View>
-                  </View>
+                      <MessageBody
+                        text={message.text}
+                        mine={mine}
+                        color={mine ? chatTint(t, "finances").ink : t.ink}
+                        tint={workspaceColor(t, "finances")}
+                        brief={!newest && !referenced}
+                      />
+                      <ChatRecords
+                        records={refs.map((ref) => ({
+                          key: refKey(ref),
+                          label: refLabel(ref, refs),
+                          icon: referenceIcons[ref.kind as keyof typeof referenceIcons],
+                          onPress: () => openRef(ref),
+                        }))}
+                      />
+                    </ChatMessage>
+                  </Fragment>
                 );
               })}
               {!messages.length && (
-                <Copy secondary>
-                  {hasPictures
-                    ? "Ask what you can spend, where it went, or what’s coming."
-                    : "Your Finance conversation will appear here."}
-                </Copy>
+                <View style={{ flexGrow: 1, justifyContent: "center" }}>
+                  <ChatWelcome channel="finances" />
+                </View>
               )}
-              {messages.at(-1)?.authorKind === "user" && (
-                <WorkspaceChatQueue workspace="Finances" />
+              {answers && messages.at(-1)?.authorKind === "user" && (
+                <ChatWaiting channel="finances" />
               )}
             </ScrollView>
           </ReadState>
@@ -422,41 +383,13 @@ function Transcript({
             paddingBottom: spacing.sm,
           }}
         >
-          {replies.length > 0 && (
-            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginBottom: 12 }}>
-              {replies.map((ref) => (
-                <RefPill
-                  key={refKey(ref)}
-                  label={refLabel(ref, replies)}
-                  color={t.surface}
-                  onPress={() => openRef(ref)}
-                />
-              ))}
-            </View>
+          {docked ? (
+            <DockedConversationComposer active={!paused} quiet={quiet} />
+          ) : (
+            <ConversationComposer quiet={quiet} />
           )}
-          {docked ? <DockedConversationComposer active={!paused} /> : <ConversationComposer />}
         </View>
       </View>
     </View>
-  );
-}
-
-/** Opens a record a message is about. */
-function RefPill({ label, color, onPress }: { label: string; color: string; onPress: () => void }) {
-  const t = useTheme();
-  return (
-    <Pressable
-      accessibilityRole="button"
-      hitSlop={6}
-      onPress={onPress}
-      style={({ pressed }) => ({
-        paddingHorizontal: 12,
-        paddingVertical: 7,
-        borderRadius: 16,
-        backgroundColor: pressed ? t.pressed : color,
-      })}
-    >
-      <Text style={{ color: t.ink, fontSize: 14.5 }}>{label}</Text>
-    </Pressable>
   );
 }

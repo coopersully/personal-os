@@ -47,16 +47,22 @@ test("captures the signed-in shell at 1280 and 390 wide", async ({ page }, info)
   await composer.fill("Draft kept across workspaces");
   await page.waitForTimeout(1_500);
   await page.screenshot({ path: join(directory, `${label}-pane-1280.png`) });
-  // Mail has its own conversation and draft; nohmi's draft waits for the next shared page.
+  // Mail and Calendar have their own chat and draft; nohmi's draft waits for the next shared page.
   await page.getByRole("link", { name: "Mail", exact: true }).first().click();
   await expect(page).toHaveURL(/\/mail/);
-  await expect(pane.getByRole("heading", { name: "Mail" })).toBeVisible();
+  await expect(pane.getByRole("heading", { name: "Mail", exact: true })).toBeVisible();
   await expect(pane.getByRole("textbox").first()).toHaveValue("");
   await page.waitForTimeout(1_500);
   await page.screenshot({ path: join(directory, `${label}-pane-mail-1280.png`) });
   await page.getByRole("link", { name: "Calendar", exact: true }).first().click();
   await expect(page).toHaveURL(/\/calendar/);
+  await expect(pane.getByRole("heading", { name: "Calendar", exact: true })).toBeVisible();
+  await expect(pane.getByRole("textbox").first()).toHaveValue("");
+  await page.getByRole("link", { name: "Today", exact: true }).first().click();
+  await expect(page).toHaveURL(/\/today$/);
   await expect(pane.getByRole("textbox").first()).toHaveValue("Draft kept across workspaces");
+  await page.getByRole("link", { name: "Calendar", exact: true }).first().click();
+  await expect(page).toHaveURL(/\/calendar/);
   // Search opens on request and leaves with Escape.
   await expect(page.locator("#nohmi-search")).toHaveCount(0);
   await page.getByRole("button", { name: "Search Calendar" }).click();
@@ -68,6 +74,8 @@ test("captures the signed-in shell at 1280 and 390 wide", async ({ page }, info)
   await expect(pane).toBeHidden();
   await page.screenshot({ path: join(directory, `${label}-pane-hidden-1280.png`) });
   await page.getByRole("button", { name: "Open agent chat" }).click();
+  await page.getByRole("link", { name: "Today", exact: true }).first().click();
+  await expect(page).toHaveURL(/\/today$/);
   await expect(pane.getByRole("textbox").first()).toHaveValue("Draft kept across workspaces");
 
   // A web-only page (Settings > Desktop App) renders in the lazily loaded web host under the

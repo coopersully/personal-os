@@ -184,6 +184,14 @@ its Markdown. A web editor there would bring its own keyboard, selection and scr
   Select, then copy, move, indent or delete. A **Markdown** view edits the whole page as text, where
   selection is ordinary.
 
+## What is around a page
+
+- A page ends with the pages inside it, the pages that link to it with their sentences, and the pages that
+  write its title without a link. One press links those words.
+- A map draws the page and at most eight pages one link away. There is no map of every page.
+- On the Mac and in a browser a wide page has its headings in the margin, a link to a page shows how it
+  begins, and two pages can stand side by side.
+
 ## Agents
 
 Tools use the same service and rules as the screens.
@@ -192,7 +200,7 @@ Tools use the same service and rules as the screens.
 | --- | --- |
 | `search_notes` | Finds pages by words, parent or recency |
 | `get_note` | One page as Markdown with its block ids, fields and links |
-| `list_notes_about` | The pages that point at a record |
+| `list_notes_about` | The pages that point at a record, with the sentences; for a page also those that only name it, and those it links to |
 | `create_note` | A page or a collection, from Markdown or HTML |
 | `edit_note` | Adds, replaces, moves or removes blocks by id |
 | `update_note` | Title, parent, fields, pin, Trash and restore |

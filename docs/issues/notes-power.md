@@ -9,11 +9,11 @@ The order was chosen on December 31, 2026: each step merges as it is ready. The 
 - [x] **1. Polish.** The page's look, the tree of pages, and Notes opening on the last page.
 - [x] **2. Speed.** ⌘K for pages and commands, linking with `[[` and `@`, today's page, templates, find in
       page, and one sheet of shortcuts.
-- [ ] **3. A new editor on the Mac and in a browser.** Formatting shows as it is typed, selection crosses
+- [x] **3. A new editor on the Mac and in a browser.** Formatting shows as it is typed, selection crosses
       lines, and lines have a handle to drag and turn into something else. It starts with a trial: open, edit
       and save a page of 2,000 lines without changing a word nobody touched. If the trial fails, the present
       editor is improved instead. iPhone keeps its own editor and shows formatting as it is typed.
-- [ ] **4. Connections.** What links here with the sentence around it, mentions without a link, previews, an
+- [x] **4. Connections.** What links here with the sentence around it, mentions without a link, previews, an
       outline, two pages side by side, and a small map one link away.
 - [ ] **5. Collections.** Search, filters, saved views, editing in the table, dragging on the board, a shelf
       and a calendar, and a view inside a page. On iPhone the table's first column stays in place too.
@@ -73,6 +73,22 @@ The order was chosen on December 31, 2026: each step merges as it is ready. The 
   the page says why it can't be saved and keeps the words.
 - [ ] iPhone shows formatting as it is typed. It has to be watched on an iPhone, so it comes by itself.
 
+## Step 4: what changed
+
+- Under a page, **Linked here** gives each page that links to it with the sentence around the link.
+  **Mentioned, not linked** gives the pages that write its title in plain words, and one press makes the words
+  a link, with Undo. A title of one or two letters is too common to look for.
+- **Map** draws the page and at most eight pages one link away. It shows from three pages up; with fewer, the
+  lists already say it.
+- `GET /v1/notes/pages/:id/connections` gives all three. `list_notes_about` tells agents the same.
+- On the Mac and in a browser:
+  - Two pages stand side by side in a window at least 1,100 wide. ⌘ and a click on a link or a page opens it
+    beside, and so does ⌥↩ in ⌘K. The second page is in the address, as `beside`, so a reload keeps it. What
+    is opened from a page opens in its half, and what is opened from the sidebar in the first.
+  - The headings stand in the margin where a page leaves room for them, from three headings up.
+  - Resting the pointer on a link to a page shows how that page begins.
+- [ ] iPhone has no room for a margin. Its outline comes with the formatting there.
+
 ## Decisions
 
 - ProseMirror directly, not Tiptap. Tiptap adds its own extension system on top, and everything here needs
@@ -103,5 +119,7 @@ The order was chosen on December 31, 2026: each step merges as it is ready. The 
   templates and links. The integration test covers copies, templates and days, and what agents may not do.
 - `apps/mobile/src/features/notes/rich/*.test.ts` and `packages/domain/src/notes/write-inline.test.ts`: lines
   nobody touched stay the same, and typing, keys, whole lines, copying and links.
+- `packages/domain/src/notes/places.test.ts`: the sentence around a link, and mentions. The screens tests cover
+  linking one, with Undo and with an edit in between, and `speed.test.tsx` two pages side by side.
 - `e2e/notes.spec.ts`: the same in a real browser, saved and opened again.
 - Looked at in a browser on December 31, 2026, at 1280 and 390 wide, light and dark, with made-up pages.

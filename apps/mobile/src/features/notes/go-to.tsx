@@ -67,18 +67,21 @@ export function GoTo({ commands, onClose }: { commands: readonly Command[]; onCl
   }, [typed, data, commands, here, ready]);
   const rows = groups.flatMap((group) => group.rows);
   const chosen = Math.min(at, Math.max(0, rows.length - 1));
-  const waiting = useRef(false);
-  const run = (row: GoToRow | undefined) => {
+  const waiting = useRef<{ beside: boolean } | null>(null);
+  const run = (row: GoToRow | undefined, beside = false) => {
     if (!row && ready) return;
     // Return right after typing waits for the pages with that name.
     if (!ready) {
-      waiting.current = true;
+      waiting.current = { beside };
       return;
     }
     if (!row) return;
     onClose();
-    if ("page" in row) leavePage(() => openNote(row.page.id));
-    else if ("command" in row) row.command.run();
+    if ("page" in row) {
+      const { id } = row.page;
+      if (beside) openNote(id, true);
+      else leavePage(() => openNote(id));
+    } else if ("command" in row) row.command.run();
     else leavePage(() => newNote({ title: row.title }));
   };
   const latest = useRef(run);
@@ -86,15 +89,16 @@ export function GoTo({ commands, onClose }: { commands: readonly Command[]; onCl
   const [first] = rows;
   useEffect(() => {
     if (!ready || !waiting.current) return;
-    waiting.current = false;
-    latest.current(first);
+    const { beside } = waiting.current;
+    waiting.current = null;
+    latest.current(first, beside);
   }, [ready, first]);
   const onKeyPress = (event: { preventDefault?: () => void; nativeEvent: { key: string } }) => {
     const { key, isComposing } = event.nativeEvent as KeyboardEvent;
     if (isComposing) return;
     const by = key === "ArrowDown" ? 1 : key === "ArrowUp" ? -1 : 0;
     if (by) setAt((chosen + by + rows.length) % Math.max(1, rows.length));
-    else if (key === "Enter") run(rows[chosen]);
+    else if (key === "Enter") run(rows[chosen], (event.nativeEvent as KeyboardEvent).altKey);
     else return;
     event.preventDefault?.();
   };
@@ -134,7 +138,7 @@ export function GoTo({ commands, onClose }: { commands: readonly Command[]; onCl
               value={typed}
               onChangeText={(text) => {
                 setTyped(text);
-                waiting.current = false;
+                waiting.current = null;
                 setAt(0);
               }}
               onKeyPress={onKeyPress}

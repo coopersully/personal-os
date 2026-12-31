@@ -1,8 +1,10 @@
 import type { NoteRecordKind, NoteRecordRef } from "@personal-os/domain";
 import { randomUUID } from "expo-crypto";
 import { type Href, router } from "expo-router";
+import { Platform } from "react-native";
 import { offerLink } from "../links/pending";
 import { leavePage } from "../shell/leave-page";
+import { panes } from "./panes";
 
 export const notePageHref = (id: string) => ({ pathname: "/notes/page", params: { id } }) as Href;
 /** Opens one of the workspace’s lists, such as Templates. */
@@ -10,10 +12,11 @@ export const openNotes = (page: "" | "collections" | "templates" | "trash") =>
   leavePage(() => router.push((page ? `/notes/${page}` : "/notes") as Href));
 
 /** Where a record opens. An email has no page of its own: it opens over the one on screen. */
-function recordPath({ kind, id }: NoteRecordRef & { kind: Exclude<NoteRecordKind, "mail"> }): Href {
+function recordPath({
+  kind,
+  id,
+}: NoteRecordRef & { kind: Exclude<NoteRecordKind, "mail" | "page"> }): Href {
   switch (kind) {
-    case "page":
-      return notePageHref(id);
     case "task":
       return { pathname: "/task-editor", params: { id, kind: "task" } };
     case "project":
@@ -27,10 +30,36 @@ function recordPath({ kind, id }: NoteRecordRef & { kind: Exclude<NoteRecordKind
   }
 }
 export function openRecord({ kind, id }: NoteRecordRef) {
-  if (kind === "mail") offerLink({ kind: "conversation", id });
+  if (kind === "page") openNote(id);
+  else if (kind === "mail") offerLink({ kind: "conversation", id });
   else router.push(recordPath({ kind, id }));
 }
-export const openNote = (id: string) => openRecord({ kind: "page", id });
+/**
+ * Opens a page where the person is: in the half of the window they are in, when two pages stand
+ * side by side. `beside` asks for the other half, where there is room for one.
+ */
+export function openNote(id: string, beside = false) {
+  const open = panes.read();
+  if (open && beside && id !== open.main && hasRoomBeside()) router.setParams({ beside: id });
+  else if (open?.beside && open.active === "beside" && !beside)
+    router.setParams({ beside: id === open.main ? undefined : id });
+  else if (open?.main === id) return;
+  else
+    router.push({
+      pathname: "/notes/page",
+      params: { id, ...(open?.beside && open.beside !== id && { beside: open.beside }) },
+    } as Href);
+}
+const hasRoomBeside = () => Platform.OS === "web" && window.innerWidth >= roomForTwo;
+/** Narrower than this, two pages would both be too thin to read. */
+export const roomForTwo = 1100;
+/** Whether a press asked for the other half, the way it asks a browser for another tab. */
+export const wantsBeside = (event: unknown) => {
+  const { metaKey, ctrlKey } = ((event as { nativeEvent?: MouseEvent } | null)?.nativeEvent ??
+    event ??
+    {}) as MouseEvent;
+  return !!(metaKey || ctrlKey);
+};
 
 /** Pages begun since the app was opened. The address of any other new page was reloaded. */
 const begun = new Set<string>();

@@ -8,7 +8,8 @@ import { leavePage } from "../shell/leave-page";
 import { usePersistedFlag } from "../shell/persisted-flag";
 import { NoteIcon } from "./look";
 import { useNoteActions } from "./note-rows";
-import { openNote } from "./open";
+import { openNote, wantsBeside } from "./open";
+import { panes } from "./panes";
 import { noteTitle, useNotes } from "./queries";
 
 /** Pages deeper than this line up, so their names keep some room. */
@@ -85,7 +86,14 @@ export function TreeRow({
           accessibilityRole="link"
           accessibilityLabel={collection ? `${title}, ${page.childCount} pages` : title}
           aria-current={selected ? "page" : undefined}
-          onPress={() => leavePage(() => openNote(page.id))}
+          onPress={(event) => {
+            const beside = wantsBeside(event);
+            // The tree belongs to neither page, and a page always opens in the first half.
+            leavePage(() => {
+              panes.enter("main");
+              openNote(page.id, beside);
+            });
+          }}
           style={({ pressed }) => ({
             flex: 1,
             minWidth: 0,

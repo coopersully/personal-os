@@ -12,6 +12,10 @@ export type PageCommands = {
   /** Takes the caret out of the page before something else has the keyboard. */
   leave: () => void;
 };
+type Offer = PageCommands & {
+  /** False for the other one of two pages side by side. */
+  on: boolean;
+};
 let open: PageCommands | null = null;
 const { notify, subscribe } = createListeners();
 const read = () => open;
@@ -19,7 +23,7 @@ export const pageCommands = read;
 export const usePageCommands = () => useSyncExternalStore(subscribe, read, read);
 
 /** Offers this page's own menu to ⌘K while the page is on screen. */
-export function useOfferedCommands({ id, actions, task, leave }: PageCommands) {
+export function useOfferedCommands({ id, on, actions, task, leave }: Offer) {
   const latest = useRef({ actions, task, leave });
   latest.current = { actions, task, leave };
   // The rows change with the page: Pin becomes Unpin.
@@ -27,6 +31,7 @@ export function useOfferedCommands({ id, actions, task, leave }: PageCommands) {
   useFocusEffect(
     // biome-ignore lint/correctness/useExhaustiveDependencies: the names stand for the actions.
     useCallback(() => {
+      if (!on) return;
       const mine: PageCommands = {
         id,
         actions: latest.current.actions.map((action) => ({
@@ -43,6 +48,6 @@ export function useOfferedCommands({ id, actions, task, leave }: PageCommands) {
         open = null;
         notify();
       };
-    }, [id, names]),
+    }, [id, on, names]),
   );
 }

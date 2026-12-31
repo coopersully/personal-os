@@ -934,7 +934,13 @@ export class RichPage {
     this.typing = false;
     this.show({ slash: null, linking: null, address: null });
     const { picked } = this.shown;
-    const id = (event.target as HTMLElement).closest?.<HTMLElement>("[data-block]")?.dataset.block;
+    const over = event.target as HTMLElement;
+    // This asks for the link beside this page, so the line it is on stays as it is.
+    if ((event.metaKey || event.ctrlKey) && over.closest?.("a")) {
+      event.preventDefault();
+      return true;
+    }
+    const id = over.closest?.<HTMLElement>("[data-block]")?.dataset.block;
     if (!picked) return false;
     if (event.shiftKey && id && this.span) {
       event.preventDefault();
@@ -950,8 +956,10 @@ export class RichPage {
     if (!link || !this.view?.dom.contains(link) || link.closest(".note-object")) return false;
     event.preventDefault();
     // Dragging over a link selects its words.
-    if (this.state.selection.empty || this.state.selection instanceof NodeSelection)
-      openLink(link.getAttribute("href") ?? "");
+    const beside = event.metaKey || event.ctrlKey;
+    const { selection } = this.state;
+    if (beside || selection.empty || selection instanceof NodeSelection)
+      openLink(link.getAttribute("href") ?? "", beside);
     return true;
   }
 

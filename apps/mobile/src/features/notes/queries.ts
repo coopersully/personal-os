@@ -106,3 +106,14 @@ export function useRecordSearch(kind: NoteRecordKind | undefined, term: string) 
 
 export const noteTitle = ({ title, kind }: Pick<NoteSummary, "title" | "kind">) =>
   title.trim() || (kind === "collection" ? "Untitled collection" : "Untitled");
+
+/** Everything one link away from a page, and the pages that only name it. */
+export function useNoteConnections(id: string) {
+  const api = useAuth().session.api();
+  return useQuery({
+    queryKey: ["notes", "connections", id],
+    queryFn: () => api.getNoteConnections(id),
+    // The page itself stands without them.
+    meta: { scopedReadFeedback: true },
+  });
+}

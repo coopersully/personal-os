@@ -1,5 +1,12 @@
 import { Children, type PropsWithChildren, type ReactNode } from "react";
-import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import {
+  type GestureResponderEvent,
+  Pressable,
+  StyleSheet,
+  Text,
+  useWindowDimensions,
+  View,
+} from "react-native";
 import { usePressFeedback } from "../../components/feedback-places";
 import { InGroup } from "../../components/forms/in-group";
 import { hairline } from "../../components/hairline";
@@ -139,7 +146,7 @@ export type PageRowProps = {
   /** The value is late: it takes the warning color. Its words say so too. */
   late?: boolean;
   disabled?: boolean;
-  onPress?: (() => void) | undefined;
+  onPress?: ((event: GestureResponderEvent) => void) | undefined;
   /** Pressing and holding the row, or right-clicking it, opens these. */
   hold?: readonly RowAction[] | undefined;
   swipe?: { left?: RowAction | undefined; right?: RowAction | undefined } | undefined;

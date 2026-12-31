@@ -5,6 +5,8 @@ export const shortcutGroups: readonly { title: string; rows: readonly Shortcut[]
     title: "Anywhere in Notes",
     rows: [
       { keys: "⌘K", does: "Go to a page, or do something" },
+      { keys: "⌥↩", does: "In Go to, open the page beside this one" },
+      { keys: "⌘click", does: "Open a page beside this one" },
       { keys: "⌘N", does: "New page" },
       { keys: "⌘D", does: "Today’s page" },
       { keys: "⌘/", does: "These shortcuts" },

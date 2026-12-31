@@ -7,8 +7,10 @@ import { MobileDataProvider } from "../tasks/data";
 import { NotesKeys, openGoTo } from "./keys";
 import { TemplatesPage } from "./list-pages";
 import { dayId, line, notePage, notesServer, record, refused, uuid } from "./notes.test-support";
+import { openNote } from "./open";
 import { stopNoteSessions } from "./open-sessions";
 import { NotePage } from "./page-screen";
+import { panes } from "./panes";
 
 const h = vi.hoisted(() => ({
   server: undefined as unknown as ReturnType<typeof import("./notes.test-support").notesServer>,
@@ -17,6 +19,7 @@ const h = vi.hoisted(() => ({
   header: {} as { menu?: { id: string; label: string; onPress: () => void }[] },
   push: vi.fn(),
   replace: vi.fn(),
+  setParams: vi.fn(),
   error: vi.fn(),
 }));
 vi.mock("react", async () => {
@@ -70,7 +73,7 @@ vi.mock("../auth/context", () => {
 vi.mock("expo-router", async () => {
   const { useEffect } = await import("react");
   return {
-    router: { push: h.push, back: vi.fn(), replace: h.replace },
+    router: { push: h.push, back: vi.fn(), replace: h.replace, setParams: h.setParams },
     useNavigation: () => ({ setParams: vi.fn() }),
     useLocalSearchParams: () => h.params,
     useUnstableGlobalHref: () => h.path,
@@ -438,5 +441,72 @@ describe("links in a line", () => {
     await write("Go to @milk");
     fireEvent.click(await screen.findByRole("button", { name: "Milk run, Task" }));
     expect(await screen.findByDisplayValue(/nohmi:task/)).toBeTruthy();
+  });
+});
+
+describe("two pages side by side", () => {
+  const wide = window.innerWidth;
+  const both = { id: uuid(1), beside: uuid(2) };
+  beforeEach(() => {
+    window.innerWidth = 1400;
+    vi.spyOn(native, "useWindowDimensions").mockReturnValue({
+      width: 1400,
+      height: 900,
+      fontScale: 1,
+      scale: 1,
+    });
+    h.server.add(
+      notePage(1, { title: "Lisbon trip" }),
+      notePage(2, { title: "Books" }),
+      notePage(3, { title: "Garden" }),
+    );
+  });
+  afterEach(() => {
+    window.innerWidth = wide;
+    vi.restoreAllMocks();
+  });
+
+  it("opens the second from ⌘K with ⌥↩, and closes it again", async () => {
+    show({ id: uuid(1) });
+    await press("k");
+    fireEvent.change(await box(), { target: { value: "books" } });
+    fireEvent.keyDown(await box(), { key: "Enter", altKey: true });
+    await waitFor(() => expect(h.setParams).toHaveBeenLastCalledWith({ beside: uuid(2) }));
+    cleanup();
+    show(both);
+    fireEvent.click(await screen.findByRole("button", { name: "Close this page" }));
+    expect(h.setParams).toHaveBeenLastCalledWith({ beside: undefined });
+  });
+
+  it("opens a page in the half the person is in", async () => {
+    show(both);
+    await screen.findByRole("region", { name: "Beside" });
+    expect(panes.read()).toEqual({ main: uuid(1), beside: uuid(2), active: "beside" });
+    openNote(uuid(3));
+    expect(h.setParams).toHaveBeenLastCalledWith({ beside: uuid(3) });
+    act(() => panes.enter("main"));
+    openNote(uuid(3));
+    expect(opened(h.push)).toEqual({
+      pathname: "/notes/page",
+      params: { id: uuid(3), beside: uuid(2) },
+    });
+    // The second page becoming the first leaves nothing to stand beside it.
+    openNote(uuid(2));
+    expect(opened(h.push).params).toEqual({ id: uuid(2) });
+  });
+
+  it("shows one page where two would be too thin, and opens the other in its place", async () => {
+    vi.mocked(native.useWindowDimensions).mockReturnValue({
+      width: 900,
+      height: 900,
+      fontScale: 1,
+      scale: 1,
+    });
+    window.innerWidth = 900;
+    show(both);
+    await waitFor(() => expect(panes.read()?.beside).toBeNull());
+    expect(screen.queryByRole("region", { name: "Beside" })).toBeNull();
+    openNote(uuid(3), true);
+    expect(opened(h.push).params).toEqual({ id: uuid(3) });
   });
 });

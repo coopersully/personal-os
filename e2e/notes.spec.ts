@@ -150,3 +150,48 @@ test("words show their look as they are typed, and whole lines are picked, moved
   await expect(words.locator("strong")).toHaveCount(2);
   await expect(words.getByRole("checkbox")).toHaveCount(4);
 });
+
+test("a page shows what is around it, and two stand side by side", async ({ page, hasTouch }, {
+  project,
+}) => {
+  test.setTimeout(90_000);
+  await signInAs(page, "demo-full");
+  const title = `Harbor plan ${project.name}`;
+  const make = async (body: object) => {
+    const made = await page.request.post("/v1/notes/pages", { data: body });
+    expect(made.ok()).toBe(true);
+    return (await made.json()).page.id as string;
+  };
+  const id = await make({ title, markdown: "Start at the pier." });
+  const from = `Ferry times ${project.name}`;
+  await make({ title: from, markdown: `Leave early, see [the plan](nohmi:page/${id}) first.` });
+  const names = `Rain list ${project.name}`;
+  await make({ title: names, markdown: `Bring boots for the ${title} walk.` });
+  await page.goto(`/notes/page?id=${id}`);
+  await expect(page.getByText("Leave early, see")).toBeVisible();
+  await page.getByRole("button", { name: `Link this page in ${names}` }).click();
+  await expect(page.getByText("Mentioned, not linked")).toHaveCount(0);
+  await expect(page.getByText("Bring boots for the")).toBeVisible();
+  if (hasTouch) return;
+
+  await page
+    .getByRole("main")
+    .getByRole("button", { name: `Open ${from}` })
+    .click({ modifiers: ["ControlOrMeta"] });
+  const beside = page.getByRole("region", { name: "Beside" });
+  await expect(beside.getByLabel("Title", { exact: true })).toHaveValue(from);
+  // Resting on a link shows how its page begins.
+  await beside.getByRole("link", { name: "the plan" }).hover();
+  await expect(beside.getByText("Start at the pier.")).toBeVisible();
+  // Words go into the half they are typed in.
+  await beside.getByText("Leave early").click();
+  await page.keyboard.press("End");
+  const saved = page.waitForResponse((response) => response.request().method() === "PUT");
+  await page.keyboard.type(" At ten.");
+  expect((await saved).ok()).toBe(true);
+  await page.reload();
+  await expect(beside.getByText("At ten.")).toBeVisible();
+  await beside.getByRole("button", { name: "Close this page" }).click();
+  await expect(beside).toHaveCount(0);
+  await expect(page.getByLabel("Title", { exact: true })).toHaveValue(title);
+});

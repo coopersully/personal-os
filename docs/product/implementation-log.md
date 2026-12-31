@@ -1,5 +1,12 @@
 # nohmi — Implementation Log
 
+## 2026-12-31 — What is around a page in Notes
+
+- A page shows what links to it with the sentence around the link, and which pages name it without one. One
+  press links those words, with Undo. A small map draws what is one link away.
+- On the Mac and in a browser two pages stand side by side, headings stand in the margin, and resting on a
+  link shows how the page begins. See the [checklist](../issues/notes-power.md).
+
 ## 2026-12-31 — A page in Notes is one text on the Mac and in a browser
 
 - Formatting shows as it is typed, and a selection crosses lines. Pasting keeps bold, links, lists and headings.

@@ -178,7 +178,8 @@ yes decides:
 
 Anything else appears without motion. Content never pops, bounces or jumps into place.
 
-- Pages in the bar slide in from their own side of it: a page to the right comes in from the right.
+- Pages in the bar slide in from their own side of it: a page to the right comes in from the right,
+  and the page it replaces leaves with it, side by side. Neither covers the other.
   Workspaces fade and never slide. The header and the bar hold still. Records keep the system push.
 - Workspaces stay mounted and load ahead of time. Poll through `useShownInterval`, and start
   per-visit work with `useShown`, never on mount.

@@ -22,6 +22,7 @@ import {
   buildNumber,
   canInstallPhone,
   canReplaceMac,
+  eventually,
   hasPower,
   lostAppleConnection,
   lostConnection,
@@ -374,7 +375,7 @@ async function installPhone(config, waiting) {
     if (waiting.lost && phoneBuild(config) === waiting.buildNumber) return true;
     if (!canInstallPhone({ locked, waitingMs: Date.now() - waiting.since })) return false;
     devicectl("device", "install", "app", "--device", config.phone, waiting.path);
-    if (phoneBuild(config) !== waiting.buildNumber)
+    if (!(await eventually(() => phoneBuild(config) === waiting.buildNumber)))
       throw new Error("The phone does not report the new build.");
     return true;
   } catch (error) {
@@ -409,7 +410,7 @@ async function installWorkspaces(config, waiting, app) {
       return false;
     for (const { workspace, path } of missing) {
       devicectl("device", "install", "app", "--device", config.phone, path);
-      if (phoneBuild(config, id(workspace)) !== waiting.buildNumber)
+      if (!(await eventually(() => phoneBuild(config, id(workspace)) === waiting.buildNumber)))
         throw new Error(`The phone does not report the new ${workspace} app.`);
       placed.add(workspace);
       app.placed = { phone: config.phone, apps: [...placed] };

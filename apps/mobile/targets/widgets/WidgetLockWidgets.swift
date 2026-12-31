@@ -315,7 +315,7 @@ struct DecisionsLock: View {
         note: stale ? outdated : nil,
         wide: total == 0 ? [] : WidgetArt.Lock.workspaces(story.discs),
         round: total > 0
-          ? WidgetArt.Lock.number("\(min(99, total))", total == 1 ? "decision" : "decisions")
+          ? WidgetArt.Lock.number("\(min(99, total))", "to decide")
           : story.isClear ? WidgetArt.Lock.check : WidgetArt.Lock.unknown,
         dim: total == 0 && !story.isClear)
     }

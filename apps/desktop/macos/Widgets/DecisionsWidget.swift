@@ -94,7 +94,7 @@ struct DecisionCardPlace {
       (words, art, type) = (nil, CGSize(width: 364, height: 168), 22)
     case .systemExtraLarge:
       (left, top, height, margin, step) = (372, 50, 262, 22, 12)
-      (words, art, type) = (350, CGSize(width: 356, height: 382), 31)
+      (words, art, type) = (350, CGSize(width: 356, height: 382), 27)
     default:
       (left, top, height, margin, step) = (146, 14, 128, 14, 7)
       (words, art, type) = (142, CGSize(width: 140, height: 170), 16.5)
@@ -137,7 +137,7 @@ struct WidgetDecisionCard: View {
         }
         Text(question.question)
           .font(.system(size: place.type * unit, weight: .bold)).tracking(-0.2)
-          .lineLimit(3).minimumScaleFactor(0.8)
+          .lineLimit(3).minimumScaleFactor(0.8).layoutPriority(1)
         if let detail = question.detail, !detail.isEmpty {
           Text(detail).font(.system(size: max(12.5, place.type * 0.68) * unit, weight: .medium))
             .foregroundStyle(quiet).lineLimit(2).minimumScaleFactor(0.9)

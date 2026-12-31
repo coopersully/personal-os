@@ -1,8 +1,0 @@
-dev.preview.widgets: 13627
-decL.png
-decL2.png
-declock.png
-decM.png
-decS.png
-decSE.png
-done

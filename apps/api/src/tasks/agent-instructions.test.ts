@@ -28,7 +28,7 @@ describe("Tasks agent pack", () => {
       "report",
     ]);
     expect(tasksAgentWorkflow).toContain("process_workspace_chat with workspace tasks");
-    expect(tasksAgentWorkflow).toContain("Mail never creates tasks; you find them");
+    expect(tasksAgentWorkflow).toContain("those are Mail’s to ask");
     expect(tasksAgentWorkflow).toContain("never delete a task");
     expect(tasksAgentWorkflow).toContain("Never answer your own cards");
     expect(tasksAgentWorkflow).toContain("suggest_task_from_mail once");
@@ -42,7 +42,7 @@ describe("Tasks agent pack", () => {
 
   it("keeps at most five stale-task questions waiting", () => {
     const stale = tasksAgentSteps.find((step) => step.id === "stale")?.text;
-    expect(tasksAgentHostConfig.instructionVersion).toBe(4);
+    expect(tasksAgentHostConfig.instructionVersion).toBe(5);
     expect(stale).toContain("at most five of these questions waiting");
     expect(stale).toContain("list_tasks_agent_items");
     expect(stale).toContain("none when five or more are pending");

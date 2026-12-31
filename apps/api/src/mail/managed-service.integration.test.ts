@@ -13,6 +13,8 @@ import {
   managedMailStatuses,
   migrateDatabase,
   nativePushEvents,
+  reminders,
+  tasksAgentItems,
   users,
 } from "@personal-os/database";
 import {
@@ -1090,5 +1092,183 @@ describe.sequential("managed Mail", () => {
       setupComplete: true,
     });
     expect((await service.managed.state(userId)).profile.interrupt).toBe("as_it_happens");
+  });
+
+  describe("offers instead of a reply", () => {
+    const by = () => ({ principal: owner, requestId: randomUUID() });
+    const at = "2026-03-08T22:00:00.000Z";
+    const reminder = { kind: "reminder" as const, title: "Fill out the form", at };
+    const task = { kind: "task" as const, title: "Renew the passport", dueAt: null };
+    let before: Date;
+    beforeAll(() => {
+      before = current;
+      current = new Date("2026-03-07T23:00:00Z");
+    });
+    afterAll(() => {
+      current = before;
+    });
+    async function plain(offer: typeof reminder | typeof task | null = null) {
+      const { thread, msg, input } = await fixture();
+      return {
+        thread,
+        msg,
+        input: { ...input, category: "decision" as const, candidates: [], offer },
+      };
+    }
+    const shown = async (threadId: string) =>
+      (await service.managed.state(owner.userId)).decisions.find((d) => d.threadId === threadId);
+    const suggested = (messageId: string, status: "pending" | "accepted" | "declined") =>
+      client.db.insert(tasksAgentItems).values({
+        userId: owner.userId,
+        kind: "suggestion",
+        status,
+        mailMessageId: messageId,
+        proposal: { title: "The same thing", dueAt: null, timezone: "UTC" },
+        dedupeKey: `mail:${messageId}`,
+        title: "The same thing",
+        inputFingerprint: "a".repeat(64),
+      });
+
+    it("makes the reminder on a yes, once, and takes it back on Undo", async () => {
+      const { thread, input } = await plain(reminder);
+      const open = await service.managed.upsert(owner, thread.id, input);
+      expect(open.offer).toEqual(reminder);
+      const accept = { action: "accept" as const, expectedVersion: open.version };
+      const done = await service.managed.change(owner.userId, thread.id, accept, by());
+      expect(done).toMatchObject({ state: "resolved", accepted: { kind: "reminder" } });
+      const saved = () =>
+        client.db
+          .select()
+          .from(reminders)
+          .where(eq(reminders.id, required(done.accepted).id));
+      expect(required((await saved())[0])).toMatchObject({
+        title: reminder.title,
+        dueAt: new Date(at),
+        deletedAt: null,
+      });
+      expect(required((await saved())[0]).notes).toContain("From Mail: fixture@example.com");
+      // A second yes finds the decision settled and makes nothing more.
+      await expect(
+        service.managed.change(owner.userId, thread.id, accept, by()),
+      ).rejects.toMatchObject({ code: "conflict" });
+
+      const again = await service.managed.change(
+        owner.userId,
+        thread.id,
+        { action: "reopen", expectedVersion: done.version },
+        by(),
+      );
+      expect(again).toMatchObject({ state: "open", offer: reminder });
+      expect(again.accepted).toBeUndefined();
+      expect((await saved())[0]?.deletedAt).toBeInstanceOf(Date);
+      expect(await shown(thread.id)).toBeDefined();
+    });
+
+    it("makes the task on a yes, and leaves it alone once the person changed it", async () => {
+      const { thread, input } = await plain(task);
+      const open = await service.managed.upsert(owner, thread.id, input);
+      const done = await service.managed.change(
+        owner.userId,
+        thread.id,
+        { action: "accept", expectedVersion: open.version },
+        by(),
+      );
+      const mine = eq(reminders.id, required(done.accepted).id);
+      expect(required((await client.db.select().from(reminders).where(mine))[0]).title).toBe(
+        task.title,
+      );
+      await client.db
+        .update(reminders)
+        .set({ title: "My words", taskRevision: sql`${reminders.taskRevision} + 1` })
+        .where(mine);
+      await expect(
+        service.managed.change(
+          owner.userId,
+          thread.id,
+          { action: "reopen", expectedVersion: done.version },
+          by(),
+        ),
+      ).rejects.toMatchObject({ code: "conflict" });
+      expect((await client.db.select().from(reminders).where(mine))[0]?.deletedAt).toBeNull();
+    });
+
+    it("asks again after Undo of a no", async () => {
+      const { thread, input } = await plain(task);
+      const open = await service.managed.upsert(owner, thread.id, input);
+      const no = await service.managed.change(
+        owner.userId,
+        thread.id,
+        { action: "dismiss", expectedVersion: open.version },
+        by(),
+      );
+      expect(await shown(thread.id)).toBeUndefined();
+      await service.managed.change(
+        owner.userId,
+        thread.id,
+        { action: "reopen", expectedVersion: no.version },
+        by(),
+      );
+      expect(await shown(thread.id)).toMatchObject({ offer: task });
+    });
+
+    it("refuses an offer beside replies, in the past, or with nothing to make", async () => {
+      const { thread, input } = await plain();
+      const put = (change: object) =>
+        service.managed.upsert(owner, thread.id, { ...input, ...change });
+      const { input: reply } = await fixture();
+      await expect(put({ offer: task, candidates: reply.candidates })).rejects.toMatchObject({
+        code: "invalid_request",
+      });
+      await expect(
+        put({ offer: { ...reminder, at: "2026-03-01T00:00:00.000Z" } }),
+      ).rejects.toMatchObject({ code: "invalid_request" });
+      const open = await put({});
+      await expect(
+        service.managed.change(
+          owner.userId,
+          thread.id,
+          { action: "accept", expectedVersion: open.version },
+          by(),
+        ),
+      ).rejects.toMatchObject({ code: "invalid_request" });
+    });
+
+    it("won’t set a reminder whose time passed while it waited", async () => {
+      const { thread, input } = await plain(reminder);
+      const open = await service.managed.upsert(owner, thread.id, input);
+      current = new Date("2026-03-09T12:00:00Z");
+      try {
+        await expect(
+          service.managed.change(
+            owner.userId,
+            thread.id,
+            { action: "accept", expectedVersion: open.version },
+            by(),
+          ),
+        ).rejects.toMatchObject({ code: "invalid_request" });
+      } finally {
+        current = new Date("2026-03-07T23:00:00Z");
+      }
+    });
+
+    it("never asks twice about what Tasks asked from the same message", async () => {
+      const waiting = await plain(task);
+      await suggested(waiting.msg.id, "pending");
+      await expect(
+        service.managed.upsert(owner, waiting.thread.id, waiting.input),
+      ).rejects.toMatchObject({ code: "conflict" });
+
+      const taken = await plain();
+      await suggested(taken.msg.id, "accepted");
+      const open = await service.managed.upsert(owner, taken.thread.id, taken.input);
+      expect(await shown(taken.thread.id)).toBeUndefined();
+      // A reminder ahead of the deadline adds something to the task they already have.
+      await service.managed.upsert(owner, taken.thread.id, {
+        ...taken.input,
+        expectedVersion: open.version,
+        offer: reminder,
+      });
+      expect(await shown(taken.thread.id)).toMatchObject({ offer: reminder });
+    });
   });
 });

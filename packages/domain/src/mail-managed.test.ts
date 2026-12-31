@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   isPreparedManagedReply,
   MANAGED_MAIL_CALIBRATION_LIMIT,
+  managedMailAsk,
+  managedMailOfferSchema,
   managedMailSegmentSchema,
   normalizeManagedMailProfile,
   updateManagedMailDecisionSchema,
@@ -124,5 +126,26 @@ describe("Managed Mail reply choices", () => {
       true,
     );
     expect(edit([...eight, candidate("another", [{ kind: "text", value: "No" }])])).toBe(false);
+  });
+});
+
+describe("What a Mail decision asks", () => {
+  const card = { candidates: [], category: "decision" as const, offer: null };
+  const offer = managedMailOfferSchema.parse({ kind: "task", title: "Renew the passport" });
+
+  it("asks for a reply only when there are words to send", () => {
+    const candidates = [{ id: "yes", label: "Yes", segments: [] }];
+    expect(managedMailAsk({ ...card, candidates })).toBe("reply");
+    expect(managedMailAsk({ ...card, category: "reply" as const })).toBe("reply");
+    expect(managedMailAsk({ ...card, category: "reply" as const, offer })).toBe("offer");
+    expect(managedMailAsk(card)).toBe("do");
+  });
+
+  it("offers one thing with only its own fields", () => {
+    expect(offer).toEqual({ kind: "task", title: "Renew the passport", dueAt: null });
+    expect(managedMailOfferSchema.safeParse({ kind: "reminder", title: "Call" }).success).toBe(
+      false,
+    );
+    expect(managedMailOfferSchema.safeParse({ ...offer, at: null }).success).toBe(false);
   });
 });

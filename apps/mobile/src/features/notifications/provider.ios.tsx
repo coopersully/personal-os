@@ -18,9 +18,16 @@ import { workspaceApp } from "../../navigation/workspace-app";
 import { useAuth } from "../auth/context";
 import { Action, Section, ToggleRow } from "../tasks/ui";
 import { showWorkspace } from "./alert-key";
-import { alertsWanted, onAlertPermissionChange, onDueAlertsRefresh } from "./events";
+import {
+  alertsWanted,
+  dueAlertsKey as key,
+  onAlertPermissionChange,
+  onDueAlertsRefresh,
+} from "./events";
 import { FinancePushProvider, FinancePushSettings } from "./finance-push-provider";
 import { loadAlertItems } from "./load-items";
+import { OwnAppRow } from "./own-app-row";
+import { OwnAppsProvider, useOwnApps } from "./own-apps";
 import { alertTarget, notificationChanges, notificationPrefix, planAlerts } from "./plan";
 
 // No critical/time-sensitive entitlement, badge inflation, or foreground interruption.
@@ -62,7 +69,6 @@ async function clearOwned(exceptOwner?: string) {
     )
       await Notifications.dismissNotificationAsync(notification.request.identifier);
 }
-const key = (id: string) => `personal-os.due-alerts.v1.${id}`;
 /** Quiet retries after a failure wait 1, 2, 4… minutes, never more than half an hour. */
 const longestRetryGap = 30;
 const report = () =>
@@ -71,10 +77,19 @@ const report = () =>
   });
 
 export function NotificationProvider({ children }: PropsWithChildren) {
+  return (
+    <OwnAppsProvider>
+      <DueAlertsProvider>{children}</DueAlertsProvider>
+    </OwnAppsProvider>
+  );
+}
+function DueAlertsProvider({ children }: PropsWithChildren) {
   const { state, session } = useAuth();
-  // Due alerts read Tasks, so an account without it never schedules one. Only the main app does, or
-  // each workspace's own app would repeat them.
-  const tasks = useWorkspaceAccess().includes("tasks") && !workspaceApp;
+  // Due alerts read Tasks, so an account without it never schedules one. Only nohmi does: Tasks' own
+  // app is sent them by the server, and where that one alerts, nohmi leaves them to it.
+  const own = useOwnApps();
+  const tasks = useWorkspaceAccess().includes("tasks") && !workspaceApp && !own?.includes("tasks");
+  const unknown = state.status === "signedIn" && !own;
   const owner = state.status === "signedIn" && tasks ? state.user.id : null;
   const ownerRef = useRef(owner);
   ownerRef.current = owner;
@@ -160,7 +175,7 @@ export function NotificationProvider({ children }: PropsWithChildren) {
   };
   const outcome = useRef({ failed, succeeded });
   useEffect(() => {
-    if (state.status === "checking" || state.status === "unavailable") return;
+    if (state.status === "checking" || state.status === "unavailable" || unknown) return;
     enabledRef.current = false;
     setEnabledState(false);
     setStatus("Not enabled");
@@ -174,7 +189,7 @@ export function NotificationProvider({ children }: PropsWithChildren) {
       enabledRef.current = alertsWanted(saved);
       if (enabledRef.current) await syncRef.current(owner);
     }).catch(outcome.current.failed);
-  }, [owner, state.status]);
+  }, [owner, state.status, unknown]);
   useEffect(() => {
     const refresh = () => {
       const id = ownerRef.current;
@@ -334,11 +349,14 @@ export function useDueAlerts() {
 }
 export function NotificationSettings() {
   const state = useContext(Context);
-  const tasks = useWorkspaceAccess().includes("tasks");
+  const elsewhere = useOwnApps()?.includes("tasks");
+  const access = useWorkspaceAccess().includes("tasks");
+  const tasks = access && !elsewhere;
   if (!state) return null;
   return (
     <>
       <FinancePushSettings />
+      {access && elsewhere && <OwnAppRow title="Tasks" app="tasks" />}
       <Section title="On this iPhone">
         {tasks && (
           <ToggleRow

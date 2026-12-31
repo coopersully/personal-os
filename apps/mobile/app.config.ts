@@ -37,6 +37,11 @@ export default ({ config }: ConfigContext): ExpoConfig => {
         NSRemindersUsageDescription: remindersUse,
         // The due ritual's Live Activity (modules/ritual-activity, drawn by targets/widgets).
         NSSupportsLiveActivities: true,
+        // Lets nohmi ask iOS which of its workspace apps are here (scripts/workspace-apps.mjs).
+        LSApplicationQueriesSchemes: [
+          ...((config.ios?.infoPlist?.LSApplicationQueriesSchemes as string[] | undefined) ?? []),
+          ...["mail", "tasks", "calendar", "finances", "notes"].map((app) => `personal-os-${app}`),
+        ],
         // Notifications that show a workspace's icon or a sender (targets/notifications).
         NSUserActivityTypes: ["INSendMessageIntent"],
       },

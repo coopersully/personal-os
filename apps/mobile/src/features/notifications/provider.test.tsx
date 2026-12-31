@@ -14,6 +14,7 @@ vi.mock("react", async () => {
 const h = vi.hoisted(() => ({
   state: { status: "signedIn", user: { id: "owner" } },
   permission: { granted: true, canAskAgain: true, ios: { status: 2 } },
+  own: [] as string[] | null,
   list: vi.fn(),
   getItem: vi.fn(),
   setItem: vi.fn(),
@@ -47,6 +48,11 @@ vi.mock("react-native", async () => ({
   },
   Linking: { openSettings: h.openSettings },
 }));
+vi.mock("./own-apps", () => ({
+  OwnAppsProvider: ({ children }: { children: unknown }) => children,
+  useOwnApps: () => h.own,
+  openOwnAppSettings: vi.fn(),
+}));
 vi.mock("../../components/icons", () => ({ Icon: () => null }));
 vi.mock("../auth/context", () => ({
   useOptionalAuth: () => null,
@@ -77,6 +83,7 @@ vi.mock("expo-notifications", () => ({
 }));
 beforeEach(() => {
   vi.clearAllMocks();
+  h.own = [];
   h.state = { status: "signedIn", user: { id: "owner" } };
   h.permission = { granted: true, canAskAgain: true, ios: { status: 2 } };
   h.getItem.mockReset().mockResolvedValue("disabled");
@@ -458,4 +465,21 @@ it("reports a lasting failure once, retries less and less often, and reports aga
   await minutes(3);
   expect(reports()).toBe(2);
   expect(screen.queryByText(/Couldn’t refresh device alerts/)).not.toBeInTheDocument();
+});
+it("leaves due alerts to noTasks where that app shows them", async () => {
+  h.own = ["tasks"];
+  h.getItem.mockResolvedValue("enabled");
+  h.scheduled.mockResolvedValue([request("owner")]);
+  render(view());
+  await waitFor(() => expect(h.cancel).toHaveBeenCalledWith("personal-os.due.owner.task.one"));
+  expect(screen.getByText("These alerts come from noTasks.")).toBeVisible();
+  expect(h.list).not.toHaveBeenCalled();
+});
+it("schedules nothing until it knows which apps alert", async () => {
+  h.own = null;
+  h.getItem.mockResolvedValue("enabled");
+  render(view());
+  await act(async () => {});
+  expect(h.list).not.toHaveBeenCalled();
+  expect(h.cancel).not.toHaveBeenCalled();
 });

@@ -1,9 +1,11 @@
+import { workspaceAppNames } from "@personal-os/domain";
 import { type Href, router } from "expo-router";
 import { Pressable, Text, View } from "react-native";
 import { RowTile, rowTone } from "../../components/forms/row-look";
 import type { IconName } from "../../components/icons";
 import { mixed, spacing, useTheme, workspaces } from "../../theme";
 import { useFinancePush } from "../notifications/finance-push-provider";
+import { openOwnAppSettings, useOwnApps } from "../notifications/own-apps";
 import { useDueAlerts } from "../notifications/provider";
 import { findSettingsDestination, type SettingsDestinationId, settingsPath } from "./navigation";
 
@@ -21,14 +23,19 @@ function HomeHeading({ title }: { title: string }) {
 
 const small = { maxFontSizeMultiplier: 1.4, numberOfLines: 1 } as const;
 
-/** What may alert this iPhone, one tap each: in color when it may, gray when it may not. */
+/**
+ * What may alert this iPhone, one tap each: in color when it may, gray when it may not. A workspace
+ * whose own app shows its alerts opens there.
+ */
 export function AlertTiles({ tasks }: { tasks: boolean }) {
   const t = useTheme();
   const push = useFinancePush();
   const due = useDueAlerts();
+  const own = useOwnApps();
   const tiles = [
     push && {
       label: "Mail",
+      app: "mail" as const,
       icon: "mail" as const,
       color: t.mail,
       on: push.mailEnabled,
@@ -37,6 +44,7 @@ export function AlertTiles({ tasks }: { tasks: boolean }) {
     },
     push && {
       label: "Finances",
+      app: "finances" as const,
       icon: "finances" as const,
       color: t.finances,
       on: push.enabled,
@@ -46,6 +54,7 @@ export function AlertTiles({ tasks }: { tasks: boolean }) {
     tasks &&
       due && {
         label: "Tasks",
+        app: "tasks" as const,
         icon: "tasks" as const,
         color: t.tasks,
         on: due.enabled,
@@ -58,35 +67,48 @@ export function AlertTiles({ tasks }: { tasks: boolean }) {
     <View style={{ gap: spacing.sm }}>
       <HomeHeading title="Can alert you" />
       <View style={{ flexDirection: "row", gap: spacing.sm }}>
-        {tiles.map(({ label, icon, color, on, busy, change }) => (
-          <Pressable
-            key={label}
-            accessibilityRole="switch"
-            accessibilityLabel={`${label} alerts`}
-            accessibilityState={{ checked: on, disabled: busy }}
-            aria-checked={on}
-            disabled={busy}
-            onPress={() => change(!on)}
-            style={({ pressed }) => ({
-              flex: 1,
-              alignItems: "center",
-              gap: 6,
-              paddingVertical: spacing.md,
-              borderRadius: 20,
-              borderCurve: "continuous",
-              backgroundColor: on ? mixed(t.surface, color, t.dark ? 0.24 : 0.14) : t.surface,
-              opacity: pressed ? 0.6 : 1,
-            })}
-          >
-            <RowTile icon={icon} color={on ? color : rowTone.gray} />
-            <Text {...small} style={{ color: t.ink, fontSize: 15, fontWeight: "500" }}>
-              {label}
-            </Text>
-            <Text {...small} style={{ color: t.secondary, fontSize: 13 }}>
-              {on ? "On" : "Off"}
-            </Text>
-          </Pressable>
-        ))}
+        {tiles.map(({ label, app, icon, color, change, ...tile }) => {
+          const elsewhere = own?.includes(app) ? workspaceAppNames[app] : null;
+          const on = tile.on || !!elsewhere;
+          const busy = tile.busy && !elsewhere;
+          return (
+            <Pressable
+              key={label}
+              {...(elsewhere
+                ? {
+                    accessibilityRole: "button" as const,
+                    accessibilityLabel: `${label} alerts, in ${elsewhere}`,
+                    onPress: () => openOwnAppSettings(app),
+                  }
+                : {
+                    accessibilityRole: "switch" as const,
+                    accessibilityLabel: `${label} alerts`,
+                    accessibilityState: { checked: on, disabled: busy },
+                    "aria-checked": on,
+                    onPress: () => change(!on),
+                  })}
+              disabled={busy}
+              style={({ pressed }) => ({
+                flex: 1,
+                alignItems: "center",
+                gap: 6,
+                paddingVertical: spacing.md,
+                borderRadius: 20,
+                borderCurve: "continuous",
+                backgroundColor: on ? mixed(t.surface, color, t.dark ? 0.24 : 0.14) : t.surface,
+                opacity: pressed ? 0.6 : 1,
+              })}
+            >
+              <RowTile icon={icon} color={on ? color : rowTone.gray} />
+              <Text {...small} style={{ color: t.ink, fontSize: 15, fontWeight: "500" }}>
+                {label}
+              </Text>
+              <Text {...small} style={{ color: t.secondary, fontSize: 13 }}>
+                {elsewhere ?? (on ? "On" : "Off")}
+              </Text>
+            </Pressable>
+          );
+        })}
       </View>
     </View>
   );

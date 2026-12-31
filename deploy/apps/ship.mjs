@@ -231,10 +231,7 @@ async function signArchive(config, waiting, archive, name) {
   writeFileSync(
     options,
     readFileSync(join(mobile, "ExportOptions.plist"), "utf8")
-      .replace(
-        "<string>app-store-connect</string>",
-        "<string>release-testing</string>",
-      )
+      .replace("<string>app-store-connect</string>", "<string>release-testing</string>")
       .replace(/\s*<key>testFlightInternalTestingOnly<\/key><true\/>/, ""),
   );
   const output = join(mobile, "build/device");
@@ -266,7 +263,8 @@ async function signArchive(config, waiting, archive, name) {
   mkdirSync(join(home, "waiting"), { recursive: true });
   const [exported] = readdirSync(output).filter((file) => file.endsWith(".ipa"));
   read("/bin/cp", [join(output, exported ?? "nohmi.ipa"), staged]);
-  if (archive !== "nohmi") rmSync(join(mobile, `build/${archive}.xcarchive`), { recursive: true, force: true });
+  if (archive !== "nohmi")
+    rmSync(join(mobile, `build/${archive}.xcarchive`), { recursive: true, force: true });
   return staged;
 }
 

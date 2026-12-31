@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /** An app that is one workspace: what it is told, where it starts, and what it leaves to nohmi. */
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import Home from "../app/(workspaces)/index";
 import { PermissionPrompt } from "../features/permissions/prompt";
@@ -19,6 +19,8 @@ const h = vi.hoisted(() => ({
   setItemAsync: vi.fn(),
   deleteItemAsync: vi.fn(async (_name: string, _options: object) => {}),
   storage: vi.fn(),
+  push: vi.fn(),
+  pending: vi.fn(async () => ({ notifications: true, location: true })),
 }));
 vi.mock("expo-constants", () => ({
   default: {
@@ -31,18 +33,24 @@ vi.mock("expo-constants", () => ({
 vi.mock("./workspace-app", () => ({ workspaceApp: "mail", openMainApp: async () => false }));
 vi.mock("react-native", () => ({ Platform: { OS: "ios" }, Linking: { openURL: h.openURL } }));
 vi.mock("expo-router", () => ({
+  router: { push: h.push },
+  useRootNavigationState: () => ({ key: "root" }),
+  useSegments: () => ["(workspaces)"],
   Redirect: ({ href }: { href: string }) => <span>Redirect {href}</span>,
 }));
 vi.mock("../features/briefing/today", () => ({ default: () => <span>Today</span> }));
 vi.mock("../components/open-modals", () => ({ useOccupied: () => false }));
-vi.mock("./access", () => ({ useWorkspaceAccess: () => ({ full: true }) }));
+vi.mock("./access", () => ({
+  useWorkspaceAccess: () => ({ full: true, includes: () => true }),
+}));
 vi.mock("../features/auth/context", () => ({ useAuth: () => ({ state: {} }) }));
 vi.mock("../features/auth/first-tour", () => ({ FirstTour: () => <span>Tour</span> }));
 vi.mock("../features/auth/first-setup-memory", () => ({}));
-vi.mock("../features/permissions/device", () => ({ pendingPermissions: vi.fn() }));
+vi.mock("../features/permissions/device", () => ({ pendingPermissions: h.pending }));
 vi.mock("../features/widgets/ritual-live-activity", () => ({ clearRitualLiveActivity: vi.fn() }));
 vi.mock("expo-secure-store", () => ({
   WHEN_UNLOCKED_THIS_DEVICE_ONLY: "device-only",
+  getItemAsync: async () => null,
   setItemAsync: h.setItemAsync,
   deleteItemAsync: h.deleteItemAsync,
 }));
@@ -66,9 +74,12 @@ it("leaves out its own name, and still names the others", () => {
   expect(inOwnApp("tasks", "Settings", "Tasks settings")).toBe("Tasks settings");
 });
 
-it("leaves alerts, setup, the tour and the widgets to nohmi", async () => {
-  const { container } = render(<PermissionPrompt />);
-  expect(container).toBeEmptyDOMElement();
+it("asks for its own alerts, never for a location", async () => {
+  render(<PermissionPrompt />);
+  await waitFor(() => expect(h.push).toHaveBeenCalledWith("/permissions"));
+});
+
+it("leaves setup, the list of alerts and the widgets to nohmi", async () => {
   expect(canManageNotifications()).toBe(false);
   await shareSessionWithWidgets("https://api.example.test", "session");
   expect(h.setItemAsync).not.toHaveBeenCalled();

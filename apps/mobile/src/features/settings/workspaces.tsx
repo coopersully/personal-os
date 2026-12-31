@@ -29,7 +29,7 @@ import { storedLabel as human } from "../../product/labels";
 import { useAuth } from "../auth/context";
 import { CalendarsPage } from "../calendar/calendars-page";
 import { useScreenSender } from "../mail/rules";
-import { MailPushSettings } from "../notifications/finance-push-provider";
+import { MailPushSettings, OwnAlertSettings } from "../notifications/finance-push-provider";
 import { TaskPreferencesScreen } from "../tasks/preferences";
 import {
   Action,
@@ -832,6 +832,7 @@ function WorkspaceSettingsScreen({ workspace }: { workspace: Exclude<Workspace, 
     <View style={{ flex: 1 }}>
       <FormBody>
         {workspace === "mail" && !workspaceApp && <MailPushSettings />}
+        {workspace === workspaceApp && <OwnAlertSettings />}
         {settings.data ? (
           <WorkspacePreferencesEditor key={workspace} initial={settings.data} />
         ) : (
@@ -1201,29 +1202,32 @@ function TaskSettings() {
   return (
     <TaskPreferencesScreen
       relatedSettings={
-        <Section title="Your agent">
-          {guidance.data ? (
-            <SettingsRow
-              icon="agent"
-              label="What it should know"
-              onPress={() =>
-                router.push({ pathname: "/settings/guidance", params: { domain: "tasks" } })
-              }
-            />
-          ) : guidance.isError || guidance.isPending ? (
-            <State
-              resource="task guidance"
-              loading={guidance.isPending}
-              retry={guidance.isError ? () => void guidance.refetch() : undefined}
-            />
-          ) : (
-            <SettingsRow
-              icon="agent"
-              label="Set up an agent"
-              onPress={() => router.push("/settings/agents")}
-            />
-          )}
-        </Section>
+        <>
+          {workspaceApp === "tasks" && <OwnAlertSettings />}
+          <Section title="Your agent">
+            {guidance.data ? (
+              <SettingsRow
+                icon="agent"
+                label="What it should know"
+                onPress={() =>
+                  router.push({ pathname: "/settings/guidance", params: { domain: "tasks" } })
+                }
+              />
+            ) : guidance.isError || guidance.isPending ? (
+              <State
+                resource="task guidance"
+                loading={guidance.isPending}
+                retry={guidance.isError ? () => void guidance.refetch() : undefined}
+              />
+            ) : (
+              <SettingsRow
+                icon="agent"
+                label="Set up an agent"
+                onPress={() => router.push("/settings/agents")}
+              />
+            )}
+          </Section>
+        </>
       }
     />
   );

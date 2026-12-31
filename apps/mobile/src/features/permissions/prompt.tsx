@@ -34,20 +34,21 @@ export async function permissionsToAsk(today: boolean): Promise<PendingPermissio
  * asked again once a main page is clear.
  */
 export function PermissionPrompt() {
-  // Alerts, setup and the tour belong to the main app.
-  return workspaceApp ? null : <Prompt />;
+  // Notes has nothing to alert about. Setup and the tour belong to nohmi.
+  return workspaceApp === "notes" ? null : <Prompt />;
 }
 
 function Prompt() {
   const ready = !!useRootNavigationState()?.key;
   const main = useSegments()[0] === "(workspaces)";
   const clear = !useOccupied() && main;
-  const { full: today, includes } = useWorkspaceAccess();
+  const { full, includes } = useWorkspaceAccess();
+  const today = full && !workspaceApp;
   const { state, session } = useAuth();
   const user = state.user;
   const owner = user?.id;
   const finances = !today && includes("finances");
-  const due = setupDue(user) && (today || finances);
+  const due = !workspaceApp && setupDue(user) && (today || finances);
   const justMade = useJustMade();
   // Whose setup was looked at in this run. It opens once at most.
   const [looked, setLooked] = useState<string | null>(null);

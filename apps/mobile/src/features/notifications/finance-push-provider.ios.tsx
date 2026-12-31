@@ -1,19 +1,22 @@
 import Constants from "expo-constants";
-import { randomUUID } from "expo-crypto";
 import * as Notifications from "expo-notifications";
 import { router } from "expo-router";
 import * as SecureStore from "expo-secure-store";
 import { createContext, type PropsWithChildren, useContext, useEffect, useState } from "react";
-import { AppState } from "react-native";
+import { AppState, Linking } from "react-native";
 import { actionToast, dismissToast } from "../../components/action-toast";
 import { connectionRepair } from "../../components/connection-repair";
 import { ownReason } from "../../lib/plain-reason";
+import { workspaceApp } from "../../navigation/workspace-app";
 import { mobileApiOrigin, useAuth } from "../auth/context";
 import { originStorageScope } from "../auth/origin";
-import { Section, ToggleRow } from "../tasks/ui";
+import { Action, Section, ToggleRow } from "../tasks/ui";
 import { alertKey, forgetAlertKey } from "./alert-key";
-import { alertsWanted, onAlertPermissionChange, syncNotice } from "./events";
+import { alertsWanted, dueAlertsKey, onAlertPermissionChange, syncNotice } from "./events";
 import { createFinancePush, financePushPayload } from "./finance-push";
+import { installationId, phoneId } from "./installation";
+import { OwnAppRow } from "./own-app-row";
+import { useOwnApps } from "./own-apps";
 
 const Context = createContext<{
   enabled: boolean;
@@ -24,22 +27,6 @@ const Context = createContext<{
   change: (enabled: boolean, channel?: "finance" | "mail") => void;
 } | null>(null);
 const originScope = originStorageScope(mobileApiOrigin);
-const installationKey = `personal-os.finance-push.installation.v1.${originScope}`;
-let installation: Promise<string> | undefined;
-function installationId() {
-  if (installation) return installation;
-  installation = (async () => {
-    const saved = await SecureStore.getItemAsync(installationKey);
-    if (saved) return saved;
-    const id = randomUUID();
-    await SecureStore.setItemAsync(installationKey, id);
-    return id;
-  })().catch((error: unknown) => {
-    installation = undefined;
-    throw error;
-  });
-  return installation;
-}
 async function clearPresented() {
   for (const notification of await Notifications.getPresentedNotificationsAsync()) {
     if (financePushPayload(notification.request.content.data))
@@ -68,6 +55,7 @@ async function nativeToken() {
     clearTimeout(timer);
   }
 }
+const capitalized = (words: string) => words.charAt(0).toUpperCase() + words.slice(1);
 const permitted = (status: Notifications.NotificationPermissionsStatus) =>
   status.granted || status.ios?.status === Notifications.IosAuthorizationStatus.PROVISIONAL;
 export function FinancePushProvider({ children }: PropsWithChildren) {
@@ -97,25 +85,32 @@ export function FinancePushProvider({ children }: PropsWithChildren) {
       return;
     }
     const environment: unknown = Constants.expoConfig?.extra?.apnsEnvironment;
-    if (environment !== "sandbox" && environment !== "production") {
+    // Notes has nothing to alert about.
+    if (workspaceApp === "notes" || (environment !== "sandbox" && environment !== "production")) {
       void cleared.catch(() => {});
       return;
     }
     let live = true;
     const current = () => live && session.epoch() === epoch;
-    const key = `personal-os.finance-push.enabled.v1.${originScope}.${owner}`;
+    // The Keychain is shared, so a choice made in nohmi or in the workspace's own app is one choice.
+    const key =
+      workspaceApp === "tasks"
+        ? dueAlertsKey(owner)
+        : `personal-os.finance-push.enabled.v1.${originScope}.${owner}`;
+    const single = !workspaceApp || workspaceApp === "finances" || workspaceApp === "tasks";
     const mailKey = `personal-os.mail-push.enabled.v1.${originScope}.${owner}`;
     let mailConsent = false;
     let consent: boolean | null = null;
     const reportSyncFailure = async () => {
-      const silent = () => !current() || (consent === false && !mailConsent) || syncNotice.shown;
+      const silent = () =>
+        !current() || (!workspaceApp && consent === false && !mailConsent) || syncNotice.shown;
       if (silent()) return;
       // Without permission there is nothing to sync, whatever else went wrong.
       const allowed = await Notifications.getPermissionsAsync().then(permitted, () => false);
       if (!allowed || silent()) return;
       syncNotice.shown = true;
       actionToast(
-        "Couldn’t sync iPhone notifications. Open Notifications settings to retry.",
+        `Couldn’t sync iPhone notifications. Open ${workspaceApp ? "Settings" : "Notifications settings"} to retry.`,
       ).error({
         id: "finance-push-sync",
       });
@@ -129,8 +124,11 @@ export function FinancePushProvider({ children }: PropsWithChildren) {
       installationId,
       alertKey,
       clearPresented,
+      ...(workspaceApp && { app: { id: workspaceApp, phoneId } }),
       mail: {
-        read: async () => alertsWanted(await SecureStore.getItemAsync(mailKey)),
+        read: async () =>
+          (!workspaceApp || workspaceApp === "mail") &&
+          alertsWanted(await SecureStore.getItemAsync(mailKey)),
         save: (value) => SecureStore.setItemAsync(mailKey, value ? "enabled" : "disabled"),
         update: (value) => {
           if (current()) {
@@ -141,7 +139,7 @@ export function FinancePushProvider({ children }: PropsWithChildren) {
       },
       readEnabled: async () => {
         await cleared;
-        return alertsWanted(await SecureStore.getItemAsync(key));
+        return single && alertsWanted(await SecureStore.getItemAsync(key));
       },
       saveEnabled: (value) => SecureStore.setItemAsync(key, value ? "enabled" : "disabled"),
       update: (value) => {
@@ -164,6 +162,14 @@ export function FinancePushProvider({ children }: PropsWithChildren) {
         if (destination === "today") {
           router.navigate("/");
           if (event.connection) router.push(connectionRepair(event.connection));
+          return;
+        }
+        if (destination === "tasks" || (destination === "task" && !event.task)) {
+          router.navigate("/tasks");
+          return;
+        }
+        if (event.task) {
+          router.push({ pathname: "/task-editor", params: event.task });
           return;
         }
         if (destination === "mail_chat") {
@@ -196,7 +202,8 @@ export function FinancePushProvider({ children }: PropsWithChildren) {
     setController(next);
     // Background success stays silent; a synchronization failure speaks once a launch.
     const refresh = () => {
-      void next.refresh().then(replayResponse).catch(reportSyncFailure);
+      // Read again: the other app on this iPhone may have changed the choice.
+      void next.restore().then(replayResponse).catch(reportSyncFailure);
     };
     const response = (value: Notifications.NotificationResponse) => {
       if (!financePushPayload(value.notification.request.content.data)) return;
@@ -237,26 +244,25 @@ export function FinancePushProvider({ children }: PropsWithChildren) {
     };
   }, [owner, epoch, session]);
   function change(value: boolean, channel: "finance" | "mail" = "finance") {
-    const name = channel === "mail" ? "Mail" : "Finance";
+    const name = workspaceApp ? "" : channel === "mail" ? "Mail " : "Finance ";
+    const what = `${name}notifications`;
     if (!controller || pending) return;
     setPending(true);
-    const id = actionToast(
-      value ? `Enabling ${name} notifications…` : `Disabling ${name} notifications…`,
-    ).loading();
+    const id = actionToast(value ? `Enabling ${what}…` : `Disabling ${what}…`).loading();
     void controller
       .change(value, channel)
       .then(() => {
         if (session.epoch() === epoch)
           actionToast(
             value
-              ? `${name} notifications enabled. iOS controls delivery.`
-              : `${name} notifications disabled.`,
+              ? `${capitalized(what)} enabled. iOS controls delivery.`
+              : `${capitalized(what)} disabled.`,
           ).success({ id });
         else dismissToast(id);
       })
       .catch((error: unknown) => {
         if (session.epoch() === epoch)
-          actionToast(`Couldn’t update ${name} notifications`).error({
+          actionToast(`Couldn’t update ${what}`).error({
             id,
             description: ownReason(error),
           });
@@ -282,7 +288,9 @@ export function useFinancePush() {
 }
 export function FinancePushSettings() {
   const state = useContext(Context);
+  const elsewhere = useOwnApps()?.includes("finances");
   if (!state) return null;
+  if (elsewhere) return <OwnAppRow title="Finances" app="finances" />;
   return (
     <Section title="Finances">
       <ToggleRow
@@ -297,7 +305,9 @@ export function FinancePushSettings() {
 
 export function MailPushSettings() {
   const state = useContext(Context);
+  const elsewhere = useOwnApps()?.includes("mail");
   if (!state) return null;
+  if (elsewhere) return <OwnAppRow title="This iPhone" app="mail" />;
   return (
     <Section title="This iPhone">
       <ToggleRow
@@ -305,6 +315,34 @@ export function MailPushSettings() {
         value={state.mailEnabled}
         disabled={state.pending}
         onChange={(value) => state.change(value, "mail")}
+      />
+    </Section>
+  );
+}
+
+/** In a workspace's own app: whether it may alert this iPhone. */
+export function OwnAlertSettings() {
+  const state = useContext(Context);
+  if (!state?.supported || !workspaceApp || workspaceApp === "notes") return null;
+  const mail = workspaceApp === "mail";
+  return (
+    <Section title="This iPhone">
+      {/* Calendar's one alert says it stopped updating, so only iOS switches it. */}
+      {workspaceApp !== "calendar" && (
+        <ToggleRow
+          label="Notifications"
+          value={mail ? state.mailEnabled : state.enabled}
+          disabled={state.pending}
+          onChange={(value) => state.change(value, mail ? "mail" : "finance")}
+        />
+      )}
+      <Action
+        label="Notifications in iPhone settings"
+        onPress={() =>
+          void Linking.openSettings().catch(() =>
+            actionToast("Couldn’t open iOS Settings.").error(),
+          )
+        }
       />
     </Section>
   );

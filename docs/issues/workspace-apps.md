@@ -1,8 +1,8 @@
-# Mail, Tasks, Calendar, Finances and Notes as their own apps
+# noMail, noTasks, noCalendar, noFinances and noNotes
 
 Outcome: each workspace can be on the iPhone as an app with its own icon, name and card in the app
-switcher, and opens straight on that workspace. Cooper chose all five on December 30, 2026. nohmi
-itself stays as it is.
+switcher, and opens straight on that workspace. Cooper chose all five on December 30, 2026, and
+named them with nohmi's “no” the day after. nohmi itself keeps every workspace.
 
 They are the same app installed again, not split code: the finished build is copied once per workspace
 and told which one it is ([script](../../apps/mobile/scripts/workspace-apps.mjs)).
@@ -18,24 +18,45 @@ and told which one it is ([script](../../apps/mobile/scripts/workspace-apps.mjs)
   up by the others and never erased by one holding an older session.
 - [x] Signing out, deleting the account and revoking this iPhone happen in nohmi, from “…” and from
   Settings. That ends the sign-in for every app and clears the widgets.
-- [x] Leaves notifications, widgets, Siri, `personal-os://` and web links to nohmi, so nothing arrives
-  twice. First setup, the tour and the permissions page stay there too.
+- [x] Leaves widgets, Siri, `personal-os://` and web links to nohmi. First setup and the tour stay there
+  too.
 - [x] Connects banks in nohmi, because a bank's own app returns to the app that owns nohmi's web links.
+
+## Notifications
+
+Each app shows its own, with its own icon and name, and a tap opens it. Exactly one app on an iPhone
+shows an alert.
+
+- [x] noMail: new mail and what the agent did. noFinances: changes in money. noTasks: due tasks and
+  reminders, sent by the server, so noTasks doesn't have to be opened for them to be right. noCalendar:
+  an account that stopped updating, its only alert today. noNotes has none.
+- [x] nohmi keeps the morning briefing, and a broken connection that several workspaces use.
+- [x] Each app asks iOS for permission the first time it opens, and has its one switch in its Settings.
+  The choice is the same one nohmi had, through the shared Keychain. nohmi's settings open the app's.
+- [x] nohmi sends an alert itself when the app is not installed, may not alert, or Apple refuses its
+  device. An app whose switch is off stays off; nohmi does not send instead.
+- [x] The limits of 4 an hour and 12 a day still cover Mail and Finances together. Due tasks have their
+  own limit of 30 a day, and several due at once are one alert.
+- [ ] A real alert from each app, confirmed on the iPhone
 
 ## Building and installing
 
 - [x] Copies the archive, sets the name, icon and bundle ID, and signs it for export
 - [x] The MacBook job builds and installs them after the iPhone app. One deleted from the phone stays
   deleted
-- [x] A Mail copy of the December 30 build signs with the shared Keychain group, using the team's
-  wildcard development profile
+- [x] Signed for registered iPhones with production push, like nohmi. noMail and noTasks were exported
+  this way on December 31, 2026
+- [ ] All five exported, installed and named on the iPhone
 - [x] On Cooper's iPhone: all five installed on December 30, 2026
 - [ ] Each opens signed in on its workspace, confirmed on the iPhone
 - [ ] The MacBook job keeps them updated
 
 ## Limits
 
-- The iPhone needs Developer Mode on. The wildcard profile expires on December 17, 2027.
-- A notification opens nohmi, not the workspace's app.
+- Alerts move to an app once it has been opened and allowed to send them.
+- Due alerts nohmi had already scheduled still show until nohmi is next opened, so one can come twice.
+- The Focus filter for Mail in iOS covers nohmi, not noMail.
+- nohmi has no alerts for upcoming events, so noCalendar has none.
+- The signing profiles last a year, until November 2027.
 - Apple's guideline 4.3(a) does not allow several copies of one app in the App Store. This is for
   registered iPhones only.

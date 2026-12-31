@@ -1,5 +1,12 @@
 # nohmi — Implementation Log
 
+## 2026-12-31 — noMail, noTasks, noCalendar, noFinances and noNotes
+
+- The workspaces' own iPhone apps have names of their own and show their own notifications. Each asks for
+  permission and has its own switch. nohmi alerts for a workspace only when its app can't.
+- Due tasks and reminders reach noTasks from the server. Migration `0306` records which app and iPhone a
+  device is. See the [checklist](../issues/workspace-apps.md).
+
 ## 2026-12-31 — Pictures, import and upkeep in Notes
 
 - Pages hold pictures and have covers. Migration `0303` adds `note_files`.

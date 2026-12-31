@@ -3,7 +3,8 @@ import { connectionAnswer } from "../settings/finish-connection";
 import { isHandoffLink, isWebLink, nativeLink, reminderPath } from "./parse";
 import { offerLink } from "./pending";
 
-const appScheme = /^personal-os:\/\/\/?/i;
+/** nohmi's own address, or that of one of its workspace apps. */
+const appScheme = /^personal-os(?:-[a-z]+)?:\/\/\/?/i;
 
 /**
  * A `personal-os://` link to a record, as widgets and Siri write it from a glance path

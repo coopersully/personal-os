@@ -184,12 +184,13 @@ describe("native Finance push", () => {
     await push.tap(payload);
     expect(ports.open).not.toHaveBeenCalled();
   });
-  it("rejects malformed payloads and local Task payloads", () => {
+  it("rejects malformed payloads and local Task alerts", () => {
     for (const data of [
       null,
       {},
       { ...payload, version: 2 },
-      { ...payload, kind: "task" },
+      { ...payload, kind: "other" },
+      { owner: "owner", kind: "task", id: "one" },
       { ...payload, eventId: "" },
       { owner: "owner" },
     ])
@@ -344,4 +345,54 @@ it("shows both channels on once permission for one of them is granted", async ()
   await push.change(true);
   expect(ports.update).toHaveBeenLastCalledWith(true);
   expect(ports.mail.update).toHaveBeenLastCalledWith(true);
+});
+
+describe("in a workspace's own app", () => {
+  function own(id: "tasks" | "mail" | "calendar") {
+    const { ports } = setup();
+    ports.app = { id, phoneId: async () => "phone" };
+    return { ports, push: createFinancePush(ports) };
+  }
+  it("registers while its alerts are off, so nohmi doesn't send them instead", async () => {
+    const { ports, push } = own("tasks");
+    await push.restore();
+    expect(ports.api.registerNativePushDevice).toHaveBeenCalledWith({
+      installationId: "installation",
+      token: "apple-token",
+      environment: "production",
+      financeEnabled: false,
+      app: "tasks",
+      phoneId: "phone",
+    });
+    await push.change(true);
+    expect(ports.api.registerNativePushDevice).toHaveBeenLastCalledWith(
+      expect.objectContaining({ financeEnabled: false, tasksEnabled: true }),
+    );
+    await push.change(false);
+    expect(ports.api.disableNativePushDevice).not.toHaveBeenCalled();
+    expect(ports.saveEnabled).toHaveBeenLastCalledWith(false);
+  });
+  it("hands its alerts back to nohmi when iOS doesn't allow them", async () => {
+    const { ports, push } = own("mail");
+    vi.mocked(ports.permission).mockResolvedValue(false);
+    await push.restore();
+    expect(ports.api.registerNativePushDevice).not.toHaveBeenCalled();
+    expect(ports.api.disableNativePushDevice).toHaveBeenCalledWith("installation");
+  });
+  it("opens the record a due alert was about", async () => {
+    const { ports, push } = own("tasks");
+    await push.restore();
+    const task = { id: "one", kind: "reminder" as const };
+    vi.mocked(ports.api.getNativePushEvent).mockResolvedValue({
+      audience: "audience",
+      destination: "task",
+      task,
+    });
+    await push.tap({ ...payload, kind: "task" });
+    expect(ports.open).toHaveBeenCalledWith("task", {
+      eventId: "event",
+      installationId: "installation",
+      task,
+    });
+  });
 });

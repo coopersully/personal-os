@@ -9,6 +9,9 @@ export function FinancePushSettings() {
 export function MailPushSettings() {
   return null;
 }
+export function OwnAlertSettings() {
+  return null;
+}
 
 /** Push is iPhone-only; elsewhere there is nothing to offer. */
 export function useFinancePush(): {

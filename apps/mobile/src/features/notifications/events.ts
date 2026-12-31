@@ -9,6 +9,9 @@ const permission = createListeners();
 export const alertPermissionChanged = permission.notify;
 export const onAlertPermissionChange = permission.subscribe;
 
+/** Where the choice about due tasks is kept, by nohmi and by Tasks' own app. */
+export const dueAlertsKey = (owner: string) => `personal-os.due-alerts.v1.${owner}`;
+
 /** Alerts are on unless this person turned them off; iOS permission still decides delivery. */
 export const alertsWanted = (saved: string | null) => saved !== "disabled";
 

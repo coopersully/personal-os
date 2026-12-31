@@ -27,11 +27,15 @@ vi.mock("expo-router", () => ({
 }));
 
 beforeEach(() => {
+  vi.useFakeTimers();
   h.path = "/finances";
   h.still = false;
   h.animations = {};
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
 
 const right = "simple_push";
 const left = "slide_from_left";
@@ -39,6 +43,7 @@ const left = "slide_from_left";
 it("brings a page in from its own side of the bar", () => {
   const view = render(<WorkspaceTabs workspace="finances" />);
   const go = (path: string) => {
+    vi.advanceTimersByTime(1_000);
     h.path = path;
     view.rerender(<WorkspaceTabs workspace="finances" />);
     return h.animations;
@@ -60,6 +65,24 @@ it("brings a page in from its own side of the bar", () => {
   });
   // A page opened above the workspaces changes nothing.
   expect(go("/settings")).toMatchObject({ index: left, spending: left });
+});
+
+it("comes in over the page on screen when pages are tapped during a slide", () => {
+  const view = render(<WorkspaceTabs workspace="finances" />);
+  const tap = (page: string, after = 100) => {
+    vi.advanceTimersByTime(after);
+    h.path = `/finances${page && `/${page}`}`;
+    view.rerender(<WorkspaceTabs workspace="finances" />);
+    return h.animations[page || "index"];
+  };
+  expect(tap("plan")).toBe(right);
+  // Plan is still arriving, so Overview is skipped and Spending comes in over Plan.
+  expect(tap("")).toBe(left);
+  expect(tap("spending")).toBe(left);
+  // By now Spending is the one arriving.
+  expect(tap("accounts", 300)).toBe(right);
+  expect(tap("plan")).toBe(right);
+  expect(tap("spending", 2_000)).toBe(left);
 });
 
 it("starts from the place in the bar that a page inside another belongs to", () => {

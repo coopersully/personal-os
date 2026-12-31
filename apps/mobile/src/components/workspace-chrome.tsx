@@ -154,6 +154,7 @@ function Header({
       {!!color && (
         // With a slide it comes late, as the page that is left is still under it.
         <Arrived
+          key={color}
           plays={sliding}
           hold={motion.slide / 3}
           pointerEvents="none"

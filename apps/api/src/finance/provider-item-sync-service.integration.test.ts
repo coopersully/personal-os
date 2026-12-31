@@ -3745,6 +3745,7 @@ describe.sequential("Finance Provider Item synchronization", () => {
     if (!target) throw new Error("Missing fixture");
     const branding = {
       institutionId: "ins_1",
+      name: "Example Bank",
       logo: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/9ZkAAAAASUVORK5CYII=",
       primaryColor: "#004466",
       url: "https://bank.example",

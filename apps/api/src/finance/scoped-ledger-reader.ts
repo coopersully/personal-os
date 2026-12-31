@@ -13,6 +13,7 @@ import { financeProvenanceSchema } from "@personal-os/domain";
 import { and, desc, eq, gt, gte, inArray, lte, or, sql } from "drizzle-orm";
 import { sha256 } from "../digest.js";
 import { AppError } from "../errors.js";
+import { paymentCategories } from "./card-payment.js";
 import { financePostingDay } from "./posting-day.js";
 
 /** Same per-source ceiling as cashflow; reaching it never certifies completeness. */
@@ -178,7 +179,7 @@ export async function readScopedFinanceLedger(
           lte(postingDay, bound(scope.through, 10)),
           or(
             eq(financeTransactions.providerCategoryDetailed, "LOAN_PAYMENTS_CREDIT_CARD_PAYMENT"),
-            inArray(financeTransactions.category, ["LOAN_PAYMENTS", "Transfers"]),
+            inArray(financeTransactions.category, [...paymentCategories]),
           ),
         ),
       )

@@ -45,7 +45,8 @@ Dec 28, 2026; mockups approved Dec 29 with one condition: no existing page is re
 
 - [x] After deployment: compare production's Out with Spending. Dec 29: every month that could be read
   matched to the cent. The check found what the next section fixes.
-- [ ] After the fixes below are deployed: every month can be read, and the check passes again.
+- [x] After the fixes below are deployed: every month can be read, and the check passes again. Dec 30: the
+  totals agreed with Spending, but both counted returned payments. See `finance-wrong-numbers.md`.
 - [ ] Look at the pages in the installed iPhone app.
 
 ## Evidence

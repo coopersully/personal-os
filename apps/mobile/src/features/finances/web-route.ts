@@ -31,26 +31,15 @@ const views: Record<string, View> = {
   "/finances/chat": { fields: { message: "id" } },
 };
 
-/** Keep the active section when opening the browser's expanded Finance tools. */
+/**
+ * Keep the active section when opening the browser's expanded Finance tools. Overview and Plan are
+ * whole here, so only the pages whose tools have not all moved keep the link.
+ */
 export function expandedFinanceRoute(pathname: string, search: string) {
-  let path = pathname.replace(/\/+$/, "");
-  if (
-    ![
-      "/finances",
-      "/finances/accounts",
-      "/finances/spending",
-      "/finances/plan",
-      "/finances/transactions",
-    ].includes(path)
-  )
+  const path = pathname.replace(/\/+$/, "");
+  if (!["/finances/accounts", "/finances/spending", "/finances/transactions"].includes(path))
     return null;
   const params = new URLSearchParams(search);
-  if (path === "/finances/plan") {
-    const view = params.get("view");
-    if (view === "Cash flow") path = "/finances/cashflow";
-    if (view === "Wealth") path = "/finances/wealth";
-    params.delete("view");
-  }
   params.set("layout", "expanded");
   return `${path}?${params}`;
 }

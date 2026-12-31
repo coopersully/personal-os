@@ -51,7 +51,7 @@ const readyBudget = (dashboard: FinanceSpendingDashboard) => {
   return budget?.coverage === "complete" ? budget : null;
 };
 
-const counted = (dashboard: FinanceSpendingDashboard) => spendingCoverage(dashboard).complete;
+const counted = (dashboard: FinanceSpendingDashboard) => !spendingCoverage(dashboard).missing;
 
 export const findGroup = (dashboard: FinanceSpendingDashboard, id: string | null) =>
   id === null
@@ -136,7 +136,7 @@ export function spendingPicture({
     };
   const complete = coverage.complete;
   const gaps = [
-    complete ? null : "Some spending is still missing, so this may be low.",
+    coverage.missing ? "Some spending is still missing, so this may be low." : null,
     dashboard.source.freshness === "stale" || dashboard.source.freshness === "unavailable"
       ? "Some accounts need an update."
       : null,
@@ -170,7 +170,11 @@ export function spendingPicture({
     group ? (findGroup(item, group.id)?.netCents ?? 0) : item.snapshot.netCents;
   // A budget may count other accounts than this page does. Then the two can't share a drawing.
   const usual =
-    previous && words && complete && counted(previous) && Math.abs(shownCents - spentCents) < 100
+    previous &&
+    words &&
+    !coverage.missing &&
+    counted(previous) &&
+    Math.abs(shownCents - spentCents) < 100
       ? (usualPace
           ? months.reduce((sum, item) => sum + centsIn(item), 0) / months.length
           : centsIn(previous)) / 100

@@ -158,6 +158,9 @@ export function projectFinanceSpending(
     );
     return (categories.size === 1 ? [...categories][0] : null) ?? transaction.categoryId;
   };
+  /** Money back that the bank called a transfer still comes off the purchase it is linked to. */
+  const refundedTransfer = (id: string) =>
+    transactionById.get(evidence.refundedPurchaseByCredit.get(id) ?? "")?.direction === "expense";
   const claimsByAllocation = new Map<string, typeof reimbursements>();
   for (const claim of reimbursements) {
     const claims = claimsByAllocation.get(claim.allocationId) ?? [];
@@ -177,7 +180,7 @@ export function projectFinanceSpending(
     if (
       evidence.excludedTransactionIds.has(transaction.id) ||
       evidence.transferTransactionIds.has(transaction.id) ||
-      transaction.direction === "transfer"
+      (transaction.direction === "transfer" && !refundedTransfer(transaction.id))
     )
       continue;
     if (

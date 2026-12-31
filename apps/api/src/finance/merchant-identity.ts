@@ -1,10 +1,44 @@
 import { financeBillMerchantKey as normalizedMerchant } from "@personal-os/domain";
 
-export function titleCaseMerchant(value: string) {
-  return value
+const everyWordCapital = (value: string) =>
+  value
     .toLowerCase()
     .replace(/\b\w/g, (letter) => letter.toUpperCase())
     .replace(/\b(Usa|Llc|Inc|Ny|Ca)\b/g, (word) => word.toUpperCase());
+
+/**
+ * A readable name for a bank's description. It keeps the punctuation and capitals the bank already
+ * gets right ("Joe's Pizza", "Chick-fil-A", "MTA") and settles the ones it shouts.
+ */
+export function titleCaseMerchant(value: string) {
+  const given = value
+    .normalize("NFKC")
+    .replace(/[®™]/gu, "")
+    // A star before digits is a processor's reference, which can tell two pay sources apart.
+    .replace(/\*(?!\d)/g, " ")
+    // American Express runs a cut-off "NEW YORK" into the name before it.
+    .replace(/(\p{Ll}{3})new$/u, "$1")
+    .trim()
+    .replace(/\s+/g, " ");
+  if (!given) return value.trim();
+  // Three capitals alone are initials: MTA, UPS, CVS.
+  if (/^\p{Lu}{2,3}$/u.test(given)) return given;
+  const shouted = given === given.toUpperCase();
+  const quiet = given === given.toLowerCase();
+  return (quiet ? given.replaceAll("-", " ") : given).replace(/[\p{L}\p{N}'’]+/gu, (word) => {
+    if (/^(?:usa|llc|inc|ny|ca)$/i.test(word) && (shouted || quiet)) return word.toUpperCase();
+    if (!shouted && !quiet && !/^\p{Lu}{5,}$/u.test(word)) return word;
+    return word.charAt(0).toUpperCase() + word.slice(1).toLowerCase();
+  });
+}
+
+/**
+ * The name to show for a transaction. Merchants saved before names kept their punctuation are
+ * called "Joe S Pizza"; those read from the bank's description again, and a name anyone chose stays.
+ */
+export function merchantLabel(raw: string, saved: string | null | undefined) {
+  const readable = titleCaseMerchant(raw.replace(/[*#]\d+\b/g, " ").trim() || raw);
+  return !saved || saved === everyWordCapital(normalizedMerchant(raw) || raw) ? readable : saved;
 }
 
 export { normalizedMerchant };

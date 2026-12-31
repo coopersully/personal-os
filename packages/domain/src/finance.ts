@@ -412,6 +412,8 @@ export type FinanceGuidedPreferences = z.infer<typeof financeGuidedPreferencesSc
 /** Display-only institution branding, never a payment credential or exact card artwork. */
 export const financeInstitutionBrandingSchema = z.object({
   institutionId: z.string().min(1).max(160),
+  /** Missing on artwork saved before names were kept. */
+  name: z.string().trim().min(1).max(160).nullable().optional(),
   logo: z
     .string()
     .max(44_000)

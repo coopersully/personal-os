@@ -453,6 +453,43 @@ describe("recognized Spending contributions", () => {
     });
   });
 
+  describe("money the bank called a transfer coming back", () => {
+    const back = (relationship: "refund" | "reversal", changes = {}, date = "2026-03-20") =>
+      projectFinanceSpending(
+        input({
+          transactions: [
+            tx("expense"),
+            tx("credit", {
+              direction: "transfer",
+              providerDirection: "income",
+              category: "Transfers",
+              transactionDate: date,
+              ...changes,
+            }),
+          ],
+          relationships: [link(relationship, ["expense", "credit"])],
+        }),
+        scope,
+      ).netCents;
+    it.each(["refund", "reversal"] as const)(
+      "drops a payment returned in full from every month, linked as a %s",
+      (relationship) => {
+        expect(back(relationship)).toBe(0);
+        expect(back(relationship, {}, "2026-03-09")).toBe(0);
+      },
+    );
+    it("takes a partial return off the purchase it is linked to", () => {
+      expect(back("reversal", { amount: 400 }, "2026-03-09")).toBe(600);
+      expect(back("reversal", { amount: 400 })).toBe(1000);
+    });
+    it("keeps a shop's refund on the day it arrives", () => {
+      expect(back("refund", { direction: "income" })).toBe(1000);
+      expect(back("refund", { direction: "income" }, "2026-03-09")).toBe(0);
+    });
+    it("waits for the return to post", () => {
+      expect(back("reversal", { pending: true })).toBe(1000);
+    });
+  });
   it("takes a refund off the purchase's category unless the person chose one for it", () => {
     const refundFor = (credit: object, splits: string[] = []) =>
       projectFinanceSpending(

@@ -12,6 +12,8 @@ export function spendingCoverage({
   const future = snapshot.bins.length > 0 && snapshot.bins.every((bin) => bin.future);
   const complete =
     !future && !gaps.length && snapshot.coverage === "complete" && !currency.unsupported.length;
+  // Days nobody checked against a statement are ordinary. Only a known hole is worth a warning.
+  const missing = gaps.length > 0 || currency.unsupported.length > 0;
   const recorded = snapshot.netCents !== 0 || !!snapshot.contributions?.length;
   const amountCents = !future && (complete || recorded) ? snapshot.netCents : null;
   const messages = gaps.map((gap) => {
@@ -22,6 +24,7 @@ export function spendingCoverage({
   return {
     amountCents,
     complete,
+    missing,
     messages,
     emptyLabel: future
       ? "This period hasn’t started yet."

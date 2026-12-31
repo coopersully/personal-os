@@ -3,6 +3,7 @@ import { refreshInstitutionBranding } from "./institution-branding.js";
 const now = new Date("2026-10-29T12:00:00Z");
 const branding = {
   institutionId: "ins_1",
+  name: "Example Bank",
   logo: null,
   primaryColor: "#004466",
   url: "https://bank.example",
@@ -16,6 +17,18 @@ it("uses the durable cache until due", async () => {
   const fetch = vi.fn();
   expect(await refreshInstitutionBranding(cached, "ins_1", now, fetch)).toBeNull();
   expect(fetch).not.toHaveBeenCalled();
+});
+it("reads the bank's name once when saved artwork has none", async () => {
+  const fetch = vi.fn().mockResolvedValue(branding);
+  const { name: _, ...nameless } = branding;
+  expect(
+    await refreshInstitutionBranding(
+      { ...cached, institutionBranding: nameless },
+      "ins_1",
+      now,
+      fetch,
+    ),
+  ).toMatchObject({ institutionBranding: { name: "Example Bank" } });
 });
 it("caches branding and missing artwork for seven days", async () => {
   const fetch = vi.fn().mockResolvedValue(branding);

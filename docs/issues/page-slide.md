@@ -28,8 +28,8 @@ are in [loading and motion](../design/loading-and-motion.md#motion-in-the-expo-a
 - [x] `KeyElement` fades, and `popStep` is gone.
 
 - [x] While a slide crosses a dark and a light page, the header has the plain page's solid buttons,
-  which can be read on both. A blur leaves with its page, and the next one comes once its page is about
-  there. All of it follows the slides, not the taps (`navigation/bar-trip.ts`), and a tap doesn't
+  which can be read on both. A blur leaves with its page, and the next one comes once its page has
+  arrived. All of it follows the slides, not the taps (`navigation/bar-trip.ts`), and a tap doesn't
   finish the blur early.
 - [x] A page tapped during a slide comes in from its side of the page that is arriving.
 - [x] The other pages in the open workspace's bar load ahead of time. Spending had slid in empty.
@@ -45,6 +45,10 @@ are in [loading and motion](../design/loading-and-motion.md#motion-in-the-expo-a
   buttons that vanished between dark and light pages, fixed since.
 - iPhone simulator, commit `c66832cf`: header buttons readable in every frame checked, single and quick
   taps, both ways in Tasks and Mail; plain pages and workspace switches unchanged.
+- iPhone simulator, commit `5e4e90ee`, fresh native build: in 464 frames mid-slide the two pages met within
+  1 pixel, both ways in Finances, Tasks and Mail; ten bursts of three quick taps; scrolling and rows after
+  16 switches; Habits and back; Reduce Motion; the workspace fade. The next page's header blur lay over the
+  page that was leaving, fixed since.
 
 - `components/workspace-bar.test.tsx`, `components/workspace-tabs.test.tsx`, `components/motion.test.tsx`.
 

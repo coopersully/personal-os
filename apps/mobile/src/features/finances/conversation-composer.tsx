@@ -2,12 +2,12 @@ import { skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Pressable, Text, TextInput, View } from "react-native";
+import { Pressable, Text, View } from "react-native";
 import { actionToast, dismissToast } from "../../components/action-toast";
-import { Chevron } from "../../components/chevron";
+import { ChatComposer } from "../../components/chat/composer";
+import { ChatConnect, ChatStarters } from "../../components/chat/parts";
 import { Icon } from "../../components/icons";
-import { hasPictures } from "../../components/picture-screen";
-import { radius, spacing, useTheme } from "../../theme";
+import { spacing, textStyle, touchTarget, useTheme, workspaceColor } from "../../theme";
 import { useAuth } from "../auth/context";
 import { useCategoryIcon } from "./category-look";
 import { useFinance, useFinanceRead } from "./data";
@@ -19,14 +19,18 @@ type Attachment = {
   onAttach: (transactionId: string | undefined) => void;
 };
 
+/** `quiet`: nothing has been said for a while, so questions to start with are offered. */
+type Shown = { quiet: boolean };
+
 /** The conversation page's composer: its attached transaction lives in the address. */
-export function ConversationComposer() {
+export function ConversationComposer({ quiet }: Shown) {
   const { transactionId } = useLocalSearchParams<{ transactionId?: string }>();
   return (
     <OwnedDraft
       transactionId={transactionId}
       onAttach={(next) => router.setParams({ transactionId: next })}
       active
+      quiet={quiet}
     />
   );
 }
@@ -35,13 +39,20 @@ export function ConversationComposer() {
  * The composer beside another page. That page's address may name a transaction it is showing,
  * so this composer keeps its own attachment and never reads or changes the address.
  */
-export function DockedConversationComposer({ active }: { active: boolean }) {
+export function DockedConversationComposer({ active, quiet }: Shown & { active: boolean }) {
   const [transactionId, setTransactionId] = useState<string>();
-  return <OwnedDraft transactionId={transactionId} onAttach={setTransactionId} active={active} />;
+  return (
+    <OwnedDraft
+      transactionId={transactionId}
+      onAttach={setTransactionId}
+      active={active}
+      quiet={quiet}
+    />
+  );
 }
 
 /** Keep the delivery key on uncertain retries; only a server receipt clears the draft. */
-function OwnedDraft({ transactionId, ...props }: Attachment & { active: boolean }) {
+function OwnedDraft({ transactionId, ...props }: Attachment & Shown & { active: boolean }) {
   const { owner } = useFinance();
   const { session } = useAuth();
   // Navigation is never consent to retarget an unsent or uncertain message.
@@ -59,7 +70,8 @@ function MessageDraft({
   transactionId,
   onAttach,
   active: shown,
-}: Attachment & { active: boolean }) {
+  quiet,
+}: Attachment & Shown & { active: boolean }) {
   const categoryIcon = useCategoryIcon();
   const { api, owner } = useFinance();
   const client = useQueryClient();
@@ -80,6 +92,7 @@ function MessageDraft({
     (api) => api.getFinanceConversationReadiness(),
     shown,
   );
+  const canWrite = !!readiness.data?.canSend && !readiness.isError;
   const t = useTheme();
   const { session } = useAuth();
   const epoch = session.epoch();
@@ -173,15 +186,7 @@ function MessageDraft({
     };
   }, [owner]);
   const send = async () => {
-    if (
-      !owner ||
-      !text.trim() ||
-      busy.current ||
-      !readiness.data?.canSend ||
-      readiness.isError ||
-      attachmentBlocked
-    )
-      return;
+    if (!owner || !text.trim() || busy.current || !canWrite || attachmentBlocked) return;
     const current = { key: retryKey ?? randomUUID(), text: text.trim(), transactionId };
     client.setQueryData<Draft>(draftKey, (old) =>
       old ? { ...old, keys: { ...old.keys, [identity]: current.key } } : undefined,
@@ -223,35 +228,14 @@ function MessageDraft({
     <ReadState query={readiness} notifyErrors={shown}>
       <View style={{ gap: spacing.sm }}>
         {readiness.data && !readiness.data.canSend && (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Connect your Finance assistant"
-            accessibilityHint={financeLabel(readiness.data.reason)}
-            onPress={() => router.navigate("/settings")}
-            {...(hasPictures && { hitSlop: 6 })}
-            style={
-              hasPictures
-                ? {
-                    alignSelf: "flex-start",
-                    paddingHorizontal: 12,
-                    paddingVertical: 7,
-                    borderRadius: 16,
-                    backgroundColor: t.surface,
-                  }
-                : { flexDirection: "row", alignItems: "center", gap: spacing.sm, minHeight: 44 }
-            }
-          >
-            {!hasPictures && <Icon name="settings" color={t.secondary} size={18} />}
-            <Text
-              style={{
-                ...(hasPictures ? { fontSize: 14.5 } : { flex: 1, fontSize: 14 }),
-                color: t.secondary,
-              }}
-            >
-              Connect your Finance assistant
-            </Text>
-            {!hasPictures && <Chevron />}
-          </Pressable>
+          <ChatConnect
+            channel="finances"
+            href="/settings/agents"
+            hint={financeLabel(readiness.data.reason)}
+          />
+        )}
+        {quiet && canWrite && !text && !transactionId && !previous && (
+          <ChatStarters channel="finances" onPick={setText} />
         )}
         {previous && !text && (
           <Pressable
@@ -260,125 +244,55 @@ function MessageDraft({
             onPress={() => onAttach(typeof previousId === "string" ? previousId : undefined)}
             style={{ minHeight: 44, justifyContent: "center" }}
           >
-            <Text style={{ color: t.ink, fontSize: 16 }}>Resume previous draft</Text>
+            <Text style={[textStyle.subheadline, { color: t.ink, fontWeight: "600" }]}>
+              Resume previous draft
+            </Text>
           </Pressable>
         )}
-        {!!transactionId && (
-          <View
-            style={{
-              flexDirection: "row",
-              alignItems: "center",
-              gap: 8,
-              paddingLeft: 12,
-              backgroundColor: t.surface,
-              borderRadius: radius.panel,
-            }}
-          >
-            <Icon
-              name={categoryIcon(attached?.category ?? "Uncategorized")}
-              color={t.secondary}
-              size={20}
-            />
-            <Text numberOfLines={2} style={{ flex: 1, color: t.ink, fontSize: 14 }}>
-              {attached && !attachmentBlocked
-                ? `${attached.merchant} · ${recordAmount(attached.amount, attached.currencyCode)}`
-                : attachment.isPending
-                  ? "Loading transaction…"
-                  : "Transaction unavailable"}
-            </Text>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Remove transaction attachment"
-              disabled={pending}
-              onPress={detach}
-              style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center" }}
-            >
-              <Icon name="cancel" color={t.secondary} size={18} />
-            </Pressable>
-          </View>
-        )}
-        <View
-          style={{
-            flexDirection: "row",
-            alignItems: "flex-end",
-            backgroundColor: t.surface,
-            borderRadius: hasPictures ? 24 : radius.panel,
-            paddingRight: 4,
-          }}
+        <ChatComposer
+          channel="finances"
+          value={text}
+          enabled={!pending}
+          canSend={!pending && !!text.trim() && canWrite && !attachmentBlocked}
+          pending={pending}
+          maxLength={10000}
+          onChange={setText}
+          onSend={() => void send()}
         >
-          <TextInput
-            accessibilityLabel="Message nohmi"
-            placeholder={
-              hasPictures ? "Ask about your money" : "How much did I spend on groceries this month?"
-            }
-            multiline
-            maxLength={10000}
-            value={text}
-            editable={!pending}
-            onChangeText={setText}
-            placeholderTextColor={t.secondary}
-            style={{
-              color: t.ink,
-              paddingHorizontal: hasPictures ? spacing.lg : spacing.md,
-              // A multiline field centers one line only through equal insets.
-              paddingTop: hasPictures ? 14 : spacing.md,
-              paddingBottom: hasPictures ? 14 : spacing.md,
-              flex: 1,
-              minHeight: hasPictures ? 48 : 44,
-              maxHeight: 120,
-              fontSize: 16,
-              textAlignVertical: "top",
-            }}
-          />
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Send message"
-            disabled={
-              pending ||
-              !text.trim() ||
-              !readiness.data?.canSend ||
-              readiness.isError ||
-              attachmentBlocked
-            }
-            onPress={() => void send()}
-            style={{
-              alignSelf: "flex-end",
-              width: 44,
-              height: 44,
-              alignItems: "center",
-              marginBottom: 2,
-              justifyContent: "center",
-              borderRadius: 22,
-              opacity:
-                pending ||
-                !text.trim() ||
-                !readiness.data?.canSend ||
-                readiness.isError ||
-                attachmentBlocked
-                  ? 0.5
-                  : 1,
-            }}
-          >
-            {pending ? (
-              <ActivityIndicator color={t.ink} />
-            ) : hasPictures ? (
-              <View
+          {!!transactionId && (
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingLeft: 16 }}>
+              <Icon
+                name={categoryIcon(attached?.category ?? "Uncategorized")}
+                color={workspaceColor(t, "finances")}
+                size={18}
+              />
+              <Text
+                numberOfLines={2}
+                style={[textStyle.subheadline, { flex: 1, fontWeight: "600", color: t.ink }]}
+              >
+                {attached && !attachmentBlocked
+                  ? `${attached.merchant} · ${recordAmount(attached.amount, attached.currencyCode)}`
+                  : attachment.isPending
+                    ? "Loading transaction…"
+                    : "Transaction unavailable"}
+              </Text>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Remove transaction attachment"
+                disabled={pending}
+                onPress={detach}
                 style={{
-                  width: 36,
-                  height: 36,
-                  borderRadius: 18,
+                  width: touchTarget,
+                  height: touchTarget,
                   alignItems: "center",
                   justifyContent: "center",
-                  backgroundColor: t.finances,
                 }}
               >
-                <Icon name="arrowUp" size={18} color={t.white} />
-              </View>
-            ) : (
-              <Icon name="send" filled size={32} color={t.ink} />
-            )}
-          </Pressable>
-        </View>
+                <Icon name="cancel" color={t.secondary} size={16} />
+              </Pressable>
+            </View>
+          )}
+        </ChatComposer>
       </View>
     </ReadState>
   );

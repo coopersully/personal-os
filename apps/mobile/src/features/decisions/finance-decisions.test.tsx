@@ -164,6 +164,7 @@ vi.mock("../auth/context", () => {
   const session = { epoch: () => h.epoch, api: () => h };
   return { useAuth: () => ({ session, state: { user: { id: "demo" } } }) };
 });
+vi.mock("../calendar/event-editor", () => ({ FoundEventSheet: () => null }));
 vi.mock("../mail/reader", () => ({ MailReader: () => null }));
 vi.mock("../mail/data", () => ({
   managedMailKey: (owner: string) => ["mail", owner, "managed"],
@@ -290,7 +291,7 @@ it.each(["failed", "confirmed"])(
         <ManagerConversation embedded={embedded} />
       </QueryClientProvider>
     );
-    const input = () => screen.getByRole("textbox", { name: "Reply to your agent" });
+    const input = () => screen.getByRole("textbox", { name: "Message nohmi" });
     const view = render(tree(true));
     // Beside a page the decision waits as one line until it is opened.
     fireEvent.click(await screen.findByRole("button", { name: "1 item needs your decision" }));
@@ -684,6 +685,7 @@ const repairDecision = {
   state: "open",
   title: "Schedule the repair",
   summary: "The technician needs your availability.",
+  sourceSender: "office@example.test",
   recipients: ["office@example.test"],
   candidates: [],
 };

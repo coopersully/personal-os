@@ -13,20 +13,17 @@ import type { IconName } from "../../components/icons";
 import { Screen } from "../../components/screen";
 import { useWorkspaceAccess } from "../../navigation/access";
 import { workspaceApp } from "../../navigation/workspace-app";
-import { spacing, useTheme, workspaces } from "../../theme";
+import { spacing, useTheme } from "../../theme";
 import { useAuth } from "../auth/context";
-import { useMorningBriefing, useTodaySetup } from "../briefing/setup-data";
+import { useTodaySetup } from "../briefing/setup-data";
 import { useFinancePush } from "../notifications/finance-push-provider";
 import { PageRow, pageSide, RowGroup } from "../tasks/page-parts";
 import { useCloudStorage } from "./cloud-data";
 import { useComputers } from "./computers-data";
 import { useSettingsResource } from "./data";
-import {
-  opensSettings,
-  type SettingsDestinationId,
-  settingsDestinations,
-  settingsPath,
-} from "./navigation";
+import { DayCard } from "./day-card";
+import { AlertTiles, WorkspaceTiles } from "./home-tiles";
+import { opensSettings, type SettingsDestinationId, settingsDestinations } from "./navigation";
 
 const homeRows: readonly SettingsDestinationId[] = [
   "notifications",
@@ -67,12 +64,6 @@ export function accountsLine(connected: readonly CalendarAccount[], banks: numbe
       .filter(Boolean)
       .join(", ") || "Nothing connected yet"
   );
-}
-
-export function clockTime(minute: number) {
-  const at = new Date();
-  at.setHours(0, minute, 0, 0);
-  return at.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
 }
 
 /** What may interrupt the person on this iPhone, in one or two words. */
@@ -165,23 +156,10 @@ function Home() {
               />
             </RowGroup>
             {/* The day and the other workspaces are nohmi’s. */}
-            {access.full && !workspaceApp && <DayRows />}
+            {access.full && !workspaceApp && <DayCard />}
+            {access.full && !workspaceApp && <AlertTiles tasks={access.includes("tasks")} />}
+            {!workspaceApp && <WorkspaceTiles includes={(id) => access.includes(id as never)} />}
             <SystemRows access={access} />
-            {!workspaceApp && (
-              <RowGroup>
-                {workspaces
-                  .filter(({ id }) => id !== "index" && access.includes(id))
-                  .map(({ id, label, icon }) => (
-                    <Row
-                      key={id}
-                      icon={icon}
-                      color={t[id as "mail" | "tasks" | "calendar" | "finances"]}
-                      title={label}
-                      href={settingsPath(id as SettingsDestinationId) as Href}
-                    />
-                  ))}
-              </RowGroup>
-            )}
           </View>
         </Screen>
       </HeaderRoom>
@@ -216,36 +194,17 @@ function Row({
   );
 }
 
-/** The day itself: when it opens, what may interrupt it and how nohmi looks. */
-function DayRows() {
-  const briefing = useMorningBriefing();
-  const decisions = useTodaySetup().data?.decisionAlerts?.enabled ?? false;
-  return (
-    <RowGroup>
-      <Row
-        icon="today"
-        color={rowTone.orange}
-        title="Morning briefing"
-        value={briefing && (briefing.enabled ? clockTime(briefing.minute) : "Off")}
-        href="/settings/briefing"
-      />
-      <InterruptionsRow decisions={decisions} />
-      <Row icon="moon" color={rowTone.night} title="Look" value="Automatic" href="/settings/look" />
-    </RowGroup>
-  );
-}
-
-function InterruptionsRow({ decisions = false }: { decisions?: boolean }) {
+function InterruptionsRow() {
   const push = useFinancePush();
   return (
     <Row
-      icon="hand"
+      icon="notification"
       color={rowTone.gray}
-      title="Interruptions"
+      title="Notifications"
       value={
         push
           ? interruptionsLine({
-              decisions,
+              decisions: false,
               finance: push.enabled,
               mail: push.mailEnabled,
             })
@@ -336,7 +295,27 @@ function SystemRows({ access }: { access: WorkspaceAccess }) {
   );
   return (
     <RowGroup>
-      {!access.full && !workspaceApp && <InterruptionsRow />}
+      {!workspaceApp &&
+        (access.full ? (
+          // The tiles above say what is on.
+          <Row
+            icon="notification"
+            color={rowTone.gray}
+            title="Notifications"
+            href="/settings/notifications"
+          />
+        ) : (
+          <InterruptionsRow />
+        ))}
+      {access.full && !workspaceApp && (
+        <Row
+          icon="moon"
+          color={rowTone.night}
+          title="Look"
+          value="Automatic"
+          href="/settings/look"
+        />
+      )}
       {access.full ? (
         <AgentsRow />
       ) : (

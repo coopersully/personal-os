@@ -30,6 +30,9 @@ or ask one concrete thing, and link to the exact record in the app when there is
 | Identity | One identity per external agent account, with a generated name and avatar. Grouping is display only; it never merges authority, schedules or grants. | [agent-accounts](../../../docs/product/agent-accounts.md) |
 | Routing | A request in chat is routed to the right workspace, and child results come back as one reply that reports every success, failure and open question exactly. | [master-design §6.9](../../../docs/product/master-design.md) |
 
+Every chat is one design, built from `apps/mobile/src/components/chat`. Before changing how one looks or
+behaves, read [chat](../../../docs/design/chat.md).
+
 ## Automations and subscriptions
 
 - Each workspace has one **upkeep automation**: an on/off switch, a version (nohmi's official

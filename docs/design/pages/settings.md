@@ -56,6 +56,32 @@ Use the shared [feedback rubric](../feedback.md) for every operation.
 - Query failures expose Retry; background failures retain prior values with a
   stale warning. Each error has one announcement owner.
 
+
+## The iPhone front page
+
+1. The account.
+2. The day, from before dawn to midnight: sun is the morning briefing, the block is work, the moon is when quiet
+   starts. Each drags and saves on release. A row for each opens its page, so nothing needs a drag, and
+   VoiceOver reads only the rows. A briefing that is off has no sun; quiet hours that are off have no moon.
+3. “Can alert you”: one switch tile each for Mail, Finances and Tasks. In color when on, gray when off.
+4. Workspaces, one colored tile each. A workspace without settings has no tile.
+5. Notifications, Look, Agents, Devices, Cloud storage, Memory and Connections.
+
+An account with only some workspaces, and a workspace’s own app, show only what applies to them.
+
+## Pictures and words
+
+- A group whose choices change how something looks or works starts with a picture of the result, from
+  `features/settings/previews.tsx`. It redraws with every change and replaces any paragraph about the choices.
+- Pictures show shapes and sample words, never the person's records, in the workspace's color. They are hidden
+  from assistive technology, because the controls already say the same.
+- Name a setting for what changes in front of the person (“Row size”), never for the machinery behind it
+  (“density”, “triage”, “guidance”, “policy”). Labels are one to three words.
+- At most one short line of text per group, and only for something the picture and the labels can't say.
+  Consent wording that a carrier or law requires stays whole.
+- Never show a setting that changes nothing on any device. Say where it applies in the group's title
+  (“Mac and web”).
+
 ## Memory
 
 The Memory screen is not in Settings yet. The web screen ships in PR 2 and the iPhone screen in

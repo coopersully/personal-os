@@ -79,7 +79,7 @@ stay until a planned migration renames them. Do not add new ones.
 1. Who is it for? If the person opens it, it is a page, a ritual or a decision. If only an agent
    runs it, it is upkeep inside an automation.
 2. Where does the result live? The workspace that owns that kind of record owns it. Agents read
-   authorized sources and write only their own. Mail never creates tasks or events.
+   authorized sources and write only their own. Mail can only offer one, and the person’s yes creates it.
 3. Does it work with no agent? It must. Agents add ranking, pre-fill and reasons on top.
 4. Is it one of each? One setup, one Needs you, one decision card, one channel per workspace, one
    verdict function. A second copy is a bug.

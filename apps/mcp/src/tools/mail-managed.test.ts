@@ -27,13 +27,17 @@ const saved = {
   version: 3,
 };
 
-async function put(args: Record<string, unknown>, state = saved.state) {
+async function put(
+  args: Record<string, unknown>,
+  state = saved.state,
+  current: Record<string, unknown> = {},
+) {
   const putManagedMailDecision = vi.fn(
     async (_id: string, input: Record<string, unknown>) => input,
   );
   const server = createPersonalOsMcpServer({
     api: {
-      getManagedMailDecision: vi.fn(async () => ({ ...saved, state })),
+      getManagedMailDecision: vi.fn(async () => ({ ...saved, ...current, state })),
       putManagedMailDecision,
     } as unknown as PersonalOsApiClient,
     scopes: new Set<AccessScope>(["mail:read", "mail:write"]),
@@ -84,6 +88,19 @@ describe("put_managed_mail_decision", () => {
     // Answered or dismissed: a new message in the same conversation is a new request.
     expect(await put({ ...revision, expectedVersion: 3 }, "resolved")).toMatchObject(fresh);
     expect(await put({ ...revision, expectedVersion: 3 }, "dismissed")).toMatchObject(fresh);
+  });
+
+  it("keeps the saved offer until the revision replaces it with replies or clears it", async () => {
+    const offer = { kind: "task", title: "Sign the lease", dueAt: null };
+    const wording = { ...revision, candidates: [], expectedVersion: 3 };
+    expect(await put(wording, "open", { offer })).toMatchObject({ offer });
+    expect(await put({ ...wording, offer: null }, "open", { offer })).toMatchObject({
+      offer: null,
+    });
+    expect(await put({ ...revision, expectedVersion: 3 }, "open", { offer })).toMatchObject({
+      offer: null,
+    });
+    expect(await put(wording, "resolved", { offer })).toMatchObject({ offer: null });
   });
 
   it("keeps a snoozed decision's deadline", async () => {

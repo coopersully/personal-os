@@ -8,6 +8,7 @@ import {
   View,
   type ViewStyle,
 } from "react-native";
+import { chatVoices } from "../../components/chat/voice";
 import { Icon } from "../../components/icons";
 import { useWorkspaceAccess } from "../../navigation/access";
 import { useTheme, workspaceColor } from "../../theme";
@@ -30,15 +31,14 @@ export function managerPaneApplies(path: string) {
   return (
     path !== "/agent-chat" &&
     path !== "/messages" &&
-    path !== "/mail/chat" &&
-    path !== "/finances/chat" &&
+    !path.endsWith("/chat") &&
     !path.endsWith("/messages")
   );
 }
 
 /**
- * Mail and Finances have their own channels; every other page talks to nohmi, the coordinator.
- * The Finance assistant holds the Finances conversation itself, so nohmi stays beside it.
+ * Each workspace has its own chat; every other page talks to nohmi. Your week is nohmi's own plan,
+ * so it keeps nohmi beside it. The Finance assistant holds the Finances conversation itself, so nohmi stays beside it.
  */
 const paneChannel = (path: string) =>
   path === "/mail" || path.startsWith("/mail/")
@@ -48,8 +48,16 @@ const paneChannel = (path: string) =>
         path.startsWith("/finance-") ||
         (path.startsWith("/finances/") && !path.startsWith("/finances/assistant"))
       ? ("finances" as const)
-      : undefined;
-const channelNames = { mail: "Mail", finances: "Finances" } as const;
+      : path === "/tasks/plan"
+        ? undefined
+        : path === "/tasks" || /^\/(tasks\/|task-|reminders$)/.test(path)
+          ? ("tasks" as const)
+          : path === "/calendar" || /^\/(calendar\/|calendar-event)/.test(path)
+            ? ("calendar" as const)
+            : undefined;
+
+const chatPage = (channel: ReturnType<typeof paneChannel>) =>
+  channel ? (`/${channel}/chat` as const) : "/messages";
 
 type PaneState = {
   hidden: boolean;
@@ -121,7 +129,9 @@ export function ManagerPaneToggle({ docked }: { docked: boolean }) {
       onPress={() =>
         docked
           ? pane.toggle()
-          : leavePage(() => shellNavigate(access.full ? "/messages" : "/finances/chat"))
+          : leavePage(() =>
+              shellNavigate(access.full ? chatPage(paneChannel(path)) : "/finances/chat"),
+            )
       }
       style={({ pressed }) => [
         styles.toggle,
@@ -134,8 +144,8 @@ export function ManagerPaneToggle({ docked }: { docked: boolean }) {
 }
 
 /**
- * The agent conversation beside the routed screen: the workspace's own channel in Mail and
- * Finances, nohmi's elsewhere.
+ * The agent conversation beside the routed screen: the workspace's own, or nohmi's where
+ * a page has none.
  * The frame mounts it beside, not inside, the routed screen, and each channel keeps its unsent
  * message in its own draft, so moving between workspaces loses neither. Hiding, floating and docking restyle the same tree, so they keep the draft too.
  * `leading` is the width of the rail and sidebar, which a floating pane keeps clear of.
@@ -152,7 +162,7 @@ export function ManagerPane({ leading = 0 }: { leading?: number }) {
   const mac = macGlassBridge() !== undefined;
   // nohmi speaks for every workspace, so a limited account keeps the Finance channel everywhere.
   const channel = access.full ? paneChannel(path) : "finances";
-  const name = channel ? channelNames[channel] : "nohmi";
+  const name = chatVoices[channel ?? "coordinator"].name;
   return (
     <View
       nativeID="agent-chat-pane"

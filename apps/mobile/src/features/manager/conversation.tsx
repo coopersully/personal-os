@@ -1,15 +1,13 @@
 import { ApiClientError } from "@personal-os/api-client";
 import {
-  ChatBubble,
   chatMessageParts,
   mailDecisionChatEvent,
   mailDecisionChatGlobal,
 } from "@personal-os/client-features/navigation";
-import type { TextMessage } from "@personal-os/domain";
 import { formatMailConversation, nextAgentCheckLabel } from "@personal-os/domain/texting";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
-import { router, Stack, useFocusEffect } from "expo-router";
+import { type Href, router, Stack, useFocusEffect } from "expo-router";
 import {
   type ComponentRef,
   Fragment,
@@ -32,13 +30,25 @@ import {
   View,
 } from "react-native";
 import { actionToast, dismissToast, type ToastId } from "../../components/action-toast";
+import { ChatComposer } from "../../components/chat/composer";
+import { chatIsQuiet, chatLayout } from "../../components/chat/layout";
+import { MessageBody } from "../../components/chat/message-body";
+import {
+  ChatConnect,
+  ChatMessage,
+  type ChatRecord,
+  ChatRecords,
+  ChatStarters,
+  ChatTime,
+  ChatWaiting,
+  ChatWelcome,
+} from "../../components/chat/parts";
+import { chatTint, chatVoices } from "../../components/chat/voice";
 import { Chevron } from "../../components/chevron";
 import { Collapsible } from "../../components/dashboard-ui";
 import { editorActionsOptions } from "../../components/editor-header";
 import { Icon } from "../../components/icons";
 import { KeyboardAvoidingPage } from "../../components/keyboard-avoiding-page";
-import { WorkspaceChatQueue } from "../../components/workspace-chat-queue";
-import { inOwnApp } from "../../navigation/app-words";
 import { useTheme, workspaceColor } from "../../theme";
 import { useAuth } from "../auth/context";
 import {
@@ -49,22 +59,19 @@ import {
 } from "../decisions/finance-decisions";
 import { offerLink } from "../links/pending";
 import { MailLoading } from "../mail/loading";
-import { AgentByline, AnsweredByLabel } from "./agent-attribution";
 import {
-  decisionPrefix,
-  mailChatDraft,
-  managerDraft,
-  weeklyProposals,
-  weeklyReply,
-} from "./conversation-draft";
-import { DraftInput } from "./draft-input";
-import { MessageBody } from "./message-body";
-import { messageTime, showsTime } from "./message-time";
+  channelRecords,
+  channelSetup,
+  type ManagedChannel,
+  readChannel,
+  sendToChannel,
+} from "./channel";
+import { channelDrafts, decisionPrefix, weeklyProposals, weeklyReply } from "./conversation-draft";
 import { ManagerPaneVisibility } from "./pane-visibility";
-import { AgentWaitStatus } from "./wait-status";
 import { useWeekPlan, WeekReply, weekReplyId } from "./week-reply";
 
-/** The iPhone conversation. The browser and the Mac keep their pane's own size and shapes. */
+type ChatWorkspace = Exclude<ManagedChannel, "coordinator">;
+
 const phone = Platform.OS !== "web";
 
 export function ManagerConversation({
@@ -75,7 +82,8 @@ export function ManagerConversation({
   embedded?: boolean;
   /** A docked pane the person hid stays mounted for its draft, but polls and reports nothing. */
   hidden?: boolean;
-  workspace?: "mail";
+  /** Whose chat this is. Without one it is the coordinator's, which speaks as nohmi. */
+  workspace?: ChatWorkspace | undefined;
 } = {}) {
   const setOpen = useContext(ManagerPaneVisibility)?.setOpen;
   useEffect(() => {
@@ -90,7 +98,7 @@ export function ManagerConversation({
     <FocusedConversation workspace={workspace} />
   );
 }
-function FocusedConversation({ workspace }: { workspace: "mail" | undefined }) {
+function FocusedConversation({ workspace }: { workspace: ChatWorkspace | undefined }) {
   const [focused, setFocused] = useState(false);
   useFocusEffect(
     useCallback(() => {
@@ -107,8 +115,9 @@ function Conversation({
 }: {
   embedded?: boolean;
   focused: boolean;
-  workspace: "mail" | undefined;
+  workspace: ChatWorkspace | undefined;
 }) {
+  const channel: ManagedChannel = workspace ?? "coordinator";
   const { session, state } = useAuth();
   const theme = useTheme();
   const owner = state.user?.id;
@@ -125,7 +134,7 @@ function Conversation({
     initialPageParam: undefined as string | undefined,
     queryFn: async ({ pageParam, queryKey, signal }) => {
       try {
-        return await session.api().getManagerConversation(timeZone, pageParam, workspace);
+        return await readChannel(session.api(), channel, timeZone, pageParam);
       } catch (error) {
         if (
           !signal.aborted &&
@@ -188,8 +197,8 @@ function Conversation({
   const follow = useRef(true);
   const currentDecision = useRef<FinanceDecisionReply>(null);
   const buffer = useMemo(
-    () => (workspace ? mailChatDraft.forOwner(owner) : managerDraft.forOwner(owner, epoch)),
-    [owner, workspace, epoch],
+    () => channelDrafts[channel].forOwner(owner, channel === "coordinator" ? epoch : undefined),
+    [owner, channel, epoch],
   );
   const draft = useSyncExternalStore(buffer.subscribe, buffer.read, buffer.read);
   const sending = buffer.busy();
@@ -228,11 +237,12 @@ function Conversation({
   }, [buffer, owner, workspace]);
   useEffect(() => {
     const tag = draft.decision?.key.match(/^mail-decision:([^@]+)@/);
-    if (workspace && tag?.[1]) setTaggedThread(tag[1]);
+    if (workspace === "mail" && tag?.[1]) setTaggedThread(tag[1]);
   }, [workspace, draft.decision?.key]);
   // Beside a page the decision waits as one line until it is opened; full screen it leads.
-  // On iPhone it always waits: the page opens on the conversation.
-  const [opened, setOpened] = useState(!embedded && !phone);
+  // On a phone it always waits: there the page opens on the conversation.
+  const wide = useWindowDimensions().width >= 700;
+  const [opened, setOpened] = useState(!embedded && !phone && wide);
   const linked =
     !!decision &&
     !draft.detached &&
@@ -340,10 +350,9 @@ function Conversation({
         toastId === undefined ? undefined : { id: toastId },
       );
       posting = true;
-      await api.postManagerMessage({
+      await sendToChannel(api, channel, {
         id: message.id,
         text: payload,
-        ...(workspace ? { workspace } : {}),
         ...(message.applied ? { recordOnly: true } : {}),
       });
       if (!current()) return;
@@ -369,15 +378,36 @@ function Conversation({
   }
   const shortWindow = useWindowDimensions().height < 500;
   const plan = useWeekPlan(phone && !workspace && !!ready && focused && active);
-  // Mail's channel sends no times, so there this is empty.
-  const timed = workspace ? [] : (messages as unknown as TextMessage[]);
-  const weekMessage = weekReplyId(timed, plan);
+  const weekMessage = weekReplyId(
+    messages.map(({ id, direction, at }) => ({ id, direction, occurredAt: at ?? "" })),
+    plan,
+  );
   const page = phone && !embedded;
-  const name = page
-    ? workspace === "mail"
-      ? inOwnApp("mail", "Ask your agent", "Mail")
-      : "Coordinator"
-    : undefined;
+  const name = chatVoices[channel].name;
+  const entries = messages.map(({ direction, at, answeredBy }) => ({
+    mine: direction === "inbound",
+    at,
+    run: answeredBy,
+  }));
+  const layout = chatLayout(entries, timeZone);
+  const waiting = !!latest?.thinking || !!latest?.queued;
+  const unanswerable = latest?.upkeepConnected === false;
+  // Words that are on their way out are not asked for again, and a question from nohmi comes first.
+  // Tasks and Calendar ask on their own pages, so their chats are only for talking.
+  const unasked = workspace === "tasks" || workspace === "calendar";
+  const suggests =
+    !!ready &&
+    !unanswerable &&
+    !draft.text &&
+    !waiting &&
+    !draft.conversation &&
+    !decision &&
+    chatIsQuiet(entries);
+  // Only what is written while the chat is open arrives. A page of older messages is just there.
+  const settled = useRef(false);
+  useEffect(() => {
+    if (ready) settled.current = true;
+  }, [ready]);
   return (
     <KeyboardAvoidingPage
       gap={page ? 8 : 0}
@@ -385,8 +415,11 @@ function Conversation({
         flex: 1,
         minWidth: 0,
         backgroundColor: theme.canvas,
-        padding: page ? 18 : workspace === "mail" && !embedded ? 0 : 12,
+        // Mail's page brings its own margins; the others match them.
+        padding: page ? 18 : embedded ? 12 : workspace === "mail" ? 0 : 20,
         ...(page ? { paddingTop: 0, paddingBottom: 34 } : {}),
+        // On a wide page the lines stay short enough to read.
+        ...(embedded ? {} : { width: "100%", maxWidth: 944, alignSelf: "center" as const }),
         ...(Platform.OS === "web" ? { containerType: "inline-size" } : {}),
       }}
     >
@@ -424,7 +457,7 @@ function Conversation({
         {...(Platform.OS === "web" ? { dataSet: { fadingScroll: "" } } : {})}
         keyboardShouldPersistTaps="handled"
         style={{ flex: 1 }}
-        contentContainerStyle={{ gap: 12, paddingVertical: 8 }}
+        contentContainerStyle={{ flexGrow: 1, gap: 4, paddingVertical: 8 }}
         onScroll={({ nativeEvent: e }) => {
           follow.current =
             e.contentSize.height - e.contentOffset.y - e.layoutMeasurement.height < 80;
@@ -462,151 +495,100 @@ function Conversation({
           ) : (
             <ActivityIndicator accessibilityLabel="Loading conversation" />
           ))}
-        {ready && !messages.length && (
-          <Text style={{ color: theme.secondary, textAlign: "center" }}>
-            {workspace ? "Ask your agent about your mail." : "Say hello to your agent."}
-          </Text>
+        {latest && !history.isError && !messages.length && (
+          <View style={{ flexGrow: 1, justifyContent: "center" }}>
+            <ChatWelcome channel={channel} />
+            {!latest.ready && <ChatConnect channel={channel} href={channelSetup(channel)} />}
+          </View>
         )}
         {messages.map((message, index) => {
           const mine = message.direction === "inbound";
           const { body, reference, destination, attachment } = chatMessageParts(message.text, mine);
-          // Workspace channels name the agent that spoke and the run that answered.
-          const speaker =
-            !mine && "author" in message && message.author
-              ? { author: message.author, answeredBy: message.answeredBy ?? null }
-              : null;
-          const bubble = (
-            <View
-              key={message.id}
-              style={{
-                alignSelf: mine ? "flex-end" : "flex-start",
-                maxWidth: phone ? "84%" : "90%",
-                minWidth: 0,
-                gap: 4,
-              }}
-            >
-              {speaker && <AgentByline {...speaker} />}
-              {reference && (
-                <View
-                  style={{
-                    flexDirection: "row",
-                    alignItems: "center",
-                    gap: 4,
-                    alignSelf: "flex-end",
-                    paddingHorizontal: 4,
-                    maxWidth: "100%",
-                  }}
-                >
-                  <Icon name="reply" size={13} color={theme.secondary} />
-                  <Text style={{ flexShrink: 1, fontSize: 12, color: theme.secondary }}>
-                    {reference}
-                  </Text>
-                </View>
-              )}
-              <ChatBubble
-                mine={mine}
-                ink={theme.ink}
-                canvas={theme.canvas}
-                subtle={`${theme.ink}0C`}
-                render={(style, color) => (
-                  <View
-                    style={{
-                      ...style,
-                      maxWidth: "100%",
-                      ...(phone && {
-                        borderRadius: 20,
-                        borderCurve: "continuous",
-                        paddingVertical: 10,
-                        paddingHorizontal: 14,
-                        backgroundColor: mine ? theme.ink : theme.surface,
-                      }),
-                    }}
-                  >
-                    {attachment?.tag && (
-                      <Pressable
-                        accessibilityRole="link"
-                        accessibilityLabel={`Open ${attachment.tag.subject}`}
-                        onPress={() =>
-                          attachment.tag &&
-                          offerLink({ kind: "conversation", id: attachment.tag.id })
-                        }
-                        style={{
-                          flexDirection: "row",
-                          alignItems: "center",
-                          gap: 8,
-                          minHeight: 44,
-                        }}
-                      >
-                        <Icon name="mail" size={16} color={theme.canvas} />
-                        <Text
-                          numberOfLines={2}
-                          style={{ color: theme.canvas, flexShrink: 1, fontWeight: "600" }}
-                        >
-                          {attachment.tag.subject}
-                        </Text>
-                      </Pressable>
-                    )}
-                    {!!body && (
-                      <MessageBody
-                        text={body}
-                        mine={mine}
-                        color={color}
-                        {...(phone && { fontSize: 15 })}
-                      />
-                    )}
-                    {destination && (
-                      <Pressable
-                        accessibilityRole="link"
-                        onPress={() => router.push(destination.path)}
-                        style={{ minHeight: 44, justifyContent: "center" }}
-                      >
-                        <Text
-                          style={{
-                            color: theme.information,
-                            textDecorationLine: "underline",
-                            fontWeight: "600",
-                          }}
-                        >
-                          Open {destination.title}
-                        </Text>
-                      </Pressable>
-                    )}
-                  </View>
-                )}
-              />
-              {speaker && <AnsweredByLabel answeredBy={speaker.answeredBy} />}
-            </View>
-          );
-          if (!phone) return bubble;
-          const sent = timed[index];
-          const time =
-            sent && showsTime(timed, index) ? messageTime(sent.occurredAt, timeZone) : null;
-          const drawing = plan && message.id === weekMessage;
-          if (!time && !drawing) return bubble;
+          const { time, first, last } = layout[index] ?? { time: null, first: true, last: true };
+          const newest = index === messages.length - 1;
+          const tag = attachment?.tag;
+          const records: ChatRecord[] = [
+            ...(tag
+              ? [
+                  {
+                    key: "conversation",
+                    label: tag.subject,
+                    icon: "mail" as const,
+                    accessibilityLabel: `Open ${tag.subject}`,
+                    link: true,
+                    onPress: () => offerLink({ kind: "conversation", id: tag.id }),
+                  },
+                ]
+              : []),
+            ...channelRecords(message).map(({ href, ...record }) => ({
+              ...record,
+              onPress: () => router.push(href as Href),
+            })),
+            ...(destination
+              ? [
+                  {
+                    key: "workspace",
+                    label: `Open ${destination.title}`,
+                    icon: "link" as const,
+                    link: true,
+                    onPress: () => router.push(destination.path),
+                  },
+                ]
+              : []),
+          ];
           return (
             <Fragment key={message.id}>
-              {bubble}
-              {time && (
-                <Text
-                  style={{
-                    color: theme.secondary,
-                    fontSize: 12,
-                    alignSelf: mine ? "flex-end" : "flex-start",
-                  }}
-                >
-                  {time}
-                </Text>
-              )}
-              {drawing && (
-                <WeekReply
-                  plan={plan}
-                  onReply={
-                    sending || draft.text.trim()
-                      ? undefined
-                      : (text) => buffer.change(text, null, [])
-                  }
-                />
-              )}
+              {time && <ChatTime>{time}</ChatTime>}
+              <ChatMessage
+                channel={channel}
+                mine={mine}
+                first={first}
+                last={last}
+                joins={settled.current && newest}
+                run={message.answeredBy}
+                above={
+                  reference && (
+                    <View
+                      style={{
+                        flexDirection: "row",
+                        alignItems: "center",
+                        gap: 4,
+                        paddingHorizontal: 4,
+                        maxWidth: "84%",
+                      }}
+                    >
+                      <Icon name="reply" size={13} color={theme.secondary} />
+                      <Text style={{ flexShrink: 1, fontSize: 12, color: theme.secondary }}>
+                        {reference}
+                      </Text>
+                    </View>
+                  )
+                }
+                below={
+                  plan &&
+                  message.id === weekMessage && (
+                    <WeekReply
+                      plan={plan}
+                      onReply={
+                        sending || draft.text.trim()
+                          ? undefined
+                          : (text) => buffer.change(text, null, [])
+                      }
+                    />
+                  )
+                }
+              >
+                {!!body && (
+                  <MessageBody
+                    text={body}
+                    mine={mine}
+                    color={mine ? chatTint(theme, channel).ink : theme.ink}
+                    tint={workspace ? workspaceColor(theme, workspace) : theme.ink}
+                    brief={!newest}
+                  />
+                )}
+                <ChatRecords records={records} />
+              </ChatMessage>
             </Fragment>
           );
         })}
@@ -677,19 +659,23 @@ function Conversation({
             ))}
           </View>
         )}
-        {ready && workspace && !!latest.queued && (
-          <WorkspaceChatQueue
-            workspace="Mail"
-            needsSetup={latest.upkeepConnected === false}
-            onSetup={() => router.push("/mail/managed?view=automation")}
-          />
-        )}
-        {ready && !workspace && (latest.thinking || !!latest.queued) && (
-          <AgentWaitStatus
-            thinking={latest.thinking}
-            nextCheck={latest.thinking ? null : nextAgentCheckLabel(latest.nextCheckAt, timeZone)}
-          />
-        )}
+        {ready &&
+          (unanswerable ? (
+            <ChatConnect
+              channel={channel}
+              href={channelSetup(channel)}
+              saved={!!latest.queued}
+              onAskNohmi={() => router.push(phone ? "/agent-chat" : "/messages")}
+            />
+          ) : (
+            waiting && (
+              <ChatWaiting
+                channel={channel}
+                working={latest.thinking}
+                nextCheck={nextAgentCheckLabel(latest.nextCheckAt, timeZone)}
+              />
+            )
+          ))}
       </ScrollView>
       <View
         style={{
@@ -739,26 +725,38 @@ function Conversation({
             <Chevron direction={linked ? "up" : "down"} size="text" />
           </Pressable>
         )}
-        {ready && (
+        {ready && !unasked && (
           <Collapsible
             expanded={!draft.conversation && (linked || !decision)}
             keyboardShouldPersistTaps="handled"
             {...(Platform.OS === "web" ? { dataSet: { fadingScroll: "" } } : {})}
           >
             <FinanceDecisions
-              workspace={workspace}
+              workspace={workspace === "mail" ? workspace : undefined}
               preferredMailThread={taggedThread}
               replyRef={currentDecision}
               onDecision={setDecision}
             />
           </Collapsible>
         )}
-        <View
-          style={{
-            backgroundColor: theme.surface,
-            borderRadius: page ? 24 : 18,
-            overflow: "hidden",
-          }}
+        {suggests && (
+          <ChatStarters
+            channel={channel}
+            onPick={(text) => {
+              follow.current = true;
+              buffer.change(text, null, []);
+            }}
+          />
+        )}
+        <ChatComposer
+          channel={channel}
+          value={draft.text}
+          enabled={!!ready && !sending}
+          canSend={!!ready && !sending && (!!draft.text.trim() || !!draft.conversation)}
+          pending={sending}
+          maxLength={1600}
+          onChange={change}
+          onSend={() => void send()}
         >
           {(draft.conversation || (linked && draft.decision)) && (
             <ScrollView
@@ -807,70 +805,8 @@ function Conversation({
               </Pressable>
             </ScrollView>
           )}
-          <View
-            style={{
-              flexDirection: "row",
-              alignItems: "flex-end",
-              gap: 8,
-              borderRadius: page ? 24 : 14,
-              backgroundColor: theme.surface,
-              minHeight: page ? 48 : 44,
-              ...(page && { alignItems: "center", paddingLeft: 8, paddingRight: 2 }),
-            }}
-          >
-            <DraftInput
-              value={draft.text}
-              enabled={!!ready && !sending}
-              submit={() => void send()}
-              change={change}
-              name={name && workspace === "mail" ? inOwnApp("mail", "your agent", name) : name}
-            />
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Send message"
-              disabled={!ready || sending || (!draft.text.trim() && !draft.conversation)}
-              onPress={() => void send()}
-              style={{
-                width: 44,
-                height: 44,
-                alignItems: "center",
-                justifyContent: "center",
-                opacity: ready && !sending && (draft.text.trim() || draft.conversation) ? 1 : 0.45,
-              }}
-            >
-              <Icon name="send" color={theme.ink} size={page ? 42 : 26} filled />
-            </Pressable>
-          </View>
-        </View>
+        </ChatComposer>
       </View>
-      {latest && !latest.ready && !history.isError && (
-        <View
-          style={{
-            position: "absolute",
-            top: 0,
-            left: 0,
-            right: 0,
-            bottom: 0,
-            justifyContent: "center",
-            padding: 12,
-            backgroundColor: theme.dark ? "rgba(0,0,0,0.28)" : "rgba(255,255,255,0.28)",
-            ...(Platform.OS === "web" ? { backdropFilter: "blur(5px)" } : {}),
-          }}
-        >
-          <View
-            style={{
-              padding: 16,
-              borderRadius: 12,
-              backgroundColor: theme.surface,
-            }}
-          >
-            <Text style={{ color: theme.ink, fontWeight: "600" }}>Connect your agent</Text>
-            <Text style={{ color: theme.secondary }}>
-              Connect a Claude routine and enable automatic replies to start chatting.
-            </Text>
-          </View>
-        </View>
-      )}
     </KeyboardAvoidingPage>
   );
 }

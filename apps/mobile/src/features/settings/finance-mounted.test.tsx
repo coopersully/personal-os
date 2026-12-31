@@ -116,6 +116,9 @@ vi.mock("../auth/context", () => ({
     session: h.session,
   }),
 }));
+vi.mock("./settings-row", () => ({
+  SettingsDetailRow: ({ value }: { value: string }) => <span>{value}</span>,
+}));
 vi.mock("./data", () => ({
   useSettingsResource: (key: string) => ({
     data: h.resources[key],
@@ -144,6 +147,11 @@ vi.mock("./data", () => ({
   }),
 }));
 vi.mock("../tasks/ui", () => ({
+  NavigationRow: ({ label, onPress }: { label: string; onPress: () => void }) => (
+    <button type="button" onClick={onPress}>
+      {label}
+    </button>
+  ),
   Section: ({ children, title }: PropsWithChildren<{ title?: string }>) => (
     <section aria-label={title}>{children}</section>
   ),
@@ -789,8 +797,8 @@ it("keeps independent account selections partial and revisioned while distinguis
     preferences: { ...workspacePreferenceSchemas.finances.parse({}), ...input.preferences },
   }));
   render(<FinanceConfigurationSettings />);
-  const spending = within(screen.getByRole("region", { name: "Spending" }));
-  await act(async () => fireEvent.click(spending.getByLabelText("Follow all eligible accounts")));
+  const spending = within(screen.getByRole("region", { name: "Accounts in Spending" }));
+  await act(async () => fireEvent.click(spending.getByLabelText("Every account")));
   await waitFor(() => expect(spending.getByLabelText("Checking · Bank")).toBeEnabled());
   expect(h.writeWorkspace.mock.calls[0]).toEqual([
     "finances",
@@ -798,7 +806,7 @@ it("keeps independent account selections partial and revisioned while distinguis
   ]);
   await act(async () => fireEvent.click(spending.getByLabelText("Checking · Bank")));
   await act(async () => fireEvent.click(spending.getByLabelText("Checking · Bank")));
-  await act(async () => fireEvent.click(spending.getByLabelText("Follow all eligible accounts")));
+  await act(async () => fireEvent.click(spending.getByLabelText("Every account")));
   expect(h.writeWorkspace.mock.calls.map((call) => call[1].preferences)).toEqual([
     { spendAccountIds: [] },
     { spendAccountIds: [id(9)] },
@@ -808,11 +816,9 @@ it("keeps independent account selections partial and revisioned while distinguis
   expect(h.writeWorkspace.mock.calls.map((call) => call[1].expectedRevision)).toEqual([
     8, 9, 10, 11,
   ]);
-  fireEvent.click(
-    screen.getByRole("button", { name: "Household, planning and financial profile" }),
-  );
+  fireEvent.click(screen.getByRole("button", { name: "Household, debts and goals" }));
   expect(h.push).toHaveBeenCalledWith("/settings/finances/profile");
-  fireEvent.click(screen.getByRole("button", { name: "Payroll details" }));
+  fireEvent.click(screen.getByRole("button", { name: "Pay" }));
   expect(h.push).toHaveBeenCalledWith("/settings/finances/payroll");
 });
 it("retains unavailable selected accounts and removes them only after named review", async () => {
@@ -850,15 +856,15 @@ it("blocks rejected account-set writes until authoritative reload/review, then u
     preferences: workspacePreferenceSchemas.finances.parse({}),
   });
   render(<FinanceConfigurationSettings />);
-  const cash = within(screen.getByRole("region", { name: "Cash" }));
-  await act(async () => fireEvent.click(cash.getByLabelText("Follow all eligible accounts")));
+  const cash = within(screen.getByRole("region", { name: "Accounts in cash" }));
+  await act(async () => fireEvent.click(cash.getByLabelText("Every account")));
   await waitFor(() => expect(h.error).toHaveBeenCalledOnce());
-  expect(cash.getByLabelText("Follow all eligible accounts")).toBeDisabled();
+  expect(cash.getByLabelText("Every account")).toBeDisabled();
   fireEvent.click(screen.getByRole("button", { name: "Reload and review account selections" }));
   expect(h.loadWorkspace).not.toHaveBeenCalled();
   await accept();
-  expect(cash.getByLabelText("Follow all eligible accounts")).toBeChecked();
-  await act(async () => fireEvent.click(cash.getByLabelText("Follow all eligible accounts")));
+  expect(cash.getByLabelText("Every account")).toBeChecked();
+  await act(async () => fireEvent.click(cash.getByLabelText("Every account")));
   expect(h.writeWorkspace.mock.calls[1]?.[1]).toMatchObject({
     expectedRevision: 12,
     preferences: { cashAccountIds: [] },
@@ -874,7 +880,7 @@ it("keeps unavailable configuration honest and retries the actual failed read", 
     accounts: { state: "unavailable" },
   };
   rerender(<FinanceConfigurationSettings />);
-  expect(screen.getByText("Budget: Needs input · Create a budget")).toBeVisible();
+  expect(screen.getByText("Create a budget")).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Retry loading account preferences" }));
   expect(h.refetch).toHaveBeenCalledTimes(2);
 });

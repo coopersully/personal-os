@@ -64,6 +64,8 @@ const nativeSvgAllowlist = new Set(
     "apps/mobile/src/features/settings/cloud-art.tsx",
     // The large page drawings; docs/design/pictures.md holds their rules.
     "apps/mobile/src/components/picture.tsx",
+    // The person’s day on the front page of Settings: a sky with the briefing, work and quiet hours on it.
+    "apps/mobile/src/features/settings/day-card.tsx",
     "apps/mobile/src/features/calendar/away-picture.tsx",
     "apps/mobile/src/features/calendar/day-sky-picture.tsx",
     "apps/mobile/src/features/calendar/event-page.tsx",

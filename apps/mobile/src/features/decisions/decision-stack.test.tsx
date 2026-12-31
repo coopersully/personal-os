@@ -13,7 +13,7 @@ vi.mock("react", async () => {
 });
 vi.mock("react-native", async () => {
   const native = await import("../../../test/native");
-  type Gesture = { dx: number; dy: number };
+  type Gesture = { dx: number; dy: number; vx?: number };
   type Handlers = Record<string, (event: unknown, gesture: Gesture) => unknown>;
   return {
     ...native,
@@ -34,7 +34,7 @@ vi.mock("react-native", async () => {
         children,
         swipe,
         testID,
-      }: PropsWithChildren<{ swipe?: (dx: number) => void; testID?: string }>) => (
+      }: PropsWithChildren<{ swipe?: (dx: number, vx?: number) => void; testID?: string }>) => (
         <div data-testid={testID}>
           {children}
           {swipe && (
@@ -48,6 +48,12 @@ vi.mock("react-native", async () => {
               <button type="button" onClick={() => swipe(-120)}>
                 Swipe left
               </button>
+              <button type="button" onClick={() => swipe(40, 0.9)}>
+                Flick right
+              </button>
+              <button type="button" onClick={() => swipe(120, -0.9)}>
+                Swipe right and back
+              </button>
             </>
           )}
         </div>
@@ -58,10 +64,10 @@ vi.mock("react-native", async () => {
     PanResponder: {
       create: (handlers: Handlers) => ({
         panHandlers: {
-          swipe: (dx: number) => {
-            const gesture = { dx, dy: 0 };
-            if (handlers.onMoveShouldSetPanResponder?.({}, gesture))
-              handlers.onPanResponderMove?.({}, gesture);
+          swipe: (dx: number, vx = 0) => {
+            const gesture = { dx, dy: 0, vx };
+            if (!handlers.onMoveShouldSetPanResponder?.({}, gesture)) return;
+            handlers.onPanResponderMove?.({}, gesture);
             handlers.onPanResponderRelease?.({}, gesture);
           },
           terminate: () => handlers.onPanResponderTerminate?.({}, { dx: 0, dy: 0 }),
@@ -324,7 +330,7 @@ it.each([
   fireEvent.click(button("Short swipe"));
   fireEvent.click(button("Swipe right"));
   expect(decide).not.toHaveBeenCalled();
-  expect(h.spring).toHaveBeenCalledTimes(reduce ? 0 : 2);
+  expect(h.spring).toHaveBeenCalledTimes(reduce ? 0 : 1);
   fireEvent.click(button("Swipe left"));
   expect(decide).toHaveBeenCalledWith(expect.objectContaining({ key: "finances:1:1" }), "no");
   await screen.findByText("Use Groceries 2?");
@@ -484,7 +490,9 @@ it("asks again when the owner took the question away and later brings it back", 
   expect(h.toast.success).not.toHaveBeenCalled();
 });
 
-it("counts questions another owner asks next, and takes no swipe on a card that opens something", () => {
+it("counts questions another owner asks next, and settles a swiped card that opens something", async () => {
+  h.reduceMotion = false;
+  const decide = vi.fn(async (): Promise<DecisionResult> => ({ outcome: "abandoned" }));
   render(
     <DecisionStack
       decisions={[card(1, { still: true })]}
@@ -492,12 +500,44 @@ it("counts questions another owner asks next, and takes no swipe on a card that 
         { key: "a", workspace: "mail" },
         { key: "b", workspace: "tasks" },
       ]}
-      decide={vi.fn()}
+      decide={decide}
       enters
     />,
   );
   expect(screen.getByText("1 of 3")).toBeVisible();
-  expect(screen.queryByRole("button", { name: "Swipe right" })).toBeNull();
+  await act(async () => {});
+  await act(async () => fireEvent.click(button("Swipe right")));
+  expect(decide).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ still: true }), "yes");
+  // It never leaves: it goes back to its place while what it opened comes up.
+  expect(h.animate).not.toHaveBeenCalled();
+  expect(h.spring).toHaveBeenCalled();
+  expect(screen.getByRole("heading", { name: "Use Groceries 1?" })).toBeVisible();
+});
+
+it("answers a short quick flick, and leaves a card that is pulled back again", async () => {
+  h.reduceMotion = false;
+  const decide = vi.fn(
+    async (): Promise<DecisionResult> => ({ outcome: "applied", title: "Saved" }),
+  );
+  render(<DecisionStack decisions={[card(1), card(2)]} decide={decide} />);
+  await act(async () => {});
+  fireEvent.click(button("Swipe right and back"));
+  expect(decide).not.toHaveBeenCalled();
+  expect(h.spring).toHaveBeenCalledOnce();
+  await act(async () => fireEvent.click(button("Flick right")));
+  expect(decide).toHaveBeenCalledExactlyOnceWith(card(1), "yes");
+});
+
+it("holds a card back on the side that has no answer", async () => {
+  h.reduceMotion = false;
+  const decide = vi.fn(
+    async (): Promise<DecisionResult> => ({ outcome: "applied", title: "Saved" }),
+  );
+  render(<DecisionStack decisions={[card(1, { noLabel: null })]} decide={decide} />);
+  await act(async () => {});
+  fireEvent.click(button("Swipe left"));
+  expect(decide).not.toHaveBeenCalled();
+  expect(h.spring).toHaveBeenCalledOnce();
 });
 
 it("moves VoiceOver on when the next question belongs to another stack", async () => {

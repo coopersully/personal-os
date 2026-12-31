@@ -96,18 +96,18 @@ const nativeDriver = Platform.OS !== "web";
 export const settle = (value: number) => 1 - (1 - value) ** 3;
 
 /**
- * Fades its content in, in place. `delay` is read once, and null means don't play. `hold` also waits,
- * but as part of the animation: a view whose animation has yet to start can show solid for a frame.
+ * Fades its content in, in place. `delay` is read once, and null means don't play. A tap doesn't
+ * finish it when it is `uncut`.
  */
 function FadeIn({
   delay,
-  hold = 0,
+  uncut = false,
   style,
   ...props
 }: Omit<ViewProps, "style"> & {
   style?: ViewProps["style"];
   delay: () => number | null;
-  hold?: number;
+  uncut?: boolean;
 }) {
   const [value] = useState(() => new Animated.Value(0));
   // A skipped block needs both halves of its end. Once a native animation has moved a view, iOS
@@ -115,27 +115,26 @@ function FadeIn({
   // reports where the animation was stopped a moment later, so the block then lets go of the value.
   const [placed, setPlaced] = useState(false);
   const start = useRef(delay);
-  const held = useRef(hold);
   useLayoutEffect(() => {
     const wait = start.current();
     if (wait === null) return setPlaced(true);
-    return playMotion(
-      Animated.timing(value, {
-        toValue: 1,
-        delay: wait,
-        duration: held.current + motion.arrive,
-        easing: (at) => {
-          const total = held.current + motion.arrive;
-          return settle(Math.max(0, at * total - held.current) / motion.arrive);
-        },
-        useNativeDriver: nativeDriver,
-      }),
-      () => {
-        value.setValue(1);
-        setPlaced(true);
-      },
-    );
-  }, [value]);
+    const fade = Animated.timing(value, {
+      toValue: 1,
+      delay: wait,
+      duration: motion.arrive,
+      easing: settle,
+      useNativeDriver: nativeDriver,
+    });
+    const finish = () => {
+      value.setValue(1);
+      setPlaced(true);
+    };
+    if (!uncut) return playMotion(fade, finish);
+    fade.start(({ finished }) => {
+      if (finished) finish();
+    });
+    return () => fade.stop();
+  }, [value, uncut]);
   // Solid well before it has settled, so nothing looks blank where the placeholder was.
   const opacity = value.interpolate({ inputRange: [0, 0.6, 1], outputRange: [0, 1, 1] });
   return <Animated.View {...props} style={[style, { opacity: placed ? 1 : opacity }]} />;
@@ -194,13 +193,13 @@ export function Arrive({ children, ...props }: ViewProps) {
 export function Arrived({
   children,
   plays: wanted = true,
-  hold = 0,
+  uncut = false,
   ...props
-}: ViewProps & { plays?: boolean; hold?: number }) {
+}: ViewProps & { plays?: boolean; uncut?: boolean }) {
   const [plays] = useState(() => wanted && !still);
   if (!plays) return <View {...props}>{children}</View>;
   return (
-    <FadeIn {...props} hold={hold} delay={() => 0}>
+    <FadeIn {...props} uncut={uncut} delay={() => 0}>
       {children}
     </FadeIn>
   );

@@ -1,5 +1,6 @@
 import { Stack } from "expo-router";
 import { type ReactElement, useState } from "react";
+import { goTo, startAt } from "../navigation/bar-trip";
 import { useHeldPath } from "../navigation/held-path";
 import { ShownPage } from "../navigation/shown";
 import { ownerOf } from "../navigation/workspace-order";
@@ -28,26 +29,6 @@ function slide(workspace: WorkspaceWithPages, from: string | null, to: string) {
   return way > 0 ? "simple_push" : "slide_from_left";
 }
 
-/** A slide takes a little longer on screen than it is asked to. */
-const onScreen = motion.slide + 50;
-
-type Trip = {
-  /** The place in the bar the person is at, and the one its page slides in over. */
-  place: string | null;
-  from: string | null;
-  /** The page sliding in now, and when it is done. iOS starts the next slide only then. */
-  sliding: string | null;
-  until: number;
-};
-function goTo(place: string | null, { place: last, sliding, until }: Trip, now: number): Trip {
-  // A page tapped during a slide comes in over the one that is arriving, not one that was skipped.
-  if (now < until) return { place, from: sliding, sliding, until };
-  // The page that had to wait is sliding in itself.
-  if (sliding !== last && now < until + onScreen)
-    return { place, from: last, sliding: last, until: until + onScreen };
-  return { place, from: last, sliding: place, until: last === null ? 0 : now + onScreen };
-}
-
 /**
  * The pages of one workspace. A page in the bar slides in from its side of the bar, and is still
  * where it was left when the person comes back to it. A page opened from inside another fades in,
@@ -57,7 +38,7 @@ export function WorkspaceTabs({ workspace }: { workspace: WorkspaceWithPages }) 
   const path = useHeldPath();
   const page = ownerOf(path) === workspace ? path.split("/")[2] || "index" : null;
   const place = page === null ? null : selectedPage(path);
-  const [trip, setTrip] = useState<Trip>({ place, from: null, sliding: place, until: 0 });
+  const [trip, setTrip] = useState(() => startAt(place));
   if (trip.place !== place) setTrip(goTo(place, trip, Date.now()));
   const pages: readonly WorkspacePageDefinition[] = workspacePages[workspace];
   const kept = [

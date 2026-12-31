@@ -21,8 +21,11 @@ are in [loading and motion](../design/loading-and-motion.md#motion-in-the-expo-a
   the top of the native stack without animation otherwise, so the patch pushes it again.
 - [x] `KeyElement` fades, and `popStep` is gone.
 
-- [x] The header keeps its button colors until the new page is under it, and its fade comes in late.
-  In the simulator it had changed color before the page moved.
+- [x] While a slide crosses a dark and a light page, the header has the plain page's solid buttons,
+  which can be read on both. A blur leaves with its page, and the next one comes once its page is about
+  there. All of it follows the slides, not the taps (`navigation/bar-trip.ts`), and a tap doesn't
+  finish the blur early.
+- [x] A page tapped during a slide comes in from its side of the page that is arriving.
 - [x] The other pages in the open workspace's bar load ahead of time. Spending had slid in empty.
 
 ## Evidence
@@ -31,8 +34,14 @@ are in [loading and motion](../design/loading-and-motion.md#motion-in-the-expo-a
   and return visits; ten bursts of three quick taps; scrolling and rows after 16 switches; Habits and back;
   nine workspace switches; Reduce Motion. It found the two problems fixed above.
 
-- `components/workspace-tabs.test.tsx`, `components/motion.test.tsx`.
+- iPhone simulator, commit `820c1720`: first visits to six pages arrive filled in; Plan, Overview, Spending
+  in 0.3 s brings Spending in from the left; 13 mixed switches keep scroll and rows. It found header
+  buttons that vanished between dark and light pages, fixed since.
+
+- `components/workspace-bar.test.tsx`, `components/workspace-tabs.test.tsx`, `components/motion.test.tsx`.
 
 ## Remaining
 
-- [ ] Watch it in the iPhone simulator, both ways, with quick taps and with Reduce Motion.
+- [ ] Watch the header's last fix in the iPhone simulator.
+- Known and left: between a dark and a light page, a scrolled page loses its header blur as it starts to
+  leave. Keeping it would lay a strip of its color over the page coming in.

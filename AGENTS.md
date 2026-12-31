@@ -168,12 +168,13 @@ yes decides:
 2. Is this the first load, and will something surely be there? `Placeholder`, or `waiting: true` on a
    picture: the content's shape, the page's color.
 3. Might there be nothing to show? Show nothing until it is known.
-4. Is this the page's key element? `KeyElement` pops it in. One per page.
+4. Did the page's key element just get its answer? `KeyElement` fades it in where it stands. One per page.
 5. Did something just happen that motion explains? `Arrive`, `DecisionStack`, `Pop` or `MeterFill`.
 
-Anything else appears without motion. Content that was already there still pops if it is the key element.
+Anything else appears without motion. Content never pops, bounces or jumps into place.
 
-- Workspaces fade and never slide. The header and the bar hold still. Records keep the system push.
+- Pages in the bar slide in from their own side of it: a page to the right comes in from the right.
+  Workspaces fade and never slide. The header and the bar hold still. Records keep the system push.
 - Workspaces stay mounted and load ahead of time. Poll through `useShownInterval`, and start
   per-visit work with `useShown`, never on mount.
 - Times come from `motion` in `theme.ts`. A tap skips everything but the workspace

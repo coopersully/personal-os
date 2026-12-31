@@ -1,34 +1,54 @@
 diff --git a/ios/RNSScreen.h b/ios/RNSScreen.h
-index 620aa5829437750bcb1e2aef89fc991c34f63f6d..b0a0201de7f5973a1e966b5581f70504b117d439 100644
+index 620aa5829437750bcb1e2aef89fc991c34f63f6d..2df0d00ab8b4d6a49c66cef55e4b25faa4d95cd1 100644
 --- a/ios/RNSScreen.h
 +++ b/ios/RNSScreen.h
-@@ -51,6 +51,7 @@ NS_ASSUME_NONNULL_BEGIN
+@@ -51,6 +51,9 @@ NS_ASSUME_NONNULL_BEGIN
  - (void)notifyFinishTransitioning;
  - (RNSScreenView *)screenView;
  - (void)addSnapshotToView;
 +- (void)removeSnapshotFromView;
++/// It is about to leave the stack and be pushed on it again, so leaving is not a dismissal.
++- (void)willBePushedAgain;
  - (CGFloat)calculateHeaderHeightIsModal:(BOOL)isModal;
  - (BOOL)isRemovedFromParent;
  - (void)notifyPresentedControllerDismissed;
 diff --git a/ios/RNSScreen.mm b/ios/RNSScreen.mm
-index 088fb6882a217ea903f75dfa8347c0e929cbe53d..3bc673c19ce394eccc3fede1e62b963fe9508c2d 100644
+index 088fb6882a217ea903f75dfa8347c0e929cbe53d..1dc63b3f97f248be3d204f4903ebdffa22c33832 100644
 --- a/ios/RNSScreen.mm
 +++ b/ios/RNSScreen.mm
-@@ -1594,6 +1594,7 @@ Class<RCTComponentViewProtocol> RNSScreenCls(void)
+@@ -1594,6 +1594,8 @@ Class<RCTComponentViewProtocol> RNSScreenCls(void)
    BOOL _shouldNotify;
    BOOL _isRemovedFromParent;
    BOOL _hasNotifiedDismissed;
 +  UIView *_unmountSnapshot;
++  BOOL _isPushedAgain;
  }
  
  #pragma mark - Common
-@@ -2252,7 +2253,17 @@ Class<RCTComponentViewProtocol> RNSScreenCls(void)
+@@ -1868,9 +1870,10 @@ Class<RCTComponentViewProtocol> RNSScreenCls(void)
+   if (parent == nil) {
+     // Since view recycling is disabled, we can rely on a flag indicating that the controller
+     // has been removed from the hierarchy, as it will not be reused.
+-    _isRemovedFromParent = YES;
++    _isRemovedFromParent = !_isPushedAgain;
+   } else {
+     _isRemovedFromParent = NO;
++    _isPushedAgain = NO;
+   }
+ 
+   [super didMoveToParentViewController:parent];
+@@ -2252,7 +2255,22 @@ Class<RCTComponentViewProtocol> RNSScreenCls(void)
    snapshot.frame = self.view.bounds;
    // fill the whole screen view with the snapshot
    snapshot.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
 +  [self removeSnapshotFromView];
    [self.view addSubview:snapshot];
 +  _unmountSnapshot = snapshot;
++}
++
++- (void)willBePushedAgain
++{
++  _isPushedAgain = YES;
 +}
 +
 +- (void)removeSnapshotFromView
@@ -41,10 +61,29 @@ index 088fb6882a217ea903f75dfa8347c0e929cbe53d..3bc673c19ce394eccc3fede1e62b963f
  
  @end
 diff --git a/ios/RNSScreenStack.mm b/ios/RNSScreenStack.mm
-index 1f5bdf53d6fec384cac47f6dca7c683e4b083ee9..f60db79a9c0f6d65db2d7d10abfb980a8ca97cb1 100644
+index 1f5bdf53d6fec384cac47f6dca7c683e4b083ee9..2dc5a56c0dcfaf519aac304946533770f3870f99 100644
 --- a/ios/RNSScreenStack.mm
 +++ b/ios/RNSScreenStack.mm
-@@ -1412,6 +1412,7 @@ RNS_IGNORE_SUPER_CALL_END
+@@ -761,6 +761,18 @@ RNS_IGNORE_SUPER_CALL_END
+       NSMutableArray *newControllers = [NSMutableArray arrayWithArray:controllers];
+       [newControllers removeLastObject];
+ 
++      [_controller setViewControllers:newControllers animated:NO];
++      [_controller pushViewController:top animated:YES];
++    } else if (((RNSScreenView *)top.view).stackAnimation != RNSScreenStackAnimationNone) {
++      // A kept screen moved from lower in the stack to its top. Without the screen on top of it,
++      // nothing visible changes, and pushing it again plays its animation.
++      NSMutableArray *newControllers = [NSMutableArray arrayWithArray:controllers];
++      [newControllers removeLastObject];
++      // Several moves can arrive at once. The screen that is left stays the visible one.
++      [newControllers removeObject:previousTop];
++      [newControllers addObject:previousTop];
++
++      [(RNSScreen *)top willBePushedAgain];
+       [_controller setViewControllers:newControllers animated:NO];
+       [_controller pushViewController:top animated:YES];
+     } else {
+@@ -1412,6 +1424,7 @@ RNS_IGNORE_SUPER_CALL_END
  
    [_reactSubviews insertObject:(RNSScreenView *)childComponentView atIndex:index];
    ((RNSScreenView *)childComponentView).reactSuperview = self;

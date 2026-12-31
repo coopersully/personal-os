@@ -95,12 +95,20 @@ const nativeDriver = Platform.OS !== "web";
 /** Quick at first, then slowing into place. */
 export const settle = (value: number) => 1 - (1 - value) ** 3;
 
-/** Fades its content in, in place. `delay` is read once, and null means don't play. */
+/**
+ * Fades its content in, in place. `delay` is read once, and null means don't play. A tap doesn't
+ * finish it when it is `uncut`.
+ */
 function FadeIn({
   delay,
+  uncut = false,
   style,
   ...props
-}: Omit<ViewProps, "style"> & { style?: ViewProps["style"]; delay: () => number | null }) {
+}: Omit<ViewProps, "style"> & {
+  style?: ViewProps["style"];
+  delay: () => number | null;
+  uncut?: boolean;
+}) {
   const [value] = useState(() => new Animated.Value(0));
   // A skipped block needs both halves of its end. Once a native animation has moved a view, iOS
   // ignores the opacity and position React gives it, so the value itself has to go to 1. And iOS
@@ -110,20 +118,23 @@ function FadeIn({
   useLayoutEffect(() => {
     const wait = start.current();
     if (wait === null) return setPlaced(true);
-    return playMotion(
-      Animated.timing(value, {
-        toValue: 1,
-        delay: wait,
-        duration: motion.arrive,
-        easing: settle,
-        useNativeDriver: nativeDriver,
-      }),
-      () => {
-        value.setValue(1);
-        setPlaced(true);
-      },
-    );
-  }, [value]);
+    const fade = Animated.timing(value, {
+      toValue: 1,
+      delay: wait,
+      duration: motion.arrive,
+      easing: settle,
+      useNativeDriver: nativeDriver,
+    });
+    const finish = () => {
+      value.setValue(1);
+      setPlaced(true);
+    };
+    if (!uncut) return playMotion(fade, finish);
+    fade.start(({ finished }) => {
+      if (finished) finish();
+    });
+    return () => fade.stop();
+  }, [value, uncut]);
   // Solid well before it has settled, so nothing looks blank where the placeholder was.
   const opacity = value.interpolate({ inputRange: [0, 0.6, 1], outputRange: [0, 1, 1] });
   return <Animated.View {...props} style={[style, { opacity: placed ? 1 : opacity }]} />;
@@ -175,76 +186,56 @@ export function Arrive({ children, ...props }: ViewProps) {
   );
 }
 
-/** Content that joins a page after it was already there, such as a row a refresh brought. */
-export function Arrived({ children, ...props }: ViewProps) {
-  const [plays] = useState(() => !still);
+/**
+ * Content that joins a page after it was already there, such as a row a refresh brought. `plays` is
+ * read once.
+ */
+export function Arrived({
+  children,
+  plays: wanted = true,
+  uncut = false,
+  ...props
+}: ViewProps & { plays?: boolean; uncut?: boolean }) {
+  const [plays] = useState(() => wanted && !still);
   if (!plays) return <View {...props}>{children}</View>;
   return (
-    <FadeIn {...props} delay={() => 0}>
+    <FadeIn {...props} uncut={uncut} delay={() => 0}>
       {children}
     </FadeIn>
   );
 }
 
 /**
- * A page's key element: the sentence, number or drawing that says what the page is about. It pops
- * into place each time its page is opened, and when its content arrives. It is the one thing that
- * moves on a switch, so a page has one, in at most two parts. `ready` is false while it loads, and
- * `after` holds the second part back a moment. `wide` is for a drawing as wide as the page: it grows
- * up from the ground, so its edges never leave the page's.
+ * A page's key element: the sentence, number or drawing that says what the page is about. It fades in
+ * where it stands when its answer arrives while the page is open. Opening a page that already has its
+ * answer moves nothing. `ready` is false while it loads.
  */
-export function KeyElement({
-  ready = true,
-  after = 0,
-  wide = false,
-  style,
-  ...props
-}: ViewProps & { ready?: boolean; after?: number; wide?: boolean }) {
-  const shown = useShown() && ready;
-  const [was, setWas] = useState(false);
+export function KeyElement({ ready = true, style, ...props }: ViewProps & { ready?: boolean }) {
+  const shown = useShown();
+  const [was, setWas] = useState(ready);
   // A new value each time, let go of at the end, for the reason `FadeIn` gives.
   const [value, setValue] = useState<Animated.Value | null>(null);
-  if (shown !== was) {
-    // Set while rendering, so the page's first frame already has it where it starts from.
-    setWas(shown);
-    if (shown && !still) setValue(new Animated.Value(0));
+  if (ready !== was) {
+    // Set while rendering, so the answer's first frame is already clear.
+    setWas(ready);
+    if (ready && shown && !still) setValue(new Animated.Value(0));
   }
-  const hold = useRef(after);
-  hold.current = after;
   useLayoutEffect(() => {
     if (!value) return;
-    const over = () => {
-      value.setValue(1);
-      setValue((now) => (now === value ? null : now));
-    };
-    // The hold is part of the animation, not a delay before it. A view whose animation has yet to
-    // start shows its final place for a frame or two.
-    const total = hold.current + motion.key;
-    const pop = Easing.out(Easing.back(2.2));
     return playMotion(
       Animated.timing(value, {
         toValue: 1,
-        duration: total,
-        easing: (at) => pop(Math.max(0, at * total - hold.current) / motion.key),
+        duration: motion.arrive,
+        easing: settle,
         useNativeDriver: nativeDriver,
       }),
-      over,
+      () => {
+        value.setValue(1);
+        setValue((now) => (now === value ? null : now));
+      },
     );
   }, [value]);
-  const rise = value ? value.interpolate({ inputRange: [0, 1], outputRange: [12, 0] }) : 0;
-  const grow = value ? value.interpolate({ inputRange: [0, 1], outputRange: [0.9, 1] }) : 1;
-  return (
-    <Animated.View
-      {...props}
-      style={[
-        style,
-        {
-          transformOrigin: wide ? "center bottom" : "left bottom",
-          transform: [{ translateY: rise }, wide ? { scaleY: grow } : { scale: grow }],
-        },
-      ]}
-    />
-  );
+  return <Animated.View {...props} style={[style, { opacity: value ?? 1 }]} />;
 }
 
 /** A mark that pops when `on` turns true, such as the circle of a finished task. */

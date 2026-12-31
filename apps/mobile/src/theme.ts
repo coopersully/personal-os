@@ -91,8 +91,8 @@ export const motion = {
   leave: 180,
   /** One workspace fading in over another. */
   fade: 180,
-  /** The page's key element popping into place: its sentence or number, and then its drawing. */
-  key: 340,
+  /** A page in the bar sliding in from its own side. */
+  slide: 320,
   /** How long a load may take before anything says so, and the placeholder's own fade. */
   patience: 150,
   wait: 200,

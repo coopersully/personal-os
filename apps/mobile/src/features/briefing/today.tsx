@@ -677,7 +677,7 @@ export default function TodayHome() {
                 {today.filter(Boolean).join(" · ")}
               </Text>
             )}
-            {/* The day's answer pops in; the rows below it only fade. */}
+            {/* The day's answer fades in when it arrives. */}
             <KeyElement
               ready={!!glance || data.loadFailed}
               // Room for the sentence to come, so the page below barely moves when it does.

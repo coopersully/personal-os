@@ -3,8 +3,12 @@ import { type PropsWithChildren, type RefObject, useEffect, useRef, useState } f
 import { View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTodaySky } from "../features/briefing/sky-context";
+import { goTo, startAt, type Trip, tripTimes } from "../navigation/bar-trip";
+import { useHeldPath } from "../navigation/held-path";
+import { selectedPage, slidesBetween } from "../navigation/workspace-pages";
 import { useTheme } from "../theme";
 import type { HeaderPlace } from "./header-places";
+import { Arrived, motionIsStill } from "./motion";
 import { PageBarBackdrop } from "./page-bar-backdrop";
 import { headerFade } from "./page-bar-fade";
 import { DetailBar, type DetailBarProps, WorkspaceBar } from "./workspace-bar";
@@ -57,6 +61,64 @@ export function WorkspaceChrome({
       </WorkspaceHeroVisibility.Provider>
     </View>
   );
+}
+
+/** What a page asks of the header: buttons for a dark or a light sky, or its own, and a blur. */
+type Look = { dark: boolean | null; color: string | undefined };
+type Slide = { path: string; trip: Trip; since: number; left: Look; arriving: Look };
+
+/**
+ * The header during a slide, when two pages pass under it. Its buttons are the ones that can be read
+ * on both. A blur leaves with its page, and the next one comes once its page is about there. A page
+ * tapped during a slide waits for it, so the one that is arriving has its turn first.
+ */
+function useSlidLook(look: Look) {
+  const path = useHeldPath();
+  const [slide, setSlide] = useState<Slide>(() => ({
+    path,
+    trip: startAt(selectedPage(path)),
+    since: 0,
+    left: look,
+    arriving: look,
+  }));
+  // Moved on by the timers below, so a slide always ends.
+  const [clock, setClock] = useState(0);
+  const last = useRef({ look, under: look });
+  if (slide.path !== path) {
+    const now = Date.now();
+    const place = selectedPage(path);
+    const slides = slidesBetween(slide.path, path) && !motionIsStill();
+    const trip = slides ? goTo(place, slide.trip, now) : startAt(place);
+    // The page tapped before this one is the one sliding in, or it was skipped as well.
+    const arriving = trip.sliding === slide.trip.place ? last.current.look : slide.arriving;
+    setSlide({ path, trip, since: now, left: last.current.under, arriving });
+    setClock(now);
+  }
+  const { trip, since, left } = slide;
+  useEffect(() => {
+    const { covered, next, nextCovered, end } = tripTimes(trip);
+    const now = Date.now();
+    const timers = [covered, next, nextCovered, end].flatMap((at) =>
+      at !== null && at > since ? [setTimeout(() => setClock(at), at - now)] : [],
+    );
+    return () => timers.forEach(clearTimeout);
+  }, [trip, since]);
+  const { covered, next, nextCovered, end } = tripTimes(trip);
+  const first = next === null ? look : slide.arriving;
+  const under = clock < covered ? left : clock < nextCovered ? first : look;
+  const over = clock < covered ? first : next === null || clock >= next ? look : first;
+  const sliding = clock < end;
+  const alike = left.dark === first.dark && first.dark === look.dark;
+  useEffect(() => {
+    last.current = { look, under };
+  });
+  return {
+    sliding,
+    /** The buttons, and the status bar, which has no shape of its own to be read on. */
+    ink: sliding && !alike ? null : look.dark,
+    status: under.dark,
+    blur: under.color === over.color ? under : { dark: under.dark, color: undefined },
+  };
 }
 
 function Header({
@@ -113,30 +175,34 @@ function Header({
   }, [focused, current, backdrop]);
   const dark = focused ? current : held;
   // What passes under the header is blurred, in the color of the page or of the sky behind it.
-  const behind = dark === null ? null : dark ? "dark" : "light";
   const color = dark === null ? theme.canvas : focused ? backdrop : heldBackdrop;
+  const { ink, status, blur, sliding } = useSlidLook({ dark, color });
+  const behind = ink === null ? null : ink ? "dark" : "light";
   const height = insets.top + workspaceHeaderHeight;
   return (
     <>
       {/* Under a sheet, iOS asks this screen for the status bar instead of the page inside it. */}
       <Stack.Screen
         options={{
-          statusBarStyle: (dark ?? theme.dark) ? "light" : "dark",
+          statusBarStyle: (status ?? theme.dark) ? "light" : "dark",
           ...((place || detail) && { headerShown: false }),
         }}
       />
-      {!!color && (
-        <View
+      {!!blur.color && (
+        <Arrived
+          key={blur.color}
+          plays={sliding}
+          uncut
           pointerEvents="none"
           style={{ position: "absolute", top: 0, left: 0, right: 0, height }}
         >
           <PageBarBackdrop
             edge="top"
-            color={color}
-            dark={dark ?? theme.dark}
+            color={blur.color}
+            dark={blur.dark ?? theme.dark}
             solidFrom={headerFade / height}
           />
-        </View>
+        </Arrived>
       )}
       {detail ? (
         <DetailBar sky={behind} {...detail} />

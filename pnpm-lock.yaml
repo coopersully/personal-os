@@ -52,7 +52,7 @@ overrides:
 packageExtensionsChecksum: sha256-8qQAzxv/fubq0RUXUgLlYPi9QG2y9+SwL4xmQO1v/Rg=
 
 patchedDependencies:
-  react-native-screens@4.31.0: ab013e290ca0aea23085d22a8d7fc877505ceb05b41958b7df48596633a0e3c8
+  react-native-screens@4.31.0: c02a2e426589572a27e516826baf5acecbde2b6d191dbcfa2cbab252c9112bde
   sonner-native@0.28.0: cbebb427fbf372754ea49446ecca2e46020f8d3b9a29eb14d021dcde63b60b9e
 
 importers:
@@ -303,7 +303,7 @@ importers:
         version: 58.1.12(expo@58.1.4)(react-native@0.88.1(@babel/core@7.29.7)(@react-native/metro-config@0.88.1(@babel/core@7.29.7))(@types/react@19.3.3)(react@19.3.1))(react@19.3.1)(typescript@6.0.3)
       expo-router:
         specifier: ~58.1.0
-        version: 58.1.1(9b21b75e1f902bfe763d0025f8e481da)
+        version: 58.1.1(29fde88aeb9d25a02367ea01845ddc42)
       expo-secure-store:
         specifier: ~58.0.4
         version: 58.0.4(expo@58.1.4)
@@ -348,7 +348,7 @@ importers:
         version: 5.11.1(react-native@0.88.1(@babel/core@7.29.7)(@react-native/metro-config@0.88.1(@babel/core@7.29.7))(@types/react@19.3.3)(react@19.3.1))(react@19.3.1)
       react-native-screens:
         specifier: ~4.31.0
-        version: 4.31.0(patch_hash=ab013e290ca0aea23085d22a8d7fc877505ceb05b41958b7df48596633a0e3c8)(react-native@0.88.1(@babel/core@7.29.7)(@react-native/metro-config@0.88.1(@babel/core@7.29.7))(@types/react@19.3.3)(react@19.3.1))(react@19.3.1)
+        version: 4.31.0(patch_hash=c02a2e426589572a27e516826baf5acecbde2b6d191dbcfa2cbab252c9112bde)(react-native@0.88.1(@babel/core@7.29.7)(@react-native/metro-config@0.88.1(@babel/core@7.29.7))(@types/react@19.3.3)(react@19.3.1))(react@19.3.1)
       react-native-svg:
         specifier: 15.16.0
         version: 15.16.0(react-native@0.88.1(@babel/core@7.29.7)(@react-native/metro-config@0.88.1(@babel/core@7.29.7))(@types/react@19.3.3)(react@19.3.1))(react@19.3.1)
@@ -363,7 +363,7 @@ importers:
         version: 0.13.0(@babel/core@7.29.7)(@react-native/metro-config@0.88.1(@babel/core@7.29.7))(react-native@0.88.1(@babel/core@7.29.7)(@react-native/metro-config@0.88.1(@babel/core@7.29.7))(@types/react@19.3.3)(react@19.3.1))(react@19.3.1)
       sonner-native:
         specifier: ^0.28.0
-        version: 0.28.0(patch_hash=cbebb427fbf372754ea49446ecca2e46020f8d3b9a29eb14d021dcde63b60b9e)(825318e06815a6588023c0ee2a401aed)
+        version: 0.28.0(patch_hash=cbebb427fbf372754ea49446ecca2e46020f8d3b9a29eb14d021dcde63b60b9e)(f09bf760c8a49abe0a95d3ac9db45f81)
       sucrase:
         specifier: 3.35.1
         version: 3.35.1
@@ -9004,7 +9004,7 @@ snapshots:
       wrap-ansi: 7.0.0
       ws: 8.23.4
     optionalDependencies:
-      expo-router: 58.1.1(9b21b75e1f902bfe763d0025f8e481da)
+      expo-router: 58.1.1(29fde88aeb9d25a02367ea01845ddc42)
       react-native: 0.88.1(@babel/core@7.29.7)(@react-native/metro-config@0.88.1(@babel/core@7.29.7))(@types/react@19.3.3)(react@19.3.1)
     transitivePeerDependencies:
       - '@expo/dom-webview'
@@ -9415,7 +9415,7 @@ snapshots:
       react: 19.3.1
     optionalDependencies:
       '@expo/metro-runtime': 58.0.19(@expo/log-box@58.0.16)(expo@58.1.4)(react-dom@19.3.1(react@19.3.1))(react-native@0.88.1(@babel/core@7.29.7)(@react-native/metro-config@0.88.1(@babel/core@7.29.7))(@types/react@19.3.3)(react@19.3.1))(react@19.3.1)
-      expo-router: 58.1.1(9b21b75e1f902bfe763d0025f8e481da)
+      expo-router: 58.1.1(29fde88aeb9d25a02367ea01845ddc42)
       react-dom: 19.3.1(react@19.3.1)
     transitivePeerDependencies:
       - supports-color
@@ -12566,7 +12566,7 @@ snapshots:
       - supports-color
       - typescript
 
-  expo-router@58.1.1(9b21b75e1f902bfe763d0025f8e481da):
+  expo-router@58.1.1(29fde88aeb9d25a02367ea01845ddc42):
     dependencies:
       '@expo/log-box': 58.0.16(@expo/dom-webview@58.0.2)(expo@58.1.4)(react-native@0.88.1(@babel/core@7.29.7)(@react-native/metro-config@0.88.1(@babel/core@7.29.7))(@types/react@19.3.3)(react@19.3.1))(react@19.3.1)
       '@expo/metro-runtime': 58.0.19(@expo/log-box@58.0.16)(expo@58.1.4)(react-dom@19.3.1(react@19.3.1))(react-native@0.88.1(@babel/core@7.29.7)(@react-native/metro-config@0.88.1(@babel/core@7.29.7))(@types/react@19.3.3)(react@19.3.1))(react@19.3.1)
@@ -12588,7 +12588,7 @@ snapshots:
       react-native: 0.88.1(@babel/core@7.29.7)(@react-native/metro-config@0.88.1(@babel/core@7.29.7))(@types/react@19.3.3)(react@19.3.1)
       react-native-drawer-layout: 4.2.12(react-native-gesture-handler@3.3.0(react-native@0.88.1(@babel/core@7.29.7)(@react-native/metro-config@0.88.1(@babel/core@7.29.7))(@types/react@19.3.3)(react@19.3.1))(react@19.3.1))(react-native-reanimated@4.7.1(react-native-worklets@0.13.0(@babel/core@7.29.7)(@react-native/metro-config@0.88.1(@babel/core@7.29.7))(react-native@0.88.1(@babel/core@7.29.7)(@react-native/metro-config@0.88.1(@babel/core@7.29.7))(@types/react@19.3.3)(react@19.3.1))(react@19.3.1))(react-native@0.88.1(@babel/core@7.29.7)(@react-native/metro-config@0.88.1(@babel/core@7.29.7))(@types/react@19.3.3)(react@19.3.1))(react@19.3.1))(react-native@0.88.1(@babel/core@7.29.7)(@react-native/metro-config@0.88.1(@babel/core@7.29.7))(@types/react@19.3.3)(react@19.3.1))(react@19.3.1)
       react-native-safe-area-context: 5.11.1(react-native@0.88.1(@babel/core@7.29.7)(@react-native/metro-config@0.88.1(@babel/core@7.29.7))(@types/react@19.3.3)(react@19.3.1))(react@19.3.1)
-      react-native-screens: 4.31.0(patch_hash=ab013e290ca0aea23085d22a8d7fc877505ceb05b41958b7df48596633a0e3c8)(react-native@0.88.1(@babel/core@7.29.7)(@react-native/metro-config@0.88.1(@babel/core@7.29.7))(@types/react@19.3.3)(react@19.3.1))(react@19.3.1)
+      react-native-screens: 4.31.0(patch_hash=c02a2e426589572a27e516826baf5acecbde2b6d191dbcfa2cbab252c9112bde)(react-native@0.88.1(@babel/core@7.29.7)(@react-native/metro-config@0.88.1(@babel/core@7.29.7))(@types/react@19.3.3)(react@19.3.1))(react@19.3.1)
       server-only: 0.0.1
       sf-symbols-typescript: 2.2.0
       standard-navigation: 0.0.5
@@ -14879,7 +14879,7 @@ snapshots:
       react: 19.3.1
       react-native: 0.88.1(@babel/core@7.29.7)(@react-native/metro-config@0.88.1(@babel/core@7.29.7))(@types/react@19.3.3)(react@19.3.1)
 
-  react-native-screens@4.31.0(patch_hash=ab013e290ca0aea23085d22a8d7fc877505ceb05b41958b7df48596633a0e3c8)(react-native@0.88.1(@babel/core@7.29.7)(@react-native/metro-config@0.88.1(@babel/core@7.29.7))(@types/react@19.3.3)(react@19.3.1))(react@19.3.1):
+  react-native-screens@4.31.0(patch_hash=c02a2e426589572a27e516826baf5acecbde2b6d191dbcfa2cbab252c9112bde)(react-native@0.88.1(@babel/core@7.29.7)(@react-native/metro-config@0.88.1(@babel/core@7.29.7))(@types/react@19.3.3)(react@19.3.1))(react@19.3.1):
     dependencies:
       react: 19.3.1
       react-freeze: 1.0.4(react@19.3.1)
@@ -15470,14 +15470,14 @@ snapshots:
     dependencies:
       atomic-sleep: 1.0.0
 
-  sonner-native@0.28.0(patch_hash=cbebb427fbf372754ea49446ecca2e46020f8d3b9a29eb14d021dcde63b60b9e)(825318e06815a6588023c0ee2a401aed):
+  sonner-native@0.28.0(patch_hash=cbebb427fbf372754ea49446ecca2e46020f8d3b9a29eb14d021dcde63b60b9e)(f09bf760c8a49abe0a95d3ac9db45f81):
     dependencies:
       react: 19.3.1
       react-native: 0.88.1(@babel/core@7.29.7)(@react-native/metro-config@0.88.1(@babel/core@7.29.7))(@types/react@19.3.3)(react@19.3.1)
       react-native-gesture-handler: 3.3.0(react-native@0.88.1(@babel/core@7.29.7)(@react-native/metro-config@0.88.1(@babel/core@7.29.7))(@types/react@19.3.3)(react@19.3.1))(react@19.3.1)
       react-native-reanimated: 4.7.1(react-native-worklets@0.13.0(@babel/core@7.29.7)(@react-native/metro-config@0.88.1(@babel/core@7.29.7))(react-native@0.88.1(@babel/core@7.29.7)(@react-native/metro-config@0.88.1(@babel/core@7.29.7))(@types/react@19.3.3)(react@19.3.1))(react@19.3.1))(react-native@0.88.1(@babel/core@7.29.7)(@react-native/metro-config@0.88.1(@babel/core@7.29.7))(@types/react@19.3.3)(react@19.3.1))(react@19.3.1)
       react-native-safe-area-context: 5.11.1(react-native@0.88.1(@babel/core@7.29.7)(@react-native/metro-config@0.88.1(@babel/core@7.29.7))(@types/react@19.3.3)(react@19.3.1))(react@19.3.1)
-      react-native-screens: 4.31.0(patch_hash=ab013e290ca0aea23085d22a8d7fc877505ceb05b41958b7df48596633a0e3c8)(react-native@0.88.1(@babel/core@7.29.7)(@react-native/metro-config@0.88.1(@babel/core@7.29.7))(@types/react@19.3.3)(react@19.3.1))(react@19.3.1)
+      react-native-screens: 4.31.0(patch_hash=c02a2e426589572a27e516826baf5acecbde2b6d191dbcfa2cbab252c9112bde)(react-native@0.88.1(@babel/core@7.29.7)(@react-native/metro-config@0.88.1(@babel/core@7.29.7))(@types/react@19.3.3)(react@19.3.1))(react@19.3.1)
       react-native-svg: 15.16.0(react-native@0.88.1(@babel/core@7.29.7)(@react-native/metro-config@0.88.1(@babel/core@7.29.7))(@types/react@19.3.3)(react@19.3.1))(react@19.3.1)
       react-native-worklets: 0.13.0(@babel/core@7.29.7)(@react-native/metro-config@0.88.1(@babel/core@7.29.7))(react-native@0.88.1(@babel/core@7.29.7)(@react-native/metro-config@0.88.1(@babel/core@7.29.7))(@types/react@19.3.3)(react@19.3.1))(react@19.3.1)
 

@@ -1,6 +1,6 @@
 import { Circle, G, Path, Text } from "react-native-svg";
 import { useDrawing } from "../../components/drawing";
-import { popStep, step } from "../../components/drawing-steps";
+import { step } from "../../components/drawing-steps";
 import { archStones } from "./picture-logic";
 
 /** Tall enough that the lowest stones stand clear of the page below. */
@@ -15,7 +15,7 @@ export function TodayArch({ done, total }: { done: number | null; total: number 
   const progress = useDrawing("to-do");
   const set = (index: number) => {
     const from = (0.6 * index) / stones.length;
-    return popStep(progress, from, from + 0.4);
+    return step(progress, from, from + 0.4);
   };
   const words = step(progress, 0.3, 0.8);
   return (

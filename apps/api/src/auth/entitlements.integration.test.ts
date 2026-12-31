@@ -646,6 +646,7 @@ describe.sequential("invitation workspace authority", { timeout: 30_000 }, () =>
       "/v1/me",
       "/v1/agent-accounts",
       "/v1/decisions/deferred",
+      "/v1/decisions/open",
       "/v1/appearances",
     ])
       expect(await status(session, path), path).toBe(200);

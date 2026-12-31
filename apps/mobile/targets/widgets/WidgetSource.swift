@@ -8,6 +8,10 @@ enum WidgetSource {
   /// An iPhone has no switch that keeps a workspace out of its widgets.
   static var habitsClosed: WidgetReadFailure? { nil }
 
+  /// Nor one that keeps a workspace's decisions out. Nil is every workspace.
+  static var decisionsVisible: Set<String>? { nil }
+  static var decisionsClosed: WidgetReadFailure? { nil }
+
   static func reader<Value: Codable>(
     _ name: String, closed: @escaping () -> WidgetReadFailure? = { nil },
     fetch: @escaping (String) async throws -> Value
@@ -40,6 +44,7 @@ enum WidgetSource {
 
   static func url(_ place: WidgetPlace) -> URL {
     switch place {
+    case .page(let path): return todayLinkURL(path)
     case .habits: return URL(string: "personal-os://tasks/habits")!
     case .habit(let id): return link("personal-os://task-habit", id: id)
     case .notes: return URL(string: "personal-os://notes")!

@@ -117,6 +117,7 @@ export type RequestLog = TransportDiagnostics & {
     | "finance_configuration_section_failed"
     | "finance_onboarding_chat_unavailable"
     | "workspace_review_search_source_failed"
+    | "open_decisions_source_failed"
     | "today_glance_source_failed"
     | "today_briefing_source_failed"
     | "today_briefing_read_timed_out"

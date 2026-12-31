@@ -181,6 +181,7 @@ final class FinanceGlanceTests: XCTestCase {
       financeSummary: "USD 10.00 spent", stale: false)
     XCTAssertNil(snapshot.financesVisible, "an unfiltered snapshot keeps Finance widgets closed")
     XCTAssertEqual(snapshot.filtered(workspaces: ["tasks"]).financesVisible, false)
+    XCTAssertEqual(snapshot.filtered(workspaces: ["tasks"]).visibleWorkspaces, ["tasks"])
     XCTAssertEqual(snapshot.filtered(workspaces: ["tasks", "finances"]).financesVisible, true)
     // Snapshots written before the flag existed decode as closed.
     var json = try JSONSerialization.jsonObject(with: JSONEncoder().encode(snapshot)) as! [String: Any]

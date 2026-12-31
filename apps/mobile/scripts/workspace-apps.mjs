@@ -1,7 +1,8 @@
 #!/usr/bin/env node
-// Turns a finished nohmi archive into the app of one workspace: Mail, Tasks, Calendar, Finances or
-// Notes, with its own name, icon and card in the app switcher. Nothing is compiled again; the copy
-// is the same app told which workspace it is. Runs on a Mac, after `ios-build.mjs archive`.
+// Turns a finished nohmi archive into the app of one workspace: noMail, noTasks, noCalendar,
+// noFinances or noNotes, with its own name, icon, notifications and card in the app switcher. Nothing
+// is compiled again; the copy is the same app told which workspace it is. Runs on a Mac, after
+// `ios-build.mjs archive`.
 import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -9,23 +10,33 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const mainId = "app.personal-os.mobile";
+/** The names under their icons. Keep them in step with packages/domain/src/workspace-apps.ts. */
 export const workspaceNames = {
-  mail: "Mail",
-  tasks: "Tasks",
-  calendar: "Calendar",
-  finances: "Finances",
-  notes: "Notes",
+  mail: "noMail",
+  tasks: "noTasks",
+  calendar: "noCalendar",
+  finances: "noFinances",
+  notes: "noNotes",
 };
 export const workspaceAppId = (workspace) => `app.personal-os.${workspace}`;
+/** nohmi asks iOS for this address to know whether the app is on the iPhone. */
+export const workspaceScheme = (workspace) => `personal-os-${workspace}`;
 
-/** What only the main app may claim: its links, its icon's shortcuts, widgets, alerts and Siri. */
+/** What only the main app may claim: its links, its icon's shortcuts, widgets and Siri. */
 const mainOnlyInfo = [
-  "CFBundleURLTypes",
+  "LSApplicationQueriesSchemes",
   "NSSupportsLiveActivities",
-  "NSUserActivityTypes",
   "UIApplicationShortcutItems",
 ];
-const mainOnlyParts = ["PlugIns", "Extensions", "Metadata.appintents"];
+const mainOnlyParts = ["Extensions", "Metadata.appintents"];
+/** Adds who wrote to a new-mail alert, so only noMail keeps it. */
+const alertExtension = "NohmiNotifications.appex";
+const pushEntitlements = [
+  "aps-environment",
+  "com.apple.developer.usernotifications.time-sensitive",
+];
+/** Lets an alert show the picture of whoever wrote. */
+const communication = "com.apple.developer.usernotifications.communication";
 
 /** The workspace's icon is already in the app, among the ones a person can pick. */
 function ownIcon(icons, icon) {
@@ -40,31 +51,47 @@ export function workspaceInfo(info, workspace) {
     ...info,
     CFBundleIdentifier: workspaceAppId(workspace),
     CFBundleDisplayName: name,
+    CFBundleURLTypes: [{ CFBundleURLSchemes: [workspaceScheme(workspace)] }],
   };
   for (const key of mainOnlyInfo) delete next[key];
-  next.CFBundleIcons = ownIcon(info.CFBundleIcons, `AppIcon-${name}`);
+  if (workspace !== "mail") delete next.NSUserActivityTypes;
+  next.CFBundleIcons = ownIcon(info.CFBundleIcons, `AppIcon-${name.slice("no".length)}`);
   // The iPad's list names only nohmi's own icon.
   delete next["CFBundleIcons~ipad"];
   return next;
 }
 
-/**
- * Runtime code reads `workspaceApp`. Without an APNs environment the copy never registers for push,
- * so an alert arrives once, from the main app.
- */
+/** Runtime code reads `workspaceApp`. */
 export const workspaceConfig = (config, workspace) => ({
   ...config,
-  extra: { ...config.extra, workspaceApp: workspace, apnsEnvironment: null },
+  name: workspaceNames[workspace],
+  scheme: workspaceScheme(workspace),
+  extra: { ...config.extra, workspaceApp: workspace },
 });
 
-/** The main app's Keychain group comes first, so every copy saves and reads the same sign-in. */
-export function workspaceEntitlements(entitlements, workspace) {
+/** The extension answers to its app's ID, and says which workspace that is. */
+export const alertExtensionInfo = (info, workspace) => ({
+  ...info,
+  CFBundleIdentifier: `${workspaceAppId(workspace)}.notifications`,
+  CFBundleDisplayName: workspaceNames[workspace],
+  PersonalOsWorkspaceApp: workspace,
+});
+
+/**
+ * The main app's Keychain group comes first, so every copy saves and reads the same sign-in. With
+ * `part`, the entitlements of something inside the app, which has no alerts of its own.
+ */
+export function workspaceEntitlements(entitlements, workspace, part) {
   const team = entitlements["com.apple.developer.team-identifier"];
   if (!team) throw new Error("The app is not signed by a team.");
+  const kept = part ? [] : [...pushEntitlements, ...(workspace === "mail" ? [communication] : [])];
   return {
-    "application-identifier": `${team}.${workspaceAppId(workspace)}`,
+    "application-identifier": `${team}.${workspaceAppId(workspace)}${part ? `.${part}` : ""}`,
     "com.apple.developer.team-identifier": team,
     "keychain-access-groups": [`${team}.${mainId}`],
+    ...Object.fromEntries(
+      kept.filter((key) => key in entitlements).map((key) => [key, entitlements[key]]),
+    ),
     ...("get-task-allow" in entitlements && { "get-task-allow": entitlements["get-task-allow"] }),
   };
 }
@@ -98,6 +125,7 @@ export function makeWorkspaceApp(app, workspace, identity) {
   if (!Object.hasOwn(workspaceNames, workspace)) throw new Error(`No app for "${workspace}".`);
   const signed = readSignature(app);
   for (const part of mainOnlyParts) rmSync(join(app, part), { recursive: true, force: true });
+  const extension = keepAlertExtension(app, workspace);
   const info = join(app, "Info.plist");
   writePlist(info, workspaceInfo(readPlist(info), workspace));
   const configs = appConfigs(app);
@@ -108,20 +136,44 @@ export function makeWorkspaceApp(app, workspace, identity) {
   );
   // Its profile is the main app's. Exporting gives it one of its own.
   rmSync(join(app, "embedded.mobileprovision"), { force: true });
-  const entitlements = join(tmpdir(), `nohmi-${workspace}-${process.pid}.plist`);
+  // Inside first: the app's signature covers what it holds.
+  if (extension) {
+    const inner = readSignature(extension);
+    const own = join(extension, "Info.plist");
+    writePlist(own, alertExtensionInfo(readPlist(own), workspace));
+    rmSync(join(extension, "embedded.mobileprovision"), { force: true });
+    sign(extension, identity, workspaceEntitlements(inner, workspace, "notifications"));
+  }
+  sign(app, identity, workspaceEntitlements(signed, workspace));
+}
+
+/** Removes every extension but the one noMail's alerts need, and returns where that one is. */
+function keepAlertExtension(app, workspace) {
+  const plugins = join(app, "PlugIns");
+  if (!existsSync(plugins)) return null;
+  const kept = workspace === "mail" ? alertExtension : null;
+  for (const name of readdirSync(plugins))
+    if (name !== kept) rmSync(join(plugins, name), { recursive: true, force: true });
+  if (kept && existsSync(join(plugins, kept))) return join(plugins, kept);
+  rmSync(plugins, { recursive: true, force: true });
+  return null;
+}
+
+function sign(bundle, identity, entitlements) {
+  const file = join(tmpdir(), `nohmi-entitlements-${process.pid}.plist`);
   try {
-    writePlist(entitlements, workspaceEntitlements(signed, workspace), "xml1");
+    writePlist(file, entitlements, "xml1");
     run("/usr/bin/codesign", [
       "--force",
       "--sign",
       identity,
       "--entitlements",
-      entitlements,
+      file,
       "--generate-entitlement-der",
-      app,
+      bundle,
     ]);
   } finally {
-    rmSync(entitlements, { force: true });
+    rmSync(file, { force: true });
   }
 }
 

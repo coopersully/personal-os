@@ -76,7 +76,7 @@ export async function closingAlertCandidates(
     JOIN today_dashboard_settings s ON s.user_id=u.id AND s.decision_alerts_enabled
     WHERE ${after ? sql`u.id::text > ${after}` : sql`true`}
       AND EXISTS(SELECT 1 FROM native_push_devices d JOIN sessions se ON se.id=d.session_id
-        WHERE d.user_id=u.id AND (d.finance_enabled OR d.mail_enabled)
+        WHERE d.user_id=u.id AND d.app='nohmi' AND (d.finance_enabled OR d.mail_enabled)
           AND d.enrolled_at<=${start}::timestamptz AND se.expires_at>${start}::timestamptz)
       AND EXISTS(SELECT 1 FROM workspace_schedule_proposals p
         WHERE p.user_id=u.id AND p.status='pending'

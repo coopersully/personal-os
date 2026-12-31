@@ -14,6 +14,8 @@ personal agent skills and routine definitions. Keep changes small, explicit, and
 - This applies to signed-in screens, accessibility labels, notifications, exports, native/PWA
   display names and agent-facing copy. Follow `docs/product/naming.md` and the CS-15 Product
   identity section in `docs/engineering/code-standards.md` when implementing or reviewing names.
+- The workspaces' own iPhone apps are `noMail`, `noTasks`, `noCalendar`, `noFinances` and `noNotes`. Inside
+  nohmi the workspaces keep their plain names.
 - Do not introduce former product names in paths, prose, protocol identifiers, examples, fixtures,
   or agent guidance. The target contains none; remaining current runtime identifiers require an
   explicit hard-cutover migration rather than new compatibility aliases.

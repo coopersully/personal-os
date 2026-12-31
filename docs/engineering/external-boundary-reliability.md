@@ -453,6 +453,15 @@ restarting the API stops each channel outright; disconnecting Texting in Setting
 `disconnect_texting` MCP tool stops SMS for one person without a deploy. Read the Dec 18 incident
 in `docs/issues/notification-flood-guardrails.md` before raising a ceiling.
 
+**One app per alert.** The workspaces that are iPhone apps of their own register separately, with the
+`app.personal-os.<workspace>` topic and the identity of nohmi on the same iPhone. An alert goes to that
+workspace's app when it is registered there, and to nohmi otherwise. An app registers whenever iOS allows
+its alerts, even with its own switch off, so off never means "send it from nohmi". nohmi reports which apps
+are installed each time it opens; a deleted app, a withdrawn permission or a device Apple refuses hands the
+alert back to nohmi. Due tasks (`task_due`) go to noTasks, and to nohmi only when Apple refuses
+that one. They are exempt from quiet hours, because the person chose the time, and from the shared
+ceilings, with one of their own of 30 per rolling day.
+
 **A connection that broke** (`connection_problem`) is the one alert outside those shared ceilings, because
 a busy day must not hide that mail or transactions stopped. It has its own: `CONNECTION_ALERT_DAILY_LIMIT`
 (4) per rolling day, 15 minutes apart, and one alert covers everything broken at that moment. Each

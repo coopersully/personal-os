@@ -213,6 +213,8 @@ export async function connectionAlertCandidates(
                 or(
                   eq(nativePushDevices.financeEnabled, true),
                   eq(nativePushDevices.mailEnabled, true),
+                  // Calendar's own app tells of nothing else, so it has no switch.
+                  eq(nativePushDevices.app, "calendar"),
                 ),
               ),
             ),

@@ -2,6 +2,7 @@ import type {
   FinanceHumanWorkRef,
   NotificationDeliveryState,
   NotificationPreferences,
+  WorkspaceAppId,
 } from "@personal-os/domain";
 import { sql } from "drizzle-orm";
 import {
@@ -227,6 +228,11 @@ export const nativePushDevices = pgTable(
     environment: text("environment").$type<"sandbox" | "production">().notNull(),
     mailEnabled: boolean("mail_enabled").notNull().default(false),
     financeEnabled: boolean("finance_enabled").notNull(),
+    tasksEnabled: boolean("tasks_enabled").notNull().default(false),
+    /** nohmi itself, or the workspace whose own app this is. */
+    app: text("app").$type<"nohmi" | WorkspaceAppId>().notNull().default("nohmi"),
+    /** For a workspace's own app, nohmi's installation on the same iPhone. */
+    phoneId: uuid("phone_id"),
     revision: integer("revision").notNull().default(1),
     audience: uuid("audience").notNull().defaultRandom(),
     enrolledAt: timestamp("enrolled_at", { withTimezone: true }).notNull().defaultNow(),
@@ -237,6 +243,10 @@ export const nativePushDevices = pgTable(
     check(
       "native_push_devices_environment_check",
       sql`${table.environment} IN ('sandbox','production')`,
+    ),
+    check(
+      "native_push_devices_app_check",
+      sql`${table.app} IN ('nohmi','mail','tasks','calendar','finances','notes') AND (${table.app} = 'nohmi') = (${table.phoneId} IS NULL)`,
     ),
     check("native_push_devices_revision_check", sql`${table.revision} > 0`),
   ],
@@ -267,6 +277,8 @@ export const nativePushEvents = pgTable(
         | "today_decision"
         // A connection that stopped working: source is the account or bank connection.
         | "connection_problem"
+        // A task or reminder whose time came: revision is that time. Only for the Tasks app.
+        | "task_due"
       >()
       .notNull()
       .default("conversation_message"),

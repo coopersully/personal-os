@@ -1,12 +1,17 @@
 import { randomUUID } from "node:crypto";
-import { type Database, nativePushEvents } from "@personal-os/database";
+import {
+  type Database,
+  nativePushDevices,
+  nativePushEvents,
+  sessions,
+} from "@personal-os/database";
 import {
   financeChallengeExpiredCode,
   morningBriefingDueDate,
   TODAY_MORNING_DEFAULT_MINUTE,
   TODAY_MORNING_GRACE_MINUTES,
 } from "@personal-os/domain";
-import { and, eq, gte, like, sql } from "drizzle-orm";
+import { and, eq, gt, gte, like, sql } from "drizzle-orm";
 import {
   connectionAlertCandidates,
   findConnectionProblems,
@@ -19,11 +24,14 @@ import { closingAlertCandidates } from "../today/choices.js";
 import type { RequestLog } from "../types.js";
 import { enqueueNativePushEvent, failedRunHandled } from "./native-push-service.js";
 
+/** How late a due alert may still be sent, for example after nohmi was down for a while. */
+const TASK_DUE_GRACE_MS = 60 * 60_000;
 /** Users examined per morning discovery pass. */
 const MORNING_PAGE = 100;
 const discoveryPath = {
   morning: "today-briefing",
   closing: "today-decision",
+  tasks: "task-due",
   connection: "connection-problem",
 } as const;
 
@@ -41,6 +49,8 @@ export function createNativePushRuntime(options: {
   dispatch: (continuing: () => boolean) => Promise<void>;
   /** IDs of one person's choices that close soon; without it no closing alert is discovered. */
   closingChoices?: (userId: string, zone: string) => Promise<string[]>;
+  /** One person's open tasks and reminders whose time came in between; without it none alert. */
+  dueTasks?: (userId: string, after: Date, until: Date) => Promise<{ id: string; dueAt: string }[]>;
   now?: () => Date;
   log?: (entry: RequestLog) => void;
 }) {
@@ -53,7 +63,7 @@ export function createNativePushRuntime(options: {
     error: unknown,
     started: number,
     scope: "pass" | "user",
-    source: "morning" | "closing" | "connection" = "morning",
+    source: keyof typeof discoveryPath = "morning",
   ) =>
     options.log?.({
       durationMs: Date.now() - started,
@@ -83,7 +93,7 @@ export function createNativePushRuntime(options: {
         LEFT JOIN today_dashboard_settings s ON s.user_id=u.id
         LEFT JOIN (SELECT DISTINCT name FROM pg_timezone_names) z ON z.name=u.planning_timezone
         WHERE COALESCE(s.morning_briefing_enabled,true)
-          AND EXISTS(SELECT 1 FROM native_push_devices d JOIN sessions se ON se.id=d.session_id WHERE d.user_id=u.id AND (d.finance_enabled OR d.mail_enabled) AND d.enrolled_at<=${instant.toISOString()}::timestamptz AND se.expires_at>${instant.toISOString()}::timestamptz)
+          AND EXISTS(SELECT 1 FROM native_push_devices d JOIN sessions se ON se.id=d.session_id WHERE d.user_id=u.id AND d.app='nohmi' AND (d.finance_enabled OR d.mail_enabled) AND d.enrolled_at<=${instant.toISOString()}::timestamptz AND se.expires_at>${instant.toISOString()}::timestamptz)
           AND ${morningCursor ? sql`u.id::text>${morningCursor}` : sql`true`}
       ), clocks AS (
         SELECT c.*,(extract(hour FROM c.local_at)*60+extract(minute FROM c.local_at))::int AS local_minute,c.local_at::date::text AS local_date
@@ -206,14 +216,18 @@ export function createNativePushRuntime(options: {
                 )
                 .limit(1);
               if (told) continue;
-              await enqueueNativePushEvent(tx, {
-                userId,
-                sourceId: problem.id,
-                kind: "attention",
-                sourceType: "connection_problem",
-                sourceRevision: `${problem.fix}:${problem.workedAt?.toISOString() ?? "never"}`,
-                createdAt: at,
-              });
+              await enqueueNativePushEvent(
+                tx,
+                {
+                  userId,
+                  sourceId: problem.id,
+                  kind: "attention",
+                  sourceType: "connection_problem",
+                  sourceRevision: `${problem.fix}:${problem.workedAt?.toISOString() ?? "never"}`,
+                  createdAt: at,
+                },
+                problem.workspaces,
+              );
             }
           });
         } catch (error) {
@@ -227,8 +241,60 @@ export function createNativePushRuntime(options: {
       logFailure(error, started, "pass", "connection");
     }
   }
+  /** One alert for each due time of a task or reminder, for people whose Tasks is its own app. */
+  async function discoverDueTasks(
+    dueTasks: NonNullable<typeof options.dueTasks>,
+    continuing: () => boolean,
+  ) {
+    const started = Date.now();
+    try {
+      const at = now();
+      const owners = await options.db
+        .select({
+          userId: nativePushDevices.userId,
+          since: sql<Date>`min(${nativePushDevices.enrolledAt})`.mapWith(
+            nativePushDevices.enrolledAt,
+          ),
+        })
+        .from(nativePushDevices)
+        .innerJoin(sessions, eq(sessions.id, nativePushDevices.sessionId))
+        .where(
+          and(
+            eq(nativePushDevices.app, "tasks"),
+            eq(nativePushDevices.tasksEnabled, true),
+            gt(sessions.expiresAt, at),
+          ),
+        )
+        .groupBy(nativePushDevices.userId);
+      for (const owner of owners) {
+        if (!continuing()) return;
+        try {
+          // What fell due before the app could tell was nohmi's own to say.
+          const after = new Date(Math.max(at.getTime() - TASK_DUE_GRACE_MS, owner.since.getTime()));
+          const due = await dueTasks(owner.userId, after, at);
+          await options.db.transaction(async (tx) => {
+            for (const { id, dueAt } of due)
+              await enqueueNativePushEvent(tx, {
+                userId: owner.userId,
+                sourceId: id,
+                kind: "attention",
+                sourceType: "task_due",
+                sourceRevision: dueAt,
+                createdAt: at,
+              });
+          });
+        } catch (error) {
+          logFailure(error, started, "user", "tasks");
+        }
+      }
+    } catch (error) {
+      logFailure(error, started, "pass", "tasks");
+    }
+  }
   return createTextingRecoveryRuntime(async (continuing) => {
     if (!options.enabled() || !continuing()) return;
+    if (options.dueTasks) await discoverDueTasks(options.dueTasks, continuing);
+    if (!continuing()) return;
     await discoverConnectionProblems(continuing);
     if (!continuing()) return;
     await discoverMorningSafely(continuing);

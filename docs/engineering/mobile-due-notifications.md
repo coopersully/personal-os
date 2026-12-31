@@ -1,5 +1,10 @@
 # Expo due notifications
 
+Where noTasks is on the iPhone and may alert, nohmi schedules nothing and clears what it had: the server
+finds what is due each pass and sends it to noTasks through APNs (`apps/api/src/tasks/due-tasks.ts`,
+`apps/api/src/notifications/native-push-apps.ts`). The rest of this page is nohmi's own scheduling, used
+everywhere else. See the [checklist](../issues/workspace-apps.md).
+
 Local implementation for COO-29 — Native Tasks and Reminders workflows. This is not an APNs
 server-delivery implementation or a verified TestFlight release.
 

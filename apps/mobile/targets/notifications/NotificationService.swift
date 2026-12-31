@@ -37,6 +37,10 @@ final class NotificationService: UNNotificationServiceExtension {
     handler?(content)
   }
 
+  /// Set in the copy inside a workspace's own app, whose icon and name iOS already shows.
+  private static let inOwnApp =
+    Bundle.main.object(forInfoDictionaryKey: "PersonalOsWorkspaceApp") != nil
+
   private static func dressed(_ content: UNNotificationContent) async -> UNNotificationContent {
     guard
       let workspace = (content.userInfo["workspace"] as? String).flatMap(
@@ -52,7 +56,7 @@ final class NotificationService: UNNotificationServiceExtension {
       guard AlertKey.read() == key else { return plain(content, workspace) }
       // iOS puts the sender's name in the title, so the workspace moves to the second line.
       named.title = sender.name
-      named.subtitle = workspace.name
+      if !inOwnApp { named.subtitle = workspace.name }
       named.body = "Sent you an email."
       let voice = AlertVoice(
         id: "personal-os.mail.\(sender.address.lowercased())", name: sender.name,
@@ -65,6 +69,7 @@ final class NotificationService: UNNotificationServiceExtension {
   private static func plain(_ content: UNNotificationContent, _ workspace: AlertWorkspace)
     -> UNNotificationContent
   {
-    (try? AlertDressing.dress(content, from: .workspace(workspace))) ?? content
+    guard !inOwnApp else { return content }
+    return (try? AlertDressing.dress(content, from: .workspace(workspace))) ?? content
   }
 }

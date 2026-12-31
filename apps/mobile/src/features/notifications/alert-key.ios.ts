@@ -15,8 +15,9 @@ const native = requireOptionalNativeModule<{
 
 function options(): SecureStore.SecureStoreOptions | null {
   const ios = Constants.expoConfig?.ios;
-  // Alerts arrive in the main app, so only it keeps their key.
-  if (workspaceApp || !ios?.bundleIdentifier || !ios.appleTeamId) return null;
+  // Mail's alerts arrive in nohmi or in Mail's own app, so only those keep the key, and share it.
+  if ((workspaceApp && workspaceApp !== "mail") || !ios?.bundleIdentifier || !ios.appleTeamId)
+    return null;
   return {
     keychainService: service,
     accessGroup: `${ios.appleTeamId}.${ios.bundleIdentifier}`,

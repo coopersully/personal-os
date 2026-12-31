@@ -19,4 +19,9 @@ it("uses human device endpoints and supplies installation identity for event res
   expect(request).toHaveBeenLastCalledWith("/v1/native-push/devices/device", { method: "DELETE" });
   await api.getNativePushEvent("event", "device");
   expect(request).toHaveBeenLastCalledWith("/v1/native-push/events/event?installationId=device");
+  await api.updateNativePushPhone("phone", { installed: ["mail"] });
+  expect(request).toHaveBeenLastCalledWith("/v1/native-push/phones/phone", {
+    method: "PUT",
+    body: JSON.stringify({ installed: ["mail"] }),
+  });
 });

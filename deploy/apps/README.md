@@ -24,11 +24,11 @@ iPhone and the installed Mac app are there; the Mac Mini has none of them.
 
 ## Workspace apps
 
-Mail, Tasks, Calendar, Finances and Notes can each be on the iPhone as an app of their own. After the
+noMail, noTasks, noCalendar, noFinances and noNotes are workspaces as iPhone apps of their own. After the
 iPhone app is built, `apps/mobile/scripts/workspace-apps.mjs` copies its archive once per workspace and
 gives the copy its name, icon and bundle ID (`app.personal-os.mail`). They are installed the same
-way, with the same build number. They have no push, so the team's wildcard development profile signs
-them; the iPhone needs Developer Mode on. One the owner deletes from the phone does not come back; remove
+way, with the same build number and the same signing, with production push. Xcode registers their App IDs
+and profiles by itself; noMail also has `app.personal-os.mail.notifications`. One the owner deletes from the phone does not come back; remove
 it from `placed.apps` in `state.json`, and `installed` beside it, to install it again.
 
 Each iPhone build has its own number, such as `24.20261225.485`: the day and minute it was built, UTC.

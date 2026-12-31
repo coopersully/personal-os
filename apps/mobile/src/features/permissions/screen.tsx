@@ -1,14 +1,25 @@
+import { workspaceAppNames } from "@personal-os/domain";
 import { Redirect, router } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator } from "react-native";
 import { actionToast } from "../../components/action-toast";
 import { useWorkspaceAccess } from "../../navigation/access";
+import { type WorkspaceApp, workspaceApp } from "../../navigation/workspace-app";
 import { useTheme } from "../../theme";
 import { FootButton } from "../auth/setup-buttons";
 import { SetupPage, SetupRow, SetupRows } from "../auth/setup-page";
 import { alertPermissionChanged } from "../notifications/events";
 import { type PendingPermissions, requestLocation, requestNotifications } from "./device";
 import { permissionsToAsk, rememberAsked } from "./prompt";
+
+/** What each workspace's own app tells of. */
+const ownAlerts: Record<WorkspaceApp, string> = {
+  mail: "New mail and what your agent did with it. At most 4 an hour and 12 a day. Turn them off in Settings.",
+  tasks: "When a task or reminder is due. Turn them off in Settings.",
+  calendar: "When an account stops sending events.",
+  finances: "Changes in your money. At most 4 an hour and 12 a day. Turn them off in Settings.",
+  notes: "",
+};
 
 /** "Notifications and location are on": one line for one or both answers. */
 function answerLine(names: string[], state: "on" | "off") {
@@ -23,7 +34,7 @@ function answerLine(names: string[], state: "on" | "off") {
  */
 export function PermissionsScreen() {
   const t = useTheme();
-  const everything = useWorkspaceAccess().full;
+  const everything = useWorkspaceAccess().full && !workspaceApp;
   const [pending, setPending] = useState<PendingPermissions | null>(null);
   const [asking, setAsking] = useState(false);
   const busy = useRef(false);
@@ -59,7 +70,9 @@ export function PermissionsScreen() {
       else actionToast(answerLine(on, "on")).success();
     } catch {
       // Never hold the app behind a prompt iOS cannot show. Unanswered, it is asked next launch.
-      actionToast("Couldn’t ask for permission").error("nohmi will ask again next time it opens.");
+      actionToast("Couldn’t ask for permission").error(
+        `${workspaceApp ? workspaceAppNames[workspaceApp] : "nohmi"} will ask again next time it opens.`,
+      );
     }
     if (router.canGoBack()) router.back();
     else router.replace("/");
@@ -84,12 +97,14 @@ export function PermissionsScreen() {
             <SetupRow
               key="notifications"
               icon="notification"
-              color={t.mail}
+              color={workspaceApp ? t[workspaceApp] : t.mail}
               title="Notifications"
               detail={
-                everything
-                  ? "Due tasks, mail that needs you and changes in your money. Mail and Finances together send at most 4 an hour and 12 a day, besides the morning briefing. Turn any of them off in Settings."
-                  : "Changes in your money. At most 4 an hour and 12 a day. Turn them off in Settings."
+                workspaceApp
+                  ? ownAlerts[workspaceApp]
+                  : everything
+                    ? "Due tasks, mail that needs you and changes in your money. Mail and Finances together send at most 4 an hour and 12 a day, besides the morning briefing. Turn any of them off in Settings."
+                    : "Changes in your money. At most 4 an hour and 12 a day. Turn them off in Settings."
               }
             />
           )}

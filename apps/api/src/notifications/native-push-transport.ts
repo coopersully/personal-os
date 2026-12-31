@@ -4,10 +4,10 @@ import { connect } from "node:http2";
 export type NativePushProviderResult =
   "accepted" | "invalid_token" | "retryable" | "failed" | "uncertain";
 /** The workspace a notification belongs to; the iPhone shows that workspace's icon and name. */
-export type NativePushWorkspace = "calendar" | "finances" | "mail" | "today";
+export type NativePushWorkspace = "calendar" | "finances" | "mail" | "tasks" | "today";
 type NativePushRoute = {
   version: 1;
-  kind: "finance" | "mail" | "today";
+  kind: "finance" | "mail" | "task" | "today";
   eventId: string;
   audience: string;
 };
@@ -43,6 +43,8 @@ export type NativePushTransport = (input: {
   token: string;
   id: string;
   payload: NativePushPayload;
+  /** The app it is for; nohmi unless said otherwise. */
+  topic?: string;
   /** How long Apple keeps trying a phone that is off. An hour unless said otherwise. */
   lifetimeSeconds?: number;
 }) => Promise<NativePushProviderResult>;
@@ -58,7 +60,7 @@ export function classifyApnsResponse(status: number, reason?: string): NativePus
 /** Transport errors, including timeout, cannot prove whether APNs accepted a request. */
 export function createApnsTransport(config: ApnsConfig): NativePushTransport {
   let cachedJwt: { value: string; created: number } | undefined;
-  return async ({ token, id, payload, lifetimeSeconds = 3600 }) => {
+  return async ({ token, id, payload, topic = config.topic, lifetimeSeconds = 3600 }) => {
     if (!config.enabled) return "failed";
     const now = Math.floor(Date.now() / 1000);
     let jwt: string;
@@ -104,7 +106,7 @@ export function createApnsTransport(config: ApnsConfig): NativePushTransport {
             ":method": "POST",
             ":path": `/3/device/${token}`,
             authorization: `bearer ${jwt}`,
-            "apns-topic": config.topic,
+            "apns-topic": topic,
             "apns-push-type": "alert",
             "apns-priority": "10",
             "apns-expiration": String(now + lifetimeSeconds),

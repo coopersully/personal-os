@@ -2,6 +2,8 @@ import type {
   NativePushDeviceInput,
   NativePushDeviceRegistration,
   NativePushEventDestination,
+  NativePushPhone,
+  NativePushPhoneInput,
 } from "@personal-os/domain";
 import type { FinanceRequest } from "./finances.js";
 
@@ -16,6 +18,13 @@ export function createNativePushApi(request: FinanceRequest) {
     disableNativePushDevice(installationId: string): Promise<{ disabled: true }> {
       return request(`/v1/native-push/devices/${encodeURIComponent(installationId)}`, {
         method: "DELETE",
+      });
+    },
+    /** Says which workspace apps are on this iPhone and learns which of them show their own alerts. */
+    updateNativePushPhone(phoneId: string, input: NativePushPhoneInput): Promise<NativePushPhone> {
+      return request(`/v1/native-push/phones/${encodeURIComponent(phoneId)}`, {
+        method: "PUT",
+        body: JSON.stringify(input),
       });
     },
     getNativePushEvent(

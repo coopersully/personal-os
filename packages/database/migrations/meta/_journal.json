@@ -631,6 +631,13 @@
       "when": 1798741400468,
       "tag": "0305_end_texting_connector",
       "breakpoints": true
+    },
+    {
+      "idx": 90,
+      "version": "7",
+      "when": 1798744388261,
+      "tag": "0306_workspace_app_alerts",
+      "breakpoints": true
     }
   ]
 }

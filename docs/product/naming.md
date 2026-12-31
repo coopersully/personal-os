@@ -11,6 +11,13 @@ and components, and `PERSONAL_OS` for constants and environment variables. The u
 name is `nohmi`, always lowercase, including at the start of a sentence. This includes the signed-in
 application as well as public pages; Personal OS is not an alternative name shown inside the app.
 
+The workspaces that are iPhone apps of their own are **noMail**, **noTasks**, **noCalendar**,
+**noFinances** and **noNotes**, spelled this way everywhere, also at the start of a sentence. Use these
+names only for those apps, under their icons, on their notifications and where nohmi points to them. Inside
+nohmi, on the Mac and on the web the workspaces stay Mail, Tasks, Calendar, Finances and Notes.
+`packages/domain/src/workspace-apps.ts` holds the names. Identifiers use the workspace:
+`app.personal-os.mail`, `personal-os-mail://`.
+
 Former product names are not compatibility identifiers in the target. They must not remain in
 current prose, paths, package or skill names, protocol and resource identifiers, metadata, headers,
 metrics, logs, infrastructure, domains, fixtures, examples, tests, or generated artifacts.

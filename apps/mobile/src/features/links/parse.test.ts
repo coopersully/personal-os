@@ -164,6 +164,9 @@ describe("redirectLink", () => {
       kind: "screen",
       href: { pathname: "/task-editor", params: { id, kind: "task" } },
     });
+    // Each workspace's own app has an address of its own.
+    expect(redirectLink(`personal-os-mail://mail?thread=${id}`, false, origin)).toBeNull();
+    expect(takeLink()).toEqual({ kind: "conversation", id });
     expect(redirectLink(`personal-os://mail?thread=${id}`, false, origin)).toBeNull();
     expect(takeLink()).toEqual({ kind: "conversation", id });
     expect(redirectLink(`personal-os://calendar?event=${id}`, false, origin)).toBeNull();

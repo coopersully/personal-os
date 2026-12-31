@@ -1,5 +1,9 @@
 import { ApiClientError } from "@personal-os/api-client";
-import type { NativePushConnection, NativePushEventDestination } from "@personal-os/domain";
+import type {
+  NativePushConnection,
+  NativePushEventDestination,
+  WorkspaceAppId,
+} from "@personal-os/domain";
 /** Native APNs lifecycle. Async results are fenced by owner and session epoch. */
 export interface FinancePushApi {
   registerNativePushDevice(input: {
@@ -8,6 +12,9 @@ export interface FinancePushApi {
     environment: "sandbox" | "production";
     financeEnabled: boolean;
     mailEnabled?: boolean;
+    tasksEnabled?: boolean;
+    app?: WorkspaceAppId;
+    phoneId?: string;
     alertKey?: string;
   }): Promise<{ audience: string }>;
   disableNativePushDevice(installationId: string): Promise<unknown>;
@@ -19,9 +26,15 @@ export interface FinancePushApi {
     destination: NativePushEventDestination["destination"];
     threadId?: string;
     connection?: NativePushConnection;
+    task?: NativePushEventDestination["task"];
   }>;
 }
 export interface FinancePushPorts {
+  /**
+   * The workspace this app is, when it isn't nohmi itself. It registers whenever iOS allows alerts,
+   * even with its own switched off, so that nohmi knows not to send them instead.
+   */
+  app?: { id: WorkspaceAppId; phoneId: () => Promise<string> };
   api: FinancePushApi;
   current: () => boolean;
   permission: (request: boolean) => Promise<boolean>;
@@ -45,6 +58,8 @@ export interface FinancePushPorts {
       threadId?: string;
       /** The one broken connection the alert was about. */
       connection?: NativePushConnection;
+      /** The one record a due alert was about. */
+      task?: NativePushEventDestination["task"];
     },
   ) => void;
   update: (enabled: boolean) => void;
@@ -54,7 +69,10 @@ export function financePushPayload(value: unknown): { eventId: string; audience:
   if (!value || typeof value !== "object") return null;
   const data = value as Record<string, unknown>;
   return data.version === 1 &&
-    (data.kind === "finance" || data.kind === "mail" || data.kind === "today") &&
+    (data.kind === "finance" ||
+      data.kind === "mail" ||
+      data.kind === "task" ||
+      data.kind === "today") &&
     typeof data.eventId === "string" &&
     data.eventId.length > 0 &&
     typeof data.audience === "string" &&
@@ -93,7 +111,7 @@ export function createFinancePush(ports: FinancePushPorts) {
   }
   async function sync(request = false, rotatedToken?: string) {
     check();
-    if (!enabled && !mailEnabled) {
+    if (!ports.app && !enabled && !mailEnabled) {
       publish(false);
       await disable();
       return;
@@ -117,8 +135,11 @@ export function createFinancePush(ports: FinancePushPorts) {
       installationId,
       token,
       environment: ports.environment,
-      financeEnabled: enabled,
+      // In Tasks' own app the one switch is for tasks.
+      financeEnabled: enabled && ports.app?.id !== "tasks",
       ...(mailEnabled ? { mailEnabled: true } : {}),
+      ...(ports.app ? { app: ports.app.id, phoneId: await ports.app.phoneId() } : {}),
+      ...(enabled && ports.app?.id === "tasks" ? { tasksEnabled: true } : {}),
     };
     const registration = await ports.api
       .registerNativePushDevice({ ...device, ...(alertKey ? { alertKey } : {}) })
@@ -185,8 +206,14 @@ export function createFinancePush(ports: FinancePushPorts) {
         // Keep launch responses available while registration is waiting for connectivity.
         const kind = (data as { kind?: string } | null)?.kind;
         // The morning briefing reaches any registered device, so either opt-in covers its tap.
+        // A due alert comes here only when noTasks couldn't show it. A workspace's own app is only
+        // ever sent its own.
         const optedIn =
-          kind === "today" ? enabled || mailEnabled : kind === "mail" ? mailEnabled : enabled;
+          ports.app || kind === "today" || kind === "task"
+            ? !!ports.app || enabled || mailEnabled
+            : kind === "mail"
+              ? mailEnabled
+              : enabled;
         if (optedIn && !audience) return false;
         if (!optedIn || !payload || payload.audience !== audience || handled.has(payload.eventId))
           return true;
@@ -201,6 +228,7 @@ export function createFinancePush(ports: FinancePushPorts) {
           installationId,
           ...(target.threadId ? { threadId: target.threadId } : {}),
           ...(target.connection ? { connection: target.connection } : {}),
+          ...(target.task ? { task: target.task } : {}),
         });
         return true;
       }),

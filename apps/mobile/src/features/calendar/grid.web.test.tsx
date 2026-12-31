@@ -14,7 +14,10 @@ vi.mock("react", async () => {
   return createRequire(`${process.cwd()}/package.json`)("react");
 });
 
-vi.mock("react-native", () => import("../../../test/native"));
+vi.mock("react-native", async () => ({
+  ...(await import("../../../test/native")),
+  useWindowDimensions: () => ({ width: h.width, height: 844, fontScale: 1, scale: 1 }),
+}));
 
 const work = "f1000000-0000-4000-8000-0000000000a1";
 const shared = "f1000000-0000-4000-8000-0000000000a2";
@@ -63,6 +66,7 @@ const h = vi.hoisted(() => ({
   ready: true,
   /** New events are named in place, which waits for the usual length to be read. */
   quick: false,
+  width: 390,
 }));
 
 vi.mock("../../components/feedback-places", () => ({ PageProblems: () => null }));
@@ -218,6 +222,7 @@ beforeEach(() => {
   h.timeZone = "America/Chicago";
   h.ready = true;
   h.quick = false;
+  h.width = 390;
   forgetGesture();
   h.calendars = [calendar(work, "Work", true), calendar(shared, "Shared", false)];
   h.events = [
@@ -1503,6 +1508,10 @@ describe("drawing on the grid", () => {
     fireEvent.click(screen.getByRole("button", { name: "Put away" }));
     expect(box()).toBeNull();
     month.unmount();
+    const again = grid("Month", "view=month&date=2026-11-17");
+    fireEvent.click(screen.getByLabelText("New event Monday, November 16"));
+    expect(boxSpan()).toEqual({ day: { year: 2026, month: 11, day: 16 } });
+    again.unmount();
     // Until the box is ready, the full editor opens instead.
     h.quick = false;
     grid("Month", "view=month&date=2026-11-17");
@@ -1512,6 +1521,81 @@ describe("drawing on the grid", () => {
       params: { day: "2026-11-13" },
     });
   });
+});
+
+describe("the edges of drawing and pulling", () => {
+  const at = (x: number, y: number) => ({ pointerId: 6, clientX: x, clientY: y });
+
+  it("draws in a single day, and stops at midnight", () => {
+    h.quick = true;
+    const view = grid("Day", "view=day&date=2026-11-17");
+    placeColumns(view.container);
+    const slot = screen.getByLabelText("New event Tuesday, November 17 at 11 PM");
+    fireEvent.pointerDown(slot, { button: 0, ...at(150, 1106) });
+    fireEvent.pointerMove(slot, at(150, 1300));
+    fireEvent.pointerUp(slot, at(150, 1300));
+    expect(boxSpan()).toMatchObject({ start: 1380, end: 1440 });
+  });
+
+  it("follows only the pointer that started, and nothing when it never moved", () => {
+    h.quick = true;
+    const view = grid("Week", "view=week&date=2026-11-17");
+    placeColumns(view.container);
+    const slot = screen.getByLabelText("New event Sunday, November 15 at 2 PM");
+    fireEvent.pointerDown(slot, { button: 0, ...at(150, 674) });
+    fireEvent.pointerMove(slot, { ...at(150, 800), pointerId: 7 });
+    fireEvent.pointerUp(slot, { ...at(150, 800), pointerId: 7 });
+    fireEvent.pointerUp(slot, at(150, 674));
+    expect(box()).toBeNull();
+    expect(view.container.querySelector("[data-calendar-drawn]")).toBeNull();
+    // The box opens beside its day: Sunday's to the right, Saturday's to the left.
+    fireEvent.click(slot);
+    expect(boxSpan()).toMatchObject({ day: { day: 15 } });
+    fireEvent.click(screen.getByLabelText("New event Saturday, November 21 at 2 PM"));
+    expect(boxSpan()).toMatchObject({ day: { day: 21 } });
+  });
+
+  it("changes nothing when an edge or an event is let go where it was, or off the days", async () => {
+    const view = grid("Week", "view=week&date=2026-11-17");
+    placeColumns(view.container);
+    const planning = screen.getByLabelText(/^Planning/);
+    const edge = planning.querySelector("[data-calendar-edge]") as HTMLElement;
+    const pull = async (on: HTMLElement, from: [number, number], ...to: [number, number][]) => {
+      fireEvent.pointerDown(on, { button: 0, ...at(...from) });
+      for (const [x, y] of to) fireEvent.pointerMove(on, at(x, y));
+      await act(async () => {
+        fireEvent.pointerUp(on, at(...(to.at(-1) as [number, number])));
+      });
+    };
+    await pull(edge, [350, 478], [350, 540], [350, 479]);
+    await pull(planning, [350, 440], [350, 500], [2000, 500]);
+    expect(h.move).not.toHaveBeenCalled();
+  });
+
+  it("closes the edge of an event that ends at midnight", () => {
+    h.events = [
+      event("late", { startsAt: "2026-11-18T04:00:00.000Z", endsAt: "2026-11-18T06:00:00.000Z" }),
+    ];
+    grid("Week", "view=week&date=2026-11-17");
+    expect(document.querySelectorAll("[data-calendar-edge]")).toHaveLength(1);
+  });
+});
+
+it("fits a month's cell to the room it has, and says how many events are left over", () => {
+  h.width = 1280;
+  h.events = Array.from({ length: 6 }, (_, index) => event(`plan-${index}`, {}));
+  const tall = vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(2000);
+  try {
+    const month = grid("Month", "view=month&date=2026-11-17");
+    expect(screen.queryByRole("button", { name: /more on/ })).toBeNull();
+    month.unmount();
+    tall.mockReturnValue(480);
+    grid("Month", "view=month&date=2026-11-17");
+    fireEvent.click(screen.getByRole("button", { name: /more on Tuesday, November 17/ }));
+    expect(navigate).toHaveBeenLastCalledWith("/calendar?view=day&date=2026-11-17");
+  } finally {
+    tall.mockRestore();
+  }
 });
 
 it("puts the month and the agenda beside a wide Day, in place of the strip and the due count", () => {

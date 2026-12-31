@@ -73,8 +73,17 @@ export const View = ({
     </div>
   );
 };
-export const Text = ({ children, accessibilityRole }: Props) =>
-  accessibilityRole === "header" ? <h2>{children}</h2> : <span>{children}</span>;
+export const Text = ({ children, accessibilityRole, onPress }: Props & { onPress?: () => void }) =>
+  accessibilityRole === "header" ? (
+    <h2>{children}</h2>
+  ) : accessibilityRole === "link" ? (
+    // biome-ignore lint/a11y/useSemanticElements: it has no address, only something to press.
+    <button type="button" role="link" onClick={onPress}>
+      {children}
+    </button>
+  ) : (
+    <span>{children}</span>
+  );
 export const ScrollView = View;
 export const KeyboardAvoidingView = View;
 export const StatusBar = () => null;
@@ -274,8 +283,13 @@ export const Animated = {
   Text,
   Value: class {
     setValue() {}
+    addListener() {
+      return "listener";
+    }
+    removeListener() {}
+    // What it gives can be interpolated again.
     interpolate() {
-      return 0;
+      return this;
     }
   },
   spring: () => ({ start: () => {} }),
@@ -285,7 +299,12 @@ export const Animated = {
   }),
   createAnimatedComponent: <T,>(component: T) => component,
 };
-export const Easing = { linear: (value: number) => value };
+const ease = (value: number) => value;
+export const Easing = {
+  linear: ease,
+  back: () => ease,
+  out: (curve: (value: number) => number) => curve,
+};
 export const PanResponder = { create: () => ({ panHandlers: {} }) };
 // Reduce Motion stays on, as `useReduceMotion` assumes before the first read resolves.
 export const AccessibilityInfo = {

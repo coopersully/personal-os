@@ -287,9 +287,6 @@ afterEach(() => {
   for (const client of clients.splice(0)) client.clear();
 });
 
-const briefing = /^Send your morning briefing at/;
-const morning = "Want a one-minute morning check-in?";
-const evening = "Want a one-minute evening check-in?";
 /** Answers the question in front once it can be answered. */
 async function answer(label: string, question: string | RegExp) {
   await screen.findByRole("heading", { name: question });
@@ -300,277 +297,32 @@ async function answer(label: string, question: string | RegExp) {
   await waitFor(() => expect(button).toBeEnabled());
   fireEvent.click(button);
 }
-/** The menu opens the time under the card. */
-async function openTime() {
-  await screen.findByRole("heading", { name: briefing });
-  fireEvent.click(screen.getByRole("button", { name: "Change the time" }));
-}
-
 const inlineResult = /saved|turned on|turned off|couldn.t save|failed/i;
 
-it("walks the first-time setup on the real briefing with taps only", async () => {
+it("asks nothing about setup on Today, which first setup has done", async () => {
   mount();
-  expect(await screen.findByRole("heading", { name: briefing })).toBeVisible();
-  // The real briefing is underneath; its last rows add unconnected workspaces in one tap.
+  await waitFor(() => expect(h.api.getTodaySetup).toHaveBeenCalled());
   expect(screen.getByRole("heading", { name: "Nothing needs you today." })).toBeVisible();
-  expect(h.api.recordTodaySetupStep).toHaveBeenCalledWith("seen");
-  fireEvent.click(screen.getByRole("button", { name: "Add Mail" }));
+  expect(screen.queryByText(/morning briefing|check-in/i)).toBeNull();
+  expect(screen.queryByRole("button", { name: "Add Mail" })).toBeNull();
+  expect(h.api.recordTodaySetupStep).not.toHaveBeenCalled();
+});
+
+it("offers the workspaces in one tap while none is connected", async () => {
+  h.data = {
+    ...h.data,
+    glance: glance({
+      verdict: { kind: "not_set_up", count: 0, lastCheckedAt: null, uncheckedWorkspace: null },
+    }),
+  };
+  mount();
+  fireEvent.click(await screen.findByRole("button", { name: "Add Mail" }));
   expect(h.push).toHaveBeenCalledWith("/settings/mail");
   fireEvent.click(screen.getByRole("button", { name: "Add Finances" }));
   expect(h.push).toHaveBeenCalledWith("/finance-setup");
-
-  expect(
-    screen.getByRole("heading", { name: "Send your morning briefing at 7:30 AM?" }),
-  ).toBeVisible();
-  await answer("Send it", briefing);
-  expect(
-    await screen.findByRole("heading", { name: "Want a one-minute morning check-in?" }),
-  ).toBeVisible();
-  expect(h.api.updateMorningBriefing).not.toHaveBeenCalled();
-  expect(screen.getByText("Glance at today's briefing")).toBeVisible();
-
-  await answer("Turn on", morning);
-  expect(
-    await screen.findByRole("heading", { name: "Want a one-minute evening check-in?" }),
-  ).toBeVisible();
-  expect(h.api.saveRitual).not.toHaveBeenCalled();
-  await answer("Leave off", evening);
-  await waitFor(() => expect(h.push).toHaveBeenCalledWith("/today-set-up"));
-  expect(h.api.updateMorningBriefing).toHaveBeenCalledWith({ enabled: true, minute: 450 });
-  expect(h.api.saveRitual).toHaveBeenCalledTimes(1);
-  expect(h.api.saveRitual.mock.calls[0]?.[1]).toMatchObject({
-    owner: "today",
-    template: "morning",
-    enabled: true,
-    expectedRevision: 0,
-    timeZone: "UTC",
-    steps: [
-      { label: "Glance at today's briefing", type: "show", source: "today.glance" },
-      { label: "Pick the one thing that matters most", suggest: "today.tasks" },
-      { label: "How did you sleep?", suggest: "rating" },
-    ],
-  });
-
-  // No evening ritual existed, so "Leave off" writes nothing.
-  expect(h.api.saveRitual).toHaveBeenCalledTimes(1);
-  expect(h.api.recordTodaySetupStep).toHaveBeenCalledWith("completed");
-  expect(screen.queryByLabelText("Today setup")).toBeNull();
-  expect(h.toast.success).not.toHaveBeenCalled();
 });
 
-it("offers nohmi first when it isn't added, and moves on once it opens the turn-on page", async () => {
-  saved = setup({ agents: { ...setup().agents, coordinator: false } });
-  mount();
-  expect(
-    await screen.findByRole("heading", { name: "Let Claude or Codex keep Today in order?" }),
-  ).toBeVisible();
-  await answer("Turn on", "Let Claude or Codex keep Today in order?");
-  expect(h.push).toHaveBeenCalledWith("/settings/agents/turn-on?agents=coordinator");
-  expect(
-    await screen.findByRole("heading", { name: "Send your morning briefing at 7:30 AM?" }),
-  ).toBeVisible();
-});
-
-it("moves on from the nohmi question with Not now", async () => {
-  saved = setup({ agents: { ...setup().agents, coordinator: false } });
-  mount();
-  await answer("Not now", "Let Claude or Codex keep Today in order?");
-  expect(h.push).not.toHaveBeenCalled();
-  expect(
-    screen.getByRole("heading", { name: "Send your morning briefing at 7:30 AM?" }),
-  ).toBeVisible();
-});
-
-it("changes the briefing time with the picker, no typing", async () => {
-  mount();
-  await openTime();
-  fireEvent.click(screen.getByRole("button", { name: "Pick Briefing time" }));
-  await screen.findByRole("heading", { name: "Send your morning briefing at 6:45 AM?" });
-  await answer("Send it", briefing);
-  await answer("Turn on", morning);
-  await answer("Leave off", evening);
-  await waitFor(() =>
-    expect(h.api.updateMorningBriefing).toHaveBeenCalledWith({ enabled: true, minute: 405 }),
-  );
-});
-
-it("turns an existing enabled evening check-in off when the answer is Leave off", async () => {
-  h.api.listRituals = vi.fn(async () => ({
-    rituals: [
-      {
-        id: "night",
-        trigger: "schedule",
-        eventKind: null,
-        windowEnds: "end_of_day",
-        notify: false,
-        liveActivity: false,
-        owner: "today",
-        template: "evening",
-        title: "Wind down",
-        enabled: true,
-        time: "21:00",
-        timeZone: "UTC",
-        revision: 3,
-        enabledAt: "2026-11-01T00:00:00Z",
-        steps: [{ id: "s", label: "Stretch", kind: "checkbox" }],
-      } satisfies RitualDefinition,
-    ],
-  }));
-  mount();
-  await answer("Send it", briefing);
-  await screen.findByRole("heading", { name: "Want a one-minute morning check-in?" });
-  await answer("Leave off", morning);
-  await screen.findByRole("heading", { name: "Want a one-minute evening check-in?" });
-  await answer("Leave off", evening);
-  await waitFor(() => expect(h.push).toHaveBeenCalledWith("/today-set-up"));
-  expect(h.api.saveRitual).toHaveBeenCalledTimes(1);
-  expect(h.api.saveRitual.mock.calls[0]?.[1]).toMatchObject({
-    owner: "today",
-    template: "evening",
-    enabled: false,
-    expectedRevision: 3,
-    title: "Wind down",
-    time: "21:00",
-  });
-});
-
-it("reports a failed answer with Sonner and stays on the question", async () => {
-  h.api.updateMorningBriefing = vi.fn(async () => {
-    throw new TypeError("Failed to fetch");
-  });
-  h.api.saveRitual = vi.fn(async () => {
-    throw new Error("Ritual conflict");
-  });
-  mount();
-  await answer("Send it", briefing);
-  await answer("Turn on", morning);
-  await answer("Leave off", evening);
-  await waitFor(() =>
-    expect(h.toast.error).toHaveBeenCalledWith("Morning briefing not saved", {
-      description: "Check your connection and try again.",
-    }),
-  );
-  expect(
-    screen.getByRole("heading", { name: "Send your morning briefing at 7:30 AM?" }),
-  ).toBeVisible();
-  expect(screen.queryByText(inlineResult)).toBeNull();
-});
-
-it("stays in setup and can retry when completion is not saved", async () => {
-  const record = h.api.recordTodaySetupStep as (step: string) => Promise<unknown>;
-  let failCompletion = true;
-  h.api.recordTodaySetupStep = vi.fn(async (step: string) => {
-    if (step === "completed" && failCompletion) throw new TypeError("Failed to fetch");
-    return record(step);
-  });
-  mount();
-  await answer("Send it", briefing);
-  await screen.findByRole("heading", { name: "Want a one-minute morning check-in?" });
-  await answer("Leave off", morning);
-  await screen.findByRole("heading", { name: "Want a one-minute evening check-in?" });
-  await answer("Leave off", evening);
-  await waitFor(() =>
-    expect(h.toast.error).toHaveBeenCalledWith("Today setup not saved", {
-      description: "Check your connection and try again.",
-    }),
-  );
-  expect(h.push).not.toHaveBeenCalledWith("/today-set-up");
-  expect(
-    screen.getByRole("heading", { name: "Want a one-minute evening check-in?" }),
-  ).toBeVisible();
-  expect(screen.queryByText(inlineResult)).toBeNull();
-
-  failCompletion = false;
-  await answer("Leave off", evening);
-  await waitFor(() => expect(h.push).toHaveBeenCalledWith("/today-set-up"));
-});
-
-it("reports a failed check-in answer with Sonner, even without an error message", async () => {
-  h.api.saveRitual = vi.fn(async () => {
-    throw "offline";
-  });
-  mount();
-  await answer("Send it", briefing);
-  await screen.findByRole("heading", { name: "Want a one-minute morning check-in?" });
-  await answer("Turn on", morning);
-  await answer("Leave off", evening);
-  await waitFor(() =>
-    expect(h.toast.error).toHaveBeenCalledWith("Morning check-in not turned on", {
-      description: "Try again in a moment.",
-    }),
-  );
-  // The question stays so the person can answer again; nothing reports inline.
-  expect(
-    await screen.findByRole("heading", { name: "Want a one-minute morning check-in?" }),
-  ).toBeVisible();
-  expect(screen.queryByText(inlineResult)).toBeNull();
-});
-
-it("falls back to a plain retry line when a briefing save fails without a message", async () => {
-  h.api.updateMorningBriefing = vi.fn(async () => {
-    throw new Error("");
-  });
-  mount();
-  await answer("Send it", briefing);
-  await answer("Turn on", morning);
-  await answer("Leave off", evening);
-  await waitFor(() =>
-    expect(h.toast.error).toHaveBeenCalledWith("Morning briefing not saved", {
-      description: "Try again in a moment.",
-    }),
-  );
-  expect(screen.queryByText(inlineResult)).toBeNull();
-});
-
-it.each([
-  ["after it was seen and left", setup({ status: "seen" })],
-  ["after it was completed", setup({ status: "completed" })],
-])("does not show again %s; the defaults stand", async (_label, state) => {
-  saved = state;
-  mount();
-  await waitFor(() => expect(h.api.getTodaySetup).toHaveBeenCalled());
-  expect(screen.getByRole("heading", { name: "Nothing needs you today." })).toBeVisible();
-  expect(screen.queryByLabelText("Today setup")).toBeNull();
-  expect(h.api.recordTodaySetupStep).not.toHaveBeenCalled();
-  expect(h.api.updateMorningBriefing).not.toHaveBeenCalled();
-  expect(h.api.saveRitual).not.toHaveBeenCalled();
-});
-
-it.each([
-  ["nothing is set up yet", false],
-  ["the account could not be checked", null],
-])("waits while %s, even though the briefing covers Tasks", async (_label, workspaceSetUp) => {
-  // A brand-new account's glance still says "Nothing needs you today.": Tasks is always readable.
-  saved = setup({ workspaceSetUp });
-  mount();
-  await waitFor(() => expect(h.api.getTodaySetup).toHaveBeenCalled());
-  expect(screen.getByRole("heading", { name: "Nothing needs you today." })).toBeVisible();
-  expect(screen.queryByLabelText("Today setup")).toBeNull();
-  expect(h.api.recordTodaySetupStep).not.toHaveBeenCalled();
-});
-
-it("moves VoiceOver focus to each new setup question", async () => {
-  mount();
-  // Arriving never moves it; answering does.
-  await screen.findByRole("heading", { name: briefing });
-  expect(h.focus).not.toHaveBeenCalled();
-  await answer("Send it", briefing);
-  const next = await screen.findByRole("heading", { name: morning });
-  await waitFor(() => expect(h.focus).toHaveBeenLastCalledWith(next, "focus"));
-});
-
-it("cannot use a time that is not a time", async () => {
-  h.pickMinute = Number.NaN;
-  mount();
-  await openTime();
-  fireEvent.click(screen.getByRole("button", { name: "Pick Briefing time" }));
-  const use = await screen.findByRole("button", { name: /^Send it: Send your morning briefing/ });
-  expect(use).toBeDisabled();
-  fireEvent.click(use);
-  expect(h.api.updateMorningBriefing).not.toHaveBeenCalled();
-});
-
-it("hides setup and the briefing setting on the web until web setup exists", async () => {
+it("hides the briefing setting on the web, which has no such notification", async () => {
   h.platform.OS = "web";
   mount(
     <>
@@ -583,21 +335,6 @@ it("hides setup and the briefing setting on the web until web setup exists", asy
   expect(screen.queryByLabelText("Today setup")).toBeNull();
   expect(screen.queryByRole("region", { name: "Morning briefing" })).toBeNull();
   expect(h.api.recordTodaySetupStep).not.toHaveBeenCalled();
-});
-
-it("reports a setup step that could not be saved with one Sonner error", async () => {
-  h.api.recordTodaySetupStep = vi.fn(async () => {
-    throw new TypeError("Failed to fetch");
-  });
-  mount();
-  expect(await screen.findByRole("heading", { name: briefing })).toBeVisible();
-  await waitFor(() =>
-    expect(h.toast.error).toHaveBeenCalledWith("Today setup not saved", {
-      description: "Check your connection and try again.",
-    }),
-  );
-  expect(h.toast.error).toHaveBeenCalledTimes(1);
-  expect(screen.queryByText(inlineResult)).toBeNull();
 });
 
 it("asks the agent order question once after an agent is added", async () => {
@@ -839,46 +576,3 @@ it("says how to receive the briefing when this iPhone has no push opt-in", async
     await screen.findByText("Turn on Finances or Mail alerts to get it on this iPhone."),
   ).toBeVisible();
 });
-
-it("leaves both the briefing and rituals untouched when abandoned at the last question", async () => {
-  const view = mount();
-  await openTime();
-  fireEvent.click(screen.getByRole("button", { name: "Pick Briefing time" }));
-  await screen.findByRole("heading", { name: "Send your morning briefing at 6:45 AM?" });
-  await answer("Send it", briefing);
-  await answer("Turn on", morning);
-  await screen.findByText("Want a one-minute evening check-in?");
-  view.unmount();
-  expect(h.api.updateMorningBriefing).not.toHaveBeenCalled();
-  expect(h.api.saveRitual).not.toHaveBeenCalled();
-  expect(saved.status).toBe("seen");
-});
-
-it.each([450, 360])(
-  "keeps the confirmed minute %i after a burst and a failed reread",
-  async (confirmed) => {
-    h.api.getTodaySetup = vi
-      .fn()
-      .mockResolvedValueOnce(saved)
-      .mockRejectedValue(new Error("offline"));
-    h.api.updateMorningBriefing = vi.fn().mockRejectedValue(new Error("offline"));
-    if (confirmed === 360)
-      h.api.updateMorningBriefing.mockResolvedValueOnce(
-        setup({ morningBriefing: { enabled: true, minute: 360 } }),
-      );
-    mount(<MorningBriefingSettings />);
-    const pick = await screen.findByRole("button", { name: "Pick Time" });
-    act(() => {
-      for (const minute of [360, 375, 405]) {
-        h.pickMinute = minute;
-        fireEvent.click(pick);
-      }
-    });
-    await waitFor(() => expect(h.api.getTodaySetup).toHaveBeenCalledTimes(2));
-    expect(h.api.updateMorningBriefing).toHaveBeenCalledTimes(3);
-    expect(
-      clients[0]?.getQueryData<TodaySetup>(["today", "owner", "setup"])?.morningBriefing.minute,
-    ).toBe(confirmed);
-    expect(h.toast.error).toHaveBeenCalledTimes(1);
-  },
-);

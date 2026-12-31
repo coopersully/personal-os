@@ -13,6 +13,8 @@ const { renderToStaticMarkup } = webRequire("react-dom/server");
 // Artwork/provenance stay canonical in web BrandMark. Native bundles its rendered pixels,
 // never copies SVG paths or imports a trademark source independently.
 const providers = ["google", "apple", "icloud", "dropbox", "x", "claude", "codex", "chatgpt"];
+// Setup draws these two at twice the size of a row's mark.
+const large = ["claude", "codex"];
 const directory = resolve(import.meta.dirname, "../assets/providers");
 await mkdir(directory, { recursive: true });
 const browser = await chromium.launch();
@@ -48,6 +50,17 @@ try {
           resolve(directory, `${provider}-${tone}${scale === 1 ? "" : `@${scale}x`}.png`),
           await page.screenshot({ omitBackground: true }),
         );
+      }
+      if (large.includes(provider)) {
+        await page.setViewportSize({ width: 48, height: 48 });
+        await page.setContent(
+          `<style>html,body{margin:0;background:transparent;color:#202024}svg{display:block;width:48px;height:48px}</style>${markup}`,
+        );
+        await writeFile(
+          resolve(directory, `${provider}-large${scale === 1 ? "" : `@${scale}x`}.png`),
+          await page.screenshot({ omitBackground: true }),
+        );
+        await page.setViewportSize({ width: 24, height: 24 });
       }
     }
     await page.close();

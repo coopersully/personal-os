@@ -15,6 +15,9 @@ import { SessionContext } from "../auth/context";
 import type { SessionState } from "../auth/session";
 import { resetManagerDraft } from "../manager/conversation-draft";
 import { stopNoteSessions } from "../notes/open-sessions";
+import { SetupCover } from "../onboarding/cover";
+import { useJustMade } from "../onboarding/draft";
+import { SignUp } from "../onboarding/sign-up";
 import { followWorkspaceSettingsChanges } from "../settings/settings-changes.web";
 import { useConnectionReturn } from "../settings/use-connection-return";
 import { MobileDataProvider } from "../tasks/data";
@@ -28,7 +31,7 @@ import { ConnectionSignedOutScreen, FinishConnectionScreen } from "./finish-conn
 import { type ShellGate, shellGate } from "./gate";
 import { discardInvitationLink, endsInvitation } from "./invitation-link";
 import { ManagerPaneProvider } from "./manager-pane";
-import { RegisterScreen } from "./registration";
+import { shellNavigate } from "./navigate";
 import {
   AccountRecovery,
   ResetPasswordScreen,
@@ -159,6 +162,7 @@ function ShellGateView({
   useEffect(() => {
     if (invitationOver) discardInvitationLink();
   }, [invitationOver]);
+  const justMade = useJustMade();
   switch (gate.kind) {
     case "token":
       return (
@@ -177,7 +181,16 @@ function ShellGateView({
       return (
         <>
           <SignedOutTheme />
-          {gate.screen === "register" ? <RegisterScreen session={session} /> : <ShellSignIn />}
+          {gate.screen === "register" ? (
+            <SignUp
+              welcome={false}
+              session={session}
+              // Where the person was going survives the change of page.
+              onSignIn={() => shellNavigate(`/login${location.search}`)}
+            />
+          ) : (
+            <ShellSignIn />
+          )}
         </>
       );
     case "connection-signed-out":
@@ -214,7 +227,7 @@ function ShellGateView({
         </ShellAccount>
       );
     default:
-      return <SessionChecking />;
+      return justMade ? <SetupCover /> : <SessionChecking />;
   }
 }
 

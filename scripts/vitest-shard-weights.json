@@ -359,7 +359,6 @@
   "apps/mobile/src/features/briefing/preview.test.tsx": 0.2,
   "apps/mobile/src/features/briefing/ritual-card.test.tsx": 1.5,
   "apps/mobile/src/features/briefing/setup-data.test.ts": 0.1,
-  "apps/mobile/src/features/briefing/setup-finished.test.tsx": 0.2,
   "apps/mobile/src/features/briefing/setup.test.tsx": 1.8,
   "apps/mobile/src/features/briefing/sky-context.test.tsx": 0.5,
   "apps/mobile/src/features/briefing/sky-location.test.ts": 0.2,

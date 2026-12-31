@@ -625,18 +625,18 @@ The compatibility web host that could replace it at build time is gone; the shel
   account recovery for an unreachable account (and after a failed revalidation on focus), the
   themed `AppToaster`, the document theme, and the signed-out reset (manager draft, recovery
   state and web cache).
-- **Signed-out screens** (`session-screens.tsx`, `registration.tsx`, `policy-links.tsx`): every
+- **Signed-out screens** (`session-screens.tsx`, `onboarding/sign-up.tsx`, `policy-links.tsx`): every
   signed-out screen links to About, Docs, Support and the four policies, as the web `AuthFooter`
-  does; they open as documents. `/signup` redeems an invitation (code checked on leaving the
-  field and again before submitting, corrections beside the fields, one Sonner toast for
-  creating the account) and signs in as the new account through `session.register`. Moving
+  does; they open as documents. `/signup` asks for the invitation, a name, then an email and
+  password, with corrections beside the fields, and signs in as the new account through
+  `session.register`. Moving
   between `/login` and `/signup` pushes a history entry and keeps the query, so Back and the
   return target work as on the web.
-- **Account setup** (`account-setup.tsx`, `setup-steps.ts`): `/setup` is drawn full screen by the
+- **Account setup** (`account-setup.tsx`, `onboarding/setup.tsx`): `/setup` is drawn full screen by the
   shell for any signed-in account, outside the workspace frame, and it never loads the web host.
-  It follows the web sequence (welcome, workspaces, email verification when Calendar or Mail
-  needs it, Google, Apple, Finances, ready), saves each step through `PATCH /v1/setup`, and leaves
-  only once the saved account says setup is complete or dismissed, so the gate never sends it
+  It asks the questions in the [setup specification](../design/pages/setup.md), saves answers through
+  `PATCH /v1/setup` while the person goes on, and leaves only once the saved account says setup is
+  complete, so the gate never sends it
   back. `?replay=1` from Settings replays it for a finished account, saving only the workspace
   choice and keeping the tab-local cursor under the web key (`nohmi.setup-replay.<user>`). Google
   authorization returns to `/setup`; the returned `connection_attempt` (re-read each second while

@@ -13,6 +13,7 @@ import { AuthProvider, useAuth } from "../features/auth/context";
 import { PreviewProvider } from "../features/briefing/context";
 import { LinkOpener } from "../features/links/opener";
 import { NotificationProvider } from "../features/notifications/provider";
+import { SetupCover } from "../features/onboarding/cover";
 import { PermissionPrompt } from "../features/permissions/prompt";
 import { MobileDataProvider } from "../features/tasks/data";
 import { grantedScreens } from "../navigation/access";
@@ -121,9 +122,8 @@ function AppRoutes() {
             <Stack.Screen name="today" options={{ title: "Today" }} />
             <Stack.Screen
               name="first-setup"
-              options={{ headerShown: false, gestureEnabled: false }}
+              options={{ headerShown: false, gestureEnabled: false, animation: "fade" }}
             />
-            <Stack.Screen name="today-set-up" options={{ headerShown: false }} />
             <Stack.Screen
               name="permissions"
               options={{
@@ -265,6 +265,7 @@ function AppRoutes() {
           <>
             <LinkOpener />
             <PermissionPrompt />
+            <SetupCover />
           </>
         )}
       </PreviewProvider>

@@ -1,148 +1,93 @@
-# Setup — guided workspace specification
+# Setup — page specification
+
+Approved by Cooper on December 30, 2026 ([design](https://claude.ai/artifact/SRrfHxzdyq85r427oD2Tan)).
+Setup is one Expo scene on iPhone, in the browser and on the Mac: `apps/mobile/src/features/onboarding`.
 
 ## User job
 
-**Make nohmi useful by connecting the sources I choose, without trapping me in
-setup or asking me to understand the whole product first.**
+**Have nohmi working for me by the end, without studying it first.**
 
-Setup is a short guided path, not a product tour. It asks one consequential
-question at a time, performs real connection work in place, and always preserves
-an immediate route into Today.
+Everything nohmi needs by default is asked here: an account, a phone number, what to look after, what
+to bring in, what the phone must allow, when the day starts and which agent helps. Each page asks one
+thing. Power users open a row to go further, and nobody else has to see it.
 
-## Entry, exit, and persistence
+## The scene
 
-- A newly registered account enters `/setup` immediately.
-- The first saved action changes setup from `not_started` to `in_progress`.
-- Every completed step and workspace selection is saved to the user account.
-  Refreshing, signing in elsewhere, or returning from a provider resumes the
-  saved step.
-- **Exit setup** is visible on every step. It persists `dismissed` before
-  opening Today, so the person is never bounced back into the flow.
-- Finishing persists `complete` before opening Today.
-- Existing accounts migrate as `dismissed`; setup never interrupts a person who
-  already uses nohmi.
-- After dismissal or completion, Setup in Settings (`/settings?section=setup`)
-  uses the common Bento layout: guided experience, verification status, workspace
-  preferences, and links to canonical connection/access editors.
-- Saving workspace preferences uses the `preferences` setup action. It changes
-  selected workspaces without changing lifecycle status, current step, or lifecycle
-  timestamps. The authenticated account remains the sole owner of that update.
-- **View setup experience** opens `/setup?replay=1`. Replaying uses the same guided
-  components, with a validated, user-scoped session-storage cursor. The entry flag
-  is removed after initialization so reload and same-tab provider returns resume.
-  This cursor is presentation state, not a second onboarding lifecycle. With storage
-  unavailable, replay still works in memory; reload cannot preserve its position.
-- Replay progress saves workspace preferences only. Exiting or finishing returns
-  to Setup settings (or the chosen agent handoff) without reopening first-time
-  onboarding. First-time users retain the durable server-owned flow above.
+- A graphite header on top, a light sheet below. The header says the question and shows its answer; the
+  sheet holds what can be touched. The sheet moves to make room, and nothing is ever a new screen.
+- The header is made of nohmi's own things: the italic n, the workspace marks and the four workspace
+  headers in their own colors. No scenery and no illustration that isn't in the app.
+- **Workspaces** shows the four headers stacked as they look in the app. Unchecking one folds its header
+  away, and what is left takes the room.
+- Bars beside the n count the steps. The first page has none.
+- The primary button is at the bottom right, with the way to put it off on its left and Back furthest left.
+- Movement uses `motion.scene` and slows into place. Nothing pops, bounces or overshoots. A tap finishes
+  it, and Reduce Motion shows the end state.
+- On a short or narrow phone the header shrinks and the drawings go before any words do. The sheet scrolls.
 
-## Information hierarchy
+## The questions
 
-```text
-Orientation
-├── current progress
-└── persistent Exit setup action
+| | Page | Asked of | Can be put off |
+| --- | --- | --- | --- |
+| 1 | **Welcome**, with the way to sign in | iPhone, signed out | |
+| 2 | **Got your invite?** An invitation link fills it in on the web | New people | No |
+| 3 | **What should nohmi call you?** | New people | Skip |
+| 4 | **How do you want to sign in?** Email and password | New people | No |
+| 5 | **Type the code we sent.** It goes on by itself at the sixth digit | Until the email is confirmed | Later |
+| 6 | **Want to answer by text?** Phone number and consent | Where texting is available and off | Skip |
+| 7 | **What should nohmi look after?** | Accounts that may open every workspace | |
+| 8 | **Bring your things in.** Google, iCloud, Reminders on this iPhone, a bank | The workspaces that were kept | Yes, with Continue |
+| 9 | **Hear only what needs you.** Then Apple's question | iPhone, until iOS has asked | After Apple's question |
+| 10 | **Put your weather on Today.** Then Apple's question, or a typed city | iPhone, until iOS has asked | After Apple's question |
+| 11 | **When does your day start?** Briefing time and check-ins | iPhone, with alerts allowed | |
+| 12 | **Have your own Claude or Codex?** | Accounts with every workspace | Not now |
+| 13 | **You're set up** | Everyone | |
 
-Current decision
-├── one short heading
-├── one consequence-oriented explanation
-└── one bounded choice or connection action
+`flow.ts` decides which are asked. A page that has nothing to ask is left out, and the bars don't count it.
 
-Existing material
-└── already-connected account rows, when present
+## Rules
 
-Movement
-├── floating Back arrow, when a previous step exists
-├── floating Continue arrow, except on Ready
-└── full-width destination actions on Ready
-```
+- **Apple's permission pages have one button.** A page that comes before an iOS question never offers a
+  way around it, a way back or a way out. If the person says no, the page offers the other way: a city
+  instead of location, and how to turn alerts on later.
+- **Imports load while the person goes on.** Reminders are copied once, by their own identifier, so doing
+  it again never doubles a to-do. A reminder changed in nohmi since is left alone.
+- **Consent for texts is its own switch**, off until it is turned on, with the words the public
+  [SMS terms](../../../apps/web/content/public/sms.html) quote. Change both together.
+- iCloud asks for an app-specific password and says where to make one. It never suggests or reuses the
+  nohmi password.
+- Google asks for Mail and Calendar only as far as those workspaces were kept.
+- A connection needs a confirmed email. Until then the import page offers the code again.
+- Problems show beside the field or above the button. A connection that finished somewhere else is a toast.
 
-## Sequence
+## Entry, exit and what is saved
 
-1. **Welcome** introduces nohmi, user control, and the single setup promise.
-2. **Workspaces** asks which areas are useful now. This shapes the remaining
-   path; it does not disable product areas.
-3. **Verify email** appears before provider setup when Calendar or Mail was
-   selected and the nohmi address is not yet verified. Google and Apple content
-   must not render until verification succeeds.
-4. **Google** appears when Calendar or Mail was selected. The person selects
-   Calendar, Mail, or both before OAuth, and nohmi requests only those scopes.
-5. **Apple** appears for the same workspace conditions and accepts a real
-   app-specific password connection.
-6. **Finances** appears when Finances was selected and launches the existing
-   Plaid connection flow. Multiple institutions can be added in sequence.
-7. **Ready** summarizes selected workspaces and connected sources, then offers
-   either Today or the agent-access handoff. Both actions persist setup as
-   complete before navigating.
+- A new account goes straight on from sign-up. On iPhone setup opens once, before the permissions page;
+  someone who already used nohmi only sees the permissions page.
+- In the browser and on the Mac an unfinished account always opens `/setup`, at the question it reached.
+- Answers are saved in order while the person goes on. An answer that failed to save goes with the next,
+  and finishing sends the choice again if the last one never arrived.
+- iPhone opens Today at once and finishes saving at the next launch if it was offline. The browser waits
+  for the account to say setup is over, because its own gate would send the person back.
+- An account limited to some workspaces isn't asked about the others, the briefing or an agent, and ends
+  in a workspace it may open.
+- **Settings → Setup → View setup experience** replays it at `/setup?replay=1`. A replay can be closed,
+  saves only the workspaces, and remembers its place in this tab for a Google return.
+- Google returns to `/setup` in the browser. On the Mac and iPhone the system browser asks, and nohmi
+  finishes the connection.
+- A workspace installed as its own iPhone app only signs in. Setup belongs to the main app.
+- The workspace tour is not part of setup. It stays in Settings → Tour nohmi.
 
-Tasks require no external connection and therefore add no setup step. A person
-may skip every provider and still complete setup.
+## Accessibility
 
-## Block contracts
-
-| Block | Content and rules | Empty or unavailable state |
-| --- | --- | --- |
-| `orientation` | Saved progress and **exit setup** share one compact row. Setup has no persistent wordmark or step-count copy. | The progressbar still exposes its numeric current and total values to assistive technology. |
-| `choice` | Workspace selection uses a two-column mobile bento grid with visually hidden native checkboxes. The full workspace-colored card toggles the control without changing geometry. | Continue is disabled only when no workspace is selected. |
-| `connection` | Connected accounts or institutions render as a compact list. A full-width plus action opens the real connection form in a Dialog on desktop or Drawer on mobile. | Show concise empty copy and retain the plus action; never render placeholder accounts or automatically open the form. |
-| `sequence` | Connected rows show the official provider mark, account identity, and enabled workspaces or institution. | Continuing with no connection opens an explicit provider-specific confirmation. |
-| `attention` | Email verification is a dedicated prerequisite step, not an inline provider warning. Provider failures appear beside the connection they affect. | A working recovery action is shown when available. |
-| `summary` | The ready step reports selected workspaces, source count, and agent-access posture, then ends with full-width **open today** and **connect an agent** actions. It keeps the floating Back arrow and has no forward arrow. | “None yet” is explicit and points to later setup. |
-
-## Provider handoff contract
-
-- OAuth state stores the requested services and a closed set of safe return
-  paths. Provider callbacks never accept an arbitrary redirect.
-- Returning from Google lands on `/setup`, where persisted progress and the
-  refreshed connector query render the real connected account.
-- Selecting only Mail does not bootstrap Calendar; selecting only Calendar does
-  not request Gmail scopes or bootstrap Mail.
-- Reconnecting an existing Google identity preserves previously enabled
-  services while adding newly authorized ones.
-- Connection failures do not erase setup progress or prevent Skip/Exit.
-
-## Responsive and accessibility contract
-
-- Desktop uses one centered reading column with a bounded choice grid. Mobile
-  begins at 320 px and keeps ordinary step content within or close to one
-  viewport. Back and Continue are 44 px circular arrow controls at the lower
-  corners. A page-colored edge fade may sit beneath them solely to preserve
-  legibility over scrolling content; it is not a glass or elevated footer.
-- The primary action follows the content in DOM order. Back never becomes the
-  visually dominant action.
-- Step changes return the document to the top and move programmatic focus to
-  the new heading. The heading is not added to the normal tab sequence.
-- Progress exposes `role="progressbar"` and numeric values; its animation is
-  supplemental.
-- Every service and workspace choice has a persistent text label and keyboard
-  target. Icons never carry the only meaning.
-- Step movement uses opacity/transform only and is removed under
-  `prefers-reduced-motion`.
-- Pending mutations disable the affected movement so duplicate provider starts
-  and conflicting progress writes cannot be submitted.
-- Provider credential fields must not reuse or expose the nohmi sign-in password.
-  Apple setup suppresses current-password autofill and begins with blank fields.
-- Third-party connection scripts load only after the corresponding provider is
-  configured and the person reaches its actionable surface.
+- Each page's title takes focus when it opens. The bars are a progress bar with a spoken step and total.
+- Workspaces are checkboxes and hosts are radio buttons, each with its words. Drawings are hidden from
+  assistive technology.
+- At the largest text sizes the sheet scrolls.
 
 ## Verification
 
-1. Register a new account and confirm Setup renders before the app shell.
-2. Exit from the first step and confirm Today opens and remains open after
-   refresh.
-3. Resume an `in_progress` account and confirm its saved step and selected
-   workspaces render.
-4. Select Tasks only and confirm the provider steps are omitted.
-5. With an unverified account, select Calendar or Mail and confirm the
-   verification step hard-blocks both provider screens. Verify the address and
-   confirm the flow advances to Google.
-6. Request Calendar-only and Mail-only Google authorization and inspect the
-   resulting scopes.
-7. Return from Google OAuth and confirm the setup route and real connected
-   account are restored.
-8. Complete without connections and with multiple connections.
-9. Choose **connect an agent** from Ready and confirm setup is completed before
-   Settings opens the agent-access section.
-10. Verify keyboard operation, heading focus and scroll reset, reduced motion,
-   error recovery, blank provider credentials, 320 px layout, and normal
-   desktop layout.
+- `apps/mobile/src/features/onboarding/*.test.*` covers the questions, sign-up, every page and saving.
+- `apps/mobile/src/features/shell/account-setup.test.tsx` covers the browser and the Mac.
+- `e2e/expo-account-journeys.spec.ts` makes an account and finishes setup in a real browser.
+- On a phone: the system permission questions, Reminders and code autofill need an iPhone build.

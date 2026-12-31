@@ -531,6 +531,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     auth,
     db: dependencies.db,
     email,
+    encryptionKey: dependencies.config.encryptionKey,
     log: dependencies.log,
     now,
   });
@@ -1125,6 +1126,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   app.use("/v1/auth/recovery", rateLimitAuth);
   app.use("/v1/auth/password-reset", rateLimitAuth);
   app.use("/v1/auth/email-verification/confirm", rateLimitAuth);
+  app.use("/v1/auth/email-verification/code", rateLimitAuth);
   app.use("/v1/me/delete", rateLimitAuth);
   // Every field here is short. The waitlist routes set their own limit.
   const limitAuthBody = bodyLimit({
@@ -1140,6 +1142,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   app.use("/v1/auth/recovery", limitAuthBody);
   app.use("/v1/auth/password-reset", limitAuthBody);
   app.use("/v1/auth/email-verification/confirm", limitAuthBody);
+  app.use("/v1/auth/email-verification/code", limitAuthBody);
   app.use("/v1/me/delete", limitAuthBody);
 
   const desktopRelease = createDesktopReleaseService(
@@ -1220,6 +1223,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   };
   app.use("/v1/auth/logout", authenticate);
   app.use("/v1/auth/email-verification", authenticate, requireHuman);
+  app.use("/v1/auth/email-verification/code", authenticate, requireHuman);
   app.use("/v1/me", authenticate);
   app.use("/v1/me/delete", authenticate, requireHuman);
   app.use("/v1/setup", authenticate, requireHuman);

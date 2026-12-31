@@ -186,6 +186,16 @@ export const confirmEmailVerificationInputSchema = z.object({
 });
 export type ConfirmEmailVerificationInput = z.infer<typeof confirmEmailVerificationInputSchema>;
 
+/** The six digits in the confirmation email. People paste them with spaces. */
+export const confirmEmailCodeInputSchema = z.object({
+  code: z
+    .string()
+    .max(32)
+    .transform((code) => code.replace(/\s/g, ""))
+    .pipe(z.string().regex(/^[0-9]{6}$/, "Enter the six digits from the email.")),
+});
+export type ConfirmEmailCodeInput = z.input<typeof confirmEmailCodeInputSchema>;
+
 const invitationExpiryRule = "Choose from 1 to 90 days before the invitation expires.";
 export const createInvitationInputSchema = z.strictObject({
   workspaces: workspaceGrantsSchema.optional(),

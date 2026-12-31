@@ -33,11 +33,13 @@ import { endComputerAccess } from "../computers/access.js";
 import { requireDatabaseRecord } from "../database.js";
 import { AppError, isUniqueViolation } from "../errors.js";
 import {
+  emailCode,
   encryptJson,
   generateInvitationCode,
   generateToken,
   hashPassword,
   hashToken,
+  secretMatches,
   verifyPassword,
 } from "../security.js";
 import { serializeUser } from "../serialization.js";
@@ -106,6 +108,9 @@ const absentPasswordHash = [
 ].join("$");
 
 type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
+/** A code is short enough to guess, so it stops working long before the link beside it. */
+const EMAIL_LINK_MS = 24 * 60 * 60_000;
+const EMAIL_CODE_MS = 30 * 60_000;
 type AccountActionPurpose = "email_verification" | "password_reset";
 
 export type ClientMetadata = {
@@ -235,6 +240,20 @@ export function createAuthService(options: AuthServiceOptions) {
       });
       return token;
     });
+  }
+
+  async function markEmailVerified(transaction: Transaction, userId: string): Promise<User> {
+    const user = requireDatabaseRecord(
+      (
+        await transaction
+          .update(users)
+          .set({ emailVerifiedAt: now(), updatedAt: now() })
+          .where(eq(users.id, userId))
+          .returning()
+      )[0],
+      "The account could not be verified.",
+    );
+    return serializeUserWithCapabilities(user);
   }
 
   // The single-use claim and the account change must commit together.
@@ -659,26 +678,52 @@ export function createAuthService(options: AuthServiceOptions) {
         sentTo ?? user.email,
         "email_verification",
         "verify",
-        24 * 60 * 60 * 1000,
+        EMAIL_LINK_MS,
       );
       if (!token) throw new AppError("conflict", "Your email address changed. Request a new link.");
       return token;
     },
 
     async verifyEmail(token: string): Promise<User> {
+      return db.transaction(async (transaction) =>
+        markEmailVerified(
+          transaction,
+          await consumeAccountActionToken(transaction, token, "email_verification"),
+        ),
+      );
+    },
+
+    /** The same confirmation as the link, typed by the person who is signed in. */
+    async verifyEmailCode(userId: string, code: string, key: string): Promise<User> {
       return db.transaction(async (transaction) => {
-        const userId = await consumeAccountActionToken(transaction, token, "email_verification");
-        const user = requireDatabaseRecord(
-          (
-            await transaction
-              .update(users)
-              .set({ emailVerifiedAt: now(), updatedAt: now() })
-              .where(eq(users.id, userId))
-              .returning()
-          )[0],
-          "The account could not be verified.",
-        );
-        return serializeUserWithCapabilities(user);
+        const currentTime = now();
+        const [stored] = await transaction
+          .select({ id: accountActionTokens.id, tokenHash: accountActionTokens.tokenHash })
+          .from(accountActionTokens)
+          .where(
+            and(
+              eq(accountActionTokens.userId, userId),
+              eq(accountActionTokens.purpose, "email_verification"),
+              isNull(accountActionTokens.usedAt),
+              gt(
+                accountActionTokens.expiresAt,
+                new Date(currentTime.getTime() + EMAIL_LINK_MS - EMAIL_CODE_MS),
+              ),
+            ),
+          )
+          .orderBy(desc(accountActionTokens.expiresAt))
+          .limit(1)
+          .for("update");
+        if (!stored || !secretMatches(code, emailCode(stored.tokenHash, key)))
+          throw new AppError(
+            "invalid_request",
+            "That code didn’t work. Check it or get a new one.",
+          );
+        await transaction
+          .update(accountActionTokens)
+          .set({ usedAt: currentTime })
+          .where(eq(accountActionTokens.id, stored.id));
+        return markEmailVerified(transaction, userId);
       });
     },
 

@@ -82,7 +82,7 @@ async function signIn(page: Page, account: QaFixtureAccount) {
     setup: { currentStep: step ?? "ready" },
   });
   if (step) {
-    await expect(page.locator(`h1[data-setup-step="${step}"]`)).toBeVisible();
+    await expect(page.getByRole("progressbar", { name: "Setup progress" })).toBeVisible();
   } else {
     await page.goto("/finances", { waitUntil: "domcontentloaded" });
   }

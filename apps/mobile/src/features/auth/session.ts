@@ -1,6 +1,6 @@
 import { ApiClientError, createApiClient } from "@personal-os/api-client";
 import type { ClientTransport } from "@personal-os/client-features/session";
-import type { LoginInput, User } from "@personal-os/domain";
+import type { LoginInput, RegisterInput, User } from "@personal-os/domain";
 
 export interface SessionStorage {
   read(): Promise<string | null>;
@@ -122,6 +122,29 @@ export function createSession(options: {
       busy = false;
     }
   };
+  /** Starts a session from a request that returns one, and keeps it only once it is stored. */
+  const begin = (request: (api: ReturnType<typeof createApiClient>) => Promise<User>) =>
+    exclusive(async () => {
+      let issued: string | null = null;
+      const api = createApiClient({
+        baseUrl: origin,
+        fetch: transport,
+        onSessionToken: (value) => {
+          issued = value;
+        },
+      });
+      const user = await request(api);
+      if (!issued) throw new Error("The server did not return a session.");
+      try {
+        await options.storage.write(issued);
+      } catch (error) {
+        await api.logout().catch(() => {});
+        throw error;
+      }
+      token = issued;
+      epoch += 1;
+      options.onChange({ status: "signedIn", user });
+    });
   return {
     epoch: () => epoch,
     /** Apply only a server-returned User from this exact human session. */
@@ -181,28 +204,14 @@ export function createSession(options: {
               }
             }
           }),
-    login: (input: LoginInput) =>
-      exclusive(async () => {
-        let issued: string | null = null;
-        const api = createApiClient({
-          baseUrl: origin,
-          fetch: transport,
-          onSessionToken: (value) => {
-            issued = value;
-          },
-        });
-        const user = await api.login(input);
-        if (!issued) throw new Error("The server did not return a session.");
-        try {
-          await options.storage.write(issued);
-        } catch (error) {
-          await api.logout().catch(() => {});
-          throw error;
-        }
-        token = issued;
-        epoch += 1;
-        options.onChange({ status: "signedIn", user });
-      }),
+    login: (input: LoginInput) => begin((api) => api.login(input)),
+    /** Redeems an invitation, and signs in as the account it made. */
+    register: (input: RegisterInput) => begin((api) => api.register(input)),
+    /** Whether an invitation can still be redeemed, and who it was sent to. Never redeems it. */
+    invitationDetails: (inviteCode: string) => client().invitationDetails({ inviteCode }),
+    /** Texts the code a waitlist invitation needs, and returns the challenge to redeem it with. */
+    verifyInvitationPhone: (inviteCode: string, phone: string) =>
+      client().startInvitationPhoneVerification({ inviteCode, phone }),
     revalidate: () =>
       busy
         ? Promise.resolve()

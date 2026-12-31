@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Context } from "hono";
 import type { createEmailDelivery } from "../email-delivery.js";
+import { emailCode, hashToken } from "../security.js";
 import type { AppDependencies, AppEnv } from "../types.js";
 import { createAccountEmailService } from "./account-email-service.js";
 import type { createAuthService } from "./service.js";
@@ -11,6 +12,7 @@ type AccountEmailOptions = {
   auth: ReturnType<typeof createAuthService>;
   db: AppDependencies["db"];
   email: ReturnType<typeof createEmailDelivery>;
+  encryptionKey: string;
   log: AppDependencies["log"] | undefined;
   now: () => Date;
 };
@@ -21,6 +23,7 @@ export function createAccountEmails({
   auth,
   db,
   email,
+  encryptionKey,
   log,
   now,
 }: AccountEmailOptions) {
@@ -32,7 +35,10 @@ export function createAccountEmails({
 
   async function sendVerification(emailAddress: string, userId: string): Promise<void> {
     const token = await auth.createEmailVerificationToken(userId, emailAddress);
-    await email.send(transactionalEmail(appBaseUrl, emailAddress, { kind: "verification", token }));
+    const code = emailCode(hashToken(token), encryptionKey);
+    await email.send(
+      transactionalEmail(appBaseUrl, emailAddress, { kind: "verification", code, token }),
+    );
   }
 
   /**

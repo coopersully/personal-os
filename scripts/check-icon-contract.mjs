@@ -88,8 +88,9 @@ const nativeSvgAllowlist = new Set(
     "apps/mobile/src/features/tasks/week-picture.tsx",
     // The first-run tour's small example phones.
     "apps/mobile/src/features/auth/tour-pages.tsx",
-    // The sun's path on the first and last pages of setup.
-    "apps/mobile/src/features/auth/setup-sky.tsx",
+    // Setup's letter, and the four workspace headers that fold away when one is unchecked.
+    "apps/mobile/src/features/onboarding/art.tsx",
+    "apps/mobile/src/features/onboarding/band-art.tsx",
     "apps/mobile/src/features/auth/tour-picture-phone.tsx",
   ].map((path) => resolve(repositoryRoot, path)),
 );

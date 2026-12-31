@@ -1541,6 +1541,9 @@ export function createOpenApiDocument(apiBaseUrl: string) {
       "/v1/auth/email-verification/confirm": {
         post: { responses: { 200: { description: "Email confirmed" } } },
       },
+      "/v1/auth/email-verification/code": {
+        post: { security, responses: { 200: { description: "Email confirmed with its code" } } },
+      },
       "/v1/auth/logout": {
         post: { security, responses: { 204: { description: "Session revoked" } } },
       },

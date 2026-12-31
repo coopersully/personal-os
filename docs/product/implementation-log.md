@@ -102,6 +102,18 @@
   rest. Views and lists share one row of chips, and the folder and account pickers are gone: every connected
   inbox always shows. `list_mail` takes `rules: all`. See the [checklist](../issues/clear-decisions.md).
 
+## 2026-12-30 — One setup, from the invitation to Today
+
+- Making an account and setting nohmi up is one scene in the app's own look, on iPhone, in the browser
+  and on the Mac. An account can now be made on iPhone.
+- It asks for a name, email, phone, workspaces, imports, notifications, location, the briefing time and
+  an agent. Unchecking a workspace folds its header away.
+- The confirmation email carries a six-digit code beside its link. Open reminders can be copied from the
+  iPhone's Reminders app once. Alerts and repeats don't come along.
+- The first-launch tour and Today's setup questions are gone. The tour stays in Settings.
+- No migration. Needs an API deploy and a new iPhone build. See the
+  [checklist](../issues/onboarding-redesign.md).
+
 ## 2026-12-29 — Months in Finances
 
 - Months shows what came in, went out and was kept in a usual month and in any of the last six, with

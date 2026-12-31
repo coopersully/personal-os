@@ -121,7 +121,9 @@ export function MonthPicker({
                         borderRadius: 18,
                         alignItems: "center",
                         justifyContent: "center",
-                        backgroundColor: selected ? tint : "transparent",
+                        borderWidth: 2,
+                        borderColor: current ? tint : "transparent",
+                        backgroundColor: selected ? (current ? tint : t.ink) : "transparent",
                       }}
                     >
                       <Text

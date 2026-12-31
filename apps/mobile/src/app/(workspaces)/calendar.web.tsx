@@ -3,7 +3,6 @@ import { useRendererLocation, useRendererNavigate } from "@personal-os/web/rende
 import { ActivityIndicator, Pressable, Text, useWindowDimensions, View } from "react-native";
 import { HeaderRoom } from "../../components/header-room";
 import {
-  browserCalendarDay,
   browserCalendarDestination,
   browserCalendarEventHref,
   browserCalendarHref,
@@ -15,12 +14,10 @@ import { CalendarEventRecord } from "../../features/calendar/event-detail";
 import { BrowserCalendarGrid } from "../../features/calendar/grid.web";
 import { rememberOccurrence } from "../../features/calendar/opened-occurrence";
 import { CalendarEventNavigation } from "../../features/calendar/ui";
-import { CalendarScreen } from "../../features/calendar/workspace";
 import { useTheme } from "../../theme";
 
 /**
- * Calendar in the browser. Every view is Expo-owned (inventory I-4): day and agenda use the
- * iPhone screen, week and month the DOM grids. Bare `/calendar` opens the account's layout
+ * Calendar in the browser. All five views share one frame, `BrowserCalendarGrid`. Bare `/calendar` opens the account's layout
  * preference, or week on a wide viewport and Next on a narrow one, without rewriting the address.
  */
 export default function BrowserCalendar() {
@@ -80,30 +77,16 @@ export default function BrowserCalendar() {
           accessibilityLabel="Loading calendar"
           style={{ padding: 24 }}
         />
-      ) : grid ? (
-        // Full width: the grids are the desktop layout, not the 620 px reading column of Screen.
+      ) : (
+        // Full width: every view fills the page, not the 620 px reading column of Screen.
         <View style={{ flex: 1, minHeight: 0 }}>
           <BrowserCalendarGrid
-            view={grid}
+            view={layout}
             destination={destination}
             includeWeekends={destination.weekends ?? preferences.showWeekends}
             navigate={navigate}
           />
         </View>
-      ) : (
-        <CalendarScreen
-          browser={{
-            view: layout === "Agenda" || layout === "Next" ? layout : "Day",
-            day: browserCalendarDay(destination),
-            setDay: (day) => navigate(browserCalendarHref(destination, { day })),
-            setView: (next) =>
-              navigate(
-                browserCalendarHref(destination, {
-                  view: next.toLowerCase() as "day" | "agenda" | "next" | "week" | "month",
-                }),
-              ),
-          }}
-        />
       )}
     </CalendarEventNavigation.Provider>
   );

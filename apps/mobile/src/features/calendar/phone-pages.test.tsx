@@ -854,13 +854,14 @@ it("moves between days and weeks, from the week, the month and the menu", async 
   await press("Day");
   // Next's sky may have made the clock white, and this page is paper.
   expect(document.querySelector("[data-clock='dark']")).not.toBeNull();
-  expect(screen.queryByRole("button", { name: "Menu: Go to today" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Go to today" })).toBeNull();
   await press("Thursday, December 10");
   expect(await button("Thursday, December 10, choose a date")).toHaveTextContent("Tomorrow");
   await press("Menu: Week after");
   expect(await button("Thursday, December 17, choose a date")).toBeVisible();
   await press("Menu: Week before");
-  await press("Menu: Go to today");
+  await press("Go to today");
+  expect(screen.queryByRole("button", { name: "Go to today" })).toBeNull();
   await press("Wednesday, December 9, choose a date");
   const month = await screen.findByRole("dialog");
   fireEvent.click(within(month).getByRole("button", { name: /December 11/ }));

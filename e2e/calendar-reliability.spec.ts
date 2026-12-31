@@ -103,3 +103,45 @@ test("calendar keeps its axes, an hour of usable timeline and the event that ope
     )
     .toBeLessThan(1);
 });
+
+test("every calendar view fills the same frame, and the hours never stop short", async ({
+  page,
+}) => {
+  test.setTimeout(100_000);
+  await signInAs(page, "demo-full");
+  await page.goto("/calendar?view=day");
+  const frame = page.locator("[data-calendar-grid]");
+  const views = frame.getByRole("group", { name: "Calendar view" });
+  await expect(views).toBeVisible({ timeout: 30_000 });
+  const box = async () => {
+    const [outer, title, choices] = await Promise.all([
+      frame.boundingBox(),
+      frame.getByRole("heading").first().boundingBox(),
+      views.boundingBox(),
+    ]);
+    return { outer, title: [title?.x, title?.y], choices: [choices?.x, choices?.y] };
+  };
+  const first = await box();
+  for (const view of ["Agenda", "Next", "Week", "Month", "Day"]) {
+    await views.getByRole("button", { name: view, exact: true }).click();
+    await expect(views.getByRole("button", { name: view, exact: true })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(await box()).toEqual(first);
+    await expect(frame.locator("[data-calendar-today-line]")).toContainText("Today");
+  }
+  // A page taller than a day's hours still draws them to its bottom edge.
+  await page.setViewportSize({ width: 1100, height: 1700 });
+  const pane = frame.locator("[data-workspace-scroll]");
+  await expect
+    .poll(() =>
+      pane.evaluate((node) => {
+        const last = node.querySelector('[data-grid-slot="1380"]');
+        return Math.abs(
+          (last?.getBoundingClientRect().bottom ?? 0) - node.getBoundingClientRect().bottom,
+        );
+      }),
+    )
+    .toBeLessThan(2);
+});

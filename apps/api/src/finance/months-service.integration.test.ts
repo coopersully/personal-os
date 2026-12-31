@@ -705,6 +705,7 @@ describe.sequential("Months", () => {
         bill("Cleaner", "2026-12-23", { cadence: "weekly" }),
         bill("Rent", "2027-01-01"),
         bill("Old gym", "2026-12-02"),
+        bill("Cancelled box", "2026-12-28", { status: "cancelled" }),
         bill("Water", null),
         bill("Storage", "2026-12-29", { accountId: apart }),
         bill("Phone", "2026-12-31", { accountId: old }),

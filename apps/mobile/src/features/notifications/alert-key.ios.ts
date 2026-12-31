@@ -2,6 +2,7 @@ import { requireOptionalNativeModule } from "expo";
 import Constants from "expo-constants";
 import { getRandomBytesAsync } from "expo-crypto";
 import * as SecureStore from "expo-secure-store";
+import { workspaceApp } from "../../navigation/workspace-app";
 
 // The Swift reader is targets/notifications/AlertSender.swift; keep these names in step with it.
 const service = "app.personal-os.alert-key";
@@ -14,7 +15,8 @@ const native = requireOptionalNativeModule<{
 
 function options(): SecureStore.SecureStoreOptions | null {
   const ios = Constants.expoConfig?.ios;
-  if (!ios?.bundleIdentifier || !ios.appleTeamId) return null;
+  // Alerts arrive in the main app, so only it keeps their key.
+  if (workspaceApp || !ios?.bundleIdentifier || !ios.appleTeamId) return null;
   return {
     keychainService: service,
     accessGroup: `${ios.appleTeamId}.${ios.bundleIdentifier}`,

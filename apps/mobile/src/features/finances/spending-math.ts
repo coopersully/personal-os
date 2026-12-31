@@ -137,13 +137,13 @@ export function spendingBinStatus(bin: SpendingBin) {
   return [
     bin.future
       ? "Future"
-      : bin.coverage !== "complete"
-        ? `${bin.coverage === "unknown" ? "Missing" : "Partial"} coverage`
-        : bin.netCents === 0
+      : bin.netCents === 0
+        ? bin.coverage === "complete"
           ? "No spending"
-          : bin.netCents < 0
-            ? "Net refund"
-            : "Spending",
+          : "Nothing recorded"
+        : bin.netCents < 0
+          ? "Net refund"
+          : "Spending",
     bin.provisional ? "Provisional" : "",
     bin.pendingCents !== 0 ? `Pending ${formatMoney(bin.pendingCents / 100, "USD")}` : "",
     bin.partial ? "Partial period" : "",

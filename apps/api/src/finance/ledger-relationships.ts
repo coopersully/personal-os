@@ -176,7 +176,7 @@ export async function linkLedgerTransactions(
   timestamp: Date,
   // Exact card payments and returns were matched under the locks this call takes again.
   proof:
-    | { source: "exact_card_payment" | "returned_payment"; eventId?: string }
+    | { source: "exact_card_payment" | "internal_transfer" | "returned_payment"; eventId?: string }
     | { source: "retained_resolution"; eventId: string; observedAt: Date }
     | {
         source: "reviewed";

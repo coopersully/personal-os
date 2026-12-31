@@ -596,6 +596,13 @@
       "when": 1798558989397,
       "tag": "0300_task_deadline_view",
       "breakpoints": true
+    },
+    {
+      "idx": 85,
+      "version": "7",
+      "when": 1798673198949,
+      "tag": "0301_plain_finance_categories",
+      "breakpoints": true
     }
   ]
 }

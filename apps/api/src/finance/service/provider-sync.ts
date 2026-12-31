@@ -6,6 +6,7 @@ import type {
   FinanceAccount,
   MaintenanceScope,
 } from "@personal-os/domain";
+import { financeCategoryForProvider } from "@personal-os/domain";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { auditValues } from "../../audit.js";
 import { AppError } from "../../errors.js";
@@ -141,15 +142,22 @@ export function createFinanceProviderSync(
       automatic ??
       (providerCategory?.primary
         ? {
-            category: providerCategory.primary,
+            category: financeCategoryForProvider(
+              providerCategory.primary,
+              providerCategory.detailed,
+            ),
             confidence: (() => {
               const confidence = providerConfidence(providerCategory.confidenceLevel);
               return confidence === null ? null : Math.round(confidence * 10_000);
             })(),
-            needsReview: providerNeedsReview(providerCategory.confidenceLevel),
+            needsReview:
+              providerCategory.primary === "OTHER" ||
+              providerNeedsReview(providerCategory.confidenceLevel),
           }
         : categorization(merchant));
-    const isTransfer = isSoFiVaultTransfer(merchant) || isProviderTransfer(inferred.category);
+    const isTransfer =
+      isSoFiVaultTransfer(merchant) ||
+      (!automatic && isProviderTransfer(providerCategory?.primary ?? null));
     return {
       category: isTransfer ? transferCategory : inferred.category,
       categoryConfidence: inferred.confidence,

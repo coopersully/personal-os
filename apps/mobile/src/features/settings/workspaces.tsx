@@ -23,6 +23,7 @@ import { SectionNote } from "../../components/forms/section-content";
 import { useDirtyDismiss } from "../../components/forms/use-dirty-dismiss";
 import type { IconName } from "../../components/icons";
 import { hasPictures } from "../../components/picture-chrome";
+import { workspaceApp } from "../../navigation/workspace-app";
 import { storedLabel as human } from "../../product/labels";
 import { useAuth } from "../auth/context";
 import { CalendarsPage } from "../calendar/calendars-page";
@@ -744,7 +745,7 @@ function WorkspaceSettingsScreen({ workspace }: { workspace: Exclude<Workspace, 
   return (
     <View style={{ flex: 1 }}>
       <FormBody>
-        {workspace === "mail" && <MailPushSettings />}
+        {workspace === "mail" && !workspaceApp && <MailPushSettings />}
         {settings.data ? (
           <WorkspacePreferencesEditor key={workspace} initial={settings.data} />
         ) : (
@@ -772,7 +773,7 @@ function WorkspaceSettingsScreen({ workspace }: { workspace: Exclude<Workspace, 
         )}
         {workspace === "calendar" && (
           <>
-            <CalendarWidgetSettings />
+            {!workspaceApp && <CalendarWidgetSettings />}
             {!hasPictures && <CalendarSources />}
           </>
         )}

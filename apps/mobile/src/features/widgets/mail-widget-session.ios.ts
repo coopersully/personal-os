@@ -2,6 +2,7 @@ import { ExtensionStorage } from "@bacons/apple-targets";
 import Constants from "expo-constants";
 import { CryptoDigestAlgorithm, digestStringAsync, randomUUID } from "expo-crypto";
 import * as SecureStore from "expo-secure-store";
+import { workspaceApp } from "../../navigation/workspace-app";
 import { clearRitualLiveActivity } from "./ritual-live-activity";
 
 // The session handoff to the iPhone widgets and Siri. The Swift reader is
@@ -40,12 +41,18 @@ export function shareSessionWithWidgets(origin: string, token: string | null) {
 async function handOff(origin: string, token: string | null) {
   const ids = groups();
   if (!ids) return;
-  const storage = new ExtensionStorage(ids.appGroup);
   const options = {
     keychainService: service,
     accessGroup: ids.keychainGroup,
     keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
   };
+  // The widgets belong to the main app, so only it hands them a session. A sign-out from a
+  // workspace's own app still ends theirs.
+  if (workspaceApp) {
+    if (!token) await SecureStore.deleteItemAsync(account, options).catch(() => undefined);
+    return;
+  }
+  const storage = new ExtensionStorage(ids.appGroup);
   try {
     if (token) {
       const digest = await digestStringAsync(CryptoDigestAlgorithm.SHA256, token);

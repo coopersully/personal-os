@@ -148,7 +148,7 @@ export const financeMaintenanceClaimMs = 2 * 60_000;
 export const financeSyncBatchLimit = 25;
 
 export const categoryRules: Array<[RegExp, string]> = [
-  [/uber(?!\W*eats)|lyft|mta|transit|amtrak|airlines/i, "Transportation"],
+  [/uber(?!\W*eats)|lyft|mta|transit|amtrak|airlines/i, "Auto & Transport"],
   [/whole foods|trader joe|grocery|market/i, "Groceries"],
   [/restaurant|cafe|coffee|doordash|uber\W*eats/i, "Dining"],
   [/netflix|spotify|subscription|adobe/i, "Subscriptions"],
@@ -160,6 +160,7 @@ export const defaultCategories = [
   ["Auto & Transport", "transport"],
   ["Bills & Utilities", "bills"],
   ["Cash & ATM", "cash"],
+  ["Debt Payments", "debt-payments"],
   ["Dining", "dining"],
   ["Education", "education"],
   ["Entertainment", "entertainment"],
@@ -172,6 +173,7 @@ export const defaultCategories = [
   ["Insurance", "insurance"],
   ["Investments", "investments"],
   ["Personal Care", "personal-care"],
+  ["Services", "services"],
   ["Shopping", "shopping"],
   ["Subscriptions", "subscriptions"],
   ["Taxes", "taxes"],
@@ -266,7 +268,8 @@ export function transactionFilterConditions(
 
 export function categoryGroup(name: string) {
   if (["Income", "Transfers", "Investments"].includes(name)) return "Financial";
-  if (["Housing", "Bills & Utilities", "Insurance", "Taxes"].includes(name)) return "Essential";
+  if (["Housing", "Bills & Utilities", "Debt Payments", "Insurance", "Taxes"].includes(name))
+    return "Essential";
   return "Spending";
 }
 

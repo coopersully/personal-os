@@ -316,7 +316,7 @@ it.each([
   ["Uber Eats", "Dining"],
   ["UBER *EATS", "Dining"],
   ["UberEats", "Dining"],
-  ["Uber Trip", "Transportation"],
+  ["Uber Trip", "Auto & Transport"],
   ["Rent", "Housing"],
   ["Apartment rent payment", "Housing"],
   // A word that only contains "rent" is not housing.

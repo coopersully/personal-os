@@ -19,6 +19,7 @@ it("requests optional institution metadata by verified identity with bounded HTT
     {
       institution: {
         institution_id: "ins_1",
+        name: "Example Bank",
         logo: png,
         primary_color: "#004466",
         url: "https://bank.example",
@@ -28,6 +29,7 @@ it("requests optional institution metadata by verified identity with bounded HTT
   );
   expect(await plaid.getInstitutionBranding?.("ins_1")).toEqual({
     institutionId: "ins_1",
+    name: "Example Bank",
     logo: `data:image/png;base64,${png}`,
     primaryColor: "#004466",
     url: "https://bank.example",
@@ -52,6 +54,7 @@ it("drops invalid optional decoration independently", async () => {
   });
   expect(await plaid.getInstitutionBranding?.("ins_1")).toEqual({
     institutionId: "ins_1",
+    name: null,
     logo: null,
     primaryColor: null,
     url: null,
@@ -60,7 +63,7 @@ it("drops invalid optional decoration independently", async () => {
 it("allows missing branding", async () => {
   expect(
     await connector({ institution: { institution_id: "ins_1" } }).getInstitutionBranding?.("ins_1"),
-  ).toEqual({ institutionId: "ins_1", logo: null, primaryColor: null, url: null });
+  ).toEqual({ institutionId: "ins_1", name: null, logo: null, primaryColor: null, url: null });
 });
 it("rejects mismatched identity without retaining raw payloads", async () => {
   await expect(

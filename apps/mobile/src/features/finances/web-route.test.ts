@@ -4,9 +4,9 @@ import { expandedFinanceRoute, expoFinanceAlias, isExpoFinanceRoute } from "./we
 const id = "10000000-0000-4000-8000-000000000001";
 
 it.each([
-  ["/finances/plan", "?view=Cash+flow", "/finances/cashflow?layout=expanded"],
-  ["/finances/plan/", "?view=Wealth", "/finances/wealth?layout=expanded"],
-  ["/finances/plan", "?view=Budget", "/finances/plan?layout=expanded"],
+  ["/finances/plan", "?view=Cash+flow", null],
+  ["/finances/plan/", "?view=Wealth", null],
+  ["/finances", "", null],
   [
     "/finances/transactions",
     `?transactionId=${id}`,

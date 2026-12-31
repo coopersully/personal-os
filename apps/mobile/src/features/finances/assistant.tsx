@@ -70,14 +70,6 @@ function Activity({ onConversation }: { onConversation: () => void }) {
           title={deliveries ? "Hide notification deliveries" : "Include notification deliveries"}
           onPress={() => setDeliveries(!deliveries)}
         />
-        {partial && (
-          <Copy secondary>
-            Some activity is missing. This history covers supported records with source evidence.
-          </Copy>
-        )}
-        {incomplete && (
-          <Copy secondary>Some saved changes have incomplete evidence and are omitted.</Copy>
-        )}
         {rows.length ? (
           rows.map((entry) => (
             <FinanceRow
@@ -104,6 +96,7 @@ function Activity({ onConversation }: { onConversation: () => void }) {
                 : "No recorded activity yet."}
           </Copy>
         )}
+        {incomplete && <Copy secondary>A few older changes can’t be shown.</Copy>}
         {query.hasNextPage && (
           <FinanceRow
             title={query.isFetchingNextPage ? "Loading…" : "Load more activity"}
@@ -132,7 +125,8 @@ function Attention() {
         page.reviews.map((review) => [review.id, review] as const),
       ),
     ).values(),
-  ];
+    // Moves between a person's own accounts are matched for them, and never asked about.
+  ].filter((review) => review.reason !== "possible_transfer");
   return (
     <Section title="Needs your input">
       <ReadState query={{ ...query, feedbackKey: JSON.stringify(queryKey) }}>
@@ -282,7 +276,11 @@ export function FinanceAssistantScreen({ message }: { message?: string | undefin
       </Screen>
     );
   return (
-    <FinanceScreen title="Assistant" scroll={mode !== "Conversation"} tabBar>
+    <FinanceScreen
+      title={mode === "For you" ? "Assistant" : mode}
+      scroll={mode !== "Conversation"}
+      tabBar
+    >
       <Segments value={mode} options={["For you", "Conversation", "Activity"]} onChange={show} />
       {page}
     </FinanceScreen>

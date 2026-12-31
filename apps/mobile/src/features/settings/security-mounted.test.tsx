@@ -42,6 +42,14 @@ const h = vi.hoisted(() => ({
   loading: vi.fn(() => "security-toast"),
   success: vi.fn(),
   dismiss: vi.fn(),
+  workspaceApp: null as string | null,
+  openMainApp: vi.fn(async (_path?: string) => true),
+}));
+vi.mock("../../navigation/workspace-app", () => ({
+  get workspaceApp() {
+    return h.workspaceApp;
+  },
+  openMainApp: h.openMainApp,
 }));
 vi.mock("../../components/forms/details-body", () => ({
   DetailsBody: ({ children }: PropsWithChildren) => <div>{children}</div>,
@@ -199,6 +207,7 @@ vi.mock("../tasks/ui", () => ({
 beforeEach(() => {
   vi.clearAllMocks();
   h.signedIn = true;
+  h.workspaceApp = null;
   h.fontScale = 1;
   h.owner = true;
   h.epoch = 1;
@@ -628,6 +637,32 @@ it("keeps sign out a separate confirmed destructive action", async () => {
   expect(signOut.closest("section")).not.toBe(
     screen.getByRole("button", { name: "Send password reset email" }).closest("section"),
   );
+});
+
+it("sends whatever ends this iPhone's sign-in to nohmi from a workspace's own app", async () => {
+  h.workspaceApp = "mail";
+  const view = show();
+  await screen.findByText("No active sessions returned.");
+  expect(screen.queryByRole("button", { name: "Sign out" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Delete account" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Sign out or delete account in nohmi" }));
+  expect(h.openMainApp).toHaveBeenLastCalledWith("settings/security");
+  h.openMainApp.mockResolvedValueOnce(false);
+  fireEvent.click(screen.getByRole("button", { name: "Sign out or delete account in nohmi" }));
+  await waitFor(() => expect(h.error).toHaveBeenCalledOnce());
+  expect(h.logout).not.toHaveBeenCalled();
+  view.unmount();
+
+  h.sessions.mockResolvedValue([device("fixture-session", NOHMI_APP, NOW, true)]);
+  const own = show(<SecurityDeviceScreen />);
+  fireEvent.click(await screen.findByRole("button", { name: "Revoke session in nohmi" }));
+  expect(h.openMainApp).toHaveBeenCalledTimes(3);
+  expect(screen.queryByRole("button", { name: "Revoke session" })).toBeNull();
+  own.unmount();
+
+  h.sessions.mockResolvedValue([device("fixture-session", CHROME_MAC, NOW, false)]);
+  show(<SecurityDeviceScreen />);
+  expect(await screen.findByRole("button", { name: "Revoke session" })).toBeTruthy();
 });
 
 // Day wording counts local calendar days, so day fixtures are built from local fields of NOW.

@@ -7,7 +7,7 @@ import { formatMoney } from "./presentation";
 import { binLabel, type SpendingBin, spendingBinStatus, spendingTrendBins } from "./spending-math";
 
 export const binValue = (bin: SpendingBin) =>
-  spendingBinAmount(bin) === null ? "Unavailable" : formatMoney(bin.netCents / 100, "USD");
+  spendingBinAmount(bin) === null ? "–" : formatMoney(bin.netCents / 100, "USD");
 
 /** Never spend more than a third of a bar's slot on spacing. */
 export function spendingBarGap(width: number, count: number) {

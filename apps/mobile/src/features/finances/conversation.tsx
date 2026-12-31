@@ -21,7 +21,7 @@ const referenceLabels = {
   account: "View account",
   budget_plan: "View budget proposal",
   review_batch: "Review grouped decisions",
-  review_case: "View review case",
+  review_case: "Open this charge",
   contextual_question: "View question",
 } as const;
 

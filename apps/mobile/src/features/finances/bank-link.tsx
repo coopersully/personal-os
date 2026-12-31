@@ -13,6 +13,7 @@ import { useRepairFromAlert } from "../../components/connection-repair";
 import { Action, Actions } from "../../components/forms/form-rows";
 import { hasPictures } from "../../components/picture-screen";
 import { relativeTime } from "../../components/when";
+import { openMainApp, workspaceApp } from "../../navigation/workspace-app";
 import { useAuth } from "../auth/context";
 import { useFinance } from "./data";
 import {
@@ -114,6 +115,15 @@ export function useBankLink() {
   /** Without an account this connects a new bank; with one it signs in again for that account. */
   async function start(account?: FinanceAccount) {
     if (!owner || busy.current) return;
+    // A bank that signs in through its own app returns to the main app, so it starts there too.
+    if (workspaceApp) {
+      const place = account
+        ? `finance-account?id=${encodeURIComponent(account.id)}`
+        : "finances/accounts";
+      if (!(await openMainApp(place)))
+        actionToast("Couldn’t open nohmi").error("Banks connect in the main nohmi app.");
+      return;
+    }
     busy.current = true;
     began.current = session.epoch();
     setPending(true);

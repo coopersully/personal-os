@@ -140,8 +140,16 @@ function Hero({
   );
 }
 
-const nameWidth = 210;
-const cellWidth = 104;
+/** Every month and the average fit the page. Narrower than this, the table scrolls. */
+const columnWidths = (width: number, count: number) => {
+  const tight = width < 210 + count * 104;
+  const nameWidth = tight ? 150 : 210;
+  return {
+    tight,
+    nameWidth,
+    cellWidth: tight ? Math.max(68, Math.floor((width - nameWidth) / count)) : 104,
+  };
+};
 
 type Row = {
   id: string;
@@ -202,14 +210,19 @@ function rowsOf(view: FinanceMonths): Row[] {
       values: of((item) => item.totals?.keptCents),
       average: average?.keptCents ?? null,
     },
-    {
-      id: "worth",
-      name: "Net worth",
-      kind: "total",
-      signed: true,
-      values: of((item) => item.netWorth?.changeCents),
-      average: average?.netWorth?.changeCents ?? null,
-    },
+    // Months before the first recorded balance have no change to show.
+    ...(months.some((item) => item.netWorth)
+      ? [
+          {
+            id: "worth",
+            name: "Net worth",
+            kind: "total" as const,
+            signed: true,
+            values: of((item) => item.netWorth?.changeCents),
+            average: average?.netWorth?.changeCents ?? null,
+          },
+        ]
+      : []),
   ];
 }
 
@@ -225,6 +238,11 @@ function MonthsTable({
 }) {
   const t = useTheme();
   const { months } = view;
+  const [width, setWidth] = useState(0);
+  const { tight, nameWidth, cellWidth } = columnWidths(
+    width || 1280,
+    months.length + (view.average ? 1 : 0),
+  );
   const line = { borderTopWidth: 1, borderTopColor: t.line };
   const marked = mixed(t.surface, t.finances, 0.12);
   const column = { flexGrow: 1, flexBasis: cellWidth, minWidth: cellWidth } as const;
@@ -232,7 +250,7 @@ function MonthsTable({
     minHeight: 40,
     justifyContent: "center",
     alignItems: "flex-end",
-    paddingHorizontal: 12,
+    paddingHorizontal: tight ? 6 : 12,
   } as const;
   const name = {
     width: nameWidth,
@@ -242,10 +260,11 @@ function MonthsTable({
     paddingHorizontal: 16,
     minHeight: 40,
   } as const;
-  const text = { fontSize: 15, color: t.ink, ...tabular } as const;
+  const text = { fontSize: tight ? 13 : 15, color: t.ink, ...tabular } as const;
   return (
     <ScrollView
       horizontal
+      onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
       contentContainerStyle={{ minWidth: "100%" }}
       style={{ borderRadius: 20, backgroundColor: t.surface }}
     >
@@ -288,7 +307,7 @@ function MonthsTable({
             row.color === "out" ? t.finances : row.color === "kept" ? "#e0a62f" : undefined;
           return (
             <View key={row.id} role="row" style={{ flexDirection: "row", ...line }}>
-              <View role="rowheader" style={{ ...name, paddingLeft: total ? 16 : 34 }}>
+              <View role="rowheader" style={{ ...name, paddingLeft: total ? 16 : tight ? 24 : 34 }}>
                 {color && (
                   <View style={{ width: 9, height: 9, borderRadius: 3, backgroundColor: color }} />
                 )}

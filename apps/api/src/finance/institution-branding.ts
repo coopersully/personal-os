@@ -16,7 +16,14 @@ export async function refreshInstitutionBranding(
   fetch: (id: string) => Promise<FinanceInstitutionBranding>,
 ): Promise<(Cache & { brandingFailureCode: string | null }) | null> {
   const sameInstitution = cache.institutionId === institutionId;
-  if (sameInstitution && cache.brandingNextRefreshAt && cache.brandingNextRefreshAt > now)
+  // Artwork saved before the bank's name was kept is read once more, without waiting a week.
+  const nameless = !!cache.institutionBranding && cache.institutionBranding.name === undefined;
+  if (
+    sameInstitution &&
+    !nameless &&
+    cache.brandingNextRefreshAt &&
+    cache.brandingNextRefreshAt > now
+  )
     return null;
   if (!institutionId)
     return {

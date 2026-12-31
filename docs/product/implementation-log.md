@@ -20,6 +20,14 @@
 - On iPhone, Day runs to midnight, marks today and the chosen day differently, and has a Today button. See the
   [checklist](../issues/calendar-ux-pass-2026-12-30.md).
 
+## 2026-12-30 — Workspaces as their own iPhone apps
+
+- The iPhone build can be copied into separate Mail, Tasks, Calendar, Finances and Notes apps. Each has its
+  own icon and app switcher card, opens on its workspace and shares nohmi's sign-in. Alerts, widgets and
+  Siri stay with nohmi. They are for registered iPhones, not the App Store.
+- A session ended on the server no longer erases a newer sign-in saved on the same iPhone. See the
+  [checklist](../issues/workspace-apps.md).
+
 ## 2026-12-30 — Decisions that say what they do, and one row of Mail filters
 
 - Every decision button names its result: “Remove task” or “Keep task”, “Move to Jan 3” or “Keep its date”,

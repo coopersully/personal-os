@@ -29,6 +29,8 @@ export function open(blocks: NoteBlock[]) {
     onTask: vi.fn(async () => pageId),
   };
   page = new RichPage(session, needs);
+  // jsdom lays nothing out, so it can't say what is under the pointer.
+  document.elementFromPoint ??= () => null;
   const place = document.createElement("div");
   document.body.append(place);
   leave = page.mount(place);

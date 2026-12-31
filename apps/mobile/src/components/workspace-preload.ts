@@ -9,6 +9,7 @@ import { type WorkspaceName, workspaceOrder } from "../navigation/workspace-orde
 import {
   type WorkspacePageDefinition,
   type WorkspaceWithPages,
+  workspaceHome,
   workspacePages,
 } from "../navigation/workspace-pages";
 import { motion } from "../theme";
@@ -18,8 +19,9 @@ const pagesOf = (workspace: WorkspaceName) => {
   const pages: readonly WorkspacePageDefinition[] =
     workspace in workspacePages ? workspacePages[workspace as WorkspaceWithPages] : [];
   return pages
-    .filter(({ name, apart, sometimes }) => name !== "index" && !apart && !sometimes)
-    .map(({ name }) => `/${workspace}/${name}`);
+    .slice(1)
+    .filter(({ apart, sometimes }) => !apart && !sometimes)
+    .map(({ name }) => (name === "index" ? `/${workspace}` : `/${workspace}/${name}`));
 };
 
 /** How long the page has to be quiet before the next page loads, and between two looks. */
@@ -37,11 +39,8 @@ export function usePreloadedWorkspaces(active: WorkspaceName) {
   latest.current = access;
   const loaded = useRef(new Set<string>());
   useEffect(() => {
-    loaded.current.add(`/${active}`);
-    const wanted = [
-      ...pagesOf(active),
-      ...(workspaceApp ? [] : workspaceOrder.map((name) => `/${name}`)),
-    ];
+    loaded.current.add(workspaceHome(active));
+    const wanted = [...pagesOf(active), ...(workspaceApp ? [] : workspaceOrder.map(workspaceHome))];
     let settled = false;
     const timer = setInterval(() => {
       const idle = AppState.currentState === "active" && client.isFetching() === 0;
@@ -52,12 +51,11 @@ export function usePreloadedWorkspaces(active: WorkspaceName) {
       }
       settled = false;
       const next = wanted.find(
-        (path) =>
-          !loaded.current.has(path) && latest.current.opens(path === "/index" ? "/today" : path),
+        (path) => !loaded.current.has(path) && latest.current.opens(path === "/" ? "/today" : path),
       );
       if (!next) return clearInterval(timer);
       loaded.current.add(next);
-      router.prefetch((next === "/index" ? "/" : next) as Href);
+      router.prefetch(next as Href);
     }, quiet);
     return () => clearInterval(timer);
   }, [active, client]);

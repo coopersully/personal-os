@@ -6,7 +6,7 @@ import { useFinance } from "../finances/data";
 import { NewSenderStack, senderFace } from "../mail/new-sender-card";
 import { useMailSenderScreening, useScreenSender } from "../mail/rules";
 import type { DecisionFace, WaitingCard } from "./decision-card";
-import { DecisionsTitle } from "./decisions-page";
+import { DecisionsHeading, DecisionsTitle } from "./decisions-page";
 import { type DecisionContext, type QueueState, WorkspaceDecisions } from "./finance-decisions";
 import { useFrontOwner } from "./front-owner";
 import { openConversation } from "./item-review";
@@ -28,7 +28,10 @@ const cards = (count: number, kind: string, face?: DecisionFace | null): Waiting
  */
 export function MailDecisions({
   rule,
+  section = false,
 }: {
+  /** One section of a longer page, with nothing at all when nothing is asked. */
+  section?: boolean;
   /** A rule a link named. It shows whether or not Mail's agent is on. */
   rule?: string | undefined;
 }) {
@@ -80,9 +83,11 @@ export function MailDecisions({
     !next &&
     (!queues || state === "empty") &&
     (!agent.active || questions.isSuccess);
-  return (
+  const stack = (
     <>
-      {(total > 0 || clear) && <DecisionsTitle count={total} later={later} />}
+      {section
+        ? total + later > 0 && <DecisionsHeading count={total} later={later} />
+        : (total > 0 || clear) && <DecisionsTitle count={total} later={later} />}
       {total === 0 && clear && later > 0 && (
         <SettingsAccentProvider workspace="mail">
           <Action label="Answer now" onPress={visit.reopen} />
@@ -129,5 +134,11 @@ export function MailDecisions({
       )}
       {arriving && <View testID="next-sender" style={{ height: senderHeight.current }} />}
     </>
+  );
+  // Out of sight rather than gone, so its reads go on and its last Undo still works.
+  return section ? (
+    <View style={total + later > 0 ? { gap: 12 } : { display: "none" }}>{stack}</View>
+  ) : (
+    stack
   );
 }

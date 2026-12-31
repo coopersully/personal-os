@@ -15,6 +15,7 @@ import { RowPressable } from "../../components/row-pressable";
 import { separatorWidth } from "../../components/separator";
 import { spacing, touchTarget, useTheme } from "../../theme";
 import { useMail, useNamedThreads } from "./data";
+import { FoldedSection } from "./folded-section";
 import { accountNotices, subjectText, waitedFor } from "./inbox-glance";
 import { messageTime, senderName } from "./logic";
 import { useExpectNoReply } from "./rules";
@@ -23,21 +24,6 @@ import { SwipeConversation } from "./swipe-conversation";
 
 /** Rows in each group before it offers the rest. */
 const SHOWN = 3;
-
-function InboxSectionTitle({ title, count }: { title: string; count?: number }) {
-  const t = useTheme();
-  return (
-    <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm, flexShrink: 1 }}>
-      <Text
-        accessibilityRole="header"
-        style={{ color: t.ink, fontSize: 20, fontWeight: "700", flex: 1 }}
-      >
-        {title}
-      </Text>
-      {!!count && <Text style={{ color: t.secondary, fontSize: 15 }}>{count}</Text>}
-    </View>
-  );
-}
 
 function PersonRow({
   from,
@@ -153,7 +139,7 @@ function GroupRow({
   icon: IconName;
   title: string;
   detail?: string;
-  count: number;
+  count?: number;
   label: string;
   hint: string;
   divided?: boolean;
@@ -191,7 +177,7 @@ function GroupRow({
           </Text>
         )}
       </View>
-      <Text style={{ color: t.secondary, fontSize: 15 }}>{count}</Text>
+      {count !== undefined && <Text style={{ color: t.secondary, fontSize: 15 }}>{count}</Text>}
     </RowPressable>
   );
 }
@@ -205,8 +191,7 @@ function FiledGroups({
   open: (filing: MailFiling) => void;
 }) {
   return (
-    <>
-      <InboxSectionTitle title="Updates this week" count={filedCount(groups)} />
+    <FoldedSection id="updates" title="Updates this week" count={filedCount(groups)}>
       <Group>
         {groups.map(({ filing, count, senders }, index) => (
           <GroupRow
@@ -222,13 +207,13 @@ function FiledGroups({
           />
         ))}
       </Group>
-    </>
+    </FoldedSection>
   );
 }
 
 /**
  * The inbox in groups: who needs the person, who they are waiting on, unread account notices and
- * what was filed. A group with nothing in it is left out.
+ * what was filed. Each is folded to its title and count, and one with nothing in it is left out.
  */
 export function InboxSections({
   glance,
@@ -263,8 +248,7 @@ export function InboxSections({
   return (
     <>
       {needs.length > 0 && glance && (
-        <>
-          <InboxSectionTitle title="Needs a reply" count={glance.counts.needReply} />
+        <FoldedSection id="needs-reply" title="Needs a reply" count={glance.counts.needReply}>
           <Group
             more={
               glance.counts.needReply > needs.length && (
@@ -292,11 +276,10 @@ export function InboxSections({
               );
             })}
           </Group>
-        </>
+        </FoldedSection>
       )}
       {waiting.length > 0 && glance && (
-        <>
-          <InboxSectionTitle title="Waiting on" count={glance.counts.waiting} />
+        <FoldedSection id="waiting" title="Waiting on" count={glance.counts.waiting}>
           <Group
             more={
               glance.counts.waiting > waiting.length && (
@@ -340,11 +323,10 @@ export function InboxSections({
               );
             })}
           </Group>
-        </>
+        </FoldedSection>
       )}
       {notices.length > 0 && (
-        <>
-          <InboxSectionTitle title="Account notices" />
+        <FoldedSection id="notices" title="Account notices" count={notices.length}>
           <Group>
             {notices.map((notice, index) => (
               <PersonRow
@@ -359,20 +341,21 @@ export function InboxSections({
               />
             ))}
           </Group>
-        </>
+        </FoldedSection>
       )}
       {!!glance?.filed?.length && <FiledGroups groups={glance.filed} open={filed} />}
       {!!glance?.counts.handledToday && (
-        <Group>
-          <GroupRow
-            icon="check"
-            title="Handled today"
-            count={glance.counts.handledToday}
-            label={`${glance.counts.handledToday} handled today`}
-            hint="Shows what was handled for you today"
-            onPress={recap}
-          />
-        </Group>
+        <FoldedSection id="handled" title="Handled today" count={glance.counts.handledToday}>
+          <Group>
+            <GroupRow
+              icon="check"
+              title="Filed, archived, snoozed and drafted"
+              label="See everything handled today"
+              hint="Shows each email, with Undo"
+              onPress={recap}
+            />
+          </Group>
+        </FoldedSection>
       )}
     </>
   );

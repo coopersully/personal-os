@@ -192,7 +192,7 @@ function Preferences({
                   );
                   const retained = { ...latest.preferences, ...Object.fromEntries(changes) };
                   const labels: Record<string, string> = {
-                    defaultCaptureListId: "Default list",
+                    defaultCaptureListId: "Go to",
                     taskSort: "Sort",
                     taskGroup: "Group",
                     taskContainerSort: "Projects and lists",

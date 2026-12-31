@@ -491,7 +491,7 @@ it("has buttons for both pages during a slide, and no blur until one has arrived
   go("/mail", null);
   expect(sees()).toEqual(plain);
   act(() => setMotionStill(true));
-  go("/mail/review", "dark", "navy");
+  go("/mail/overview", "dark", "navy");
   expect(sees()).toEqual(dark);
 });
 

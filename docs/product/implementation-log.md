@@ -13,6 +13,16 @@
   grouping, manual transactions, and Spending's bubbles. Saved values are untouched. See the
   [checklist](../issues/visual-settings.md).
 
+## 2026-12-31 — Mail opens on Overview
+
+- Mail's Decisions and Sorted pages are one page called Overview. It comes first in the bar and is where Mail
+  opens on iPhone, in the browser and on the Mac, which had no sorted page before.
+- Decisions are at the top. Needs a reply, Waiting on, Account notices, Updates this week, Handled today and
+  You decided follow. Each starts folded to its title and count, like “Handled for you” on Today, and the
+  device remembers which ones are open.
+- Inbox keeps its address, so notifications, widgets and saved links open what they did. See the
+  [checklist](../issues/mail-overview.md).
+
 ## 2026-12-30 — A broken connection can't be missed
 
 - When Google, Apple, a mail server or a bank stops letting nohmi in, or nohmi can't get through for half an

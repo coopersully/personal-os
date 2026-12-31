@@ -20,6 +20,7 @@ export function AgendaDays({
   events,
   items,
   from,
+  days = agendaDayCount,
   today,
   timeZone,
   calendars,
@@ -30,6 +31,8 @@ export function AgendaDays({
   /** Dated tasks and reminders; empty when they are turned off. */
   items: readonly TaskWorkspaceItem[];
   from: LocalDate;
+  /** How many days to list. Two weeks unless the page is about one day. */
+  days?: number;
   today: LocalDate;
   timeZone: string;
   calendars: CalendarsById;
@@ -49,7 +52,7 @@ export function AgendaDays({
   const sure = answer && hasCompleteAvailability(answer) ? answer : undefined;
   const sections = useMemo(
     () =>
-      Array.from({ length: agendaDayCount }, (_, index) => addLocalDays(from, index))
+      Array.from({ length: days }, (_, index) => addLocalDays(from, index))
         .map((day) => {
           const isToday = sameLocalDate(day, today);
           return {
@@ -75,14 +78,16 @@ export function AgendaDays({
             allDay.length + earlier.length + due.length > 0 ||
             rows.some(({ kind }) => kind === "event"),
         ),
-    [events, items, from, today, timeZone, now, sure],
+    [events, items, from, days, today, timeZone, now, sure],
   );
   if (!sections.length)
     // Kept events cannot prove a day is empty; say it is loading instead.
     return loading ? (
       <Placeholder label="Loading calendar" shape="card" />
     ) : (
-      <Quiet words={`Nothing scheduled in these ${agendaDayCount} days.`} />
+      <Quiet
+        words={days === 1 ? "Nothing scheduled." : `Nothing scheduled in these ${days} days.`}
+      />
     );
   return (
     <View style={{ gap: 24 }}>

@@ -28,6 +28,7 @@ import { useTheme } from "../../theme";
 import { confirm } from "../tasks/ui";
 import { calendarChoice, useCalendarOptions } from "./calendar-options";
 import { CalendarTimePicker } from "./calendar-time-picker";
+import { takeTitle } from "./carried-title";
 import {
   isNotFound,
   useCalendarEvent,
@@ -48,6 +49,7 @@ import {
   foundEventDraft,
   matchesDraft,
   newEventDraft,
+  startingCalendar,
   updateInput,
   wallTimeChoices,
   withAllDay,
@@ -63,7 +65,13 @@ import { titleSuggestion, withSuggestion } from "./title-suggestion";
 
 /** Create an event, or change one on a calendar the person can write to. */
 export function CalendarEventEditScreen() {
-  const { id, day, time } = useLocalSearchParams<{ id?: string; day?: string; time?: string }>();
+  const { id, day, time, minutes } = useLocalSearchParams<{
+    id?: string;
+    day?: string;
+    time?: string;
+    /** How long an event drawn on the hours lasts. */
+    minutes?: string;
+  }>();
   const { timeZone, owner } = useCalendarScope();
   const calendars = useCalendars();
   const editing = typeof id === "string" && !!id;
@@ -82,7 +90,14 @@ export function CalendarEventEditScreen() {
   return editing ? (
     <ExistingEvent key={owner} id={id} calendars={calendars.data} timeZone={timeZone} />
   ) : (
-    <NewEvent key={owner} day={day} time={time} calendars={calendars.data} timeZone={timeZone} />
+    <NewEvent
+      key={owner}
+      day={day}
+      time={time}
+      minutes={drawnMinutes(minutes)}
+      calendars={calendars.data}
+      timeZone={timeZone}
+    />
   );
 }
 
@@ -164,17 +179,25 @@ function Unavailable({
   );
 }
 
+/** A length from the address, when it is a real one within a day. */
+function drawnMinutes(value: string | undefined) {
+  const minutes = Number(value);
+  return Number.isInteger(minutes) && minutes >= 5 && minutes <= 1440 ? minutes : undefined;
+}
+
 type FormScope = { calendars: Calendar[]; timeZone: string };
 
 function NewEvent({
   day,
   time,
+  minutes,
   calendars,
   timeZone,
   sheet,
-}: FormScope & { day?: string; time?: string; sheet?: EventSheet }) {
+}: FormScope & { day?: string; time?: string; minutes?: number | undefined; sheet?: EventSheet }) {
   const defaults = useEventDefaults();
   const initialDraft = useRef<EventDraft | null>(null);
+  const [carried] = useState(takeTitle);
   const writable = calendars.filter((calendar) => calendar.isWritable);
   if (!defaults.ready && !initialDraft.current)
     return <Unavailable editing={false} loading close={sheet?.close} />;
@@ -184,18 +207,14 @@ function NewEvent({
         None of your calendars can take new events. Connect or create one in Settings.
       </Unavailable>
     );
-  // The approved default first; otherwise prefer a calendar the agenda shows, primary first.
-  const shown = writable.filter((candidate) => candidate.isSelected);
-  const calendar =
-    writable.find((candidate) => candidate.id === defaults.calendarId) ??
-    shown.find((candidate) => candidate.isPrimary) ??
-    shown[0] ??
-    writable.find((candidate) => candidate.isPrimary) ??
-    writable[0];
+  const calendar = startingCalendar(writable, defaults.calendarId);
   initialDraft.current ??= {
     ...(sheet
       ? foundEventDraft(sheet.found, timeZone, defaults.durationMinutes)
-      : newEventDraft(day, new Date(), timeZone, defaults.durationMinutes, time)),
+      : {
+          ...newEventDraft(day, new Date(), timeZone, minutes ?? defaults.durationMinutes, time),
+          title: carried,
+        }),
     calendarId: calendar?.id ?? "",
   };
   return (

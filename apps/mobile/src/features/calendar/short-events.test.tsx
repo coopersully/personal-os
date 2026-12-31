@@ -30,6 +30,8 @@ vi.mock("./calendar-picker", () => ({ CalendarPicker: () => null }));
 vi.mock("./month-picker", () => ({ MonthPicker: () => null }));
 vi.mock("./task-items", () => ({ DayTaskItems: () => null }));
 vi.mock("./agenda-days", () => ({ AgendaDays: () => null }));
+vi.mock("./quick-add.web", () => ({ QuickAdd: () => null }));
+vi.mock("./day-aside.web", () => ({ DayAside: () => null }));
 vi.mock("./today-view", () => ({ TodayView: () => null }));
 vi.mock("./data", () => ({
   useCalendarScope: () => ({ timeZone: zone }),
@@ -37,6 +39,7 @@ vi.mock("./data", () => ({
   useWeekStart: () => "sunday",
   useCalendarLayoutPreferences: () => ({ ready: true, autoFollowToday: true }),
   useEventWrites: () => ({ isBusy: () => false }),
+  useEventDefaults: () => ({ ready: true, durationMinutes: 30 }),
   useNow: () => new Date("2026-11-17T17:00:00.000Z"),
   useCalendarEvents: () => ({ data: h.events }),
   useCalendarToday: () => ({}),

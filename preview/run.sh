@@ -25,6 +25,4 @@ if [ -x $app/P ]; then
   cp "$data"/Documents/*.png "$out/" ; ls "$data/Documents" >> "$out/ios.txt"
   ls -t ~/Library/Logs/DiagnosticReports/P-* 2>/dev/null | head -1 | xargs -I{} head -c 6000 {} >> "$out/ios.txt"
 fi
-(cd apps/desktop/macos && swift test > /tmp/test.log 2>&1); grep -E "error|failed|Executed" /tmp/test.log | sort -u | head -40 > "$out/test.txt"
-rm -f "$out"/{lock,lock2,daysizes}.png
 exit 0

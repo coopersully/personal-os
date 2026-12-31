@@ -94,7 +94,7 @@ struct DecisionCardPlace {
       (words, art, type) = (nil, CGSize(width: 364, height: 168), 22)
     case .systemExtraLarge:
       (left, top, height, margin, step) = (372, 50, 262, 22, 12)
-      (words, art, type) = (350, CGSize(width: 356, height: 382), 27)
+      (words, art, type) = (350, CGSize(width: 356, height: 382), 31)
     default:
       (left, top, height, margin, step) = (146, 14, 128, 14, 7)
       (words, art, type) = (142, CGSize(width: 140, height: 170), 16.5)
@@ -125,6 +125,8 @@ struct WidgetDecisionCard: View {
               : Color(art: WidgetArt.mixed(color, index == 0 ? 0.55 : 0.72))
           )
           .frame(width: width - frame(next * 18), height: height)
+          // Tinted cards are see-through, so only the edge below the card in front is drawn.
+          .mask(alignment: .bottom) { Rectangle().frame(height: frame.plain ? frame(place.step) : height) }
           .offset(y: frame(next * place.step))
       }
       VStack(alignment: .leading, spacing: frame(4)) {

@@ -8,10 +8,8 @@ import {
   insertAfter,
   insertObject,
   joinBack,
-  joinNext,
   listNumbers,
   moveBlocks,
-  neighbor,
   paste,
   pastedLines,
   pasteMarkdown,
@@ -121,14 +119,6 @@ describe("Backspace and Delete", () => {
     expect(lines(joinBack([divider("d"), text("b", "x")], "b")?.blocks ?? [])).toEqual(["text:x"]);
     expect(joinBack([text("a", "x")], "a")).toBeNull();
     expect(joinBack([divider("a")], "a")).toBeNull();
-  });
-  it("pulls the next line up with Delete", () => {
-    expect(lines(joinNext([text("a", "x"), text("b", "y")], "a")?.blocks ?? [])).toEqual([
-      "text:xy",
-    ]);
-    expect(lines(joinNext([text("a", "x"), divider("b")], "a")?.blocks ?? [])).toEqual(["text:x"]);
-    expect(joinNext([text("a", "x"), block("b", "code", "y")], "a")).toBeNull();
-    expect(joinNext([text("a", "x")], "a")).toBeNull();
   });
 });
 
@@ -240,9 +230,6 @@ describe("marks and places", () => {
     const page = [block("a", "toggle", "More"), text("b", "in", 1), divider("x"), text("c", "out")];
     const hidden = foldedBlocks(page, new Set(["a"]));
     expect([...hidden]).toEqual(["b"]);
-    expect(neighbor(page, "a", 1, hidden)).toEqual({ id: "c", at: 0 });
-    expect(neighbor(page, "c", -1)).toEqual({ id: "b", at: 2 });
-    expect(neighbor(page, "a", -1)).toBeNull();
   });
   it("opens the menu after a slash that starts a word", () => {
     expect(slashQuery(text("a", "/ta"), at(3))).toEqual({ query: "ta", from: 0, to: 3 });

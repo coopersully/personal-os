@@ -8,7 +8,6 @@ import {
 } from "@personal-os/domain";
 import { memo, type ReactNode, useLayoutEffect, useRef } from "react";
 import {
-  Platform,
   Pressable,
   type StyleProp,
   Text,
@@ -26,9 +25,10 @@ import { Pop } from "../../components/motion";
 import type { RowAction } from "../../components/row-action-button";
 import { RowActions } from "../../components/row-actions";
 import { tabular, touchTarget, useTheme, withAlpha, workspaceColor } from "../../theme";
+import { indentWidth, lookOf, space, styleOf } from "./block-look";
 import { CodeFoot, codeText, HighlightedCode } from "./code-block";
 import type { Caret, Selection } from "./editing";
-import { type FieldKeys, useFieldKeys } from "./field-keys";
+import { type FieldKeys, fieldKeys } from "./field-keys";
 import { InlineText } from "./inline-text";
 import { RecordCard } from "./record-block";
 import { TableBlockView } from "./table-block";
@@ -50,26 +50,6 @@ export type BlockHost = FieldKeys & {
   save: () => Promise<unknown>;
 };
 
-const textStyles: Record<string, TextStyle> = {
-  heading1: { fontSize: 29, lineHeight: 35, fontWeight: "700", letterSpacing: -0.7 },
-  heading2: { fontSize: 23, lineHeight: 29, fontWeight: "700", letterSpacing: -0.5 },
-  heading3: { fontSize: 18, lineHeight: 25, fontWeight: "600", letterSpacing: -0.2 },
-  body: { fontSize: 17, lineHeight: 27 },
-  quote: { fontSize: 23, lineHeight: 32, fontWeight: "500", letterSpacing: -0.4 },
-};
-const indentWidth = 28;
-const styleOf = (block: NoteBlock): TextStyle =>
-  block.type === "heading"
-    ? (textStyles[`heading${block.level}`] as TextStyle)
-    : (textStyles[block.type === "quote" ? "quote" : "body"] as TextStyle);
-/** The room above and below a block. A heading stands closer to its own words than to those before. */
-function space(block: NoteBlock): readonly [number, number] {
-  if (block.type === "heading") return block.level === 3 ? [18, 2] : [26, 4];
-  if (block.type === "quote") return [14, 14];
-  // Records in a row share their line, so they read as one list.
-  if (block.type === "record" || block.type === "divider") return [0, 0];
-  return block.type === "code" || !hasBlockText(block) ? [8, 8] : [3, 3];
-}
 /** A line as it is read aloud, without its Markdown marks. */
 const plainWords = (block: NoteBlock) =>
   !hasBlockText(block) ? "" : block.type === "code" ? block.text : plainInline(block.text);
@@ -102,7 +82,6 @@ function BlockField({
 }) {
   const t = useTheme();
   const field = useRef<TextInputInstance>(null);
-  const keys = useFieldKeys(field, { id, text, code, host });
   useLayoutEffect(() => {
     if (!caret || !field.current) return;
     field.current.focus();
@@ -127,7 +106,7 @@ function BlockField({
       onFocus={() => host.focused(id)}
       onBlur={() => host.blurred(id)}
       {...(code && { autoCorrect: false, autoCapitalize: "none", spellCheck: false })}
-      {...keys}
+      {...fieldKeys({ id, code, host })}
       style={[
         style,
         {
@@ -138,8 +117,6 @@ function BlockField({
           borderWidth: 0,
           textAlignVertical: "top",
         },
-        Platform.OS === "web" &&
-          ({ outlineWidth: 0, resize: "none", overflow: "hidden" } as object),
       ]}
     />
   );
@@ -328,7 +305,6 @@ export const BlockRow = memo(function BlockRow({
         accessibilityHint={readOnly || selecting ? undefined : "Edits this line"}
         disabled={readOnly || selecting}
         onPress={(event) => host.open(block.id, tappedCharacter(event, lines.current))}
-        {...(Platform.OS === "web" && { dataSet: { words: "" } })}
         style={{ cursor: "text", opacity: held ? 0.6 : 1 } as object}
       >
         {code ? (
@@ -377,7 +353,7 @@ export const BlockRow = memo(function BlockRow({
       </View>
     );
   }
-  const [above, below] = space(block);
+  const [above, below] = space(lookOf(block));
   const row = (
     <View
       pointerEvents={selecting ? "none" : "auto"}

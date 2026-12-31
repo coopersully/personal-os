@@ -57,7 +57,22 @@ The order was chosen on December 31, 2026: each step merges as it is ready. The 
   title or a folded section.
 - Migration `0302` adds `day` and `template` to `note_pages`.
 
+## Step 3: what changed
+
+- On the Mac and in a browser a page is one text. Formatting shows as it is typed, a selection crosses lines,
+  and pasting keeps bold, links, lists and headings. The trial passed on December 31, 2026: on a page of
+  2,000 lines only the edited line changed in what was saved.
+- Every line has a grip. Dragging moves it with what it holds, and a press opens its menu with **Turn into**.
+- Escape selects the line, and Shift with an arrow selects more. ⌥↑ and ⌥↓ move lines, ⌘⇧D duplicates,
+  ⌘⌥0 to 9 turn a line into something else, and ⌘U, ⌘⇧S and ⌘⇧H underline, strike and highlight.
+- `writeInline` in `packages/domain/src/notes/` writes styled words as Markdown and reads them back.
+- The iPhone editor lost what only a browser used.
+- [ ] iPhone shows formatting as it is typed. It has to be watched on an iPhone, so it comes by itself.
+
 ## Decisions
+
+- ProseMirror directly, not Tiptap. Tiptap adds its own extension system on top, and everything here needs
+  the layer below it.
 
 - Left out: plugins and themes, a map of every page, tags, formulas, a canvas without edges, and fonts for
   each page. They add upkeep without helping someone find or finish a thought.
@@ -82,4 +97,7 @@ The order was chosen on December 31, 2026: each step merges as it is ready. The 
   the device, and pages left empty.
 - `apps/mobile/src/features/notes/speed.test.tsx` and `speed-logic.test.ts`: ⌘K, the keys, find, days,
   templates and links. The integration test covers copies, templates and days, and what agents may not do.
+- `apps/mobile/src/features/notes/rich/*.test.ts` and `packages/domain/src/notes/write-inline.test.ts`: lines
+  nobody touched stay the same, and typing, keys, whole lines, copying and links.
+- `e2e/notes.spec.ts`: the same in a real browser, saved and opened again.
 - Looked at in a browser on December 31, 2026, at 1280 and 390 wide, light and dark, with made-up pages.

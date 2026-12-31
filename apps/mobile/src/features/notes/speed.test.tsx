@@ -185,10 +185,11 @@ describe("⌘K", () => {
   });
   it("makes a link instead over selected words", async () => {
     show({}, false);
-    const words = document.createElement("textarea");
-    words.value = "some words";
+    const words = document.createElement("div");
+    words.className = "note-page";
+    words.textContent = "some words";
     document.body.append(words);
-    words.setSelectionRange(0, 4);
+    document.getSelection()?.selectAllChildren(words);
     const event = new KeyboardEvent("keydown", {
       key: "k",
       ctrlKey: true,

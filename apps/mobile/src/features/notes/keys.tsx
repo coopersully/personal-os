@@ -70,13 +70,14 @@ function ActiveKeys() {
       const command = keyCommand(event, isApple());
       if (!command) return;
       // Over selected words ⌘K makes a link, which is the line’s to do.
-      const { target } = event;
+      const selected = document.getSelection();
       if (
         command === "goTo" &&
-        target instanceof HTMLTextAreaElement &&
-        target.ariaLabel !== "Title"
+        selected?.type === "Range" &&
+        event.target instanceof HTMLElement &&
+        event.target.closest(".note-page")
       )
-        if (target.selectionStart !== target.selectionEnd) return;
+        return;
       // Away from a page these keys belong to the browser.
       if ((command === "find" || command === "move" || command === "task") && !pageCommands())
         return;

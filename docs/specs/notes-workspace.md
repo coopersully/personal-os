@@ -160,15 +160,27 @@ to draw the same rows.
 
 ## The editor
 
-One editor, drawn natively on iPhone, web and Mac, instead of a web editor inside the iPhone app.
-A web editor on iPhone brings its own keyboard, selection and scrolling, and its failure was the
-risk the research doc said could stop the project. Each block is a text field. A block shows its
-formatting until the caret enters it, then its Markdown.
+The stored blocks are the contract, and two editors draw them.
+
+**On the Mac and in a browser** one page is one text, built on ProseMirror
+(`apps/mobile/src/features/notes/rich/`).
+
+- Formatting shows as it is typed: `**bold**` turns bold at the last star. The marks are gone from the page
+  and stay in what is stored.
+- A line nobody touched is saved exactly as it was, byte for byte. A line that was edited is written again
+  from what it shows, and read back to prove it. If a mark can't be written without changing a word, the mark
+  goes and the word stays.
+- A text selection crosses lines, and Escape selects whole lines. A line has a grip beside it, to drag it or
+  to open what can be done with it, such as **Turn into**.
+- Blocks keep their ids, so agents, history and merging see lines and not a new document.
+
+**On iPhone** each block is a native text field. A block shows its formatting until the caret enters it, then
+its Markdown. A web editor there would bring its own keyboard, selection and scrolling.
 
 - Return splits, Backspace at the start joins, the arrows cross blocks, Tab indents.
 - On iPhone a bar above the keyboard has + , to-do, bold, indent, outdent and done.
-- Undo covers typing, splitting, moving and deleting.
-- **Known limit**: a text selection stays inside one block. To act on several, a block's menu has
+- Undo covers typing, splitting, moving and deleting, and is kept by the page in both editors.
+- **Known limit on iPhone**: a text selection stays inside one block. To act on several, a block's menu has
   Select, then copy, move, indent or delete. A **Markdown** view edits the whole page as text, where
   selection is ordinary.
 

@@ -50,12 +50,11 @@ import { useOfferedCommands } from "./commands";
 import { copyText } from "./copy-text";
 import { type Beginning, useNoteChanges, useNoteSession, useSnapshot } from "./data";
 import { dayAfter, dayHref, dayWord, useToday } from "./days";
-import { EditorBody } from "./editor";
+import { EditorBody, EditorLists } from "./editor";
 import { PageFields } from "./fields";
 import { findRoot } from "./find-bar";
 import { useFitHeight } from "./fit-height";
 import { HistorySheet } from "./history";
-import { LinkList } from "./link-list";
 import { NoteIcon, NoteLookSheet } from "./look";
 import { MarkdownSheet } from "./markdown-sheet";
 import { MoveSheet } from "./move-sheet";
@@ -71,10 +70,11 @@ import {
   useNotesAbout,
 } from "./queries";
 import { RecordPicker } from "./record-block";
+import { recordTitle } from "./record-title";
 import { isBlank, type NewPage, type NoteSession } from "./session";
 import { TemplateChoices, useStartFrom } from "./templates";
-import { EditorBar, SlashList } from "./toolbar";
-import { recordTitle, useEditor } from "./use-editor";
+import { EditorBar } from "./toolbar";
+import { useEditor } from "./use-editor";
 
 const home = "/notes" as never;
 const pair = (value: string | undefined) => {
@@ -546,12 +546,7 @@ function PageView({
               backgroundColor: web ? "transparent" : t.surface,
             }}
           >
-            {!web && (
-              <>
-                <SlashList editor={editor} />
-                <LinkList editor={editor} pageId={id} />
-              </>
-            )}
+            <EditorLists editor={editor} pageId={id} />
             <EditorBar
               editor={editor}
               blockMenu={[

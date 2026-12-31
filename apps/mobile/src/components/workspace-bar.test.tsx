@@ -458,7 +458,7 @@ function slidingHeader() {
   };
 }
 
-it("has buttons for both pages during a slide, and the blur of one that is under it", () => {
+it("has buttons for both pages during a slide, and no blur until one has arrived", () => {
   h.path = "/tasks";
   const { say, go, wait, sees } = slidingHeader();
   const canvas = sees().blur;
@@ -470,14 +470,22 @@ it("has buttons for both pages during a slide, and the blur of one that is under
   go("/tasks/projects", null);
   expect(sees()).toEqual({ whiteButtons: false, status: "light", blur: undefined });
   wait(120);
+  expect(sees()).toEqual({ ...plain, blur: undefined });
+  wait(210);
   expect(sees()).toEqual(plain);
-  wait(300);
+  wait(100);
+  // Between two plain pages nothing changes.
+  go("/tasks/lists", null);
+  expect(sees()).toEqual(plain);
+  wait(400);
   // And back.
   go("/tasks", "dark", "navy");
   expect(sees()).toEqual({ whiteButtons: false, status: "dark", blur: undefined });
   wait(120);
+  expect(sees()).toEqual({ whiteButtons: false, status: "light", blur: undefined });
+  wait(210);
   expect(sees()).toEqual({ ...dark, whiteButtons: false });
-  wait(300);
+  wait(100);
   expect(sees()).toEqual(dark);
   // Another workspace fades and Reduce Motion doesn't move, so both change at once.
   go("/mail", null);
@@ -504,16 +512,20 @@ it("changes with each slide when pages are tapped quickly, not with each tap", (
   wait(30);
   expect(sees()).toEqual({ ...plain, blur: undefined });
   wait(110);
+  expect(sees()).toEqual({ ...plain, status: "light", blur: undefined });
+  wait(220);
   expect(sees()).toEqual({ ...plain, status: "light", blur: "navy" });
-  wait(300);
+  wait(100);
   expect(sees()).toEqual({ whiteButtons: true, status: "light", blur: "navy" });
-  // The other way, a touch doesn't bring the blur of the plain page early.
+  // The other way, more taps don't bring the blur of the plain page early.
   go("/tasks/projects", null);
-  wait(50);
+  wait(150);
   act(finishMotion);
   go("/tasks/lists", null);
-  expect(sees()).toEqual({ whiteButtons: false, status: "light", blur: undefined });
-  wait(60);
+  expect(sees()).toEqual({ ...plain, blur: undefined });
+  wait(100);
+  expect(sees()).toEqual({ ...plain, blur: undefined });
+  wait(80);
   expect(sees()).toEqual(plain);
   wait(800);
   expect(sees()).toEqual(plain);

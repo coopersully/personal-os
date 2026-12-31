@@ -70,7 +70,8 @@ export const calendarHostScopes = [
 
 /**
  * The Tasks agent owns to-dos and deadlines. It reads Mail, Calendar and Reminders for things to
- * do and for evidence a task is done, and writes only Tasks. Mail never creates tasks.
+ * do and for evidence a task is done, and writes only Tasks. A Mail decision may offer
+ * a task or reminder, which only the person’s yes creates.
  */
 export const tasksHostScopes = [
   "tasks:read",

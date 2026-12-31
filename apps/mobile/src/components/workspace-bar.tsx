@@ -60,6 +60,14 @@ const detailPages: Readonly<Record<string, { title: string; parent: Href }>> = {
   "/finances/chat": { title: askFinances, parent: "/finances" },
 };
 
+/** The chat "…" opens: the workspace's own, or nohmi's where there is none (Today and Notes). */
+const workspaceChat = (id: Workspace["id"]) =>
+  id === "finances"
+    ? "/finances/assistant?view=Conversation"
+    : id === "mail" || id === "tasks" || id === "calendar"
+      ? `/${id}/chat`
+      : "/agent-chat";
+
 /**
  * The iPhone header: where you are, search and "…". The name opens the menu of workspaces;
  * holding it and sliding jumps straight to one. A page adds to it with `useWorkspaceHeader`.
@@ -109,7 +117,11 @@ export function WorkspaceBar({ sky, place }: { sky: HeaderSky; place?: HeaderPla
   }, [active, live]);
 
   const { logout, signingOut } = useLogout();
-  const chat = access.full ? "/agent-chat" : "/finances/assistant?view=Conversation";
+  const chat = access.full
+    ? place
+      ? "/agent-chat"
+      : workspaceChat(current.id)
+    : "/finances/assistant?view=Conversation";
   const settings =
     place || current.id === "index" ? "/settings" : workspaceSettingsPath(current.id);
   const usual = [

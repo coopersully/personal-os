@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { idSchema, isoDateTimeSchema } from "./common.js";
+import { mailBriefEventInputSchema } from "./mail-brief.js";
 import { managedReplyText } from "./mail-reply-text.js";
 
 /**
@@ -118,6 +119,32 @@ const candidateList = (limit: number) =>
       (values) => new Set(values.map((value) => value.id)).size === values.length,
       "Reply choices require unique IDs.",
     );
+const offerTitle = z.string().trim().min(1).max(120);
+/**
+ * What one yes would make instead of a reply: a reminder ahead of a deadline, a task, or an event at
+ * the time the email gives. Nothing exists until the person says yes.
+ */
+export const managedMailOfferSchema = z.discriminatedUnion("kind", [
+  z
+    .object({
+      kind: z.literal("reminder"),
+      title: offerTitle.describe("What to do, as the reminder will say it."),
+      at: isoDateTimeSchema.describe("When to remind the person, ahead of the deadline."),
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal("task"),
+      title: offerTitle.describe("What to do, as the task will say it."),
+      dueAt: isoDateTimeSchema
+        .nullable()
+        .default(null)
+        .describe("Only a deadline the email gives."),
+    })
+    .strict(),
+  z.object({ kind: z.literal("event"), event: mailBriefEventInputSchema }).strict(),
+]);
+export type ManagedMailOffer = z.output<typeof managedMailOfferSchema>;
 export const upsertManagedMailDecisionSchema = z
   .object({
     sourceMessageId: idSchema,
@@ -130,6 +157,8 @@ export const upsertManagedMailDecisionSchema = z
     deadlineAt: isoDateTimeSchema.nullable().default(null),
     consequential: z.boolean().default(false),
     candidates: candidateList(8),
+    /** What a yes makes. A decision has either an offer or replies to choose from. */
+    offer: managedMailOfferSchema.nullable().optional(),
     obligationKey: z.string().trim().min(1).max(200).optional(),
     reviseCandidates: z.boolean().optional(),
     expectedReplyAt: isoDateTimeSchema.nullable().default(null),
@@ -147,6 +176,10 @@ export const managedMailDecisionSchema = upsertManagedMailDecisionSchema
     version: z.int().positive(),
     state: z.enum(["open", "snoozed", "dismissed", "resolved"]),
     snoozedUntil: isoDateTimeSchema.nullable(),
+    /** What the person's yes made, as it was then, so Undo removes only that. */
+    accepted: z
+      .object({ kind: z.enum(["reminder", "task"]), id: idSchema, revision: z.string() })
+      .optional(),
   });
 export const updateManagedMailDecisionSchema = z.discriminatedUnion("action", [
   z.object({
@@ -164,6 +197,14 @@ export const updateManagedMailDecisionSchema = z.discriminatedUnion("action", [
   z.object({
     /** `not_this_kind` dismisses and keeps this kind of decision from this sender out for good. */
     action: z.enum(["dismiss", "resolve", "not_this_kind"]),
+    expectedVersion: z.int().positive(),
+  }),
+  z.object({
+    /**
+     * `accept` makes the offered reminder or task and settles the decision together. `reopen` takes
+     * back the last answer, along with what a yes made. Only the person can do either.
+     */
+    action: z.enum(["accept", "reopen"]),
     expectedVersion: z.int().positive(),
   }),
 ]);
@@ -231,6 +272,18 @@ export function isPreparedManagedReply(
   );
 }
 
+/**
+ * What a decision asks for. Only `reply` is about words to send; an offer asks about what a yes
+ * makes, and `do` is something the person does themselves.
+ */
+export function managedMailAsk(
+  card: Pick<ManagedMailDecision, "candidates" | "category" | "offer">,
+): "reply" | "offer" | "do" {
+  if (card.candidates.length) return "reply";
+  if (card.offer) return "offer";
+  return card.category === "reply" ? "reply" : "do";
+}
+
 export function managedMailMuteKey(card: Pick<ManagedMailDecision, "category" | "sourceSender">) {
   return JSON.stringify([card.category, card.sourceSender.trim().toLowerCase()]);
 }
@@ -257,4 +310,51 @@ export function normalizeManagedMailProfile(stored: unknown): ManagedMailProfile
     ...rest,
     interrupt: rest.interrupt ?? legacyInterrupt[legacy] ?? "when_it_cant_wait",
   });
+}
+
+const inWords = (at: string, timeZone: string, options: Intl.DateTimeFormatOptions) =>
+  new Intl.DateTimeFormat("en-US", { ...options, timeZone }).format(new Date(at));
+const longDay = { weekday: "long", month: "long", day: "numeric" } as const;
+/** "Wednesday, January 27 at 6:00 PM" */
+const moment = (at: string, zone: string) =>
+  `${inWords(at, zone, longDay)} at ${inWords(at, zone, { hour: "numeric", minute: "2-digit" })}`;
+const due = (at: string, zone: string) =>
+  `Due ${inWords(at, zone, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}`;
+
+/** What a yes makes, or nothing once a reminder's time has passed. */
+export function standingMailOffer(
+  { offer }: Pick<ManagedMailDecision, "offer">,
+  now: Date,
+): ManagedMailOffer | undefined {
+  return offer?.kind === "reminder" && Date.parse(offer.at) <= now.getTime()
+    ? undefined
+    : (offer ?? undefined);
+}
+
+/** What a decision with nothing to write asks, on its card and on a widget. */
+export function mailAskWords(
+  decision: Pick<ManagedMailDecision, "offer" | "title" | "deadlineAt">,
+  now: Date,
+  zone: string,
+): { question: string; detail: string } {
+  const offer = standingMailOffer(decision, now);
+  if (offer?.kind === "reminder")
+    return { question: `Set a reminder for ${moment(offer.at, zone)}?`, detail: offer.title };
+  if (offer?.kind === "task")
+    return {
+      question: `Add “${offer.title}” to your tasks?`,
+      detail: offer.dueAt ? due(offer.dueAt, zone) : "No due date",
+    };
+  if (offer?.kind === "event") {
+    const { title, startsAt, allDay } = offer.event;
+    return {
+      question: `Add “${title}” to your calendar?`,
+      // An all-day event is stored as UTC midnights.
+      detail: allDay ? inWords(startsAt, "UTC", longDay) : moment(startsAt, zone),
+    };
+  }
+  return {
+    question: decision.title,
+    detail: decision.deadlineAt ? due(decision.deadlineAt, zone) : "Read the email",
+  };
 }

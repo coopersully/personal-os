@@ -5,6 +5,7 @@ import {
   type Database,
   mailMessages,
   mailThreads,
+  managedMailDecisions,
   reminders,
   tasksAgentItems,
 } from "@personal-os/database";
@@ -528,6 +529,23 @@ export function createTasksAgentService({
             ),
           );
         if (!message) throw new AppError("not_found", "That Mail message wasn’t found.");
+        const [asked] = await tx
+          .select({ card: managedMailDecisions.card })
+          .from(managedMailDecisions)
+          .where(
+            and(
+              eq(managedMailDecisions.threadId, message.threadId),
+              eq(managedMailDecisions.userId, userId),
+            ),
+          );
+        if (
+          asked?.card.sourceMessageId === message.id &&
+          (asked.card.offer?.kind === "reminder" || asked.card.offer?.kind === "task")
+        )
+          throw new AppError(
+            "conflict",
+            "Mail already offers this from the same message. Leave it to Mail.",
+          );
         const row = await insertOnce(tx, {
           userId,
           kind: "suggestion",

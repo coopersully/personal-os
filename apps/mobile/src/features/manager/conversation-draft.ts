@@ -151,7 +151,13 @@ export function createManagerDraft() {
 }
 export const managerDraft = createManagerDraft();
 export const mailChatDraft = createManagerDraft();
+/** Each chat keeps its own unsent message. */
+export const channelDrafts = {
+  coordinator: managerDraft,
+  mail: mailChatDraft,
+  tasks: createManagerDraft(),
+  calendar: createManagerDraft(),
+};
 export const resetManagerDraft = () => {
-  managerDraft.clear();
-  mailChatDraft.clear();
+  for (const draft of Object.values(channelDrafts)) draft.clear();
 };

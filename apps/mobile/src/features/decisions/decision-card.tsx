@@ -1,18 +1,12 @@
 import type { WorkspaceDecisionRef } from "@personal-os/domain";
-import { type ComponentRef, type ReactNode, type Ref, useState } from "react";
-import {
-  type AccessibilityActionEvent,
-  Animated,
-  type GestureResponderHandlers,
-  type LayoutChangeEvent,
-  Pressable,
-  Text,
-  View,
-} from "react-native";
+import { type ComponentRef, type ReactNode, type Ref, useRef, useState } from "react";
+import { type AccessibilityActionEvent, Animated, Pressable, Text, View } from "react-native";
 import { Icon, type IconName } from "../../components/icons";
 import type { RowAction } from "../../components/row-action-button";
 import { RowActions } from "../../components/row-actions";
 import { mixed, spacing, tabular, useTheme, withAlpha } from "../../theme";
+import type { CardSwipe } from "./card-swipe";
+import { usePointerSwipe } from "./pointer-swipe";
 
 export type DecisionWorkspace = WorkspaceDecisionRef["workspace"];
 export type DecisionSide = "yes" | "no";
@@ -102,26 +96,21 @@ export function DecisionCard({
   face,
   place,
   waiting = [],
-  drag,
+  swipe,
   forward,
-  panHandlers,
-  onLayout,
   disabled = false,
   onAnswer,
-  swipes = false,
   heading,
 }: {
   face: DecisionFace;
   /** Where this card is, such as "1 of 4". */
   place?: string | null | undefined;
   waiting?: readonly WaitingCard[];
-  drag?: Animated.Value;
+  /** How the card follows a finger, from `useCardSwipe`. Every card that asks has it. */
+  swipe?: CardSwipe;
   forward?: Animated.Value;
-  panHandlers?: GestureResponderHandlers;
-  onLayout?: (event: LayoutChangeEvent) => void;
   disabled?: boolean;
   onAnswer: (side: DecisionSide) => void;
-  swipes?: boolean;
   /** The question, so VoiceOver can be moved to it. */
   heading?: Ref<ComponentRef<typeof Text>>;
 }) {
@@ -133,16 +122,24 @@ export function DecisionCard({
   // A body that is always in sight leaves nothing more to see.
   const folds = !!face.body && !!face.picture && !face.needsBody;
   const opened = open && !face.onMore && folds;
+  const drag = swipe?.drag;
+  const exit = swipe?.exit ?? 0;
+  const front = useRef<ComponentRef<typeof Animated.View>>(null);
+  usePointerSwipe(front, swipe?.gesture);
+  // The words come in with the card and go out with it, so they never lie over the next question.
   const reveal = (side: DecisionSide) =>
     drag?.interpolate({
-      inputRange: side === "yes" ? [24, 72] : [-72, -24],
-      outputRange: side === "yes" ? [0, 1] : [1, 0],
+      inputRange: side === "yes" ? [24, 72, exit * 0.7, exit] : [-exit, -exit * 0.7, -72, -24],
+      outputRange: side === "yes" ? [0, 1, 1, 0] : [0, 1, 1, 0],
       extrapolate: "clamp",
     });
   const under = edges[0] ?? face;
   return (
     <View style={{ gap: spacing.md }}>
-      <View style={{ paddingBottom: edges.length * step }} onLayout={onLayout}>
+      <View
+        style={{ paddingBottom: edges.length * step }}
+        onLayout={(event) => swipe?.onWidth(event.nativeEvent.layout.width)}
+      >
         {edges
           .map((card, depth) => ({ card, depth }))
           // The farthest card renders first so the nearer one sits on top of it.
@@ -216,15 +213,35 @@ export function DecisionCard({
             </Animated.View>
           )}
           <Animated.View
-            {...panHandlers}
+            ref={front}
+            {...swipe?.panHandlers}
             style={{
               width: "100%",
               flexShrink: 0,
               ...(next && drag && { marginLeft: "-100%" as const }),
               // A mouse that drags the card must not select its words.
-              ...(swipes && { userSelect: "none" as const }),
+              ...(swipe && { userSelect: "none" as const }),
+              // On a wide page the card is gone before it reaches the side.
+              ...(drag && {
+                opacity: drag.interpolate({
+                  inputRange: [-exit, -exit * 0.6, exit * 0.6, exit],
+                  outputRange: [0, 1, 1, 0],
+                  extrapolate: "clamp",
+                }),
+              }),
               transform: [
                 ...(drag ? [{ translateX: drag }] : []),
+                ...(drag && swipe.tilts
+                  ? [
+                      {
+                        rotate: drag.interpolate({
+                          inputRange: [-exit, 0, exit],
+                          outputRange: ["-5deg", "0deg", "5deg"],
+                          extrapolate: "clamp",
+                        }),
+                      },
+                    ]
+                  : []),
                 ...(forward
                   ? [
                       {
@@ -244,7 +261,14 @@ export function DecisionCard({
             <CardFront
               face={face}
               place={place}
-              live={{ disabled, onAnswer, swipes, heading, opened, toggle: () => setOpen(!open) }}
+              live={{
+                disabled,
+                onAnswer,
+                swipes: !!swipe,
+                heading,
+                opened,
+                toggle: () => setOpen(!open),
+              }}
             />
           </Animated.View>
         </View>

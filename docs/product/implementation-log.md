@@ -1,5 +1,45 @@
 # nohmi — Implementation Log
 
+## 2026-12-31 — Settings open on your day
+
+- Settings on iPhone starts with the day as a picture. Drag the sun for the morning briefing, the ends of Work
+  for work hours and the moon for when quiet starts. Rows under it show the times and open each page.
+- Mail, Finances and Tasks alerts switch with one tap, and workspaces are colored tiles. Notes is no longer
+  listed there: it has no settings, and its row led nowhere.
+- “All texts” is now “Texts and alerts”. Those rules always held alerts too. Web and Mac keep their layout. See
+  the [checklist](../issues/visual-settings.md).
+
+## 2026-12-31 — One design for every chat
+
+- nohmi, Mail, Tasks, Calendar and Finances share one chat: the same bubbles in the workspace's color, one mark
+  and name for each group, record pills, bars beside comparable amounts, one waiting line and one message field.
+- Tasks and Calendar have a chat page, which only the server had before. “Agent chat” and the pane beside a page
+  open the chat of the workspace the person is in; Today and Notes open nohmi's.
+- A quiet chat suggests three questions. A tap writes one in the message field and never sends it. See the
+  [checklist](../issues/workspace-chats.md).
+
+## 2026-12-31 — Mail decisions offer a reminder, a task or an event
+
+- When an email needs something other than a reply, its decision offers what would finish it: a reminder ahead
+  of a deadline, a task, or an event at the email's time. A yes makes it, and Undo takes a reminder or task back.
+- A decision without words to send no longer says “Finish this reply”. With nothing to offer, it asks whether
+  the thing is done.
+- Mail and Tasks no longer both ask about the same message. See the
+  [checklist](../issues/mail-decision-offers.md).
+
+## 2026-12-31 — Settings show what they do
+
+- Mail, Calendar, Finances and Tasks settings draw a small picture above the choices it follows: swipes, row
+  size, the Mac and web windows, the week, what counts as spending, the Spending page, a month's end and a
+  task's row. Widgets and texts have one too. The paragraphs that described those choices are gone.
+- Names say what a setting is for: “Row size”, “Open mail”, “Newsletters and ads”, “How it sorts mail” and
+  “What it should know” replace list density, conversation layout, noise handling, triage preferences and
+  workspace guidance.
+- Row size and list width change Mail's real list. They had done nothing since the Expo app.
+- Settings that still did nothing are no longer shown: snap to today, snap sensitivity, transaction view and
+  grouping, manual transactions, and Spending's bubbles. Saved values are untouched. See the
+  [checklist](../issues/visual-settings.md).
+
 ## 2026-12-31 — Mail opens on Overview
 
 - Mail's Decisions and Sorted pages are one page called Overview. It comes first in the bar and is where Mail

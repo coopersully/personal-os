@@ -12,7 +12,6 @@ import { Platform } from "react-native";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { DecisionContext } from "../decisions/finance-decisions";
 import { takeLink } from "../links/pending";
-import { agentAttribution } from "./agent-attribution";
 import { ManagerConversation } from "./conversation";
 import { mailChatDraft, resetManagerDraft } from "./conversation-draft";
 import { ManagerPaneVisibility } from "./pane-visibility";
@@ -139,11 +138,11 @@ vi.mock("../../components/dashboard-ui", () => ({
     <div hidden={!expanded}>{children}</div>
   ),
 }));
-vi.mock("./draft-input", async (loadOriginal) => {
-  const native = await loadOriginal<typeof import("./draft-input")>();
-  const web = await import("./draft-input.web");
+vi.mock("../../components/chat/draft-input", async (loadOriginal) => {
+  const native = await loadOriginal<typeof import("../../components/chat/draft-input")>();
+  const web = await import("../../components/chat/draft-input.web");
   return {
-    DraftInput: (props: import("./draft-input").DraftInputProps) =>
+    DraftInput: (props: import("../../components/chat/draft-input").DraftInputProps) =>
       Platform.OS === "web" ? <web.DraftInput {...props} /> : <native.DraftInput {...props} />,
   };
 });
@@ -189,8 +188,7 @@ vi.mock("../decisions/finance-decisions", async () => {
 const page = { ready: true, messages: [], thinking: false, queued: false, before: null };
 const proposal = { key: "calendar:event", label: "Move to 3:30?", color: "purple", count: 1 };
 const week = { saved: true, periodStart: "2026-11-23", tasks: { due: 4, completedByEnd: 1 } };
-const input = () =>
-  screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Reply to your agent" });
+const input = () => screen.getByRole<HTMLTextAreaElement>("textbox", { name: /^Message / });
 const type = (value: string) => fireEvent.change(input(), { target: { value } });
 const submit = () => fireEvent.click(screen.getByRole("button", { name: "Send message" }));
 function mount(embedded = true, workspace?: "mail") {
@@ -233,7 +231,7 @@ it("shares a draft between the embedded pane and focused screen and sends with E
   const view = mount();
   await ready();
   expect(h.pane).toHaveBeenCalledWith(true);
-  expect(screen.getByText("Say hello to your agent.")).toBeTruthy();
+  expect(screen.getByText("Ask about your day")).toBeTruthy();
   type("Plan the week");
   view.show(false);
   await ready();
@@ -289,7 +287,7 @@ it("paginates older messages before newer ones, separates reply references and o
   const reference = screen.getByText("Move it?");
   expect(first.compareDocumentPosition(reference) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(reference.parentElement?.contains(screen.getByText("yes"))).toBe(false);
-  expect(h.history).toHaveBeenCalledWith("America/New_York", "older", undefined);
+  expect(h.history).toHaveBeenCalledWith("America/New_York", "older");
   fireEvent.click(screen.getByRole("link", { name: "Open Tasks" }));
   expect(h.push).toHaveBeenCalledWith("/tasks");
 });
@@ -310,11 +308,11 @@ it("locks unconfigured conversations, disables sending on history errors and res
 it("shows the scheduled check while queued and thinking once the agent starts", async () => {
   h.history.mockResolvedValueOnce({ ...page, queued: true, nextCheckAt: "2099-05-15T17:00:00Z" });
   const { client } = mount();
-  await screen.findByText("Queued for your agent");
+  await screen.findByText("Message saved");
   expect(screen.getByText(/Next check/)).toBeTruthy();
   h.history.mockResolvedValue({ ...page, thinking: true });
   await act(() => client.invalidateQueries({ queryKey: ["manager-conversation"] }));
-  expect(await screen.findByText("Agent is thinking…")).toBeTruthy();
+  expect(await screen.findByText("Working on it…")).toBeTruthy();
   expect(screen.queryByText(/Next check/)).toBeNull();
 });
 
@@ -674,7 +672,7 @@ it("retries the failed history page without discarding the latest messages", asy
   expect(screen.getByText("Latest brief")).toBeTruthy();
   fireEvent.click(retry);
   await screen.findByText("Older brief");
-  expect(h.history).toHaveBeenLastCalledWith("America/New_York", "older", undefined);
+  expect(h.history).toHaveBeenLastCalledWith("America/New_York", "older");
 });
 
 it("hides the entire transcript if an older page discovers the account is disconnected", async () => {
@@ -764,10 +762,10 @@ it.each([true, false])(
     await ready();
     if (upkeepConnected) {
       expect(
-        screen.getByText(/Queued for Mail · Your agent answers at its next check/),
+        screen.getByText("Your agent answers at its next check, or sooner if it’s available."),
       ).toBeTruthy();
     } else {
-      expect(screen.getByText("Add an agent")).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Connect your agent" })).toBeTruthy();
       expect(screen.queryByText(/upkeep/i)).toBeNull();
     }
   },
@@ -836,7 +834,7 @@ it("names the Mail agent and the run that answered, leaving the person's message
   expect(ask.closest("[role='group']")).toBeNull();
 });
 
-it("leaves main Agent Chat messages without a workspace byline", async () => {
+it("speaks as nohmi in the main chat, without naming a run", async () => {
   h.history.mockResolvedValue({
     ...page,
     messages: [{ id: "brief", direction: "outbound", text: "Morning brief" }],
@@ -844,19 +842,19 @@ it("leaves main Agent Chat messages without a workspace byline", async () => {
   mount();
   await screen.findByText("Morning brief");
   expect(screen.queryByText(/Answered by/)).toBeNull();
-  expect(screen.queryByRole("group", { name: /answered by|^nohmi$|^Mail$/ })).toBeNull();
+  expect(screen.getByRole("group", { name: "nohmi" })).toBeTruthy();
 });
 
-it.each([
-  [
-    { author: "mail", answeredBy: "Mail agent on Claude" },
-    "Mail",
-    "mail",
-    "Mail, answered by Mail agent on Claude",
-  ],
-  [{ author: "finances", answeredBy: "  " }, "Finances", "finances", "Finances"],
-  [{ author: "nohmi" }, "nohmi", "agent", "nohmi"],
-  [{ author: "someone", answeredBy: null }, "someone", "agent", "someone"],
-])("describes %o as %s", (input, name, icon, label) => {
-  expect(agentAttribution(input)).toMatchObject({ name, icon, label });
+it("offers questions to start with only when an agent can answer, and a tap never sends one", async () => {
+  mount(true, "mail");
+  fireEvent.click(await screen.findByRole("button", { name: "What needs a reply?" }));
+  expect(input().value).toBe("What needs a reply?");
+  expect(h.post).not.toHaveBeenCalled();
+  expect(screen.queryByRole("button", { name: "What came in today?" })).toBeNull();
+  cleanup();
+  resetManagerDraft();
+  h.history.mockResolvedValue({ ...page, upkeepConnected: false });
+  mount(true, "mail");
+  await screen.findByRole("button", { name: "Connect your agent" });
+  expect(screen.queryByRole("button", { name: "What needs a reply?" })).toBeNull();
 });

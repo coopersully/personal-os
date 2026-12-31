@@ -1,11 +1,12 @@
-import { managedMailDecisionSchema, type ScheduleProposal } from "@personal-os/domain";
-import { expect, it } from "vitest";
-import type { FinanceDecision } from "./finance-decision.js";
 import {
-  composeWorkspaceDecisions,
   FINANCE_BATCH_LIMIT,
   groupFinanceDecisions,
-} from "./workspace-decisions.js";
+  managedMailDecisionSchema,
+  type ScheduleProposal,
+} from "@personal-os/domain";
+import { expect, it } from "vitest";
+import type { FinanceDecision } from "./finance-decision.js";
+import { composeWorkspaceDecisions } from "./workspace-decisions.js";
 
 it("shows a reopened choice despite a deferral for its prior revision", () => {
   const schedule: ScheduleProposal = {

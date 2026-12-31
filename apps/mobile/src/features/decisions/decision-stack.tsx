@@ -1,5 +1,5 @@
 import { type ComponentRef, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { AccessibilityInfo, Animated, PanResponder, type Text } from "react-native";
+import { AccessibilityInfo, Animated, type Text } from "react-native";
 import {
   actionToast,
   confirmWithUndo,
@@ -8,7 +8,8 @@ import {
 } from "../../components/action-toast";
 import { playMotion, settle } from "../../components/motion";
 import { workspaceApp } from "../../navigation/workspace-app";
-import { motion, useReduceMotion } from "../../theme";
+import { motion } from "../../theme";
+import { useCardSwipe } from "./card-swipe";
 import {
   DecisionCard,
   type DecisionFace,
@@ -24,7 +25,7 @@ export type StackDecision = DecisionFace & {
   key: string;
   /** The owner reports what happened itself, or the page already shows it. */
   quiet?: boolean;
-  /** Both answers open something first, so the card waits where it is and takes no swipe. */
+  /** Both answers open something first, so a swiped card settles back as it opens. */
   still?: boolean;
 };
 /** A question that carries its own answer, for a stack made of several owners' questions. */
@@ -93,7 +94,6 @@ export function DecisionStack<T extends StackDecision>({
   enters?: boolean;
   decide: (decision: T, side: DecisionSide) => Promise<DecisionResult>;
 }) {
-  const reduceMotion = useReduceMotion();
   // Answered cards leave the stack at once; the caller's refresh then drops them for good.
   const [answered, setAnswered] = useState<ReadonlySet<string>>(() => new Set());
   const [pending, setPending] = useState(false);
@@ -138,8 +138,23 @@ export function DecisionStack<T extends StackDecision>({
     ...behind,
   ];
   const place = count === undefined ? (total > 1 ? `1 of ${total}` : null) : count;
-  const [drag] = useState(() => new Animated.Value(0));
-  const width = useRef(320);
+  const {
+    swipe,
+    place: placeCard,
+    restore: settleBack,
+    leave,
+    reduceMotion,
+  } = useCardSwipe({
+    can: { yes: top?.canYes !== false, no: !!top?.noLabel },
+    busy: () => busy.current || !top,
+    still: top?.still === true,
+    grab: () => ({
+      leaving: uncover,
+      answer: (side) => {
+        if (top) void answer(top, side);
+      },
+    }),
+  });
   /** The front card coming forward out of the stack. */
   const [forward] = useState(() => new Animated.Value(1));
   const topKey = top?.key;
@@ -155,7 +170,7 @@ export function DecisionStack<T extends StackDecision>({
     if (before === topKey) return;
     front.current = topKey;
     // The last card may have left the stack sideways; the next one starts in its place.
-    drag.setValue(0);
+    placeCard();
     const seen = uncovered !== undefined && uncovered === presented.current?.question;
     uncovered = undefined;
     if (reduceMotion || before === undefined || topKey === undefined || seen) return;
@@ -174,7 +189,7 @@ export function DecisionStack<T extends StackDecision>({
       stop();
       forward.setValue(1);
     };
-  }, [topKey, reduceMotion, drag, forward]);
+  }, [topKey, reduceMotion, placeCard, forward]);
 
   function hide(key: string, hidden: boolean) {
     if (!mounted.current) return;
@@ -189,8 +204,7 @@ export function DecisionStack<T extends StackDecision>({
   function restore() {
     answeredAt = 0;
     uncovered = undefined;
-    if (reduceMotion) drag.setValue(0);
-    else Animated.spring(drag, { toValue: 0, useNativeDriver: false }).start();
+    settleBack();
   }
 
   async function answer(decision: T, side: DecisionSide) {
@@ -230,7 +244,7 @@ export function DecisionStack<T extends StackDecision>({
     }
     if (result.outcome === "applied") {
       hide(decision.key, true);
-      drag.setValue(0);
+      placeCard();
       const revert = result.undo;
       if (decision.quiet) return;
       if (!revert) actionToast(result.title).success(toast);
@@ -267,39 +281,21 @@ export function DecisionStack<T extends StackDecision>({
     else actionToast("Couldn’t confirm this decision. You can retry.").error(toast);
   }
 
-  /** Moves the card off to the side it was answered on. */
-  function leave(side: DecisionSide, then?: () => void) {
+  /** The next question is in sight as soon as this card goes. */
+  function uncover() {
     uncovered = after[0]?.face?.question;
-    const toValue = (side === "yes" ? 1 : -1) * (width.current + 32);
-    playMotion(
-      Animated.timing(drag, { toValue, duration: motion.leave, useNativeDriver: false }),
-      () => {
-        drag.setValue(toValue);
-        then?.();
-      },
-    );
   }
   /** A button answers at once, while the card leaves; if the answer fails the card comes back. */
   function press(decision: T, side: DecisionSide) {
     if (busy.current) return;
-    if (!reduceMotion && !decision.still) leave(side);
+    if (!reduceMotion && !decision.still) {
+      uncover();
+      leave(side);
+    }
     void answer(decision, side);
   }
 
   if (!top) return null;
-  const can = { yes: top.canYes !== false, no: !!top.noLabel };
-  const pan = PanResponder.create({
-    onMoveShouldSetPanResponder: (_, g) =>
-      !busy.current && Math.abs(g.dx) > 12 && Math.abs(g.dx) > Math.abs(g.dy) * 1.5,
-    onPanResponderMove: (_, g) => drag.setValue(g.dx),
-    onPanResponderTerminate: restore,
-    onPanResponderRelease: (_, g) => {
-      const side: DecisionSide = g.dx > 0 ? "yes" : "no";
-      if (Math.abs(g.dx) < Math.min(100, width.current * 0.28) || !can[side]) return restore();
-      if (reduceMotion) return void answer(top, side);
-      leave(side, () => void answer(top, side));
-    },
-  });
   return (
     <DecisionCard
       key={top.key}
@@ -308,10 +304,7 @@ export function DecisionStack<T extends StackDecision>({
       waiting={after}
       forward={forward}
       heading={heading}
-      {...(!top.still && { swipes: true, drag, panHandlers: pan.panHandlers })}
-      onLayout={(event) => {
-        width.current = event.nativeEvent.layout.width;
-      }}
+      swipe={swipe}
       disabled={pending}
       onAnswer={(side) => press(top, side)}
     />

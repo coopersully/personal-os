@@ -78,6 +78,7 @@ vi.mock("../mail/data", () => ({
   useMail: () => ({ api: h, owner: "demo", timeZone: "UTC" }),
   useMailThreadRead: () => h.readThread,
 }));
+vi.mock("../calendar/event-editor", () => ({ FoundEventSheet: () => null }));
 vi.mock("../mail/reader", () => ({
   MailReader: ({ close }: { close: () => void }) => (
     <button type="button" onClick={close}>
@@ -329,8 +330,8 @@ it("asks for only the blanks, keeps each draft and sends the filled one", async 
   const send = await found("Send");
   expect(send).toBeDisabled();
   expect(screen.queryByLabelText("Reply text")).toBeNull();
-  // On the card and in the sheet.
-  expect(screen.getAllByText("I can do [Availability]")).toHaveLength(2);
+  // On the card, on the next one lying under it, and in the sheet.
+  expect(screen.getAllByText("I can do [Availability]")).toHaveLength(3);
   fireEvent.change(screen.getByLabelText("Availability"), { target: { value: "Friday." } });
   const offered = screen.getByRole("radio", { name: "Offer a time" });
   const custom = screen.getByRole("radio", { name: "Write my own" });
@@ -388,7 +389,7 @@ it("labels unnamed fields by kind and lets a date be written instead", async () 
 });
 
 it("starts without suggestions on the person's own reply", async () => {
-  serve({ ...repair, candidates: [] });
+  serve({ ...repair, category: "reply", candidates: [] });
   const ref = createRef<FinanceDecisionReply>();
   mount({ replyRef: ref });
   await press(/^Finish: /);

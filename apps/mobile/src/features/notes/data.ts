@@ -18,7 +18,15 @@ const drafts = (user: string) => ({
   write: (draft: Parameters<typeof writeDraft>[1]) => writeDraft(user, draft),
   forget: (id: string) => forgetDraft(user, id),
 });
-type Opening = { note: Note } | { start: NewPage; blocks?: NoteBlock[] };
+/** How a page that nobody has written on yet begins. */
+export type Beginning = {
+  page: NewPage;
+  title?: string;
+  blocks?: NoteBlock[];
+  /** The server was asked and has no such page. */
+  unmade?: boolean;
+};
+type Opening = { note: Note } | { start: NewPage; title?: string; blocks?: NoteBlock[] };
 
 function useSessions() {
   const { session: auth, state } = useAuth();
@@ -92,13 +100,13 @@ const settled = (id: string) => {
 };
 
 /** One open page: its words as they are here, kept in step with the server. */
-export function useNoteSession(id: string, start: { page: NewPage; blocks?: NoteBlock[] } | null) {
+export function useNoteSession(id: string, start: Beginning | null) {
   const { get, client } = useSessions();
   const { session: auth } = useAuth();
   const api = auth.api();
   const known = !!sessions.get(id)?.session.read().note;
   // A page begun a moment ago is not on the server to read. After a reload it may be.
-  const begun = !!start && isBegunHere(id);
+  const begun = !!start && (!!start.unmade || isBegunHere(id));
   const page = useQuery({
     queryKey: pageKey(id),
     queryFn: () => api.getNote(id),
@@ -112,7 +120,11 @@ export function useNoteSession(id: string, start: { page: NewPage; blocks?: Note
     page.data
       ? { note: page.data }
       : start && (begun || missing(page.error))
-        ? { start: start.page, ...(start.blocks && { blocks: start.blocks }) }
+        ? {
+            start: start.page,
+            ...(start.title && { title: start.title }),
+            ...(start.blocks && { blocks: start.blocks }),
+          }
         : null,
   );
   const { data } = page;

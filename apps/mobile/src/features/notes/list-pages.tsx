@@ -13,13 +13,15 @@ import { Screen } from "../../components/screen";
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { useShellSidebar, useShellTitle } from "../../components/shell-title";
 import { useTheme } from "../../theme";
+import { leavePage } from "../shell/leave-page";
 import { PageTitle, RowGroup, SectionTitle } from "../tasks/page-parts";
 import { Action } from "../tasks/ui";
 import { useKeptDrafts } from "./data";
+import { openDay, useToday } from "./days";
 import { byDay, changedLabel, columns, sortByChange } from "./home-logic";
 import { type LastPage, LastPageBanner, lastPagePicture, useLastPage } from "./home-picture";
 import { NoteRow, TrashedRow } from "./note-rows";
-import { newNote } from "./open";
+import { newNote, openNotes } from "./open";
 import { useNotes } from "./queries";
 import { useNoteSearch } from "./search";
 import { TreeRow } from "./tree";
@@ -66,6 +68,13 @@ const trashAction: RowAction = {
   icon: "trash",
   menuOnly: true,
   onPress: () => router.push("/notes/trash" as never),
+};
+const templatesAction: RowAction = {
+  id: "templates",
+  label: "Templates",
+  icon: "categoryLayers",
+  menuOnly: true,
+  onPress: () => openNotes("templates"),
 };
 const collectionAction: RowAction = {
   id: "collection",
@@ -122,14 +131,28 @@ export function RecentPage() {
 function SearchPage({ q }: { q: string }) {
   const list = useList({ view: "recent", q });
   return (
-    <ListPage title="Search" menu={homeMenu}>
+    <ListPage title="Search" menu={useHomeMenu()}>
       <Rows list={list} empty="No notes match">
         {group}
       </Rows>
     </ListPage>
   );
 }
-const homeMenu = [collectionAction, trashAction];
+/** A phone has no sidebar, so what the sidebar leads to is here. */
+function useHomeMenu(): RowAction[] {
+  const today = useToday();
+  return [
+    {
+      id: "today",
+      label: "Today’s page",
+      icon: "calendar",
+      onPress: () => leavePage(() => openDay(today)),
+    },
+    collectionAction,
+    templatesAction,
+    trashAction,
+  ];
+}
 
 function HomePage() {
   const list = useList({ view: "folded" });
@@ -141,7 +164,7 @@ function HomePage() {
 }
 function PlainHome({ list }: { list: ReturnType<typeof useList> }) {
   return (
-    <ListPage title="Recent" menu={homeMenu}>
+    <ListPage title="Recent" menu={useHomeMenu()}>
       <Rows list={list} empty="No notes yet" hint="Press + and start writing.">
         {(pages) => <Days pages={pages} />}
       </Rows>
@@ -158,7 +181,8 @@ function PicturedHome({
   const t = useTheme();
   const wide = useWindowDimensions().width >= 1200;
   useKeptDrafts();
-  useWorkspaceHeader({ menu: homeMenu });
+  const menu = useHomeMenu();
+  useWorkspaceHeader({ menu });
   const titled = useShellTitle();
   const sidebar = useShellSidebar();
   const days = list.data && (
@@ -192,7 +216,7 @@ function PicturedHome({
         {titled && !sidebar && (
           // Beside the first day's name, so it takes no row of its own.
           <View style={{ position: "absolute", top: 18, right: 12, zIndex: 1 }}>
-            <RowActions label="Notes actions" placement="header" actions={homeMenu} />
+            <RowActions label="Notes actions" placement="header" actions={menu} />
           </View>
         )}
         {days}
@@ -289,6 +313,22 @@ export function CollectionsPage() {
           </View>
         </SettingsAccentProvider>
       )}
+    </ListPage>
+  );
+}
+
+/** Pages that others start from. */
+export function TemplatesPage() {
+  const list = useList({ view: "templates" });
+  return (
+    <ListPage title="Templates" menu={[trashAction]}>
+      <Rows
+        list={list}
+        empty="No templates yet"
+        hint="Open a page you want to start others from, then choose Use as template."
+      >
+        {group}
+      </Rows>
     </ListPage>
   );
 }

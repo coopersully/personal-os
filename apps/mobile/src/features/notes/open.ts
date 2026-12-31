@@ -2,12 +2,18 @@ import type { NoteRecordKind, NoteRecordRef } from "@personal-os/domain";
 import { randomUUID } from "expo-crypto";
 import { type Href, router } from "expo-router";
 import { offerLink } from "../links/pending";
+import { leavePage } from "../shell/leave-page";
+
+export const notePageHref = (id: string) => ({ pathname: "/notes/page", params: { id } }) as Href;
+/** Opens one of the workspace’s lists, such as Templates. */
+export const openNotes = (page: "" | "collections" | "templates" | "trash") =>
+  leavePage(() => router.push((page ? `/notes/${page}` : "/notes") as Href));
 
 /** Where a record opens. An email has no page of its own: it opens over the one on screen. */
 function recordPath({ kind, id }: NoteRecordRef & { kind: Exclude<NoteRecordKind, "mail"> }): Href {
   switch (kind) {
     case "page":
-      return { pathname: "/notes/page", params: { id } } as Href;
+      return notePageHref(id);
     case "task":
       return { pathname: "/task-editor", params: { id, kind: "task" } };
     case "project":
@@ -37,6 +43,7 @@ export function newNote(
   start: {
     parentId?: string;
     kind?: "collection";
+    title?: string;
     about?: NoteRecordRef;
     /** The choice a page starts with, for one added to a board's column. */
     value?: { field: string; option: string };
@@ -51,6 +58,7 @@ export function newNote(
       new: "1",
       ...(start.parentId && { parent: start.parentId }),
       ...(start.kind && { kind: start.kind }),
+      ...(start.title && { title: start.title.slice(0, 300) }),
       ...(start.value && { value: `${start.value.field}:${start.value.option}` }),
       ...(start.about && { about: `${start.about.kind}:${start.about.id}` }),
     },

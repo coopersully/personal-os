@@ -11,12 +11,24 @@ import { NoteIcon } from "./look";
 import { MoveSheet } from "./move-sheet";
 import { newNote, openNote } from "./open";
 import { noteTitle } from "./queries";
+import { useStartFrom } from "./templates";
 
 /** What holding a page offers, and the sheet that one of them opens. */
 export function useNoteActions(page: NoteSummary) {
   const changes = useNoteChanges();
   const [moving, setMoving] = useState(false);
+  const startFrom = useStartFrom();
   const actions: RowAction[] = [
+    ...(page.template
+      ? [
+          {
+            id: "start",
+            label: "Start a page",
+            icon: "add" as const,
+            onPress: () => void startFrom(page),
+          },
+        ]
+      : []),
     {
       id: "pin",
       label: page.pinnedAt ? "Unpin" : "Pin",

@@ -5,13 +5,14 @@ import {
   type Note,
   type NoteRecordKind,
   newBlockId,
+  noteDaySchema,
   noteRecordKindSchema,
   noteRecords,
   type UpdateNoteInput,
 } from "@personal-os/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
-import { useLocalSearchParams, useNavigation } from "expo-router";
+import { router, useLocalSearchParams, useNavigation } from "expo-router";
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   Platform,
@@ -24,6 +25,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { actionToast, type ToastId } from "../../components/action-toast";
+import { Chevron } from "../../components/chevron";
 import { PageProblems } from "../../components/feedback-places";
 import { useFormKeyboardOffset } from "../../components/forms/form-save";
 import { useWorkspaceHeader } from "../../components/header-page";
@@ -38,25 +40,39 @@ import { relativeTime } from "../../components/when";
 import { useWorkspaceHeaderInset } from "../../components/workspace-header-inset";
 import { plainReason } from "../../lib/plain-reason";
 import { leaveTo } from "../../navigation/leave-to";
-import { useTheme, withAlpha } from "../../theme";
+import { touchTarget, useTheme, withAlpha } from "../../theme";
 import { useAuth } from "../auth/context";
+import { leavePage } from "../shell/leave-page";
 import { RowGroup, SectionTitle } from "../tasks/page-parts";
 import { State } from "../tasks/ui";
 import { Collection } from "./collection";
+import { useOfferedCommands } from "./commands";
 import { copyText } from "./copy-text";
-import { useNoteChanges, useNoteSession, useSnapshot } from "./data";
+import { type Beginning, useNoteChanges, useNoteSession, useSnapshot } from "./data";
+import { dayAfter, dayHref, dayWord, useToday } from "./days";
 import { EditorBody } from "./editor";
 import { PageFields } from "./fields";
+import { findRoot } from "./find-bar";
 import { useFitHeight } from "./fit-height";
 import { HistorySheet } from "./history";
+import { LinkList } from "./link-list";
 import { NoteIcon, NoteLookSheet } from "./look";
 import { MarkdownSheet } from "./markdown-sheet";
 import { MoveSheet } from "./move-sheet";
 import { deleteForever, NoteRow } from "./note-rows";
 import { openNote } from "./open";
-import { noteTitle, useNoteFields, useNoteRecords, useNotes, useNotesAbout } from "./queries";
+import {
+  noteTitle,
+  refreshLists,
+  useNoteDay,
+  useNoteFields,
+  useNoteRecords,
+  useNotes,
+  useNotesAbout,
+} from "./queries";
 import { RecordPicker } from "./record-block";
 import { isBlank, type NewPage, type NoteSession } from "./session";
+import { TemplateChoices, useStartFrom } from "./templates";
 import { EditorBar, SlashList } from "./toolbar";
 import { recordTitle, useEditor } from "./use-editor";
 
@@ -68,17 +84,55 @@ const pair = (value: string | undefined) => {
 
 /** One page or collection, at `/notes/page?id=`. */
 export function NotePage() {
-  const { id } = useLocalSearchParams<{ id?: string }>();
+  const { id, day } = useLocalSearchParams<{ id?: string; day?: string }>();
+  if (!id && day && noteDaySchema.safeParse({ day }).success)
+    return <DayPage key={day} day={day} />;
   if (!id) return <State empty="This link has no page in it." />;
   // Each page has its own words, caret and undo.
   return <OpenPage key={id} id={id} />;
 }
 
-function OpenPage({ id }: { id: string }) {
+/** The page for one day, at `/notes/page?day=`. The first word written on it makes it. */
+function DayPage({ day }: { day: string }) {
+  const found = useNoteDay(day);
+  const { data } = found;
+  const start = useMemo(
+    (): Beginning | null =>
+      data && !data.made
+        ? {
+            page: { day, private: data.start.private, icon: "calendar" },
+            title: data.start.title,
+            blocks: data.start.blocks,
+            unmade: true,
+          }
+        : null,
+    [data, day],
+  );
+  if (data) return <OpenPage id={data.id} day={day} start={start} />;
+  return (
+    <Missing>
+      {found.isPending ? (
+        <Placeholder label="Loading page" />
+      ) : (
+        <State retry={() => void found.refetch()} />
+      )}
+    </Missing>
+  );
+}
+
+function OpenPage({
+  id,
+  day,
+  start: given = null,
+}: {
+  id: string;
+  day?: string;
+  start?: Beginning | null;
+}) {
   const params = useLocalSearchParams<Record<string, string>>();
-  const fresh = params.new === "1";
-  const start = useMemo(() => {
-    if (!fresh) return null;
+  const fresh = !day && params.new === "1";
+  const start = useMemo((): Beginning | null => {
+    if (!fresh) return given;
     const about = pair(params.about);
     const value = pair(params.value);
     const page: NewPage = {
@@ -99,8 +153,8 @@ function OpenPage({ id }: { id: string }) {
             },
           ],
         }
-      : { page };
-  }, [fresh, params.about, params.kind, params.parent, params.value]);
+      : { page, ...(params.title && { title: params.title }) };
+  }, [fresh, given, params.title, params.about, params.kind, params.parent, params.value]);
   const navigation = useNavigation();
   const { session, page } = useNoteSession(id, start);
   const saved = !!useSnapshot(session)?.note;
@@ -114,10 +168,18 @@ function OpenPage({ id }: { id: string }) {
         kind: undefined,
         parent: undefined,
         value: undefined,
+        title: undefined,
       } as never);
   }, [fresh, saved, navigation]);
   if (session)
-    return <PageView session={session} fresh={fresh} startsAs={start?.page.kind ?? "page"} />;
+    return (
+      <PageView
+        session={session}
+        fresh={fresh}
+        start={start?.page ?? {}}
+        day={day ?? page.data?.day ?? null}
+      />
+    );
   return (
     <Missing>
       {page.isPending ? (
@@ -149,15 +211,18 @@ type Sheet = "look" | "move" | "history" | "markdown" | null;
 function PageView({
   session,
   fresh,
-  startsAs,
+  start,
+  day,
 }: {
   session: NoteSession;
   fresh: boolean;
-  startsAs: Note["kind"];
+  start: NewPage;
+  day: string | null;
 }) {
   const t = useTheme();
   const { id } = session;
   const api = useAuth().session.api();
+  const startFrom = useStartFrom();
   const client = useQueryClient();
   const insets = useSafeAreaInsets();
   const inset = useWorkspaceHeaderInset();
@@ -166,7 +231,7 @@ function PageView({
   const changes = useNoteChanges();
   const shown = useSnapshot(session);
   const { title = "", blocks = [], note = null, state = "saved", problem = null } = shown ?? {};
-  const kind = note?.kind ?? startsAs;
+  const kind = note?.kind ?? start.kind ?? "page";
   const trashed = !!note?.trashedAt;
   const readOnly = trashed || state === "gone";
   const records = useNoteRecords(blocks);
@@ -200,6 +265,20 @@ function PageView({
       editor.record({ kind: "page", id: child });
       openNote(child);
     },
+    onLinkedPage: async (named) => {
+      try {
+        // A page begun from a hidden one is hidden too. Its title was written there.
+        const made = await api.createNote({
+          title: named,
+          private: note?.private ?? start.private ?? false,
+        });
+        void refreshLists(client);
+        return { kind: "page", id: made.id };
+      } catch (error) {
+        actionToast("Couldn’t make this page").error(plainReason(error));
+        return null;
+      }
+    },
     onTask: async (words) => {
       try {
         const task = await api.createTask(
@@ -217,6 +296,14 @@ function PageView({
     },
   });
 
+  // Today opens ready to be written on. A phone would cover the day with its keyboard.
+  const today = useToday();
+  const writes = useRef(Platform.OS === "web" && !note && day === today);
+  const { start: write } = editor;
+  useEffect(() => {
+    if (writes.current) write();
+    writes.current = false;
+  }, [write]);
   const active = blocks.find((block) => block.id === editor.active);
   const lineActions = active ? editor.menu(active) : [];
   const lineRow = ({ id: key, label, icon, onPress, destructive }: RowAction) => ({
@@ -262,6 +349,27 @@ function PageView({
           icon: note?.private ? "showPassword" : "lock",
           onPress: () => void change({ private: !note?.private }),
         },
+        ...(note
+          ? [
+              {
+                id: "duplicate",
+                label: "Duplicate",
+                icon: "copy" as const,
+                onPress: () =>
+                  void session.save().then(() => startFrom({ ...note, title, template: false })),
+              },
+            ]
+          : []),
+        ...(day
+          ? []
+          : [
+              {
+                id: "template",
+                label: note?.template ? "Stop using as template" : "Use as template",
+                icon: "categoryLayers" as const,
+                onPress: () => void change({ template: !note?.template }),
+              },
+            ]),
         {
           id: "copy-markdown",
           label: "Copy Markdown",
@@ -312,18 +420,29 @@ function PageView({
         },
       ];
   useWorkspaceHeader({ menu, detail: { title: "", onBack: () => leaveTo(home) } });
+  useOfferedCommands({
+    id,
+    actions: menu,
+    task: () => lineActions.find((action) => action.id === "task")?.onPress(),
+    leave: editor.stop,
+  });
   const web = Platform.OS === "web";
   const roomy = useWindowDimensions().width >= 700;
   const path = note?.path ?? [];
   const look = {
     title,
     kind,
-    icon: note?.icon ?? null,
+    icon: (note ? note.icon : start.icon) ?? null,
     color: note?.color ?? null,
   };
+  const unwritten = !note && !title.trim() && isBlank(blocks) && !readOnly;
   const words = kind === "page" || !isBlank(blocks) || !!editor.active;
   return (
-    <View collapsable={false} style={{ flex: 1, backgroundColor: t.canvas, ...room.up }}>
+    <View
+      collapsable={false}
+      nativeID={findRoot}
+      style={{ flex: 1, backgroundColor: t.canvas, ...room.up }}
+    >
       <KeyboardAvoidingPage style={{ flex: 1 }}>
         <KeyboardScrollView
           style={room.clear}
@@ -342,6 +461,13 @@ function PageView({
         >
           <PageProblems />
           {path.length > 0 && <Path path={path} />}
+          {!!day && <DayBar day={day} />}
+          {!trashed && note?.template && (
+            <Notice
+              text="This is a template. New pages start as a copy of it."
+              action={{ label: "Start a page", onPress: () => void startFrom(note) }}
+            />
+          )}
           {trashed && (
             <Notice
               text="This page is in Trash."
@@ -395,6 +521,7 @@ function PageView({
             </Text>
           )}
           {!!note?.parentId && <ParentFields note={note} readOnly={readOnly} onChange={change} />}
+          {fresh && unwritten && kind === "page" && <TemplateChoices start={start} />}
           <View style={{ height: 14 }} />
           {words && (
             <EditorBody session={session} editor={editor} records={records} readOnly={readOnly} />
@@ -412,7 +539,12 @@ function PageView({
               backgroundColor: web ? "transparent" : t.surface,
             }}
           >
-            {!web && <SlashList editor={editor} />}
+            {!web && (
+              <>
+                <SlashList editor={editor} />
+                <LinkList editor={editor} pageId={id} />
+              </>
+            )}
             <EditorBar
               editor={editor}
               blockMenu={[
@@ -471,6 +603,55 @@ function PageView({
 }
 const escaped = (text: string) =>
   text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+/** The day before, the day after, and the way back to today. */
+function DayBar({ day }: { day: string }) {
+  const t = useTheme();
+  const today = useToday();
+  const go = (to: string) => leavePage(() => router.replace(dayHref(to)));
+  const arrow = (label: string, direction: "left" | "right", to: string) => (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      onPress={() => go(to)}
+      style={({ pressed }) => ({
+        width: touchTarget,
+        height: touchTarget,
+        alignItems: "center",
+        justifyContent: "center",
+        opacity: pressed ? 0.5 : 1,
+      })}
+    >
+      <Chevron direction={direction} />
+    </Pressable>
+  );
+  const word = dayWord(day, today);
+  return (
+    <View
+      style={{
+        flexDirection: "row",
+        alignItems: "center",
+        marginLeft: -14,
+        minHeight: touchTarget,
+      }}
+    >
+      {arrow("Day before", "left", dayAfter(day, -1))}
+      {arrow("Day after", "right", dayAfter(day, 1))}
+      {word ? (
+        <Text style={{ color: t.secondary, fontSize: 15, marginLeft: 4 }}>{word}</Text>
+      ) : (
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => go(today)}
+          hitSlop={12}
+          style={({ pressed }) => ({ marginLeft: 4, opacity: pressed ? 0.6 : 1 })}
+        >
+          <Text style={{ color: t.ink, fontSize: 15, fontWeight: "600" }}>Today</Text>
+        </Pressable>
+      )}
+    </View>
+  );
+}
 
 /** The pages above this one. Each opens. */
 function Path({ path }: { path: Note["path"] }) {

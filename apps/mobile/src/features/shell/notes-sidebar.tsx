@@ -1,6 +1,9 @@
+import { View } from "react-native";
+import { useToday } from "../notes/days";
+import { openGoTo } from "../notes/keys";
 import { useNotes } from "../notes/queries";
 import { TreeRow } from "../notes/tree";
-import { SidebarFoot, SidebarGroup, SidebarRow } from "./sidebar-parts";
+import { SidebarAction, SidebarFoot, SidebarGroup, SidebarRow } from "./sidebar-parts";
 
 const shown = 200;
 
@@ -12,7 +15,17 @@ export function NotesSidebar() {
   const top = pages.data?.pages.filter(({ pinnedAt }) => !pinnedAt) ?? [];
   return (
     <>
-      <SidebarRow owner="notes" label="Recent" icon="clock" href="/notes" />
+      <View style={{ gap: 1 }}>
+        <SidebarAction label="Go to" icon="search" keys="⌘K" onPress={openGoTo} />
+        <SidebarRow
+          owner="notes"
+          label="Today’s page"
+          icon="calendar"
+          href={`/notes/page?day=${useToday()}`}
+          keys="⌘D"
+        />
+        <SidebarRow owner="notes" label="Recent" icon="clock" href="/notes" />
+      </View>
       {pinned.length > 0 && (
         <SidebarGroup title="Pinned" id="notes-pinned">
           {pinned.map((page) => (
@@ -38,6 +51,7 @@ export function NotesSidebarFoot() {
   return (
     <SidebarFoot>
       <SidebarRow owner="notes" label="Collections" icon="grid" href="/notes/collections" />
+      <SidebarRow owner="notes" label="Templates" icon="categoryLayers" href="/notes/templates" />
       <SidebarRow owner="notes" label="Trash" icon="trash" href="/notes/trash" />
     </SidebarFoot>
   );

@@ -523,6 +523,23 @@ export function slashQuery(block: NoteBlock | undefined, { start, end }: Selecti
   return { query, from: start - query.length - 1, to: start };
 }
 
+/** An open `[[` or `@`, where it is in the line, and which of its choices is lit. */
+export type LinkQuery = { by: "[[" | "@"; query: string; from: number; to: number; at: number };
+/** What is typed after `[[`, or after an `@` that starts a word, up to the caret. */
+export function linkQuery(
+  block: NoteBlock | undefined,
+  { start, end }: Selection,
+): Omit<LinkQuery, "at"> | null {
+  if (!block || !hasBlockText(block) || block.type === "code" || start !== end) return null;
+  const before = block.text.slice(0, start);
+  const pages = /\[\[([^[\]\n]{0,80})$/u.exec(before);
+  if (pages) return { by: "[[", query: pages[1] ?? "", from: pages.index, to: start };
+  const any = /(?:^|[\s(])@((?:[^\s@][^@\n]{0,40})?)$/u.exec(before);
+  if (!any) return null;
+  const query = any[1] ?? "";
+  return { by: "@", query, from: start - query.length - 1, to: start };
+}
+
 const shape = ({ id: _id, ...block }: NoteBlock) => JSON.stringify(block);
 /**
  * The page after it was edited as one text. A block that came through unchanged keeps its id, so

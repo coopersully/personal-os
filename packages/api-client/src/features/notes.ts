@@ -2,6 +2,7 @@ import {
   type CreateNoteInput,
   type EditNoteInput,
   type Note,
+  type NoteDay,
   type NoteList,
   type NoteListQuery,
   type NoteRecord,
@@ -37,6 +38,9 @@ export function createNotesApiClient(request: NotesApiRequest) {
     listNotes: (query: NoteListQuery = {}) =>
       request<NoteList>(`${pages}${search(query as Record<string, string | number | undefined>)}`),
     getNote: (id: string) => page(`${pages}/${id}`),
+    /** The page for a day, and what it starts with while there is none. */
+    getNoteDay: async (day: string): Promise<NoteDay> =>
+      (await request<{ day: NoteDay }>(`/v1/notes/days/${day}`)).day,
     createNote: (input: CreateNoteInput) => page(pages, send("POST", input)),
     /** Fails with `conflict` when the page changed since `baseRevision`. */
     saveNote: (id: string, input: SaveNoteInput) =>

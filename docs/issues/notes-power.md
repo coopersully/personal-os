@@ -7,7 +7,7 @@ The order was chosen on December 31, 2026: each step merges as it is ready. The 
 ## Steps
 
 - [x] **1. Polish.** The page's look, the tree of pages, and Notes opening on the last page.
-- [ ] **2. Speed.** ⌘K for pages and commands, linking with `[[` and `@`, today's page, templates, find in
+- [x] **2. Speed.** ⌘K for pages and commands, linking with `[[` and `@`, today's page, templates, find in
       page, and one sheet of shortcuts.
 - [ ] **3. A new editor on the Mac and in a browser.** Formatting shows as it is typed, selection crosses
       lines, and lines have a handle to drag and turn into something else. It starts with a trial: open, edit
@@ -38,6 +38,22 @@ The order was chosen on December 31, 2026: each step merges as it is ready. The 
 - Folded sections and the last line are kept on this device.
 - A note opened from a sheet on iPhone no longer has an empty strip above it.
 
+## Step 2: what changed
+
+- ⌘K opens one box: the pages opened last, every page by name, and everything that can be done here,
+  with the open page’s own menu. A name nobody used yet begins that page. `>` shows commands only.
+- `[[` offers pages and `@` offers anything in nohmi, in the list `/` uses, on iPhone too. What is chosen
+  becomes a link in the line. `[[` with a new name makes the page, hidden from agents if this one is.
+- `/notes/page?day=2026-12-31` is the page for a day. It starts with that day’s events and the tasks due
+  then, and is made by the first word written on it. Its id comes from the person and the day, so two
+  devices begin one page. Only the person can begin or ask for a day. Pages for days stay out of the tree.
+- A template is an ordinary page with **Use as template** on. It is listed under Templates only. A new empty
+  page offers the templates of its collection, or else those outside one. Any page can be duplicated.
+- ⌘F finds words on the page, ⌘/ lists every shortcut, ⌘N and ⌘D open a new page and today’s. A browser
+  keeps ⌘N and ⌘T to itself, so there both run from ⌘K or a menu. The Mac app gets them all.
+- An address pasted over selected words links them.
+- Migration `0302` adds `day` and `template` to `note_pages`.
+
 ## Decisions
 
 - Left out: plugins and themes, a map of every page, tags, formulas, a canvas without edges, and fonts for
@@ -46,8 +62,12 @@ The order was chosen on December 31, 2026: each step merges as it is ready. The 
   same blocks.
 - Today's page is hidden from agents unless the person turns that on.
 
+- A day’s page follows the last one: once the person shows one to agents, the next starts shown.
+- A copy keeps a page’s words, look and fields, not the pages inside it.
+
 ## What can still fail after green tests
 
+- Whether the Mac app’s window passes on ⌘N and ⌘T can only be seen in the Mac app.
 - The strip above a note opened from a sheet can only be seen on an iPhone.
 - A table's first column stays in place in a browser only, until step 5.
 
@@ -57,4 +77,6 @@ The order was chosen on December 31, 2026: each step merges as it is ready. The 
 - `packages/domain/src/notes/notes.test.ts`: which icons a page takes.
 - `apps/mobile/src/features/notes/`: the opening page, days and columns, the tree, folds and places kept on
   the device, and pages left empty.
+- `apps/mobile/src/features/notes/speed.test.tsx` and `speed-logic.test.ts`: ⌘K, the keys, find, days,
+  templates and links. The integration test covers copies, templates and days, and what agents may not do.
 - Looked at in a browser on December 31, 2026, at 1280 and 390 wide, light and dark, with made-up pages.

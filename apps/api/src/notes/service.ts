@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
   auditEvents,
   type Database,
@@ -13,6 +14,7 @@ import {
   markdownToBlocks,
   type Note,
   type NoteBlock,
+  type NoteDay,
   NoteEditError,
   type NoteField,
   type NoteList,
@@ -22,6 +24,7 @@ import {
   type NoteValue,
   type NoteVersion,
   type NoteVersionPage,
+  newBlockId,
   noteBlocksSchema,
   type noteListQuerySchema,
   noteRecords,
@@ -41,12 +44,25 @@ import { auditValues } from "../audit.js";
 import { requireDatabaseRecord } from "../database.js";
 import { AppError } from "../errors.js";
 import type { Principal } from "../types.js";
-import { likePattern, visiblePages } from "./records.js";
+import { dayRecords, likePattern, visiblePages } from "./records.js";
 
 type MutationContext = { principal: Principal; requestId: string };
 type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
 type Reader = Database | Transaction;
 type Row = typeof notePages.$inferSelect;
+
+/** The same on every device, so a day begun on two of them is one page. */
+const dayPageId = (userId: string, day: string) => {
+  const hex = createHash("sha256").update(`nohmi:note-day:${userId}:${day}`).digest("hex");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-8${hex.slice(13, 16)}-a${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+};
+const dayTitle = (day: string) =>
+  new Date(`${day}T12:00:00Z`).toLocaleDateString("en-US", {
+    weekday: "long",
+    month: "long",
+    day: "numeric",
+    timeZone: "UTC",
+  });
 
 /** A version is kept at most this often while one writer is typing. */
 const versionGapMs = 10 * 60_000;
@@ -67,6 +83,8 @@ const summaryColumns = {
   private: notePages.private,
   pinnedAt: notePages.pinnedAt,
   properties: notePages.properties,
+  day: notePages.day,
+  template: notePages.template,
   editedBy: notePages.editedBy,
   trashedAt: notePages.trashedAt,
   createdAt: notePages.createdAt,
@@ -78,13 +96,13 @@ const outer = (column: "id" | "kind" | "user_id" | "parent_id" | "trashed_at") =
   sql.raw(`"note_pages"."${column}"`);
 /** Counts only what the caller could open, so a private page leaves no trace. */
 const childCount = (principal: Principal) =>
-  sql<number>`(select count(*)::int from ${notePages} c where c.user_id = ${outer("user_id")} and c.parent_id = ${outer("id")} and c.trashed_at is not distinct from ${outer("trashed_at")}${principal.actorType === "user" ? sql`` : sql` and not c.private`})`;
+  sql<number>`(select count(*)::int from ${notePages} c where c.user_id = ${outer("user_id")} and c.parent_id = ${outer("id")} and c.trashed_at is not distinct from ${outer("trashed_at")} and not c.template${principal.actorType === "user" ? sql`` : sql` and not c.private`})`;
 
 /** The page inside that changed last, as JSON so the time keeps its zone. */
 const newestInside = (principal: Principal) =>
   sql<
     NoteSummary["newest"]
-  >`(select json_build_object('id', c.id, 'title', c.title, 'updatedAt', c.updated_at) from ${notePages} c where c.user_id = ${outer("user_id")} and c.parent_id = ${outer("id")} and c.trashed_at is null and c.kind = 'page' and ${outer("kind")} = 'collection'${principal.actorType === "user" ? sql`` : sql` and not c.private`} order by c.updated_at desc, c.id limit 1)`;
+  >`(select json_build_object('id', c.id, 'title', c.title, 'updatedAt', c.updated_at) from ${notePages} c where c.user_id = ${outer("user_id")} and c.parent_id = ${outer("id")} and c.trashed_at is null and c.kind = 'page' and not c.template and ${outer("kind")} = 'collection'${principal.actorType === "user" ? sql`` : sql` and not c.private`} order by c.updated_at desc, c.id limit 1)`;
 
 type SummaryRow = Omit<Pick<Row, keyof NoteSummary & keyof Row>, never> & {
   preview: string;
@@ -101,6 +119,8 @@ const summary = (row: SummaryRow): NoteSummary => ({
   pinnedAt: row.pinnedAt?.toISOString() ?? null,
   preview: row.preview.replace(/\s+/g, " ").trim(),
   properties: row.properties,
+  day: row.day,
+  template: row.template,
   childCount: row.childCount,
   editedBy: row.editedBy,
   trashedAt: row.trashedAt?.toISOString() ?? null,
@@ -326,6 +346,53 @@ export function createNotesService({ db, now }: { db: Database; now: () => Date 
   }
   const read = async (principal: Principal, row: Row) => view(db, principal, row);
 
+  /** A page that starts as another one: its words, look, fields and values, not its pages. */
+  async function copy(
+    input: z.output<typeof createNoteInputSchema> & { copyOf: string },
+    context: MutationContext,
+  ) {
+    const { principal } = context;
+    const row = await db.transaction(async (tx) => {
+      await lockTree(tx, principal.userId);
+      const from = await find(tx, principal, input.copyOf);
+      const parent = await parentOf(tx, principal, input.parentId);
+      checkValues(parent?.fields ?? [], input.properties);
+      // Values belong to the fields of the collection they were given in.
+      const properties = {
+        ...(parent && parent.id === from.parentId ? from.properties : {}),
+        ...input.properties,
+      };
+      const [created] = await tx
+        .insert(notePages)
+        .values({
+          ...(input.id ? { id: input.id } : {}),
+          userId: principal.userId,
+          parentId: parent?.id ?? null,
+          kind: from.kind,
+          title: input.title || from.title,
+          icon: input.icon ?? from.icon,
+          color: input.color ?? from.color,
+          private: input.private || from.hidden || (parent?.private ?? false),
+          hidden: input.private || from.hidden,
+          blocks: from.blocks,
+          fields: from.fields,
+          view: from.view,
+          properties,
+          searchText: from.searchText,
+          editedBy: writer(principal),
+          createdAt: now(),
+          updatedAt: now(),
+        })
+        .onConflictDoNothing({ target: notePages.id })
+        .returning();
+      if (!created) return find(tx, principal, input.id ?? "");
+      await relink(tx, created, created.blocks);
+      await audit(tx, context, "created", created, { copyOf: from.id });
+      return created;
+    });
+    return read(principal, row);
+  }
+
   return {
     async list(
       principal: Principal,
@@ -339,23 +406,25 @@ export function createNotesService({ db, now }: { db: Database; now: () => Date 
       const parentIsTrashed = sql`exists (select 1 from ${notePages} p where p.user_id = ${outer("user_id")} and p.id = ${outer("parent_id")} and p.trashed_at = ${outer("trashed_at")})`;
       const folded = query.view === "folded" && !terms.length && !query.parentId;
       const inCollection = sql`exists (select 1 from ${notePages} p where p.user_id = ${outer("user_id")} and p.id = ${outer("parent_id")} and p.kind = 'collection')`;
-      const changedInside = sql`(select max(c.updated_at) from ${notePages} c where c.user_id = ${outer("user_id")} and c.parent_id = ${outer("id")} and c.trashed_at is null and c.kind = 'page' and ${outer("kind")} = 'collection'${principal.actorType === "user" ? sql`` : sql` and not c.private`})`;
+      const changedInside = sql`(select max(c.updated_at) from ${notePages} c where c.user_id = ${outer("user_id")} and c.parent_id = ${outer("id")} and c.trashed_at is null and c.kind = 'page' and not c.template and ${outer("kind")} = 'collection'${principal.actorType === "user" ? sql`` : sql` and not c.private`})`;
       const order: SQL[] =
         query.view === "all"
           ? [asc(sql`lower(${notePages.title})`), asc(notePages.id)]
-          : query.view === "trash"
-            ? [desc(notePages.trashedAt), asc(notePages.id)]
-            : [
-                // The sidebar and Recent share this page. Pin before LIMIT so even an
-                // old pin stays visible. Searches keep their own relevance order.
-                ...((query.view === "recent" || folded) && !terms.length && !query.parentId
-                  ? [desc(isNotNull(notePages.pinnedAt))]
-                  : []),
-                folded
-                  ? desc(sql`greatest(${notePages.updatedAt}, ${changedInside})`)
-                  : desc(notePages.updatedAt),
-                asc(notePages.id),
-              ];
+          : query.view === "days"
+            ? [desc(notePages.day)]
+            : query.view === "trash"
+              ? [desc(notePages.trashedAt), asc(notePages.id)]
+              : [
+                  // The sidebar and Recent share this page. Pin before LIMIT so even an
+                  // old pin stays visible. Searches keep their own relevance order.
+                  ...((query.view === "recent" || folded) && !terms.length && !query.parentId
+                    ? [desc(isNotNull(notePages.pinnedAt))]
+                    : []),
+                  folded
+                    ? desc(sql`greatest(${notePages.updatedAt}, ${changedInside})`)
+                    : desc(notePages.updatedAt),
+                  asc(notePages.id),
+                ];
       const rows = await db
         .select({
           ...summaryColumns,
@@ -379,6 +448,14 @@ export function createNotesService({ db, now }: { db: Database; now: () => Date 
               ? and(isNotNull(notePages.trashedAt), sql`not ${parentIsTrashed}`)
               : isNull(notePages.trashedAt),
             query.view === "collections" ? eq(notePages.kind, "collection") : undefined,
+            query.view === "templates"
+              ? eq(notePages.template, true)
+              : query.view === "trash"
+                ? undefined
+                : eq(notePages.template, false),
+            query.view === "days" ? isNotNull(notePages.day) : undefined,
+            // One page a day would bury the pages someone put there by hand.
+            query.view === "all" && query.parentId === "none" ? isNull(notePages.day) : undefined,
             query.parentId === "none"
               ? isNull(notePages.parentId)
               : query.parentId
@@ -414,6 +491,43 @@ export function createNotesService({ db, now }: { db: Database; now: () => Date 
       return read(principal, await find(db, principal, id));
     },
 
+    /**
+     * The person's page for a day. Nothing is made by looking: it says what the page would start
+     * with, and the first word written on it makes it.
+     */
+    async day(principal: Principal, day: string): Promise<NoteDay> {
+      if (principal.actorType !== "user") throw personOnly("open the page for a day");
+      const id = dayPageId(principal.userId, day);
+      const [made] = await db
+        .select({ id: notePages.id })
+        .from(notePages)
+        .where(and(eq(notePages.userId, principal.userId), eq(notePages.id, id)));
+      // Agents see a day's page once the person has shown them one.
+      const [last] = await db
+        .select({ hidden: notePages.hidden })
+        .from(notePages)
+        .where(
+          and(
+            eq(notePages.userId, principal.userId),
+            isNotNull(notePages.day),
+            isNull(notePages.trashedAt),
+          ),
+        )
+        .orderBy(desc(notePages.day))
+        .limit(1);
+      const refs = made ? [] : await dayRecords(db, principal, day);
+      return {
+        id,
+        day,
+        made: !!made,
+        start: {
+          title: dayTitle(day),
+          private: last?.hidden ?? true,
+          blocks: refs.map((record) => ({ id: newBlockId(), indent: 0, type: "record", record })),
+        },
+      };
+    },
+
     /** The pages that point at a record, newest first. */
     async about(principal: Principal, ref: NoteRecordRef): Promise<NoteSummary[]> {
       const rows = await db
@@ -442,6 +556,11 @@ export function createNotesService({ db, now }: { db: Database; now: () => Date 
     ): Promise<Note> {
       const { principal } = context;
       if (input.private && principal.actorType !== "user") throw personOnly("make a page private");
+      if (input.day && principal.actorType !== "user") throw personOnly("begin the page for a day");
+      if (input.day && (input.parentId || input.kind !== "page"))
+        throw new AppError("invalid_request", "The page for a day is a page at the top.");
+      if (input.copyOf) return copy({ ...input, copyOf: input.copyOf }, context);
+      const id = input.day ? dayPageId(principal.userId, input.day) : input.id;
       const from = input.markdown ?? input.html;
       const source =
         input.blocks ??
@@ -463,7 +582,7 @@ export function createNotesService({ db, now }: { db: Database; now: () => Date 
         const [created] = await tx
           .insert(notePages)
           .values({
-            ...(input.id ? { id: input.id } : {}),
+            ...(id ? { id } : {}),
             userId: principal.userId,
             parentId: parent?.id ?? null,
             kind: input.kind,
@@ -476,6 +595,7 @@ export function createNotesService({ db, now }: { db: Database; now: () => Date 
             fields: input.fields,
             view: input.view ?? null,
             properties: input.properties,
+            day: input.day ?? null,
             searchText: words(taken.blocks),
             editedBy: writer(principal),
             createdAt: now(),
@@ -484,7 +604,7 @@ export function createNotesService({ db, now }: { db: Database; now: () => Date 
           .onConflictDoNothing({ target: notePages.id })
           .returning();
         // A retry finds the page it made. Someone else's id stays unknown to the caller.
-        if (!created) return find(tx, principal, input.id ?? "");
+        if (!created) return find(tx, principal, id ?? "");
         await relink(tx, created, taken.blocks);
         await audit(tx, context, "created", created);
         return created;

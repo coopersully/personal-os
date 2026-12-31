@@ -41,3 +41,38 @@ test("a page is written with Markdown marks, kept across a reload, and runs its 
     page.frameLocator('iframe[title="Result"]').getByRole("heading", { name: "Apart" }),
   ).toBeVisible();
 });
+
+test("a page is linked, found and searched without leaving the keyboard", async ({ page }) => {
+  test.setTimeout(90_000);
+  await signInAs(page, "demo-full");
+  const day = page.waitForResponse((response) => response.url().includes("/v1/notes/days/"));
+  await page.goto("/notes");
+  await page.keyboard.press("ControlOrMeta+d");
+  expect((await day).ok()).toBe(true);
+  await expect(page.getByLabel("Title", { exact: true })).toHaveValue(/day, /);
+
+  const box = page.getByLabel("Go to a page or do something");
+  await page.keyboard.press("ControlOrMeta+k");
+  await expect(box).toBeFocused();
+  await page.keyboard.type("Lisbon plan");
+  await page.getByRole("button", { name: "New page “Lisbon plan”" }).click();
+  await expect(page.getByLabel("Title", { exact: true })).toHaveValue("Lisbon plan");
+  await page.getByRole("button", { name: "Write at the end of the page" }).click();
+  await page.keyboard.type("Ask about [[Alfama walk");
+  await expect(page.getByRole("button", { name: "Link New page “Alfama walk”" })).toBeVisible();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("button", { name: "Link New page “Alfama walk”" })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("link", { name: "Alfama walk" })).toBeVisible();
+
+  await page.keyboard.press("ControlOrMeta+f");
+  await page.keyboard.type("alfama");
+  await expect(page.getByText("1 of 1", { exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  await page.keyboard.press("ControlOrMeta+k");
+  await page.keyboard.type("alfama");
+  await expect(page.getByRole("button", { name: "Alfama walk", exact: true })).toBeVisible();
+  await page.keyboard.press("Enter");
+  await expect(page.getByLabel("Title", { exact: true })).toHaveValue("Alfama walk");
+});

@@ -186,6 +186,10 @@ export type NoteSummary = {
   preview: string;
   properties: NoteProperties;
   childCount: number;
+  /** The day this page is for, such as 2026-12-31. */
+  day: string | null;
+  /** Pages are started from it. It is listed under Templates only. */
+  template: boolean;
   editedBy: "user" | "agent";
   trashedAt: string | null;
   createdAt: string;
@@ -209,10 +213,10 @@ export function noteSearchTerms(query = "") {
 
 export const noteListQuerySchema = z.object({
   view: z
-    .enum(["recent", "folded", "all", "collections", "trash"])
+    .enum(["recent", "folded", "all", "collections", "templates", "days", "trash"])
     .default("recent")
     .describe(
-      "recent: last edited first. folded: the same, with each collection’s pages as one row for the collection.",
+      "recent: last edited first. folded: the same, with each collection’s pages as one row for the collection. days: the pages kept for one day each, latest day first; the top level of all leaves them out.",
     ),
   q: z.string().trim().max(200).overwrite(storable).optional(),
   parentId: z.union([idSchema, z.literal("none")]).optional(),
@@ -244,13 +248,32 @@ export const createNoteInputSchema = z
     fields: noteFieldsSchema.default([]),
     view: noteViewSchema.optional(),
     properties: notePropertiesSchema.default({}),
+    /** The person's page for this day. There is one for each day, at the top. */
+    day: z.iso.date().optional(),
+    /** Starts as a copy of this page, such as a template: its words, look, fields and values. */
+    copyOf: idSchema
+      .optional()
+      .describe("Start as a copy of this page, such as a template. A title given here is kept."),
   })
   .refine(
     ({ blocks, markdown, html }) =>
       [blocks, markdown, html].filter((value) => value !== undefined).length <= 1,
     "Send blocks, Markdown or HTML, not more than one.",
+  )
+  .refine(
+    ({ copyOf, blocks, markdown, html }) => !copyOf || (blocks ?? markdown ?? html) === undefined,
+    "A copy brings its own words.",
   );
 export type CreateNoteInput = z.input<typeof createNoteInputSchema>;
+
+/** The page for one day: its id, whether it was made yet, and what it starts with if not. */
+export const noteDaySchema = z.object({ day: z.iso.date() });
+export type NoteDay = {
+  id: string;
+  day: string;
+  made: boolean;
+  start: { title: string; private: boolean; blocks: z.infer<typeof noteBlocksSchema> };
+};
 
 /** The words of a page. `baseRevision` is the page the edit started from. */
 export const saveNoteInputSchema = z.object({
@@ -270,6 +293,7 @@ export const updateNoteInputSchema = z
     private: z.boolean().optional(),
     pinned: z.boolean().optional(),
     kind: noteKindSchema.optional(),
+    template: z.boolean().optional().describe("Keep this page as a template to start others from"),
     fields: noteFieldsSchema.optional(),
     view: noteViewSchema.optional(),
     /** Values to set, by field id. `null` clears one; the rest stay. */

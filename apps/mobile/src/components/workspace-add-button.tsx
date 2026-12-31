@@ -51,7 +51,7 @@ export function WorkspaceAddButton({
   if (browserOwnsTaskCapture && owner === "tasks" && !page) return null;
   // An opened project adds to itself, and only when it takes new work.
   if (owner === "tasks" && (page === "views" || page === "project")) return null;
-  if (owner === "notes" && page !== "page" && page !== "trash")
+  if (owner === "notes" && page !== "page" && page !== "trash" && page !== "templates")
     return (
       <RoundButton
         icon="add"

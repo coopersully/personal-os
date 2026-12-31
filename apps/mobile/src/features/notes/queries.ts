@@ -40,6 +40,18 @@ export function useNotes(query: NoteListQuery, enabled = true) {
   return list;
 }
 
+/** The page for a day, and what it starts with while there is none. */
+export function useNoteDay(day: string | undefined) {
+  const api = useAuth().session.api();
+  return useQuery({
+    queryKey: ["notes", "day", day],
+    queryFn: () => api.getNoteDay(day as string),
+    enabled: !!day,
+    // An unwritten day starts with what is on the calendar when it is opened.
+    gcTime: 0,
+  });
+}
+
 /** The fields a collection asks its pages for. */
 export function useNoteFields(collection: string | null) {
   const api = useAuth().session.api();
@@ -81,11 +93,11 @@ export function useNoteRecords(blocks: readonly NoteBlock[]) {
   return data;
 }
 
-/** Records of one kind whose title has these words, newest first. */
-export function useRecordSearch(kind: NoteRecordKind, term: string) {
+/** Records whose title has these words, newest first. Without a kind it looks in every workspace. */
+export function useRecordSearch(kind: NoteRecordKind | undefined, term: string) {
   const api = useAuth().session.api();
   return useQuery({
-    queryKey: ["notes", "search-records", kind, term],
+    queryKey: ["notes", "search-records", kind ?? "any", term],
     queryFn: () => api.searchNoteRecords(term, kind),
     placeholderData: keepPreviousData,
     staleTime: 0,

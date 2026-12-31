@@ -4,6 +4,7 @@ import { Platform, Pressable, View } from "react-native";
 import { BlockRow } from "./block-row";
 import { useSnapshot } from "./data";
 import { foldedBlocks, listNumbers } from "./editing";
+import { LinkList } from "./link-list";
 import type { NoteSession } from "./session";
 import { SlashList } from "./toolbar";
 import type { Editor } from "./use-editor";
@@ -44,7 +45,12 @@ export function EditorBody({
               readOnly={readOnly}
               host={host}
             />
-            {Platform.OS === "web" && active === block.id && <SlashList editor={editor} />}
+            {Platform.OS === "web" && active === block.id && (
+              <>
+                <SlashList editor={editor} />
+                <LinkList editor={editor} pageId={session.id} />
+              </>
+            )}
           </Fragment>
         ),
       )}

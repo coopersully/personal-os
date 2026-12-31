@@ -37,7 +37,7 @@ export function notesOpenApiPaths(security: readonly object[]) {
       get: {
         security,
         description:
-          "Pages without their blocks. view is recent, all, collections or trash; parentId (or none) lists one level; q matches titles and words. An agent never gets a private page.",
+          "Pages without their blocks. view is recent, folded, all, collections, templates, days or trash; parentId (or none) lists one level; q matches titles and words. An agent never gets a private page.",
         parameters: query(noteListQuerySchema),
         responses: { 200: { description: "Pages and the next offset" } },
       },
@@ -47,6 +47,17 @@ export function notesOpenApiPaths(security: readonly object[]) {
           "Make a page from blocks, Markdown or HTML. Repeating a client-made id returns the page already made.",
         requestBody: body(createNoteInputSchema),
         responses: { 201: { description: "The page" } },
+      },
+    },
+    "/v1/notes/days/{day}": {
+      parameters: [
+        { in: "path", name: "day", required: true, schema: { type: "string", format: "date" } },
+      ],
+      get: {
+        security,
+        description:
+          "The person's page for a day. Until it is made, start holds its title, its events and the tasks due. Create it by posting the day.",
+        responses: { 200: { description: "The page's id and what it starts with" } },
       },
     },
     "/v1/notes/pages/{id}": {

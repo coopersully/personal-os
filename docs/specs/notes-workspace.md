@@ -225,6 +225,8 @@ Each can be changed later without moving data.
 
 - Notes is amber, as in the mockups.
 - Three pages in the dock: Recent, Pages, Collections.
+- ⌘K, `[[` and `@` links, a page for each day, templates and find on the page: see step 2 of the checklist
+  below.
 - Since December 31, 2026 Recent opens on the page written last, and Pages is a tree. The redesign for power
   users is in its [checklist](../issues/notes-power.md).
 - No folders. A page can hold pages.

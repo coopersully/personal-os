@@ -5,6 +5,7 @@ import { Chevron } from "../../components/chevron";
 import { Icon, type IconName } from "../../components/icons";
 import type { WorkspaceWithPages } from "../../navigation/workspace-pages";
 import { radius, tabular, useTheme, withAlpha, workspaceColor } from "../../theme";
+import { drawnKeys, isApple } from "../notes/shortcuts";
 import { leavePage } from "./leave-page";
 import { shellNavigate } from "./navigate";
 import { usePersistedFlag } from "./persisted-flag";
@@ -25,7 +26,10 @@ function scopeOf(href: string) {
     return key === "view" && value === defaultViews[url.pathname] ? "" : value;
   });
   // An open note is a destination of its own.
-  const note = url.pathname === "/notes/page" ? url.searchParams.get("id") : null;
+  const note =
+    url.pathname === "/notes/page"
+      ? (url.searchParams.get("id") ?? url.searchParams.get("day"))
+      : null;
   return JSON.stringify([url.pathname, ...scope, note]);
 }
 
@@ -40,6 +44,8 @@ export type Destination = {
   count?: number | undefined;
   /** Replaces the count, for a badge with its own words. */
   badge?: { value: string; label: string } | undefined;
+  /** The keys that open it too. */
+  keys?: string;
 };
 
 export function useDestination(
@@ -133,7 +139,46 @@ export function SidebarRow({ owner, ...item }: Destination & { owner: WorkspaceW
         <Text style={[styles.badge, { color: t.canvas, backgroundColor: tint }]}>{value}</Text>
       ) : value ? (
         <Text style={[styles.rowCount, tabular, { color: t.secondary }]}>{value}</Text>
+      ) : item.keys ? (
+        <Keys keys={item.keys} />
       ) : null}
+    </Pressable>
+  );
+}
+function Keys({ keys }: { keys: string }) {
+  const t = useTheme();
+  return (
+    <Text aria-hidden style={[styles.rowCount, { color: t.secondary }]}>
+      {drawnKeys(keys, isApple())}
+    </Text>
+  );
+}
+
+/** Looks like a row, but does something here instead of opening a page. */
+export function SidebarAction({
+  label,
+  icon,
+  keys,
+  onPress,
+}: {
+  label: string;
+  icon: IconName;
+  keys?: string;
+  onPress: () => void;
+}) {
+  const t = useTheme();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      onPress={onPress}
+      style={({ pressed }) => [styles.row, pressed && { backgroundColor: withAlpha(t.ink, 0.08) }]}
+    >
+      <Icon name={icon} size={17} color={t.secondary} />
+      <Text numberOfLines={1} style={[styles.rowLabel, { color: t.secondary }]}>
+        {label}
+      </Text>
+      {keys && <Keys keys={keys} />}
     </Pressable>
   );
 }

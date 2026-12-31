@@ -3,6 +3,7 @@ import type {
   CreateNoteInput,
   Note,
   NoteBlock,
+  NoteDay,
   NoteListQuery,
   NoteRecord,
   NoteRecordKind,
@@ -17,6 +18,7 @@ import { vi } from "vitest";
 
 const now = "2026-12-24T12:00:00.000Z";
 export const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+export const dayId = (day: string) => uuid(Number(day.replaceAll("-", "")));
 export const line = (id: string, text: string, more: object = {}) =>
   ({ id, type: "text", indent: 0, text, ...more }) as NoteBlock;
 export const refused = (status: number, message = "No") =>
@@ -33,6 +35,8 @@ export const notePage = (n: number, more: Partial<Note> = {}): Note => ({
   preview: "",
   properties: {},
   childCount: 0,
+  day: null,
+  template: false,
   editedBy: "user",
   trashedAt: null,
   createdAt: now,
@@ -51,6 +55,8 @@ export function notesServer() {
   const versions = new Map<string, NoteVersionPage[]>();
   const records: NoteRecord[] = [];
   const about = new Map<string, string[]>();
+  /** What a day that is not written on yet starts with. */
+  const dayBlocks: NoteBlock[] = [];
   const get = (id: string) => {
     const page = pages.get(id);
     if (!page) throw refused(404, "Not found");
@@ -74,6 +80,8 @@ export function notesServer() {
           (page) =>
             !!page.trashedAt === (view === "trash") &&
             (view !== "collections" || page.kind === "collection") &&
+            (view === "trash" || page.template === (view === "templates")) &&
+            (view !== "days" || !!page.day) &&
             (!q || page.title.toLowerCase().includes(q.toLowerCase())) &&
             (parentId === undefined || page.parentId === (parentId === "none" ? null : parentId)),
         );
@@ -82,10 +90,23 @@ export function notesServer() {
         nextOffset: found.length > limit ? limit : null,
       };
     }),
+    getNoteDay: vi.fn(async (day: string): Promise<NoteDay> => {
+      const id = dayId(day);
+      return {
+        id,
+        day,
+        made: pages.has(id),
+        start: { title: `Day ${day}`, private: true, blocks: [...dayBlocks] },
+      };
+    }),
     getNote: vi.fn(async (id: string) => get(id)),
     createNote: vi.fn(async (input: CreateNoteInput) => {
-      const id = input.id as string;
-      if (!pages.has(id)) pages.set(id, notePage(0, { ...(input as Partial<Note>), id }));
+      const id = input.id ?? uuid(500 + pages.size);
+      const { copyOf, ...given } = input;
+      const from = copyOf ? get(copyOf) : null;
+      const start = from && { title: from.title, blocks: from.blocks, icon: from.icon };
+      if (!pages.has(id))
+        pages.set(id, notePage(0, { title: "", ...start, ...(given as Partial<Note>), id }));
       return get(id);
     }),
     saveNote: vi.fn(async (id: string, { baseRevision, ...words }: SaveNoteInput) => {
@@ -128,7 +149,7 @@ export function notesServer() {
     searchNoteRecords: vi.fn(async (q: string, kind?: NoteRecordKind) =>
       records.filter(
         (record) =>
-          record.kind === kind &&
+          (!kind || record.kind === kind) &&
           record.state === "ok" &&
           record.title.toLowerCase().includes(q.toLowerCase()),
       ),
@@ -145,6 +166,7 @@ export function notesServer() {
     versions,
     records,
     about,
+    dayBlocks,
     add: (...some: Note[]) => {
       for (const page of some) pages.set(page.id, page);
     },

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import type { NoteBlock } from "@personal-os/domain";
+import type { NoteBlock, NoteRecordRef } from "@personal-os/domain";
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as native from "../../../test/native";
@@ -32,6 +32,7 @@ function open(blocks: NoteBlock[]) {
     records: new Map([[`nohmi:task/${uuid(7)}`, record("task", uuid(7), "Buy milk")]]),
     onRecord: vi.fn(),
     onNewPage: vi.fn(),
+    onLinkedPage: vi.fn(async (): Promise<NoteRecordRef | null> => ({ kind: "page", id: uuid(8) })),
     onTask: vi.fn(async (): Promise<string | null> => uuid(7)),
   } satisfies EditorNeeds;
   const { result, unmount } = renderHook(() => useEditor(session, needs));
@@ -446,5 +447,100 @@ describe("a line's own menu", () => {
     } finally {
       Object.assign(Platform, { OS: os });
     }
+  });
+});
+
+describe("linking", () => {
+  const books = {
+    id: "page:9",
+    label: "Books [2026]",
+    icon: "note" as const,
+    record: { kind: "page" as const, id: uuid(9) },
+  };
+  const open2 = (text: string) => {
+    const page = open([line("a", "See ")]);
+    page.at("a", 4);
+    page.type("a", text);
+    return page;
+  };
+
+  it("offers pages after [[ and puts the chosen one in the line as a link", async () => {
+    const page = open2("See [[Boo");
+    expect(page.result.current.linking).toMatchObject({ by: "[[", query: "Boo", from: 4 });
+    page.result.current.offer({ choices: [books], ready: true });
+    await act(async () => void page.press("a", "Enter"));
+    expect(page.words()).toEqual([`text:See [Books \\[2026\\]](nohmi:page/${uuid(9)}) `]);
+    expect(page.result.current.linking).toBeNull();
+  });
+  it("takes the closing brackets along when they were typed first", async () => {
+    const page = open([line("a", "[[]] after")]);
+    page.at("a", 2);
+    page.type("a", "[[B]] after");
+    page.result.current.offer({ choices: [books], ready: true });
+    await act(async () => void page.press("a", "Tab", { start: 3, end: 3 }));
+    expect(page.words()).toEqual([`text:[Books \\[2026\\]](nohmi:page/${uuid(9)}) after`]);
+  });
+  it("moves through the list and wraps around", () => {
+    const page = open2("See [[B");
+    page.result.current.offer({ choices: [books, { ...books, id: "b" }], ready: true });
+    expect(page.press("a", "ArrowDown")).toBe(true);
+    expect(page.result.current.linking?.at).toBe(1);
+    page.press("a", "ArrowDown");
+    page.press("a", "ArrowUp");
+    expect(page.result.current.linking?.at).toBe(1);
+  });
+  it("makes the page when there is none, and leaves the words when that fails", async () => {
+    const page = open2("See [[Lisbon");
+    const choice = { id: "new", label: "New page", icon: "add" as const };
+    await act(async () => page.result.current.linkTo(choice));
+    expect(page.needs.onLinkedPage).toHaveBeenCalledWith("Lisbon");
+    expect(page.words()).toEqual([`text:See [Lisbon](nohmi:page/${uuid(8)}) `]);
+    page.type("a", "[[Porto");
+    page.needs.onLinkedPage.mockResolvedValueOnce(null);
+    await act(async () => page.result.current.linkTo(choice));
+    expect(page.words()).toEqual(["text:[[Porto"]);
+  });
+  it("stays closed after Escape until another link is begun", () => {
+    const page = open2("See @mee");
+    expect(page.result.current.linking).toMatchObject({ by: "@", query: "mee" });
+    page.press("a", "Escape");
+    page.type("a", "See @meet");
+    expect(page.result.current.linking).toBeNull();
+    page.type("a", "See ");
+    page.type("a", "See @");
+    expect(page.result.current.linking).not.toBeNull();
+  });
+  it("waits for the search instead of breaking the line", () => {
+    const page = open2("See [[Boo");
+    page.result.current.offer({ choices: [], ready: false });
+    expect(page.press("a", "Enter")).toBe(true);
+    page.result.current.offer({ choices: [], ready: true });
+    expect(page.press("a", "Enter")).toBe(false);
+    expect(page.words()).toEqual(["text:See [[Boo"]);
+  });
+  it("does not take an address or a price for a link", () => {
+    for (const text of ["me@example.com", "a[[b]] c", "@ home"])
+      expect(open2(text).result.current.linking).toBeNull();
+  });
+  it("leaves ⌘K to the page unless words are selected", () => {
+    const page = open([line("a", "Read this")]);
+    page.at("a", 9);
+    expect(page.press("a", "k", { command: true })).toBe(false);
+    page.at("a", 5, 9);
+    expect(page.press("a", "k", { command: true, start: 5, end: 9 })).toBe(true);
+    expect(page.words()).toEqual(["text:Read [this]()"]);
+  });
+  it("links the selected words when an address is pasted over them", () => {
+    const page = open([line("a", "Read this")]);
+    page.at("a", 5, 9);
+    const text = "https://en.wikipedia.org/wiki/Lisbon_(disambiguation)";
+    let used = false;
+    act(() => {
+      used = page.result.current.host.pasted("a", { html: "", text });
+    });
+    expect(used).toBe(true);
+    expect(page.words()).toEqual([
+      "text:Read [this](https://en.wikipedia.org/wiki/Lisbon_%28disambiguation%29)",
+    ]);
   });
 });

@@ -1,5 +1,16 @@
 # nohmi — Implementation Log
 
+## 2026-12-31 — Notes by keyboard, today's page and templates
+
+- On the Mac and in a browser ⌘K goes to any page or does anything the page's menu does, ⌘F finds words on
+  the page and ⌘/ lists every shortcut.
+- Typing `[[` links a page and `@` links anything in nohmi, also on iPhone. A page that is not there yet is
+  made. An address pasted over selected words links them.
+- Each day has a page that opens with its events and the tasks due then. It is hidden from agents until the
+  person shows them one.
+- Any page can be a template that others start from, or be duplicated. Agents can do both with `copyOf` and
+  `template`. See the [checklist](../issues/notes-power.md).
+
 ## 2026-12-31 — Notes looks like a page
 
 - A page has its icon above a large title, room between its parts, quotes in amber and thin lines instead of

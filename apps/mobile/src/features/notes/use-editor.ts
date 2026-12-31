@@ -1,9 +1,12 @@
 import {
   blocksToMarkdown,
+  escapeInline,
   hasBlockText,
   htmlToBlocks,
+  isSafeNoteHref,
   type NoteBlock,
   type NoteRecord,
+  type NoteRecordRef,
   type NoteRecordTitle,
   newBlockId,
   noteRecordHref,
@@ -28,6 +31,8 @@ import {
   insertObject,
   joinBack,
   joinNext,
+  type LinkQuery,
+  linkQuery,
   moveBlocks,
   neighbor,
   paste,
@@ -47,6 +52,7 @@ import {
 } from "./editing";
 import type { PressedKey } from "./field-keys";
 import { openLink } from "./inline-text";
+import type { LinkChoice } from "./link-list";
 import { keepPlace, readPlace } from "./places";
 import type { NoteSession } from "./session";
 
@@ -68,6 +74,8 @@ export type EditorNeeds = {
   /** Asks for a record of this kind, then hands it back. */
   onRecord: (kind: Extract<AddChoice, { record: unknown }>["record"]) => void;
   onNewPage: () => void;
+  /** Makes a page with this title for a link to lead to. */
+  onLinkedPage: (title: string) => Promise<NoteRecordRef | null>;
   onTask: (title: string) => Promise<string | null>;
 };
 
@@ -80,14 +88,19 @@ export function useEditor(session: NoteSession, needs: EditorNeeds) {
   const [leaving, setLeaving] = useState<string | null>(null);
   const [caret, setCaret] = useState<Caret | null>(null);
   const [slash, setSlash] = useState<Slash | null>(null);
+  const [linking, setLinking] = useState<LinkQuery | null>(null);
+  /** What the open list of links shows, for the keyboard. */
+  const offered = useRef<{ choices: readonly LinkChoice[]; ready: boolean } | null>(null);
+  /** Where Escape closed the list, so writing on does not open it again. */
+  const dismissed = useRef<string | null>(null);
   const [folded, setFolded] = useState<ReadonlySet<string>>(
     () => new Set(readPlace(session.id).folded),
   );
   const [picked, setPicked] = useState<ReadonlySet<string> | null>(null);
   const latest = useRef(needs);
   latest.current = needs;
-  const state = useRef({ active, slash, folded, picked });
-  state.current = { active, slash, folded, picked };
+  const state = useRef({ active, slash, linking, folded, picked });
+  state.current = { active, slash, linking, folded, picked };
   /** The last line and place typed in, kept while a menu or a sheet has the keyboard. */
   const place = useRef<{ id: string | null } & Selection>({ id: null, start: 0, end: 0 });
   const focused = useRef<string | null>(null);
@@ -112,6 +125,7 @@ export function useEditor(session: NoteSession, needs: EditorNeeds) {
     const hidden = () => foldedBlocks(blocks(), state.current.folded);
     const goTo = (next: Caret | null) => {
       setSlash(null);
+      setLinking(null);
       if (!next) return;
       const now = state.current.active;
       if (now && now !== next.id) setLeaving(now);
@@ -220,6 +234,7 @@ export function useEditor(session: NoteSession, needs: EditorNeeds) {
       setLeaving(null);
       setCaret(null);
       setSlash(null);
+      setLinking(null);
     };
 
     /** What a block's menu, its long press and its right-click offer. */
@@ -328,6 +343,61 @@ export function useEditor(session: NoteSession, needs: EditorNeeds) {
       );
     };
 
+    const lookForLink = (id: string, at: Selection) => {
+      const found = linkQuery(find(id), at);
+      if (!found) dismissed.current = null;
+      setLinking((now) =>
+        found && dismissed.current !== `${id}:${found.from}`
+          ? { ...found, at: now?.query === found.query ? now.at : 0 }
+          : null,
+      );
+    };
+    const linkTo = async (choice: LinkChoice) => {
+      const { linking: open } = state.current;
+      const { id } = place.current;
+      if (!open || !id) return;
+      setLinking(null);
+      const block = find(id);
+      if (!block || !hasBlockText(block)) return;
+      const typed = block.text.slice(open.from, open.to);
+      const title = choice.record ? choice.label : open.query.trim();
+      const record = choice.record ?? (await latest.current.onLinkedPage(title));
+      const now = find(id);
+      if (!record || !now || !hasBlockText(now)) return;
+      // Words written while the page was being made stay where they are.
+      const from = now.text.startsWith(typed, open.from) ? open.from : now.text.indexOf(typed);
+      if (from < 0) return;
+      let to = from + typed.length;
+      if (open.by === "[[" && now.text.startsWith("]]", to)) to += 2;
+      const after = now.text.slice(to);
+      const link = `[${escapeInline(title)}](${noteRecordHref(record)})${/^\s/.test(after) ? "" : " "}`;
+      const text = now.text.slice(0, from) + link + after;
+      const back = place.current.id === id && state.current.active === id;
+      session.change(
+        { blocks: blocks().map((one) => (one.id === id ? ({ ...one, text } as NoteBlock) : one)) },
+        null,
+        here(),
+      );
+      if (back) goTo({ id, at: from + link.length });
+    };
+    /** Keys while the list of links is open. */
+    const linkKey = (open: LinkQuery, id: string, { key }: PressedKey) => {
+      const { choices = [], ready = false } = offered.current ?? {};
+      const by = key === "ArrowDown" ? 1 : key === "ArrowUp" ? -1 : 0;
+      if (key === "Escape") {
+        dismissed.current = `${id}:${open.from}`;
+        setLinking(null);
+      } else if (by && choices.length)
+        setLinking({ ...open, at: (open.at + by + choices.length) % choices.length });
+      else if (key === "Enter" || key === "Tab") {
+        const choice = choices[open.at % Math.max(1, choices.length)];
+        if (choice) void linkTo(choice);
+        // The page being asked for may still be on its way.
+        else return open.by === "[[" && !!open.query.trim() && !ready;
+      } else return false;
+      return true;
+    };
+
     const host: BlockHost = {
       open: (id, shown) => {
         const block = find(id);
@@ -355,13 +425,17 @@ export function useEditor(session: NoteSession, needs: EditorNeeds) {
         session.change({ blocks: next.blocks }, next.caret ? null : id, before);
         place.current = { id, start: at, end: at };
         if (next.caret) goTo(next.caret);
-        else lookForSlash(id, place.current);
+        else {
+          lookForSlash(id, place.current);
+          lookForLink(id, place.current);
+        }
       },
       select: (id, { start, end }) => {
         if (focused.current !== id) return;
         if (Platform.OS === "ios" && Date.now() - landed.current < 150) return;
         place.current = { id, start, end };
         if (state.current.slash) lookForSlash(id, { start, end });
+        if (state.current.linking) lookForLink(id, { start, end });
       },
       focused: (id) => {
         focused.current = id;
@@ -383,6 +457,8 @@ export function useEditor(session: NoteSession, needs: EditorNeeds) {
           const [found] = findChoices(open.query);
           if (found) return add(found);
         }
+        const link = state.current.linking && offered.current?.choices[0];
+        if (link) return void linkTo(link);
         apply(split(blocks(), id, place.current, state.current.folded.has(id)));
       },
       back: (id) => {
@@ -397,6 +473,8 @@ export function useEditor(session: NoteSession, needs: EditorNeeds) {
         place.current = { id, start, end };
         const { slash: open } = state.current;
         if (open && slashKey(open, press)) return true;
+        const link = state.current.linking;
+        if (link && !command && linkKey(link, id, press)) return true;
         const block = find(id);
         const code = block?.type === "code";
         if (command) {
@@ -406,8 +484,11 @@ export function useEditor(session: NoteSession, needs: EditorNeeds) {
             | "`"
             | undefined;
           if (mark && !shift) words(id, (text, at) => toggleMark(text, at, mark));
-          else if (key.toLowerCase() === "k") words(id, addLink);
-          else if (key.toLowerCase() === "z") undo(shift ? "redo" : "undo");
+          else if (key.toLowerCase() === "k") {
+            // With nothing selected it goes to a page instead.
+            if (start === end) return false;
+            words(id, addLink);
+          } else if (key.toLowerCase() === "z") undo(shift ? "redo" : "undo");
           else if (key.toLowerCase() === "y") undo("redo");
           else if (key.toLowerCase() === "a" && start === 0 && end === length) {
             stop();
@@ -467,6 +548,14 @@ export function useEditor(session: NoteSession, needs: EditorNeeds) {
         return !!to || key === "ArrowDown";
       },
       pasted: (id, { html, text }) => {
+        const address = text.trim();
+        const { start, end } = place.current;
+        if (start !== end && !/\s/.test(address) && isSafeNoteHref(address)) {
+          // A bracket in the address would end the link early.
+          const safe = address.replaceAll("(", "%28").replaceAll(")", "%29");
+          words(id, (line, at) => addLink(line, at, safe));
+          return true;
+        }
         const found = structured.test(html) ? htmlToBlocks(html) : [];
         if (found.length) apply(paste(blocks(), id, place.current, found));
         else if (text.includes("\n")) apply(pasteMarkdown(blocks(), id, place.current, text));
@@ -517,6 +606,10 @@ export function useEditor(session: NoteSession, needs: EditorNeeds) {
         // A line that was closed meanwhile stays closed.
         if (to && state.current.active && find(to.id)) goTo(to);
       },
+      linkTo,
+      offer: (list: { choices: readonly LinkChoice[]; ready: boolean } | null) => {
+        offered.current = list;
+      },
       record: (record: Extract<NoteBlock, { type: "record" }>["record"]) =>
         apply(insertObject(blocks(), place.current.id, { type: "record", record })),
       mark: (mark: "**" | "*") => {
@@ -566,6 +659,6 @@ export function useEditor(session: NoteSession, needs: EditorNeeds) {
       markdown: () => markdown(blocks()),
     };
   }, [session]);
-  return { ...editor, active, leaving, caret, slash, folded, picked };
+  return { ...editor, active, leaving, caret, slash, linking, folded, picked };
 }
 export type Editor = ReturnType<typeof useEditor>;

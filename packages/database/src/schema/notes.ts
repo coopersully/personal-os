@@ -11,6 +11,7 @@ import { sql } from "drizzle-orm";
 import {
   boolean,
   check,
+  date,
   foreignKey,
   index,
   integer,
@@ -49,6 +50,9 @@ export const notePages = pgTable(
     blocks: jsonb("blocks").$type<NoteBlock[]>().notNull().default([]),
     fields: jsonb("fields").$type<NoteField[]>().notNull().default([]),
     view: jsonb("view").$type<NoteView>(),
+    /** The day a page is for. Its id is made from the person and the day, so there is only one. */
+    day: date("day", { mode: "string" }),
+    template: boolean("template").notNull().default(false),
     properties: jsonb("properties").$type<NoteProperties>().notNull().default({}),
     /** The blocks' words without their marks, for search and previews. */
     searchText: text("search_text").notNull().default(""),
@@ -60,6 +64,7 @@ export const notePages = pgTable(
   (table) => [
     index("note_pages_user_updated_idx").on(table.userId, table.updatedAt),
     index("note_pages_user_parent_idx").on(table.userId, table.parentId),
+    unique("note_pages_user_day_unique").on(table.userId, table.day),
     unique("note_pages_user_id_unique").on(table.userId, table.id),
     foreignKey({
       name: "note_pages_parent_fk",

@@ -36,7 +36,10 @@ export function usePageSearch(path: string, workspace: Workspace | undefined, is
   const taskSearch = useTaskSearch();
   const noteSearch = useNoteSearch();
   const isNotes =
-    !isSettings && workspace?.id === "notes" && path !== "/notes/page" && path !== "/notes/trash";
+    !isSettings &&
+    workspace?.id === "notes" &&
+    path !== "/notes/page" &&
+    !/^\/notes\/(?:trash|templates)$/.test(path);
   // The address settles after each keystroke, so the field shows what was typed until it does.
   const address = isFinanceAccounts
     ? accountSearch

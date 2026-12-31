@@ -39,7 +39,13 @@ const pageNames: Record<string, Record<string, string>> = {
     automations: "Automations",
     setup: "Financial profile",
   },
-  notes: { index: "Recent", pages: "Pages", collections: "Collections", trash: "Trash" },
+  notes: {
+    index: "Recent",
+    pages: "Pages",
+    collections: "Collections",
+    templates: "Templates",
+    trash: "Trash",
+  },
 };
 
 const macNames: Record<string, Record<string, string>> = {

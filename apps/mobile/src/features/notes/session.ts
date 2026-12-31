@@ -14,7 +14,10 @@ type Words = { title: string; blocks: NoteBlock[] };
 /** The page both this device and the server last agreed on. */
 type Base = Words & { revision: number };
 /** How a page that is not on the server yet will be made. */
-export type NewPage = Pick<CreateNoteInput, "parentId" | "kind" | "properties" | "icon" | "color">;
+export type NewPage = Pick<
+  CreateNoteInput,
+  "parentId" | "kind" | "properties" | "icon" | "color" | "day" | "private"
+>;
 export type StoredDraft = Words & { id: string; base: Base | null; start?: NewPage };
 
 export type SaveState =
@@ -74,6 +77,8 @@ export class NoteSession {
   private start: NewPage | null;
   /** What a new page opened with, such as the event it is about. Alone it is not worth making. */
   private readonly given: readonly NoteBlock[];
+  /** A day’s page is called its date, which nobody wrote. */
+  private readonly givenTitle: string;
   private note: Note | null = null;
   private state: SaveState = "saved";
   private problem: string | null = null;
@@ -95,10 +100,15 @@ export class NoteSession {
       drafts: DraftStore;
       /** Tells the rest of the app what the server now has. */
       onSaved?: (note: Note) => void;
-    } & ({ note: Note } | { start: NewPage; blocks?: NoteBlock[] } | { draft: StoredDraft }),
+    } & (
+      | { note: Note }
+      | { start: NewPage; title?: string; blocks?: NoteBlock[] }
+      | { draft: StoredDraft }
+    ),
   ) {
     this.id = options.id;
     this.given = "start" in options ? (options.blocks ?? []) : [];
+    this.givenTitle = "start" in options && options.start.day ? (options.title ?? "") : "";
     if ("note" in options) {
       const { title, blocks, revision } = options.note;
       this.note = options.note;
@@ -111,7 +121,7 @@ export class NoteSession {
       this.base = base;
       this.start = start ?? (base ? null : {});
     } else {
-      this.words = { title: "", blocks: options.blocks ?? [] };
+      this.words = { title: options.title ?? "", blocks: options.blocks ?? [] };
       this.base = null;
       this.start = options.start;
     }
@@ -130,7 +140,10 @@ export class NoteSession {
   }
   private hasWords() {
     const { title, blocks } = this.words;
-    return !!title.trim() || !isBlank(blocks.filter((block) => !this.given.includes(block)));
+    return (
+      (!!title.trim() && title !== this.givenTitle) ||
+      !isBlank(blocks.filter((block) => !this.given.includes(block)))
+    );
   }
   private look(): SessionSnapshot {
     return {

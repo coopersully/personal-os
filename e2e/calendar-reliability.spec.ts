@@ -145,3 +145,39 @@ test("every calendar view fills the same frame, and the hours never stop short",
     )
     .toBeLessThan(2);
 });
+
+test("dragging over empty hours names a new event in place, and its bottom edge makes it longer", async ({
+  page,
+}, testInfo) => {
+  test.skip(testInfo.project.name !== "desktop-chromium", "Drawing needs a mouse.");
+  test.setTimeout(100_000);
+  await signInAs(page, "demo-full");
+  // A week with nothing in it, away from the fixture's own events.
+  await page.goto("/calendar?view=week&date=2027-06-16&follow=0");
+  const frame = page.locator("[data-calendar-grid]");
+  const slot = frame.locator('[data-day="2027-06-16"][data-grid-slot="840"]');
+  await expect(slot).toBeVisible({ timeout: 30_000 });
+  await slot.scrollIntoViewIfNeeded();
+  const drag = async (x: number, from: number, to: number) => {
+    await page.mouse.move(x, from);
+    await page.mouse.down();
+    await page.mouse.move(x, (from + to) / 2);
+    await page.mouse.move(x, to);
+    await page.mouse.up();
+  };
+  const hour = await slot.boundingBox();
+  if (!hour) throw new Error("The hour has no place on the page.");
+  const x = hour.x + hour.width / 2;
+  await drag(x, hour.y + 2, hour.y + hour.height * 1.5);
+  await page.keyboard.type("Garden party");
+  await page.keyboard.press("Enter");
+  const event = frame.getByRole("button", { name: /^Garden party, / });
+  await expect(event).toHaveAttribute("aria-label", /2:00 PM – 3:30 PM/);
+  await expect(page).toHaveURL(/view=week/);
+
+  const drawn = await event.boundingBox();
+  if (!drawn) throw new Error("The event has no place on the page.");
+  const edge = drawn.y + drawn.height - 3;
+  await drag(x, edge, edge + hour.height);
+  await expect(event).toHaveAttribute("aria-label", /2:00 PM – 4:30 PM/);
+});

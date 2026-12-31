@@ -1,6 +1,6 @@
 import { calendarGridDays, calendarGridStep } from "@personal-os/client-features/calendar";
 import type { CalendarDestination } from "@personal-os/client-features/navigation";
-import type { CalendarEvent, LocalDate } from "@personal-os/domain";
+import type { LocalDate } from "@personal-os/domain";
 import { addLocalDays, localDateToIso, sameLocalDate } from "@personal-os/domain";
 import { router } from "expo-router";
 import {
@@ -28,7 +28,6 @@ import {
 } from "./browser-route";
 import { CalendarPicker } from "./calendar-picker";
 import {
-  type EventWriteResult,
   useCalendarEvents,
   useCalendarLayoutPreferences,
   useCalendarRefresh,
@@ -36,19 +35,15 @@ import {
   useCalendars,
   useCalendarTaskItems,
   useCalendarToday,
-  useEventWrites,
+  useEventDefaults,
   useTasksInCalendar,
   useToday,
   useWeekStart,
 } from "./data";
-import {
-  canMoveOnGrid,
-  clockParam,
-  gridTitle,
-  type PendingMove,
-  todayLine,
-  withPendingMove,
-} from "./grid-logic";
+import { DayAside } from "./day-aside.web";
+import { useEventMove } from "./event-move";
+import { useGridGestures } from "./grid-gestures.web";
+import { clockParam, gridTitle, todayLine, withPendingMove } from "./grid-logic";
 import { type GridTheme, gridFont, option, pill, reset } from "./grid-style.web";
 import {
   agendaDayCount,
@@ -65,7 +60,7 @@ import { TodayView } from "./today-view";
 import type { CalendarsById } from "./ui";
 import { WeekGrid } from "./week-grid.web";
 
-const views = ["Day", "Agenda", "Next", "Week", "Month"] as const;
+const views = ["Next", "Agenda", "Day", "Week", "Month"] as const;
 /** What the arrows move by. Next always answers for today, so it has none. */
 const periods = { Day: "day", Agenda: "two weeks", Week: "week", Month: "month", Next: null };
 const viewKeys: Record<string, (typeof views)[number]> = {
@@ -107,6 +102,8 @@ export function BrowserCalendarGrid({
   const [compact, setCompact] = useState(false);
   // Beside an open chat the page is narrow enough that a full title would be cut short.
   const [narrow, setNarrow] = useState(false);
+  // One day doesn't need a wide page, so the month and the day's agenda stand beside it.
+  const [wide, setWide] = useState(false);
   const today = useToday(timeZone);
   const weekStart = useWeekStart();
   const layout = useCalendarLayoutPreferences();
@@ -134,6 +131,7 @@ export function BrowserCalendarGrid({
     if (!ready || !pane) return;
     const measure = () => {
       setNarrow(pane.clientWidth > 0 && pane.clientWidth < 800);
+      setWide(pane.clientWidth >= 960);
       setCompact(
         (pane.clientWidth > 0 && pane.clientWidth < 620) ||
           (pane.clientHeight > 0 && pane.clientHeight < 470),
@@ -158,9 +156,6 @@ export function BrowserCalendarGrid({
   const refresh = useCalendarRefresh(
     next ? [answer, calendars] : [events, calendars, ...(tasksInCalendar.shown ? [taskItems] : [])],
   );
-  const writes = useEventWrites();
-  const [pending, setPending] = useState<PendingMove | null>(null);
-  const writeInFlight = useRef(false);
   const [choosing, setChoosing] = useState(false);
   const [jumping, setJumping] = useState(false);
   const [listingDue, setListingDue] = useState(false);
@@ -170,10 +165,31 @@ export function BrowserCalendarGrid({
     () => new Map((calendars.data ?? []).map((calendar) => [calendar.id, calendar])),
     [calendars.data],
   );
+  const { pending, move } = useEventMove(calendarsById);
+  const defaults = useEventDefaults();
   const go = (change: BrowserCalendarChange) => {
     focusNextGrid = true;
     navigate(browserCalendarHref(destination, change));
   };
+  const step = (direction: -1 | 1) => {
+    if (next || !anchor) return;
+    go({
+      day:
+        view === "Agenda"
+          ? addLocalDays(anchor, agendaDayCount * direction)
+          : calendarGridStep(
+              view === "Day" ? "day" : view === "Week" ? "week" : "month",
+              anchor,
+              direction,
+            ),
+    });
+  };
+  useGridGestures(() => toolbar.current?.parentElement, ready, {
+    view,
+    step,
+    zoom: (closer, day) =>
+      go({ view: closer.toLowerCase() as "day" | "week" | "month", ...(day && { day }) }),
+  });
   if (!timeZone)
     return (
       <Frame t={t}>
@@ -193,19 +209,6 @@ export function BrowserCalendarGrid({
     );
   const scope = JSON.stringify([owner, epoch, view, timeZone, days.map(localDateToIso)]);
   const period = periods[view];
-  const step = (direction: -1 | 1) => {
-    if (next) return;
-    go({
-      day:
-        view === "Agenda"
-          ? addLocalDays(anchor, agendaDayCount * direction)
-          : calendarGridStep(
-              view === "Day" ? "day" : view === "Week" ? "week" : "month",
-              anchor,
-              direction,
-            ),
-    });
-  };
   const includesToday = days.some((day) => sameLocalDate(day, today));
   const atToday = includesToday && !destination.date;
   const shown = calendars.data?.filter((calendar) => calendar.isSelected) ?? [];
@@ -218,6 +221,7 @@ export function BrowserCalendarGrid({
         !problems.some(({ id }) => id === calendar.accountId),
     );
   const canAdd = !calendars.data || calendars.data.some((calendar) => calendar.isWritable);
+  const quick = canAdd && !!calendars.data && defaults.ready && !compact;
   const create = (day: LocalDate, minute?: number) =>
     router.push({
       pathname: "/calendar-event-edit",
@@ -226,49 +230,6 @@ export function BrowserCalendarGrid({
         ...(minute !== undefined && { time: clockParam(minute) }),
       },
     });
-  const move = async (event: CalendarEvent, times: Pick<CalendarEvent, "startsAt" | "endsAt">) => {
-    if (
-      writeInFlight.current ||
-      writes.isBusy() ||
-      !canMoveOnGrid(event, calendarsById.get(event.calendarId))
-    )
-      return;
-    if (times.startsAt === event.startsAt && times.endsAt === event.endsAt) return;
-    writeInFlight.current = true;
-    setPending({ id: event.id, ...times });
-    // A confirmed Undo draws the event back at its first time until the calendar is read
-    // again, even when that read fails; an Undo that may or may not have landed draws what
-    // the calendar has. A refused Undo changed nothing, so the move stays drawn.
-    const undone = (result: EventWriteResult<CalendarEvent>) =>
-      setPending((current) =>
-        current?.id !== event.id
-          ? current
-          : result.ok
-            ? {
-                id: event.id,
-                startsAt: event.startsAt,
-                endsAt: event.endsAt,
-                settledAt: Date.now(),
-              }
-            : result.reason === "rejected"
-              ? current
-              : null,
-      );
-    try {
-      const result = await writes.move(event, times, undone);
-      // A refused or unconfirmed move goes back to what the calendar has; a confirmed one stays
-      // at its new time until the calendar is read again.
-      setPending((current) =>
-        current?.id !== event.id
-          ? current
-          : result.ok
-            ? { ...current, settledAt: Date.now() }
-            : null,
-      );
-    } finally {
-      writeInFlight.current = false;
-    }
-  };
   const drawn = withPendingMove(events.data ?? [], pending, events.dataUpdatedAt);
   const loading = !next && (events.isPending || events.isPlaceholderData);
   const due = view === "Day" ? itemsDueOnDay(items, anchor, timeZone) : [];
@@ -520,7 +481,7 @@ export function BrowserCalendarGrid({
             : "No calendars yet. Connect or create one in Settings."}
         </p>
       )}
-      {listingDue && due.length > 0 && (
+      {listingDue && !wide && due.length > 0 && (
         <div style={{ maxHeight: "40%", flexShrink: 0, overflowY: "auto" }}>
           <DayTaskItems items={due} title={null} />
         </div>
@@ -567,27 +528,49 @@ export function BrowserCalendarGrid({
           timeZone={timeZone}
           calendars={calendarsById}
           showDay={(day) => go({ view: "day", day })}
+          create={create}
+          quick={quick}
         />
       ) : (
-        <WeekGrid
-          scope={scope}
-          compact={compact}
-          t={t}
-          days={days}
-          strip={week}
-          due={{ count: due.length, open: listingDue, toggle: () => setListingDue(!listingDue) }}
-          options={options}
-          today={today}
-          anchor={anchor}
-          events={drawn}
-          loading={loading}
-          timeZone={timeZone}
-          calendars={calendarsById}
-          follow={destination.follow ?? layout.autoFollowToday}
-          showDay={(day) => go({ view: "day", day })}
-          create={create}
-          move={move}
-        />
+        <div style={{ display: "flex", flex: 1, minHeight: 0, gap: 24 }}>
+          <WeekGrid
+            scope={scope}
+            compact={compact}
+            t={t}
+            days={days}
+            strip={wide ? undefined : week}
+            due={{
+              count: wide ? 0 : due.length,
+              open: listingDue,
+              toggle: () => setListingDue(!listingDue),
+            }}
+            options={options}
+            today={today}
+            anchor={anchor}
+            events={drawn}
+            loading={loading}
+            timeZone={timeZone}
+            calendars={calendarsById}
+            follow={destination.follow ?? layout.autoFollowToday}
+            showDay={(day) => go({ view: "day", day })}
+            create={create}
+            quick={quick}
+            usual={defaults.durationMinutes}
+            move={move}
+          />
+          {view === "Day" && wide && (
+            <DayAside
+              day={anchor}
+              today={today}
+              timeZone={timeZone}
+              events={drawn}
+              items={items}
+              calendars={calendarsById}
+              loading={loading}
+              onPick={(day) => go({ day })}
+            />
+          )}
+        </div>
       )}
       {choosing && <CalendarPicker onClose={() => setChoosing(false)} />}
       {jumping && (

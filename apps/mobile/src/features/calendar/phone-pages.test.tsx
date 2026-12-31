@@ -5,6 +5,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { type PropsWithChildren, type ReactNode, useEffect } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { gestureOn } from "../../../test/gestures";
+import { swipe } from "../../../test/scroll";
 import CalendarRoute from "../../app/(workspaces)/calendar";
 import CalendarEventRoute from "../../app/calendar-event";
 import CalendarEventBlocksRoute from "../../app/calendar-event-blocks";
@@ -46,8 +48,10 @@ const h = vi.hoisted(() => ({
   dismiss: vi.fn(),
   api: {} as Record<string, ReturnType<typeof vi.fn>>,
 }));
+vi.mock("react-native-gesture-handler", () => import("../../../test/gestures"));
 vi.mock("react-native", async () => ({
   ...(await import("../../../test/native")),
+  ScrollView: (await import("../../../test/scroll")).ScrollView,
   Platform: { OS: "ios" },
   Linking: { openURL: h.openURL },
   AppState: { addEventListener: () => ({ remove: () => {} }) },
@@ -726,7 +730,10 @@ it("counts a family's event as the next thing on the day, drawn as an outline", 
 
 /* Day and Agenda. */
 
-it("shows a day as hours with free time named, and adds at the hour that is tapped", async () => {
+const pan = (element: Element, kind?: "pan" | "pinch") => gestureOn(element, kind);
+const place = (x: number, y: number) => ({ absoluteX: 200, absoluteY: 300, x, y });
+
+it("shows a day as 24 hours with all day above them, and adds with one tap", async () => {
   const gone = event("gone", "Early run", "11:00", "12:00");
   const lunch = event("lunch", "Lunch", "18:00", "19:00", { location: "Cafe" });
   const trip = event("trip", "Sam in town", "05:00", "05:00", {
@@ -745,25 +752,197 @@ it("shows a day as hours with free time named, and adds at the hour that is tapp
   );
   expect(await button("Lunch, 1:00 PM – 2:00 PM, Personal, also on Work")).toBeVisible();
   expect(screen.getByText("1:00 · Cafe · also on Work")).toBeVisible();
-  expect(screen.getByText("Free until 6:00")).toBeVisible();
   expect(await button(/^Dinner with Maya,.*overlaps another event$/)).toBeVisible();
   expect(screen.getByRole("button", { name: "Sam in town, All day, Personal" })).toBeVisible();
   expect(screen.getByTestId("calendar-now-line")).toBeInTheDocument();
-  // What already happened waits behind one quiet line.
-  expect(screen.queryByRole("button", { name: /^Early run/ })).toBeNull();
-  await press("Earlier today, 1 event");
   await press(/^Early run/);
   expect(h.push).toHaveBeenLastCalledWith({ pathname: "/calendar-event", params: { id: "gone" } });
-  await press("Add an event at 3:00 PM");
+  await press("Add an event on Wednesday, December 9");
   expect(h.push).toHaveBeenLastCalledWith({
     pathname: "/calendar-event-edit",
-    params: { day: "2026-12-09", time: "15:00" },
+    params: { day: "2026-12-09", time: "09:00" },
   });
   await press("New event");
   expect(h.push).toHaveBeenLastCalledWith({
     pathname: "/calendar-event-edit",
     params: { day: "2026-12-09" },
   });
+});
+
+it("draws a new event with a hold and a drag, and gives its length to the editor", async () => {
+  mount(<CalendarRoute />);
+  await press("Day");
+  const empty = await button("Add an event on Wednesday, December 9");
+  act(() => pan(empty).onActivate?.(place(100, 14 * 60)));
+  expect(screen.getByTestId("calendar-drawn-event")).toHaveTextContent("2:00 to 2:30");
+  act(() => pan(empty).onUpdate?.(place(100, 15.5 * 60)));
+  expect(screen.getByTestId("calendar-drawn-event")).toHaveTextContent("2:00 to 3:30");
+  act(() => pan(empty).onDeactivate?.({ ...place(100, 15.5 * 60), canceled: false }));
+  expect(h.push).toHaveBeenLastCalledWith({
+    pathname: "/calendar-event-edit",
+    params: { day: "2026-12-09", time: "14:00", minutes: "90" },
+  });
+  expect(screen.queryByTestId("calendar-drawn-event")).toBeNull();
+  // Letting go is not also a tap on the hour below.
+  h.push.mockClear();
+  fireEvent.click(empty);
+  expect(h.push).not.toHaveBeenCalled();
+  // The page took the finger back, so nothing was drawn.
+  act(() => pan(empty).onActivate?.(place(100, 60)));
+  act(() => pan(empty).onDeactivate?.({ ...place(100, 120), canceled: true }));
+  expect(h.push).not.toHaveBeenCalled();
+});
+
+it("moves an event that is held and dragged, with Undo, and leaves repeating ones alone", async () => {
+  const lunch = event("lunch", "Lunch", "18:00", "19:00");
+  const standup = event("standup", "Standup", "15:00", "15:30", {
+    recurrence: ["RRULE:FREQ=DAILY"],
+  });
+  h.api.listEvents = vi.fn().mockResolvedValue([lunch, standup]);
+  mount(<CalendarRoute />);
+  await press("Week");
+  const row = await button(/^Lunch/);
+  expect(pan(await button(/^Standup/)).enabled).toBe(false);
+  act(() => pan(row).onActivate?.({}));
+  act(() => pan(row).onUpdate?.({ translationX: 60, translationY: -60 }));
+  expect(row).toHaveTextContent("12:00");
+  await act(async () =>
+    pan(row).onDeactivate?.({ translationX: 60, translationY: -60, canceled: false }),
+  );
+  await waitFor(() =>
+    expect(h.api.updateEvent).toHaveBeenCalledWith(
+      "lunch",
+      expect.objectContaining({
+        startsAt: "2026-12-10T17:00:00.000Z",
+        endsAt: "2026-12-10T18:00:00.000Z",
+      }),
+    ),
+  );
+  await waitFor(() => expect(h.success).toHaveBeenCalledWith("Event moved", expect.anything()));
+  h.push.mockClear();
+  // A finger the page took back moves nothing.
+  act(() => pan(row).onActivate?.({}));
+  act(() => pan(row).onDeactivate?.({ translationX: 0, translationY: 90, canceled: true }));
+  expect(h.api.updateEvent).toHaveBeenCalledTimes(1);
+});
+
+it("opens the editor when an event is dragged to a time the clocks skip", async () => {
+  vi.setSystemTime(new Date("2026-03-08T15:00:00.000Z"));
+  h.api.listEvents = vi.fn().mockResolvedValue([
+    event("early", "Early flight", "", "", {
+      startsAt: "2026-03-08T06:00:00.000Z",
+      endsAt: "2026-03-08T06:30:00.000Z",
+    }),
+  ]);
+  mount(<CalendarRoute />);
+  await press("Day");
+  const row = await button(/^Early flight/);
+  act(() => pan(row).onActivate?.({}));
+  act(() => pan(row).onDeactivate?.({ translationX: 0, translationY: 60, canceled: false }));
+  expect(h.push).toHaveBeenLastCalledWith({
+    pathname: "/calendar-event-edit",
+    params: { id: "early" },
+  });
+  expect(h.api.updateEvent).not.toHaveBeenCalled();
+});
+
+it("zooms between Day, Week and Month with a pinch", async () => {
+  h.api.listEvents = vi.fn().mockResolvedValue([dinner]);
+  mount(<CalendarRoute />);
+  await press("Day");
+  const pinch = async (scale: number, canceled = false) => {
+    const page =
+      screen.queryByTestId("calendar-hours") ?? (await screen.findByTestId("calendar-months"));
+    act(() => pan(page, "pinch").onDeactivate?.({ scale, canceled }));
+  };
+  await button(/^Dinner with Maya/);
+  await pinch(0.5, true);
+  expect(await button("Wednesday, December 9, choose a date")).toBeVisible();
+  await pinch(0.5);
+  expect(await button("Dec 6 – 12, choose a date")).toBeVisible();
+  await pinch(0.5);
+  expect(await button("December 2026, choose a date")).toBeVisible();
+  await pinch(0.5);
+  expect(await button("December 2026, choose a date")).toBeVisible();
+  await pinch(1.6);
+  expect(await button("Dec 6 – 12, choose a date")).toBeVisible();
+});
+
+it("turns days, weeks and months with a swipe", async () => {
+  const turn = async (testID: string, by: 1 | -1) => {
+    const page = await screen.findByTestId(testID);
+    act(() => swipe(page, by * 390));
+  };
+  mount(<CalendarRoute />);
+  await press("Month");
+  await button("Wednesday, December 9, today");
+  await turn("calendar-months", 1);
+  expect(await button("January 2027, choose a date")).toBeVisible();
+  // Another month opens at its first day, and today's month at today.
+  expect(await button("Open Friday, January 1")).toBeVisible();
+  await turn("calendar-months", -1);
+  expect(await button("Open Wednesday, December 9")).toBeVisible();
+  await press("Day");
+  await screen.findByTestId("calendar-hours-pages");
+  await turn("calendar-hours-pages", 1);
+  expect(await button("Thursday, December 10, choose a date")).toBeVisible();
+  await press("Week");
+  await screen.findByTestId("calendar-hours-pages");
+  await turn("calendar-hours-pages", 1);
+  expect(await button("Dec 13 – 19, choose a date")).toBeVisible();
+  await press("Day");
+  await turn("calendar-week-head", -1);
+  expect(await button("Thursday, December 10, choose a date")).toBeVisible();
+});
+
+it("shows a month with the chosen day below it, which a second tap opens", async () => {
+  h.api.listEvents = vi.fn().mockResolvedValue([
+    dinner,
+    event("next", "Choir", "", "", {
+      startsAt: "2026-12-10T23:00:00.000Z",
+      endsAt: "2026-12-11T00:00:00.000Z",
+    }),
+  ]);
+  mount(<CalendarRoute />);
+  await press("Month");
+  expect(await button(/^Dinner with Maya/)).toBeVisible();
+  await press("Thursday, December 10, 1 event");
+  expect(await button(/^Choir/)).toBeVisible();
+  expect(screen.queryByRole("button", { name: /^Dinner with Maya/ })).toBeNull();
+  await press("Friday, December 11");
+  expect(await screen.findByText("Nothing scheduled.")).toBeVisible();
+  await press("Friday, December 11");
+  expect(await screen.findByTestId("calendar-hours")).toBeInTheDocument();
+  expect(await button("Friday, December 11, choose a date")).toBeVisible();
+  await press("Month");
+  await press("Open Friday, December 11");
+  expect(await screen.findByTestId("calendar-hours")).toBeInTheDocument();
+});
+
+it("stacks a week's all-day events and counts the ones that don't fit", async () => {
+  const days = (id: string, from: number, to: number) =>
+    event(id, id, "", "", {
+      allDay: true,
+      startsAt: `2026-12-${String(from).padStart(2, "0")}T05:00:00.000Z`,
+      endsAt: `2026-12-${String(to + 1).padStart(2, "0")}T05:00:00.000Z`,
+    });
+  h.api.listEvents = vi
+    .fn()
+    .mockResolvedValue([
+      days("Trip", 7, 9),
+      days("Fair", 9, 9),
+      days("Visit", 9, 10),
+      days("Rent", 9, 9),
+    ]);
+  mount(<CalendarRoute />);
+  await press("Week");
+  await press("Trip, All day, Mon, Dec 7 to Wed, Dec 9, Personal");
+  expect(h.push).toHaveBeenLastCalledWith({ pathname: "/calendar-event", params: { id: "Trip" } });
+  await press("2 more all day on Wednesday, December 9");
+  expect(await button("Wednesday, December 9, choose a date")).toBeVisible();
+  await press("Week");
+  await press("Tuesday, December 8, 1 event");
+  expect(await button("Tuesday, December 8, choose a date")).toBeVisible();
 });
 
 const due = (kind: "task" | "reminder", id: string, title: string) => ({
@@ -783,9 +962,9 @@ const due = (kind: "task" | "reminder", id: string, title: string) => ({
   },
 });
 it.each([
-  [["task"], "1 task due today"],
-  [["reminder", "reminder"], "2 reminders due today"],
-  [["task", "reminder"], "2 tasks and reminders due today"],
+  [["task"], "1 task due"],
+  [["reminder", "reminder"], "2 reminders due"],
+  [["task", "reminder"], "2 tasks and reminders due"],
 ] as const)("opens what is due in place: %s", async (kinds, words) => {
   h.api.listTaskWorkspace = vi.fn().mockResolvedValue({
     items: kinds.map((kind, index) => due(kind, `due-${index}`, `Due ${index}`)),
@@ -795,9 +974,9 @@ it.each([
   await press("Day");
   expect(await screen.findByText(words)).toBeVisible();
   expect(screen.queryByText("Due 0")).toBeNull();
-  await press("Show tasks and reminders");
+  await press(`Show ${words}`);
   expect(await screen.findByText("Due 0")).toBeVisible();
-  await press("Hide tasks and reminders");
+  await press(`Hide ${words}`);
   expect(screen.queryByText("Due 0")).toBeNull();
   await press("Agenda");
   expect(await screen.findByText("Due 0")).toBeVisible();
@@ -823,30 +1002,20 @@ it("keeps a crowded hour, a short event and a cancelled one readable and openabl
   // The part of a night shift that is past midnight is on the next day, from its first hour.
   await press(/^Thursday, December 10/);
   expect(await button(/^Night shift/)).toHaveTextContent("Night shift");
-  expect(screen.queryByTestId("calendar-now-line")).toBeNull();
+  // Today's line is on the page beside this one, which nothing reads aloud.
+  const line = screen.getByTestId("calendar-now-line");
+  expect(line.parentElement?.closest('[aria-hidden="true"]')).not.toBeNull();
 });
 
-it("says a week is loading rather than empty", async () => {
-  h.api.listEvents = vi.fn().mockResolvedValueOnce([dinner]).mockResolvedValueOnce([dinner]);
-  h.api.listEvents.mockReturnValue(new Promise(() => {}));
+it("says a page is loading rather than empty", async () => {
+  h.api.listEvents = vi.fn().mockResolvedValue([dinner]);
   mount(<CalendarRoute />);
   await press("Day");
   await button(/^Dinner with Maya/);
-  await press("Menu: Week after");
-  await waitFor(() => expect(screen.getByLabelText("Loading calendar")).toBeInTheDocument());
+  await press("Thursday, December 10");
+  h.api.listEvents = vi.fn(() => new Promise(() => {}));
   await press("Agenda");
   await waitFor(() => expect(screen.getByLabelText("Loading calendar")).toBeInTheDocument());
-});
-
-it("keeps an event that ran into the first hour under Earlier today", async () => {
-  vi.setSystemTime(new Date(today("15:45"))); // 10:45 in New York
-  h.api.listEvents = vi.fn().mockResolvedValue([event("ran", "Standup", "14:30", "15:20"), dinner]);
-  mount(<CalendarRoute />);
-  await press("Day");
-  await button(/^Dinner with Maya/);
-  expect(screen.queryByRole("button", { name: /^Standup/ })).toBeNull();
-  await press("Earlier today, 1 event");
-  expect(await button(/^Standup/)).toBeVisible();
 });
 
 it("moves between days and weeks, from the week, the month and the menu", async () => {
@@ -857,9 +1026,13 @@ it("moves between days and weeks, from the week, the month and the menu", async 
   expect(screen.queryByRole("button", { name: "Go to today" })).toBeNull();
   await press("Thursday, December 10");
   expect(await button("Thursday, December 10, choose a date")).toHaveTextContent("Tomorrow");
-  await press("Menu: Week after");
-  expect(await button("Thursday, December 17, choose a date")).toBeVisible();
-  await press("Menu: Week before");
+  await press("Menu: Day after");
+  expect(await button("Friday, December 11, choose a date")).toBeVisible();
+  await press("Menu: Day before");
+  await press("Agenda");
+  await press("Menu: Two weeks after");
+  expect(await button("Thursday, December 24, choose a date")).toBeVisible();
+  await press("Day");
   await press("Go to today");
   expect(screen.queryByRole("button", { name: "Go to today" })).toBeNull();
   await press("Wednesday, December 9, choose a date");
@@ -1506,6 +1679,14 @@ it("says what is wrong with a calendar, and what an unnamed account is", async (
 /** The words of the menu that holding a row opens, in order. */
 function held(row: HTMLElement) {
   fireEvent.contextMenu(row);
+  return listed();
+}
+/** An event that can be dragged is held by the same finger, and let go in place opens its menu. */
+function rest(row: HTMLElement) {
+  act(() => pan(row).onActivate?.({}));
+  act(() => pan(row).onDeactivate?.({ translationX: 2, translationY: -3, canceled: false }));
+}
+function listed() {
   const menu = screen.getByRole("dialog");
   return within(menu)
     .getAllByRole("button")
@@ -1524,16 +1705,17 @@ it("joins, blocks, edits and deletes an event from its row", async () => {
   mount(<CalendarRoute />);
   await press("Day");
   const row = await button(/^Lunch, 1:00 PM/);
-  expect(held(row)).toEqual(["Join call", "Directions", "Block time", "Edit", "Delete"]);
+  rest(row);
+  expect(listed()).toEqual(["Join call", "Directions", "Block time", "Edit", "Delete"]);
   await press("Join call");
   await waitFor(() => expect(h.openURL).toHaveBeenLastCalledWith("https://meet.example.test/call"));
-  fireEvent.contextMenu(row);
+  rest(row);
   await press("Block time");
   expect(h.push).toHaveBeenLastCalledWith({
     pathname: "/calendar-event-blocks",
     params: { id: "lunch" },
   });
-  fireEvent.contextMenu(row);
+  rest(row);
   await press("Edit");
   expect(h.push).toHaveBeenLastCalledWith({
     pathname: "/calendar-event-edit",

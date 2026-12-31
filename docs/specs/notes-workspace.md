@@ -190,7 +190,8 @@ its Markdown. A web editor there would bring its own keyboard, selection and scr
   write its title without a link. One press links those words.
 - A map draws the page and at most eight pages one link away. There is no map of every page.
 - On the Mac and in a browser a wide page has its headings in the margin, a link to a page shows how it
-  begins, and two pages can stand side by side.
+  begins, and two pages can stand side by side. Back leaves both,
+  since the second is a place in the window and not a step on the way; its ✕ closes it.
 
 ## Agents
 

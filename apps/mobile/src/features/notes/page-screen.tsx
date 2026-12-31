@@ -61,7 +61,7 @@ import { MoveSheet } from "./move-sheet";
 import { deleteForever } from "./note-rows";
 import { openNote } from "./open";
 import { Outline } from "./outline";
-import { CloseBeside, Pane, Panes, useActivePane } from "./pane-view";
+import { CloseBeside, Pane, Panes, useActivePane, useLeave } from "./pane-view";
 import { LinkPreview } from "./preview";
 import { noteTitle, refreshLists, useNoteDay, useNoteFields, useNoteRecords } from "./queries";
 import { RecordPicker } from "./record-block";
@@ -206,7 +206,13 @@ function Missing({ children }: { children: ReactNode }) {
     <View
       style={{ flex: 1, backgroundColor: t.canvas, paddingTop: inset + 20, paddingHorizontal: 20 }}
     >
-      {main && <PageHeader menu={[]} />}
+      {main ? (
+        <PageHeader menu={[]} />
+      ) : (
+        <View style={{ alignItems: "flex-end" }}>
+          <CloseBeside />
+        </View>
+      )}
       {children}
     </View>
   );
@@ -333,10 +339,11 @@ function PageView({
     destructive,
   });
 
+  const leave = useLeave();
   const trash = async () => {
     // A page nobody wrote on was never saved, so there is nothing to put in Trash.
-    if (!note && !session.dirty) return leaveTo(home);
-    if (await changes.trash(id)) leaveTo(home);
+    if (!note && !session.dirty) return leave(home);
+    if (await changes.trash(id)) leave(home);
   };
   const menu: RowAction[] = readOnly
     ? trashed
@@ -349,7 +356,7 @@ function PageView({
             onPress: () => void changes.restore(id),
           },
           deleteForever(noteTitle({ title, kind }), async () => {
-            if (await changes.remove(id)) leaveTo("/notes/trash" as never);
+            if (await changes.remove(id)) leave("/notes/trash" as never);
           }),
         ]
       : []
@@ -486,7 +493,8 @@ function PageView({
         >
           <PageProblems />
           {path.length > 0 && <Path path={path} />}
-          {!!day && <DayBar day={day} />}
+          {/* Another day takes the whole window, so the bar is only on the first page. */}
+          {!!day && pane === "main" && <DayBar day={day} />}
           {!trashed && note?.template && (
             <Notice
               text="This is a template. New pages start as a copy of it."
@@ -586,7 +594,16 @@ function PageView({
           </View>
         )}
       </KeyboardAvoidingPage>
-      <Outline blocks={blocks} root={root} width={width} />
+      {/* A collection fills the margin itself. */}
+      {kind !== "collection" && (
+        <Outline
+          blocks={blocks}
+          folded={editor.folded}
+          records={records}
+          root={root}
+          width={width}
+        />
+      )}
       <LinkPreview root={root} />
       {sheet === "look" && (
         <NoteLookSheet

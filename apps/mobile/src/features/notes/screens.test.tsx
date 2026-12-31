@@ -618,7 +618,12 @@ describe("the map", () => {
       neighbors(uuid(1), [page(2), page(3)], [page(3), page(1), page(4)]).map(({ id }) => id),
     ).toEqual([uuid(2), uuid(3), uuid(4)]);
     const many = Array.from({ length: 20 }, (_, n) => page(n + 2));
-    expect(neighbors(uuid(1), many, [])).toHaveLength(mapLimit);
+    expect(neighbors(uuid(1), many, [], 720)).toHaveLength(mapLimit);
+    // Names lie side by side on a phone too.
+    const few = placesAround(neighbors(uuid(1), many, [], 340).length, 340);
+    for (const [at, { x, y }] of few.entries())
+      for (const other of few.slice(at + 1))
+        expect(Math.abs(x - other.x) >= 112 || Math.abs(y - other.y) >= 40).toBe(true);
   });
   it("keeps every name inside it, on a phone too", () => {
     for (const width of [340, 720])

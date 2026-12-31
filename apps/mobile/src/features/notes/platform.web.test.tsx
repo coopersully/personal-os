@@ -17,6 +17,7 @@ vi.mock("../../components/dropdown", () => ({
 vi.mock("./look", () => ({ NoteIcon: () => null }));
 vi.mock("./queries", () => ({
   pageKey: (id: string) => [id],
+  useNoteRecords: () => undefined,
   noteTitle: ({ title }: { title: string }) => title,
 }));
 vi.mock("../auth/context", () => ({ useAuth: () => ({ session: { api: () => ({}) } }) }));
@@ -27,7 +28,7 @@ vi.mock("@tanstack/react-query", () => ({
 }));
 const shortlist = notePage(2, {
   title: "The shortlist",
-  blocks: [line("a", "**Memmo** has the view."), line("b", "")],
+  blocks: [line("a", `**Memmo** has the view, says [](nohmi:task/${uuid(9)}).`), line("b", "")],
 });
 afterEach(cleanup);
 
@@ -61,22 +62,38 @@ const rootOf = (html: string) => {
 
 it("lists the headings beside a page that has the room, and goes to the one pressed", () => {
   const blocks = [heading("a", "**Where** to stay"), heading("b", "Before", 3), heading("c", "")];
-  expect(headingsOf(blocks).map(({ title }) => title)).toEqual(["Where to stay", "Before"]);
+  const none = new Set<string>();
+  const section = [line("s", "More", { type: "toggle" }), heading("i", "Inside")].map(
+    (block, indent) => ({ ...block, indent }),
+  );
+  expect(headingsOf(section, none, undefined)).toHaveLength(1);
+  // A folded section keeps its headings to itself.
+  expect(headingsOf(section, new Set(["s"]), undefined)).toEqual([]);
+  expect(headingsOf(blocks, none, undefined).map(({ title }) => title)).toEqual([
+    "Where to stay",
+    "Before",
+  ]);
   const { page, root } = rootOf('<p data-block="b"></p>');
   const jump = vi.fn();
   (page.firstChild as HTMLElement).scrollIntoView = jump;
   const three = [...blocks, heading("d", "Booked")];
-  const view = render(<Outline blocks={three} root={root} width={1200} />);
+  const view = render(
+    <Outline folded={none} records={undefined} blocks={three} root={root} width={1200} />,
+  );
   fireEvent.click(screen.getByLabelText("Before"));
   expect(jump).toHaveBeenCalledWith({ block: "start", behavior: "smooth" });
-  view.rerender(<Outline blocks={three} root={root} width={900} />);
+  view.rerender(
+    <Outline folded={none} records={undefined} blocks={three} root={root} width={900} />,
+  );
   expect(screen.queryByLabelText("On this page")).toBeNull();
-  view.rerender(<Outline blocks={blocks} root={root} width={1200} />);
+  view.rerender(
+    <Outline folded={none} records={undefined} blocks={blocks} root={root} width={1200} />,
+  );
   expect(screen.queryByLabelText("On this page")).toBeNull();
 });
 
 it("shows how a page begins when the pointer rests on its link", () => {
-  expect(firstWords(shortlist)).toBe("Memmo has the view.");
+  expect(firstWords(shortlist)).toBe("Memmo has the view, says Task.");
   vi.useFakeTimers();
   vi.stubGlobal("matchMedia", () => ({ matches: true }));
   const { page, root } = rootOf(
@@ -91,7 +108,7 @@ it("shows how a page begins when the pointer rests on its link", () => {
   fireEvent.mouseOver(link as HTMLElement);
   expect(screen.queryByText("The shortlist")).toBeNull();
   wait();
-  expect(screen.getByText("Memmo has the view.")).toBeInTheDocument();
+  expect(screen.getByText("Memmo has the view, says Task.")).toBeInTheDocument();
   fireEvent.mouseOver(page);
   expect(screen.queryByText("The shortlist")).toBeNull();
   // Passing over it opens nothing.

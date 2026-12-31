@@ -1,5 +1,12 @@
 import { ApiClientError } from "@personal-os/api-client";
-import { type Note, type NoteBlock, sameBlocks, type UpdateNoteInput } from "@personal-os/domain";
+import {
+  type Note,
+  type NoteBlock,
+  noteRecordHref,
+  noteRecords,
+  sameBlocks,
+  type UpdateNoteInput,
+} from "@personal-os/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useSyncExternalStore } from "react";
 import { AppState, Platform } from "react-native";
@@ -58,6 +65,9 @@ function useSessions() {
           client.setQueryData(pageKey(id), note);
           // Lists beside the page show a new page and a new title while it is still open.
           if (before?.title !== note.title) void refreshLists(client);
+          // The page beside this one says what links to it.
+          else if (links(before) !== links(note))
+            void client.invalidateQueries({ queryKey: ["notes", "connections"] });
         },
         ...(draft ? { draft } : (opening as Opening)),
       });
@@ -68,6 +78,10 @@ function useSessions() {
   );
   return { get, client, user };
 }
+const links = (note: Note | undefined) =>
+  noteRecords(note?.blocks ?? [])
+    .map(noteRecordHref)
+    .join();
 const missing = (error: unknown) => error instanceof ApiClientError && error.status === 404;
 /**
  * A page begun here and left without a title or a word goes to Trash as it is closed, so Untitled

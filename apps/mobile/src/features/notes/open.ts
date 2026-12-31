@@ -40,9 +40,10 @@ export function openRecord({ kind, id }: NoteRecordRef) {
  */
 export function openNote(id: string, beside = false) {
   const open = panes.read();
-  if (open && beside && id !== open.main && hasRoomBeside()) router.setParams({ beside: id });
-  else if (open?.beside && open.active === "beside" && !beside)
-    router.setParams({ beside: id === open.main ? undefined : id });
+  // It is on screen already, in the other half.
+  if (open?.beside && open.active === "beside" && id === open.main) panes.enter("main");
+  else if (open && beside && id !== open.main && hasRoomBeside()) router.setParams({ beside: id });
+  else if (open?.beside && open.active === "beside" && !beside) router.setParams({ beside: id });
   else if (open?.main === id) return;
   else
     router.push({

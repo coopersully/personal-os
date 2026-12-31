@@ -746,6 +746,11 @@ describe.sequential("notes", () => {
     ]);
     expect((await around(trip.id))[2]).toEqual(["The shortlist"]);
     await expect(around(spot.id, as("user", 1))).rejects.toMatchObject({ code: "not_found" });
+    // Whole words only, also when the title has marks a pattern would read.
+    const art = await create({ title: "Art (old)" });
+    await create({ title: "Older", markdown: `Hang the art (old) by [](nohmi:page/${spot.id}).` });
+    await create({ title: "Newer", markdown: "A cart (old) and art (older)." });
+    expect((await around(art.id))[1]).toEqual(["Older: Hang the [art (old)] by The shortlist."]);
   });
 
   it("serves the routes with their permissions", async () => {

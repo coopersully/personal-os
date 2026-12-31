@@ -13,7 +13,7 @@ import { boardColumns, labeledChoices, sortPages, valueWords } from "./field-log
 import { FieldsSheet } from "./fields";
 import { NoteIcon } from "./look";
 import { NoteRow } from "./note-rows";
-import { newNote, openNote } from "./open";
+import { newNote, openNote, wantsBeside } from "./open";
 import { noteTitle, useNotes } from "./queries";
 
 const layouts = [
@@ -272,7 +272,7 @@ function Table({ pages, fields }: { pages: readonly NoteSummary[]; fields: reado
                 .map((pair) => pair.join(" "))
                 .join(", "),
             }}
-            onPress={() => openNote(page.id)}
+            onPress={(event) => openNote(page.id, wantsBeside(event))}
             style={({ pressed }) => ({
               flexDirection: "row",
               minHeight: 48,
@@ -436,7 +436,7 @@ function BoardCard({
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`Open ${noteTitle(page)}`}
-        onPress={() => openNote(page.id)}
+        onPress={(event) => openNote(page.id, wantsBeside(event))}
         style={({ pressed }) => ({
           flex: 1,
           minHeight: 48,

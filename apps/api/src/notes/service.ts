@@ -101,6 +101,9 @@ const summaryColumns = {
 /** A page's own column inside a subquery, where a bare name would mean the inner page's. */
 const outer = (column: "id" | "kind" | "user_id" | "parent_id" | "trashed_at") =>
   sql.raw(`"note_pages"."${column}"`);
+/** Matches some words where no letter goes on before or after them. */
+const wholeWords = (words: string) =>
+  `(^|[^[:alnum:]])${words.replace(/[^\p{L}\p{N}\s]/gu, "\\$&")}([^[:alnum:]]|$)`;
 /** Counts only what the caller could open, so a private page leaves no trace. */
 const childCount = (principal: Principal) =>
   sql<number>`(select count(*)::int from ${notePages} c where c.user_id = ${outer("user_id")} and c.parent_id = ${outer("id")} and c.trashed_at is not distinct from ${outer("trashed_at")} and not c.template${principal.actorType === "user" ? sql`` : sql` and not c.private`})`;
@@ -152,15 +155,15 @@ const opening = (blocks: readonly NoteBlock[]) => {
 
 export function createNotesService({ db, now }: { db: Database; now: () => Date }) {
   const records = createNoteRecords(db);
-  /** The sentences around each link to `ref`, with every record in them by its name today. */
+  /** The sentences `look` finds on each page, with every record in them by its name today. */
   async function withPlaces(
     principal: Principal,
-    ref: NoteRecordRef,
     rows: (SummaryRow & Pick<Row, "blocks">)[],
+    look: (blocks: NoteBlock[], titles: (one: NoteRecordRef) => string) => NotePlace[],
   ): Promise<NoteAbout[]> {
     const named = new Map<string, NoteRecordRef>();
     const places = (titles: (one: NoteRecordRef) => string) =>
-      rows.map((row) => noteLinkPlaces(row.blocks, ref, titles));
+      rows.map((row) => look(row.blocks, titles));
     let found = places((one) => {
       named.set(noteRecordHref(one), one);
       return "";
@@ -588,7 +591,7 @@ export function createNotesService({ db, now }: { db: Database; now: () => Date 
         )
         .orderBy(desc(notePages.updatedAt))
         .limit(100);
-      return withPlaces(principal, ref, rows);
+      return withPlaces(principal, rows, (blocks, titles) => noteLinkPlaces(blocks, ref, titles));
     },
 
     /** One link away from a page: what links here, what it links to, and who names it without a link. */
@@ -627,19 +630,21 @@ export function createNotesService({ db, now }: { db: Database; now: () => Date 
                 shown,
                 sql`${notePages.id} <> ${id}::uuid`,
                 sql`${notePages.searchText} ilike ${likePattern(title)}`,
+                // “Art” is in every “part” and “start”, which would crowd out the pages that mean it.
+                sql`${notePages.searchText} ~* ${wholeWords(title)}`,
                 sql`not exists (select 1 from ${noteLinks} l where l.page_id = ${outer("id")} and l.target_kind = 'page' and l.target_id = ${id}::uuid)`,
               ),
             )
             .orderBy(desc(notePages.updatedAt))
             .limit(50)
         : [];
+      const mentioned = await withPlaces(principal, naming, (blocks, titles) =>
+        noteMentionPlaces(blocks, title, titles),
+      );
       return {
         linked: linked.filter((one) => one.id !== id),
         leads: leads.map(summary),
-        mentioned: naming
-          .map((row) => ({ ...summary(row), places: noteMentionPlaces(row.blocks, title) }))
-          .filter(({ places }) => places.length)
-          .slice(0, 20),
+        mentioned: mentioned.filter(({ places }) => places.length).slice(0, 20),
       };
     },
 

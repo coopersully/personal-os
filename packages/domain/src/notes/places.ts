@@ -33,33 +33,43 @@ function sentence(all: string, from: number, to: number) {
 function* runs(blocks: readonly NoteBlock[]) {
   for (const block of blocks)
     if (block.type === "table")
-      for (const cell of block.rows.flat()) yield { block: block.id, spans: parseInline(cell) };
+      for (const source of block.rows.flat()) yield { block: block.id, source };
     else if (hasBlockText(block) && block.type !== "code")
-      yield { block: block.id, spans: parseInline(block.text) };
+      yield { block: block.id, source: block.text };
 }
+type Titles = (ref: NoteRecordRef) => string;
 /** What a link to a record without words of its own shows. */
-const said = ({ text, href }: InlineSpan, titles: (ref: NoteRecordRef) => string) => {
+const said = ({ text, href }: InlineSpan, titles: Titles) => {
   const ref = href === text ? parseNoteRecordHref(text) : null;
   return ref ? titles(ref) : text;
 };
 const joined = (spans: readonly string[]) => spans.join("");
+/** A line in plain words. A link to a record without words of its own is called what `titles` says. */
+export const namedInline = (source: string, titles: Titles) =>
+  joined(parseInline(source).map((span) => said(span, titles)));
 
 /** Where a page links to a record, in the order it is read. A record on its own line has no sentence. */
 export function noteLinkPlaces(
   blocks: readonly NoteBlock[],
   target: NoteRecordRef,
-  titles: (ref: NoteRecordRef) => string = () => "Untitled",
+  titles: Titles = () => "Untitled",
   most = notePlacesShown,
 ): NotePlace[] {
   const wanted = noteRecordHref(target);
   const found: NotePlace[] = [];
-  for (const { block, spans } of runs(blocks)) {
+  const here = (span: InlineSpan | undefined) => span?.href?.toLowerCase() === wanted;
+  for (const { block, source } of runs(blocks)) {
+    if (found.length >= most) break;
+    // Most lines of a long page say nothing about it, and reading each one adds up.
+    if (!source.toLowerCase().includes(target.id)) continue;
+    const spans = parseInline(source);
+    if (!spans.some(here)) continue;
     const words = spans.map((span) => said(span, titles));
     for (let at = 0; at < spans.length && found.length < most; at += 1) {
-      if (spans[at]?.href !== wanted) continue;
+      if (!here(spans[at])) continue;
       const from = at;
       // A link with a bold word in it is still one link.
-      while (spans[at + 1]?.href === wanted) at += 1;
+      while (here(spans[at + 1])) at += 1;
       const start = joined(words.slice(0, from)).length;
       const link = joined(words.slice(from, at + 1));
       const all = joined(words);
@@ -95,15 +105,20 @@ export const isNoteNameable = (title: string) => title.trim().length >= shortest
 export function noteMentionPlaces(
   blocks: readonly NoteBlock[],
   title: string,
+  titles: Titles = () => "Untitled",
   most = notePlacesShown,
 ): NotePlace[] {
   const found: NotePlace[] = [];
   if (!isNoteNameable(title)) return found;
-  for (const { block, spans } of runs(blocks))
-    for (const { from, to, all } of named(spans, title.trim())) {
-      if (found.length >= most) return found;
+  for (const { block, source } of runs(blocks)) {
+    const spans = parseInline(source);
+    if (named(spans, title.trim()).next().done) continue;
+    const shown = spans.map((span) => ({ ...span, text: said(span, titles) }));
+    for (const { from, to, all } of named(shown, title.trim())) {
       found.push({ block, words: all.slice(from, to), ...sentence(all, from, to) });
+      if (found.length >= most) return found;
     }
+  }
   return found;
 }
 

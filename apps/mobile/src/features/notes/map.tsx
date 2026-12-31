@@ -10,6 +10,8 @@ import { noteTitle } from "./queries";
 
 /** More than this and the names lie over each other. The lists above have every page. */
 export const mapLimit = 8;
+const phoneLimit = 6;
+const phone = 440;
 /** With fewer, the lists already say it. */
 const fewest = 3;
 const height = 260;
@@ -20,10 +22,11 @@ export function neighbors(
   id: string,
   linked: readonly NoteSummary[],
   leads: readonly NoteSummary[],
+  width = phone,
 ): NoteSummary[] {
   const found = new Map([...linked, ...leads].map((page) => [page.id, page]));
   found.delete(id);
-  return [...found.values()].slice(0, mapLimit);
+  return [...found.values()].slice(0, width < phone ? phoneLimit : mapLimit);
 }
 /** Where each of `count` pages stands around the middle, starting at the top left. */
 export function placesAround(count: number, width: number) {
@@ -47,7 +50,7 @@ export function NoteMap({
 }) {
   const t = useTheme();
   const [width, setWidth] = useState(0);
-  const around = neighbors(note.id, linked, leads);
+  const around = neighbors(note.id, linked, leads, width || undefined);
   if (around.length < fewest) return null;
   const places = placesAround(around.length, width);
   return (

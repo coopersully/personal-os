@@ -1,4 +1,10 @@
-import { type Note, noteText, parseNoteRecordHref, plainInline } from "@personal-os/domain";
+import {
+  type Note,
+  type NoteRecord,
+  namedInline,
+  noteText,
+  parseNoteRecordHref,
+} from "@personal-os/domain";
 import { useQuery } from "@tanstack/react-query";
 import { type RefObject, useEffect, useState } from "react";
 import { Text, View, type ViewInstance } from "react-native";
@@ -6,7 +12,8 @@ import { DropdownSurface } from "../../components/dropdown";
 import { useTheme } from "../../theme";
 import { useAuth } from "../auth/context";
 import { NoteIcon } from "./look";
-import { noteTitle, pageKey } from "./queries";
+import { noteTitle, pageKey, useNoteRecords } from "./queries";
+import { recordName } from "./record-title";
 
 type Over = { id: string; left: number; top: number; above: boolean };
 /** Long enough that a pointer passing by opens nothing. */
@@ -15,11 +22,11 @@ const width = 320;
 const tallest = 210;
 
 /** The first words of a page, without its marks. */
-export const firstWords = (note: Pick<Note, "blocks">) =>
+export const firstWords = (note: Pick<Note, "blocks">, records?: ReadonlyMap<string, NoteRecord>) =>
   noteText(note.blocks)
     .split("\n")
     .slice(0, 12)
-    .map((line) => plainInline(line).trim())
+    .map((line) => namedInline(line, recordName(records)).trim())
     .filter(Boolean)
     .join("\n")
     .slice(0, 400);
@@ -81,8 +88,10 @@ function Card({ over }: { over: Over }) {
     // The link still works without it.
     meta: { scopedReadFeedback: true },
   });
+  const opening = data?.blocks.slice(0, 12) ?? [];
+  const records = useNoteRecords(opening);
   if (!data) return null;
-  const words = firstWords(data);
+  const words = firstWords(data, records);
   return (
     <View
       pointerEvents="none"

@@ -78,7 +78,7 @@ The order was chosen on December 31, 2026: each step merges as it is ready. The 
 - Under a page, **Linked here** gives each page that links to it with the sentence around the link.
   **Mentioned, not linked** gives the pages that write its title in plain words, and one press makes the words
   a link, with Undo. A title of one or two letters is too common to look for.
-- **Map** draws the page and at most eight pages one link away. It shows from three pages up; with fewer, the
+- **Map** draws the page and at most eight pages one link away, or six on a phone. It shows from three pages up; with fewer, the
   lists already say it.
 - `GET /v1/notes/pages/:id/connections` gives all three. `list_notes_about` tells agents the same.
 - On the Mac and in a browser:
@@ -87,6 +87,9 @@ The order was chosen on December 31, 2026: each step merges as it is ready. The 
     is opened from a page opens in its half, and what is opened from the sidebar in the first.
   - The headings stand in the margin where a page leaves room for them, from three headings up.
   - Resting the pointer on a link to a page shows how that page begins.
+- An independent review found fifteen things, the worst that a deleted page could not be closed when it stood
+  beside another, and that Move to Trash there left both. Fourteen are fixed. One is kept: Back leaves both
+  pages and does not step through what was open in the second half.
 - [ ] iPhone has no room for a margin. Its outline comes with the formatting there.
 
 ## Decisions

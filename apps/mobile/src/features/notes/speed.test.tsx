@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import type { PropsWithChildren } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as native from "../../../test/native";
+import { leaveTo } from "../../navigation/leave-to";
 import { MobileDataProvider } from "../tasks/data";
 import { NotesKeys, openGoTo } from "./keys";
 import { TemplatesPage } from "./list-pages";
@@ -490,9 +491,45 @@ describe("two pages side by side", () => {
       pathname: "/notes/page",
       params: { id: uuid(3), beside: uuid(2) },
     });
+    // One of the two that is asked for from the other is only gone to.
+    act(() => panes.enter("beside"));
+    h.push.mockClear();
+    openNote(uuid(1));
+    expect(panes.read()?.active).toBe("main");
+    expect(h.push).not.toHaveBeenCalled();
     // The second page becoming the first leaves nothing to stand beside it.
     openNote(uuid(2));
     expect(opened(h.push).params).toEqual({ id: uuid(2) });
+  });
+
+  it("closes only the second when it is gone or goes to Trash", async () => {
+    show({ ...both, beside: uuid(9) });
+    expect(await screen.findByText("This page was deleted.")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Close this page" }));
+    expect(h.setParams).toHaveBeenLastCalledWith({ beside: undefined });
+    cleanup();
+    h.setParams.mockClear();
+    show(both);
+    const beside = within(await screen.findByRole("region", { name: "Beside" }));
+    await beside.findByRole("button", { name: "Close this page" });
+    fireEvent.click(beside.getByLabelText("Page actions"));
+    fireEvent.click(await screen.findByText("Move to Trash"));
+    await waitFor(() => expect(h.setParams).toHaveBeenLastCalledWith({ beside: undefined }));
+    expect(h.server.pages.get(uuid(2))?.trashedAt).toBeTruthy();
+    expect(leaveTo).not.toHaveBeenCalled();
+  });
+
+  it("keeps the keyboard's commands with the page being written on", async () => {
+    const view = show({ id: uuid(1) });
+    (await screen.findByLabelText("Title")).focus();
+    h.params = both;
+    view.rerender(
+      <MobileDataProvider>
+        <NotePage />
+      </MobileDataProvider>,
+    );
+    await screen.findByRole("region", { name: "Beside" });
+    expect(panes.read()?.active).toBe("main");
   });
 
   it("shows one page where two would be too thin, and opens the other in its place", async () => {

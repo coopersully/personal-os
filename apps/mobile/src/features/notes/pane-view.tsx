@@ -1,14 +1,31 @@
-import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
-import { createContext, type ReactNode, useCallback, useSyncExternalStore } from "react";
+import { type Href, router, useFocusEffect, useLocalSearchParams } from "expo-router";
+import { createContext, type ReactNode, use, useCallback, useSyncExternalStore } from "react";
 import { Platform, Pressable, useWindowDimensions, View } from "react-native";
 import { Icon } from "../../components/icons";
+import { leaveTo } from "../../navigation/leave-to";
 import { touchTarget, useTheme, withAlpha } from "../../theme";
 import { roomForTwo } from "./open";
 import { OpenPage } from "./page-screen";
 import { type Pane as PaneName, panes } from "./panes";
 
+const besideLabel = "Beside";
 /** Which half of the window a page is in. */
 export const Pane = createContext<PaneName>("main");
+/** Leaves the page: the half it is in closes, or the window goes back. */
+export function useLeave() {
+  const beside = use(Pane) === "beside";
+  return (home: Href) =>
+    beside ? router.setParams({ beside: undefined }) : leaveTo(home as never);
+}
+/** Whether someone is typing on the first page. */
+const writing = () => {
+  const at = document.activeElement;
+  return (
+    at instanceof HTMLElement &&
+    (at.isContentEditable || at.matches("input, textarea")) &&
+    !at.closest(`[aria-label="${besideLabel}"]`)
+  );
+};
 const active = () => panes.read()?.active ?? "main";
 export const useActivePane = () => useSyncExternalStore(panes.subscribe, active, active);
 
@@ -22,8 +39,9 @@ export function Panes({ id, children }: { id: string; children: ReactNode }) {
   useFocusEffect(
     useCallback(() => {
       if (Platform.OS !== "web") return;
-      // A page that was just put beside is the one to read.
-      panes.show({ main: id, beside, active: beside ? "beside" : "main" });
+      // A page that was just put beside is the one to read, unless the keyboard is still in this one.
+      const there = beside && !writing();
+      panes.show({ main: id, beside, active: there ? "beside" : "main" });
       return () => {
         if (panes.read()?.main === id) panes.show(null);
       };
@@ -46,7 +64,7 @@ export function Panes({ id, children }: { id: string; children: ReactNode }) {
           <View style={{ width: 1, backgroundColor: withAlpha(t.ink, 0.12) }} />
           <View
             role="region"
-            aria-label="Beside"
+            aria-label={besideLabel}
             style={{ flex: 1, minWidth: 0 }}
             {...into("beside")}
           >

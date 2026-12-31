@@ -1,7 +1,8 @@
 import type { PropsWithChildren } from "react";
 import { Text, View } from "react-native";
+import { sectionHeading } from "../../components/fold";
 import { Screen } from "../../components/screen";
-import { useTheme } from "../../theme";
+import { spacing, tabular, useTheme } from "../../theme";
 
 /** A Decisions route. No shell pads or scrolls a page, so each one brings its own frame. */
 export function DecisionsPage({
@@ -43,6 +44,24 @@ export function DecisionsTitle({
           {later ? "Nothing else needs you right now." : "I’ll ask when something new needs you."}
         </Text>
       )}
+    </View>
+  );
+}
+/** The title of the decisions on a page that is about more than them. */
+export function DecisionsHeading({ count, later }: { count: number; later: number }) {
+  const t = useTheme();
+  return (
+    <View style={{ flexDirection: "row", alignItems: "baseline", gap: spacing.sm }}>
+      <Text
+        accessibilityRole="header"
+        maxFontSizeMultiplier={1.6}
+        style={[sectionHeading, { color: t.ink, flex: 1 }]}
+      >
+        Decisions
+      </Text>
+      <Text maxFontSizeMultiplier={1.6} style={[tabular, { color: t.secondary, fontSize: 15 }]}>
+        {count || `${later} left for later`}
+      </Text>
     </View>
   );
 }

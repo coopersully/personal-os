@@ -284,9 +284,9 @@ export function FinancePushSettings() {
   const state = useContext(Context);
   if (!state) return null;
   return (
-    <Section title="Finance on this iPhone">
+    <Section title="Finances">
       <ToggleRow
-        label="Finance notifications"
+        label="Finances alerts"
         value={state.enabled}
         disabled={state.pending}
         onChange={state.change}
@@ -301,7 +301,7 @@ export function MailPushSettings() {
   return (
     <Section title="This iPhone">
       <ToggleRow
-        label="Allow Mail notifications"
+        label="Mail alerts"
         value={state.mailEnabled}
         disabled={state.pending}
         onChange={(value) => state.change(value, "mail")}

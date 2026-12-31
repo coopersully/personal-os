@@ -7,10 +7,7 @@ import { describe, expect, it } from "vitest";
  * identifiers, query keys and agent-facing instructions, never in text a person reads.
  */
 const root = resolve(__dirname, "../../../../..");
-const personFacing = [
-  "apps/mobile/src/features/mail",
-  "apps/mobile/src/components/workspace-chat-queue.tsx",
-];
+const personFacing = ["apps/mobile/src/features/mail", "apps/mobile/src/components/chat"];
 // "manage Mail" as a plain verb is fine; the retired name is the capitalized feature name.
 const retiredName = (text: string) =>
   /\b(?:upkeep|subscription host|hosts?)\b/i.test(text) ||

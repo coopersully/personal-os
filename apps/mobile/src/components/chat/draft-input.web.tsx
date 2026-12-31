@@ -1,12 +1,20 @@
 import { useTheme } from "../../theme";
 import type { DraftInputProps } from "./draft-input";
-export function DraftInput({ value, enabled, change, submit }: DraftInputProps) {
+export function DraftInput({
+  value,
+  enabled,
+  maxLength,
+  label,
+  hint,
+  change,
+  submit,
+}: DraftInputProps) {
   const t = useTheme();
   return (
     <textarea
-      aria-label="Reply to your agent"
-      placeholder="Reply to your agent…"
-      maxLength={1600}
+      aria-label={label}
+      placeholder={hint}
+      maxLength={maxLength}
       rows={1}
       disabled={!enabled}
       value={value}
@@ -27,9 +35,11 @@ export function DraftInput({ value, enabled, change, submit }: DraftInputProps) 
         border: 0,
         background: "transparent",
         color: t.ink,
-        padding: "10px 8px",
-        font: "inherit",
-        lineHeight: "24px",
+        padding: "11px 8px",
+        fontFamily: "inherit",
+        // Under 16 px iOS zooms the page in when the field is tapped.
+        fontSize: 16,
+        lineHeight: "22px",
         outlineOffset: 1,
         fieldSizing: "content",
       }}

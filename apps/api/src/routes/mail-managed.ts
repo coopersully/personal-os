@@ -144,6 +144,9 @@ export function registerManagedMailRoutes(
     // An edited reply counts as the person's own words, so an agent proposes one through PUT.
     if (input.action === "edit" && principal(c).actorType !== "user")
       throw new AppError("forbidden", "Only the person can write their own reply here.");
+    // A yes writes to Tasks, which Mail access alone never allows.
+    if (["accept", "reopen"].includes(input.action) && principal(c).actorType !== "user")
+      throw new AppError("forbidden", "Only the person can say yes to this offer.");
     return c.json({
       decision: await service.change(principal(c).userId, id(c), input, mutationContext(c)),
     });

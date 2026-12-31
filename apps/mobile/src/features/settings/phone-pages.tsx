@@ -66,8 +66,8 @@ export function PhoneBriefingScreen() {
           onPress={() => router.push("/settings/rituals")}
         />
         <PageRow
-          leading={<RowTile icon="hand" color={rowTone.gray} />}
-          title="Interruptions"
+          leading={<RowTile icon="notification" color={rowTone.gray} />}
+          title="Notifications"
           detail="Which alerts reach this iPhone"
           onPress={() => router.push("/settings/notifications")}
         />

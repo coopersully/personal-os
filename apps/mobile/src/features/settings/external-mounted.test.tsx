@@ -173,6 +173,8 @@ vi.mock("../../components/screen", () => ({
   },
 }));
 vi.mock("../../theme", () => ({
+  mixed: (color: string) => color,
+  withAlpha: (color: string) => color,
   useTheme: () => ({
     ink: "#202024",
     secondary: "#626268",
@@ -181,7 +183,6 @@ vi.mock("../../theme", () => ({
     canvas: "#ffffff",
     white: "#ffffff",
   }),
-  mixed: (under: string) => under,
   touchTarget: 44,
   workspaceColor: () => "#202024",
   spacing: { lg: 16, md: 12, xs: 4 },
@@ -679,9 +680,9 @@ it("supports X folder recovery, sync and explicit browser reconnect/disconnect u
 it("saves notification quiet-mode/detail/reminder configuration using real revisioned writes and confirms Finance reset", async () => {
   const view = show(<GlobalNotificationPolicyScreen />);
   await screen.findByText("Save policy");
-  fireEvent.change(screen.getAllByLabelText("Quiet hours")[0], { target: { value: "any_time" } });
-  fireEvent.change(screen.getAllByLabelText("Message detail")[0], { target: { value: "minimal" } });
-  fireEvent.click(screen.getAllByLabelText("Repeat reminders")[0]);
+  fireEvent.click(screen.getAllByLabelText("Quiet hours")[0]);
+  fireEvent.change(screen.getAllByLabelText("Detail")[0], { target: { value: "minimal" } });
+  fireEvent.click(screen.getAllByLabelText("Remind me again")[0]);
   fireEvent.click(screen.getByText("Save policy"));
   await waitFor(() =>
     expect(h.api.saveNotificationPreferences).toHaveBeenCalledWith("global", {
@@ -690,54 +691,54 @@ it("saves notification quiet-mode/detail/reminder configuration using real revis
     }),
   );
   await waitFor(() =>
-    expect(h.success).toHaveBeenCalledWith("Text-message policy saved", { id: "external-toast" }),
+    expect(h.success).toHaveBeenCalledWith("Text settings saved", { id: "external-toast" }),
   );
   view.rerender(
     <MobileDataProvider>
       <FinanceNotificationPolicyScreen />
     </MobileDataProvider>,
   );
-  await screen.findByText("Use global text policy");
-  fireEvent.click(screen.getByText("Use global text policy"));
+  await screen.findByText("Use the same as the rest");
+  fireEvent.click(screen.getByText("Use the same as the rest"));
   expect(h.api.resetFinanceNotificationPreferences).not.toHaveBeenCalled();
   await confirm();
   await waitFor(() =>
     expect(h.api.resetFinanceNotificationPreferences).toHaveBeenCalledWith({ expectedRevision: 9 }),
   );
-  await screen.findByText("Using global preferences. Saving creates a Finances override.");
+  await screen.findByText("Same as the rest until you change something.");
 });
 it("retains invalid policy days and permits explicit draft discard instead of writing invalid values", async () => {
   show(<GlobalNotificationPolicyScreen />);
   await screen.findByText("Save policy");
-  fireEvent.change(screen.getAllByLabelText("Repeat after days")[0], { target: { value: "bad" } });
+  fireEvent.change(screen.getAllByLabelText("After (days)")[0], { target: { value: "bad" } });
   fireEvent.click(screen.getByText("Save policy"));
   expect(h.error).toHaveBeenCalled();
   expect(h.api.saveNotificationPreferences).not.toHaveBeenCalled();
-  expect((screen.getAllByLabelText("Repeat after days")[0] as HTMLInputElement).value).toBe("bad");
-  fireEvent.click(screen.getByText("Discard policy changes"));
+  expect((screen.getAllByLabelText("After (days)")[0] as HTMLInputElement).value).toBe("bad");
+  fireEvent.click(screen.getByText("Discard changes"));
   await confirm();
-  expect((screen.getAllByLabelText("Repeat after days")[0] as HTMLInputElement).value).toBe("7");
+  expect((screen.getAllByLabelText("After (days)")[0] as HTMLInputElement).value).toBe("7");
 });
 it("recovers a denied reset and declines review without adopting a remote revision", async () => {
   h.api.resetFinanceNotificationPreferences.mockRejectedValueOnce(new Error("Offline"));
   show(<FinanceNotificationPolicyScreen />);
-  await screen.findByText("Use global text policy");
-  fireEvent.click(screen.getByText("Use global text policy"));
+  await screen.findByText("Use the same as the rest");
+  fireEvent.click(screen.getByText("Use the same as the rest"));
   await confirm();
-  await screen.findByText("Load latest finances policy for review");
+  await screen.findByText("Load the latest settings");
   expect(
-    (screen.getByText("Use global text policy").closest("button") as HTMLButtonElement).disabled,
+    (screen.getByText("Use the same as the rest").closest("button") as HTMLButtonElement).disabled,
   ).toBe(true);
-  fireEvent.click(screen.getByText("Load latest finances policy for review"));
+  fireEvent.click(screen.getByText("Load the latest settings"));
   // Quiet hours read as times of day, the way the page's own pickers show them.
   await waitFor(() =>
     expect(h.confirm).toHaveBeenLastCalledWith(
-      "Review latest policy",
-      expect.stringMatching(/quiet hours: 10:00\sPM–8:00\sAM/),
+      "These settings changed elsewhere",
+      expect.stringMatching(/Quiet hours: 10:00\sPM–8:00\sAM/),
     ),
   );
   expect(
-    (screen.getByText("Use global text policy").closest("button") as HTMLButtonElement).disabled,
+    (screen.getByText("Use the same as the rest").closest("button") as HTMLButtonElement).disabled,
   ).toBe(true);
   expect(h.api.resetFinanceNotificationPreferences).toHaveBeenCalledTimes(1);
 });
@@ -943,7 +944,7 @@ it("connects a custom IMAP server after correcting it, and confirms before disca
 it("shows provider unavailability without sending and requires named confirmation for active destination disconnect", async () => {
   h.resources.texting = { ...disconnected(), providerReady: false };
   const first = show(<TextingSettingsScreen />);
-  await screen.findByText(/Texting is unavailable on this deployment/);
+  await screen.findByText(/Texting isn’t set up on this server yet/);
   expect(screen.queryByLabelText("Mobile number")).toBeNull();
   expect(screen.queryByLabelText("Allow agent text messages")).toBeNull();
   expect(screen.queryByText("Send verification code")).toBeNull();
@@ -1075,8 +1076,8 @@ it("retries unavailable notification policy, confirms dirty close, navigates Tex
   await screen.findByText("Save policy");
   act(() => h.close?.());
   expect(h.back).toHaveBeenCalledOnce();
-  fireEvent.click(screen.getAllByLabelText("Enabled")[0]);
-  fireEvent.change(screen.getAllByLabelText("Quiet hours end")[0], { target: { value: "450" } });
+  fireEvent.click(screen.getAllByLabelText("Allow texts and alerts")[0]);
+  fireEvent.change(screen.getAllByLabelText("Until")[0], { target: { value: "450" } });
   act(() => h.close?.());
   expect(h.alert).toHaveBeenLastCalledWith(
     "Discard changes?",
@@ -1167,9 +1168,9 @@ it("creates first-time global policy from defaults and propagates accepted globa
   const view = show(<GlobalNotificationPolicyScreen />);
   await screen.findByText("Save policy");
   expect(screen.getByText("Producer not registered")).toBeTruthy();
-  fireEvent.click(screen.getAllByLabelText("Repeat reminders")[0]);
-  fireEvent.click(screen.getAllByLabelText("Repeat reminders")[0]);
-  fireEvent.change(screen.getAllByLabelText("Repeat after days")[0], { target: { value: "12" } });
+  fireEvent.click(screen.getAllByLabelText("Remind me again")[0]);
+  fireEvent.click(screen.getAllByLabelText("Remind me again")[0]);
+  fireEvent.change(screen.getAllByLabelText("After (days)")[0], { target: { value: "12" } });
   fireEvent.click(screen.getByText("Save policy"));
   await waitFor(() =>
     expect(h.api.saveNotificationPreferences).toHaveBeenCalledWith("global", {
@@ -1183,7 +1184,7 @@ it("creates first-time global policy from defaults and propagates accepted globa
     </MobileDataProvider>,
   );
   await waitFor(() =>
-    expect((screen.getAllByLabelText("Repeat after days")[0] as HTMLInputElement).value).toBe("12"),
+    expect((screen.getAllByLabelText("After (days)")[0] as HTMLInputElement).value).toBe("12"),
   );
   expect(h.api.saveNotificationPreferences).toHaveBeenCalledOnce();
 });
@@ -1204,16 +1205,16 @@ it("keeps a denied conflict reload blocked, then separately saves a reviewed dra
     });
   show(<FinanceNotificationPolicyScreen />);
   await screen.findByText("Save policy");
-  fireEvent.change(screen.getAllByLabelText("Quiet hours start")[0], { target: { value: "1300" } });
+  fireEvent.change(screen.getAllByLabelText("From")[0], { target: { value: "1300" } });
   fireEvent.click(screen.getByText("Save policy"));
-  await screen.findByText("Load latest finances policy for review");
+  await screen.findByText("Load the latest settings");
   h.api.getNotificationStatus.mockRejectedValueOnce(new Error("Read denied"));
-  fireEvent.click(screen.getByText("Load latest finances policy for review"));
+  fireEvent.click(screen.getByText("Load the latest settings"));
   await waitFor(() => expect(h.error).toHaveBeenCalled());
   expect((screen.getByText("Save policy").closest("button") as HTMLButtonElement).disabled).toBe(
     true,
   );
-  expect((screen.getAllByLabelText("Quiet hours start")[0] as HTMLInputElement).value).toBe("1300");
+  expect((screen.getAllByLabelText("From")[0] as HTMLInputElement).value).toBe("1300");
   h.api.getNotificationStatus.mockResolvedValueOnce({
     ...policy(),
     preferences: [
@@ -1230,11 +1231,11 @@ it("keeps a denied conflict reload blocked, then separately saves a reviewed dra
       },
     ],
   });
-  fireEvent.click(screen.getByText("Load latest finances policy for review"));
+  fireEvent.click(screen.getByText("Load the latest settings"));
   await waitFor(() =>
     expect(h.confirm).toHaveBeenLastCalledWith(
-      "Review latest policy",
-      expect.stringContaining("repeat after days: Off"),
+      "These settings changed elsewhere",
+      expect.stringContaining("Remind me again: Off"),
     ),
   );
   expect(h.api.saveNotificationPreferences).toHaveBeenCalledOnce();

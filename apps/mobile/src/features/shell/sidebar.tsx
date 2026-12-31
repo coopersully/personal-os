@@ -250,6 +250,9 @@ function TasksSidebar() {
           />
         ))}
       </SidebarGroup>
+      <SidebarGroup title="Agent">
+        <SidebarRow owner="tasks" label="Chat" icon="comment" href="/tasks/chat" />
+      </SidebarGroup>
       <SidebarGroup title="More">
         <SidebarRow owner="tasks" label="Browse" icon="grid" href="/tasks/views" />
         <SidebarRow
@@ -279,16 +282,22 @@ function TasksSidebar() {
 }
 
 function MailSidebar() {
-  const { agent, count } = useMailDecisionCount();
+  const { count } = useMailDecisionCount();
   const accounts = useMailAccounts();
-  // As on iPhone, Decisions appears with a mail steward or a new sender who waits.
-  const decisions = agent.active || count > 0;
   const unread = accounts.data
     ?.flatMap((account) => account.mailboxes)
     .filter((mailbox) => mailbox.role === "inbox")
     .reduce((total, mailbox) => total + mailbox.unreadCount, 0);
   return (
     <>
+      <SidebarCard
+        wide
+        owner="mail"
+        label="Overview"
+        icon="grid"
+        href="/mail/overview"
+        count={count || undefined}
+      />
       <SidebarCard wide owner="mail" label="Inbox" icon="inbox" href="/mail" count={unread} />
       <SidebarGroup title="Mailboxes">
         <SidebarRow owner="mail" label="Unread" icon="mail" href="/mail?unread=1" />
@@ -298,15 +307,6 @@ function MailSidebar() {
         <SidebarRow owner="mail" label="Drafts" icon="edit" href="/mail?view=drafts" />
       </SidebarGroup>
       <SidebarGroup title="Agent">
-        {decisions ? (
-          <SidebarRow
-            owner="mail"
-            label="Decisions"
-            icon="hand"
-            href="/mail/review"
-            count={count || undefined}
-          />
-        ) : null}
         <SidebarRow owner="mail" label="Chat" icon="comment" href="/mail/chat" />
       </SidebarGroup>
     </>

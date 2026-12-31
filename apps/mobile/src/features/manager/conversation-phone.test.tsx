@@ -114,9 +114,9 @@ const mount = () =>
 
 it("opens on the conversation, with its other abilities in the header menu", async () => {
   mount();
-  expect(screen.getByRole("heading", { name: "Coordinator" })).toBeVisible();
+  expect(screen.getByRole("heading", { name: "nohmi" })).toBeVisible();
   expect(await screen.findByText("Your week has room.")).toBeVisible();
-  expect(screen.getByRole("textbox", { name: "Message Coordinator" })).toBeVisible();
+  expect(screen.getByRole("textbox", { name: "Message nohmi" })).toBeVisible();
   // One time, under the agent's last message before the answer.
   expect(screen.getAllByText(/7:02\sAM/)).toHaveLength(1);
   expect(screen.queryByText(/7:03\sAM/)).toBeNull();
@@ -133,7 +133,5 @@ it("draws the week under the message it belongs to, and a quick reply becomes th
   h.week = "a";
   mount();
   fireEvent.click(await screen.findByRole("button", { name: "Week drawing" }));
-  expect(screen.getByRole("textbox", { name: "Message Coordinator" })).toHaveValue(
-    "Remind me tomorrow",
-  );
+  expect(screen.getByRole("textbox", { name: "Message nohmi" })).toHaveValue("Remind me tomorrow");
 });

@@ -730,7 +730,7 @@ only.
 
 - Needs your input cards show merchant, amount and category, and open the canonical transaction details page. Details place attention on the category row itself, with direct selection and approval. Do not duplicate the field with a separate Choose category banner/button. Notes remain optional and never count as a missing required field. This is record state, not action-result feedback.
 - Money uses a currency prefix, with `$` for USD and legacy records without a currency. Explicit non-USD source currencies remain identified; missing amounts remain unavailable and mixed-currency totals are not combined.
-- Message nohmi from transaction details opens the workspace conversation with a removable transaction attachment. Show merchant and amount before sending. Attachment removal preserves the draft; confirmed delivery clears it. Unavailable references block sending until removed, and uncertain retries retain both the reference and delivery key.
+- Message Finances from transaction details opens the workspace conversation with a removable transaction attachment. Show merchant and amount before sending. Attachment removal preserves the draft; confirmed delivery clears it. Unavailable references block sending until removed, and uncertain retries retain both the reference and delivery key.
 - Sent references remain accessible in conversation history. Chat context is distinct from a transaction note and does not itself confirm a categorization change.
 
 ### Finance reviews and corrections
@@ -1435,8 +1435,8 @@ and stay opaque until the setting is known. In both themes, use the solid worksp
 behind white badge counts and the navigation tint for the selected icon.
 The five Finances pages reserve at least 100 points on iPhone.
 Mail on iPhone owns a single dock so it can show the selected inboxes’ unread count, pending
-Decisions when enabled and Chat. New message is the round button, disabled without a sender.
-Without an agent the bar has Inbox and Sorted, and Decisions while a new sender waits.
+decisions on Overview and Chat. New message is the round button, disabled without a sender.
+Without an agent the bar has Overview and Inbox. A workspace opens on the first page of its bar.
 Narrow browser windows reserve the icon row in normal flow as the visible viewport changes.
 The fade can overlap scrolling lists. On Assistant and Chat it stays clear of the composer.
 Wide browser windows keep their sidebar. Details and editors above the workspace have no dock.

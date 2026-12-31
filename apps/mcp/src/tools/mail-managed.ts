@@ -181,7 +181,7 @@ export function registerManagedMailTools(server: McpServer, api: PersonalOsApiCl
     {
       title: "Prepare a managed Mail decision",
       description:
-        "Prepare or revise one evidence-backed decision from an owned thread and its exact source revision. Use expectedVersion 0 for creation. A revision of an open or snoozed decision keeps the saved urgency, deadlineAt, consequential and expectedReplyAt you leave out; send null to clear a date. A new decision, or one that follows a resolved or dismissed one, starts as digest, not consequential and without dates. Ordered reply segments support editable details, dates and times. Does not send mail.",
+        "Prepare or revise one evidence-backed decision from an owned thread and its exact source revision. When the email needs something other than a reply, leave candidates empty and give an offer: a reminder ahead of a deadline, a task, or an event at the time the email gives. The person’s yes makes it; you never do. Use expectedVersion 0 for creation. A revision of an open or snoozed decision keeps the saved offer, urgency, deadlineAt, consequential and expectedReplyAt you leave out; send null to clear an offer or a date. A new decision, or one that follows a resolved or dismissed one, starts as digest, not consequential and without dates. Ordered reply segments support editable details, dates and times. Does not send mail.",
       inputSchema: managedMailDecisionInput,
     },
     async ({ threadId, ...input }) =>
@@ -203,6 +203,13 @@ export function registerManagedMailTools(server: McpServer, api: PersonalOsApiCl
             input.expectedReplyAt === undefined
               ? (kept?.expectedReplyAt ?? null)
               : input.expectedReplyAt,
+          // Replies take the place of a saved offer, because a decision asks one thing.
+          offer:
+            input.offer === undefined
+              ? input.candidates.length
+                ? null
+                : (kept?.offer ?? null)
+              : input.offer,
           urgency: input.urgency ?? kept?.urgency ?? "digest",
         });
       }),
@@ -227,7 +234,7 @@ export function registerManagedMailTools(server: McpServer, api: PersonalOsApiCl
     {
       title: "Answer a Mail decision",
       description:
-        "Settle one waiting Mail decision for the person by its conversation id: snooze it for some days, dismiss it, mark it resolved, or not_this_kind to stop asking about this kind from this sender. Does not send mail. Read get_managed_mail_decision first and answer only as the person said.",
+        "Settle one waiting Mail decision for the person by its conversation id: snooze it for some days, dismiss it, mark it resolved, or not_this_kind to stop asking about this kind from this sender. Does not send mail or make what a decision offers: create the reminder, task or event with its own tool, then resolve. Read get_managed_mail_decision first and answer only as the person said.",
       inputSchema: z.object({
         threadId: idSchema,
         expectedVersion: z.int().positive(),

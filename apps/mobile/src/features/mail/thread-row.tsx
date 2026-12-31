@@ -1,4 +1,4 @@
-import type { MailThreadSummary } from "@personal-os/domain";
+import type { MailThreadSummary, WorkspacePreferences } from "@personal-os/domain";
 import { decodeHTMLStrict } from "entities";
 import { Platform, Pressable, Text, useWindowDimensions, View } from "react-native";
 import { HoldPressable } from "../../components/hold-pressable";
@@ -22,6 +22,7 @@ export function ThreadRow({
   selecting = false,
   marked = false,
   active = false,
+  size = "comfortable",
   onOpen,
   onSelect,
   hold,
@@ -34,6 +35,8 @@ export function ThreadRow({
   marked?: boolean;
   /** The conversation the split view's reader is showing. */
   active?: boolean;
+  /** Row size in Settings: smaller rows leave out the preview, larger ones show more of it. */
+  size?: WorkspacePreferences<"mail">["mailListDensity"];
   onOpen: () => void;
   onSelect?: () => void;
   /** Pressing and holding the row, or right-clicking it, opens these. */
@@ -50,6 +53,7 @@ export function ThreadRow({
         .filter(Boolean)
         .join(" · ")
     : decodeMailPreview(thread.snippet);
+  const small = size === "compact";
   const time = messageTime(thread.receivedAt);
   const star = actions.find((action) => action.id === "star");
   const remaining = actions.filter((action) => action.id !== "star");
@@ -70,7 +74,7 @@ export function ThreadRow({
         backgroundColor: active ? t.surface : t.canvas,
         flexDirection: "row",
         paddingHorizontal: threadRowInset,
-        paddingVertical: spacing.sm,
+        paddingVertical: small ? 2 : size === "expanded" ? spacing.md : spacing.sm,
       }}
     >
       <View style={{ flex: 1, minWidth: 0 }}>
@@ -101,7 +105,7 @@ export function ThreadRow({
           {...(selecting ? { "aria-selected": marked } : active && { "aria-selected": true })}
           onPress={selecting && onSelect ? onSelect : onOpen}
           style={({ pressed }) => ({
-            minHeight: 60,
+            minHeight: small ? touchTarget : 60,
             minWidth: 0,
             flexDirection: "row",
             gap: spacing.md,
@@ -174,14 +178,17 @@ export function ThreadRow({
             {large && date}
             <View style={{ paddingRight: !selecting && star ? touchTarget : 0 }}>
               <Text
-                numberOfLines={Platform.OS === "web" ? 1 : 2}
+                numberOfLines={small || Platform.OS === "web" ? 1 : 2}
                 style={{ color: t.ink, fontSize: 15, fontWeight: thread.unread ? "700" : "400" }}
               >
                 {subject}
                 {thread.messageCount > 1 ? ` · ${thread.messageCount}` : ""}
               </Text>
-              {preview ? (
-                <Text numberOfLines={1} style={{ color: t.secondary, fontSize: 14 }}>
+              {preview && (!small || thread.match) ? (
+                <Text
+                  numberOfLines={size === "expanded" ? 2 : 1}
+                  style={{ color: t.secondary, fontSize: 14 }}
+                >
                   {preview}
                 </Text>
               ) : null}

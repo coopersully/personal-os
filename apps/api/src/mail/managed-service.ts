@@ -17,6 +17,7 @@ import {
   managedMailProfiles,
   managedMailSendReceipts,
   managedMailStatuses,
+  tasksAgentItems,
   users,
 } from "@personal-os/database";
 import type {
@@ -37,6 +38,7 @@ import {
   featureAccessPolicies,
   MAIL_VIEW_LIMIT,
   type ManagedMailCalibrationCandidate,
+  managedMailAsk,
   managedMailMuteKey,
   managedMailProfileSchema,
   managedReplyText,
@@ -59,6 +61,7 @@ import {
   managedResponseSql,
 } from "./follow-up.js";
 import { syncManagedMailNotice } from "./managed-notices.js";
+import { acceptOffer, checkOffer, withdrawOffer } from "./offer.js";
 
 type Tx = Parameters<Parameters<Database["transaction"]>[0]>[0];
 type List = typeof managedMailLists.$inferSelect;
@@ -686,10 +689,32 @@ export function createManagedMailService(
     const profile = stored
       ? { ...stored, profile: normalizeManagedMailProfile(stored.profile) }
       : { profile: defaults, mutedCategories: [] as string[] };
+    // A to-do the person already took from this message through Tasks isn't asked about twice.
+    const taken = new Set(
+      (
+        await tx
+          .select({ id: tasksAgentItems.mailMessageId })
+          .from(tasksAgentItems)
+          .where(
+            and(
+              eq(tasksAgentItems.userId, userId),
+              eq(tasksAgentItems.kind, "suggestion"),
+              eq(tasksAgentItems.status, "accepted"),
+            ),
+          )
+      ).map(({ id }) => id),
+    );
     const decisions: ManagedMailDecision[] = [];
     for (const row of await readDecisions(tx, userId)) {
       if (row.laterUntil && row.laterUntil > now()) continue;
       const card = projected(row);
+      if (
+        taken.has(card.sourceMessageId) &&
+        managedMailAsk(card) === "do" &&
+        !card.consequential &&
+        card.urgency !== "urgent"
+      )
+        continue;
       if (
         card.state !== "open" ||
         muted(profile.mutedCategories, card) ||
@@ -1311,7 +1336,12 @@ export function createManagedMailService(
         userId,
         async (tx) => {
           let row = await decision(tx, userId, threadId);
-          const { expectedVersion, reviseCandidates, ...data } = input;
+          const { expectedVersion, reviseCandidates, offer, ...data } = input;
+          if (offer && data.candidates.length)
+            throw new AppError(
+              "invalid_request",
+              "A decision asks one thing. Give either an offer or reply candidates, not both.",
+            );
           const obligationKey = data.obligationKey ?? data.category;
           const newEvidence =
             !row ||
@@ -1369,8 +1399,11 @@ export function createManagedMailService(
                 !retained.some((existing) => existing.id === candidate.id),
             ),
           ].slice(0, retained.some((candidate) => candidate.id === "write_my_own") ? 9 : 8);
+          if (offer && !isDeepStrictEqual(offer, row?.card.offer))
+            await checkOffer(tx, userId, offer, data.sourceMessageId, now());
           const card: ManagedMailDecision = {
             ...data,
+            ...(offer ? { offer } : {}),
             obligationKey,
             sourceSender: latest.message.from.address.toLowerCase(),
             candidates,
@@ -1420,8 +1453,26 @@ export function createManagedMailService(
           row.draftId
         )
           return save(tx, row, { expectedReplyAt: null, snoozedUntil: null });
+        if (input.action === "reopen") {
+          const { accepted, ...card } = row.card;
+          if (!["resolved", "dismissed"].includes(card.state) || row.draftId || !by) stale();
+          if (accepted) await withdrawOffer(tx, now, accepted, by);
+          await tx
+            .delete(managedMailDismissals)
+            .where(
+              and(
+                eq(managedMailDismissals.threadId, id),
+                eq(managedMailDismissals.userId, userId),
+                eq(managedMailDismissals.obligationKey, card.obligationKey),
+              ),
+            );
+          await record(tx, by, "mail.decision_reopened", ["mail_decision", id], null);
+          return save(tx, { ...row, card }, { state: "open", snoozedUntil: null });
+        }
         if (!["open", "snoozed"].includes(row.card.state)) stale();
         await releaseDraft(tx, row);
+        const accepted =
+          input.action === "accept" && by ? await acceptOffer(tx, now, row.card, by) : undefined;
         await record(tx, by, "mail.decision_answered", ["mail_decision", id], {
           action: input.action,
         });
@@ -1497,7 +1548,8 @@ export function createManagedMailService(
           tx,
           row,
           {
-            state: input.action === "resolve" ? "resolved" : "dismissed",
+            state: ["resolve", "accept"].includes(input.action) ? "resolved" : "dismissed",
+            ...(accepted ? { accepted } : {}),
             expectedReplyAt: null,
             snoozedUntil: null,
           },

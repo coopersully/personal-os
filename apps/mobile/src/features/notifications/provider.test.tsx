@@ -105,7 +105,7 @@ const view = () => (
     <NotificationSettings />
   </NotificationProvider>
 );
-const toggle = () => screen.getByRole("switch", { name: "Task & reminder due alerts" });
+const toggle = () => screen.getByRole("switch", { name: "Tasks and reminders" });
 const settle = () => waitFor(() => expect(h.getItem).toHaveBeenCalled());
 const request = (owner: string, suffix = "task.one") => ({
   identifier: `personal-os.due.${owner}.${suffix}`,
@@ -177,7 +177,7 @@ it("keeps permission denial recoverable without saving an enabled preference", a
   expect(toggle()).not.toBeChecked();
   expect(screen.getByText(/Not allowed by iOS/)).toBeVisible();
   h.openSettings.mockRejectedValue(new Error("unavailable"));
-  fireEvent.click(screen.getByRole("button", { name: "Open iOS notification settings" }));
+  fireEvent.click(screen.getByRole("button", { name: "Open iPhone settings" }));
   await waitFor(() => expect(h.error).toHaveBeenCalledWith("Couldn’t open iOS Settings."));
 });
 it("is on by default once iOS allows it, and never asks on its own", async () => {
@@ -294,7 +294,7 @@ it("clears owned schedules when iOS revokes permission and reports refresh failu
   await act(async () => h.app?.("active"));
   await waitFor(() => expect(toggle()).toBeChecked());
   h.list.mockRejectedValue(new Error("offline"));
-  fireEvent.click(screen.getByRole("button", { name: "Refresh device schedule" }));
+  fireEvent.click(screen.getByRole("button", { name: "Refresh alerts" }));
   await waitFor(() =>
     expect(h.error).toHaveBeenCalledWith("Couldn’t refresh device alerts.", {
       id: "notification-toast",

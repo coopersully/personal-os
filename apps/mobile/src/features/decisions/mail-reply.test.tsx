@@ -78,6 +78,7 @@ vi.mock("../mail/data", () => ({
   useMail: () => ({ api: h, owner: "demo", timeZone: "UTC" }),
   useMailThreadRead: () => h.readThread,
 }));
+vi.mock("../calendar/event-editor", () => ({ FoundEventSheet: () => null }));
 vi.mock("../mail/reader", () => ({
   MailReader: ({ close }: { close: () => void }) => (
     <button type="button" onClick={close}>
@@ -388,7 +389,7 @@ it("labels unnamed fields by kind and lets a date be written instead", async () 
 });
 
 it("starts without suggestions on the person's own reply", async () => {
-  serve({ ...repair, candidates: [] });
+  serve({ ...repair, category: "reply", candidates: [] });
   const ref = createRef<FinanceDecisionReply>();
   mount({ replyRef: ref });
   await press(/^Finish: /);

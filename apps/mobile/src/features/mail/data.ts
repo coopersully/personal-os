@@ -370,3 +370,18 @@ export function useMailConversationLayout() {
     getDefaultWorkspacePreferences("mail").mailConversationLayout
   );
 }
+
+/** How tall the inbox's rows are, and how much of the window the list takes beside an email. */
+export function useMailListLook() {
+  const settings = useSettingsResource(
+    "workspace-mail",
+    (api) => api.getWorkspaceSettings("mail"),
+    true,
+    true,
+  );
+  const { mailListDensity, mailListWidth } =
+    settings.data?.workspace === "mail"
+      ? settings.data.preferences
+      : getDefaultWorkspacePreferences("mail");
+  return { size: mailListDensity, width: mailListWidth };
+}

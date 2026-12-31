@@ -34,6 +34,7 @@ twice, every kind of thing has exactly one owner, decided by **where the result 
 | --- | --- | --- |
 | Something to answer, file or archive | Mail | "Reply to Sam about the lease" stays a Mail decision, not a task |
 | Something to do with no fixed time | Tasks | "Renew passport" becomes a task card |
+| Something an open Mail decision is already about | Mail, as an offer on that decision | “Set a reminder for the day before?” for a form due before an appointment |
 | A deadline | Tasks, as a due date | "Form due Friday" becomes a task due Friday |
 | Something at a time that was agreed or given | Calendar | Invite, flight, dinner booking, "call at 3 on Tuesday". Calendar never picks the time itself. |
 | Money: a bill, receipt, charge or missing account | Finances | Card statement, Venmo request, new subscription |
@@ -48,8 +49,12 @@ Rules that keep it clean:
 - **One owner per Mail message and kind.** A Mail message can yield at most one card per owner,
   using the existing once-per-message rule. A flight confirmation can give Calendar an event and
   Finances a charge, because those are different kinds; it never gives Tasks a duplicate.
-- **Mail never creates tasks or events.** It files the message. The owner finds it on its own
-  hourly run.
+- **Mail offers, and only a yes creates.** Decided by Cooper on December 31: a Mail decision asks for
+  what finishes it. It can offer a reminder ahead of a deadline, a task or an event in place of a reply.
+  Nothing exists until the person says yes. Tasks can't offer the same message again
+  (`suggest_task_from_mail` refuses), and Mail can't offer what Tasks already asked. A plain Mail
+  decision leaves the stack once the person took the same message's to-do through Tasks. Anything
+  without a Mail decision is still found by its owner on its own run.
 - **Cross-workspace asks go through the owner's channel.** If Calendar notices a missing task, it
   asks Tasks with a specialist request, not by creating the task.
 - **The coordinator never acts inside a workspace.** It ranks, explains and routes.

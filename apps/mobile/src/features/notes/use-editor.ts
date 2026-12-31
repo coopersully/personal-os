@@ -22,6 +22,7 @@ import {
   indentBlock,
   insertAfter,
   insertObject,
+  insertPictures,
   joinBack,
   type LinkQuery,
   linkQuery,
@@ -31,6 +32,7 @@ import {
   removeBlocks,
   reshape,
   type Selection,
+  showIn,
   slashQuery,
   sourceOffset,
   split,
@@ -42,6 +44,7 @@ import {
 } from "./editing";
 import { lineActions } from "./line-actions";
 import type { LinkChoice } from "./link-list";
+import type { Added } from "./pictures";
 import { keepPlace, readPlace } from "./places";
 import { recordTitle } from "./record-title";
 import type { NoteSession } from "./session";
@@ -54,6 +57,8 @@ export type EditorNeeds = {
   /** Asks for a record of this kind, then hands it back. */
   onRecord: (kind: Extract<AddChoice, { record: unknown }>["record"]) => void;
   onNewPage: () => void;
+  /** Asks for pictures, or takes the ones that were pasted, and hands them back. */
+  onPictures: (files?: readonly Blob[]) => void;
   /** Makes a page with this title for a link to lead to. */
   onLinkedPage: (title: string) => Promise<NoteRecordRef | null>;
   onTask: (title: string) => Promise<string | null>;
@@ -179,6 +184,7 @@ export function useEditor(session: NoteSession, needs: EditorNeeds) {
         return apply({ blocks: reshape(next.blocks, to, choice.shape), caret: { id: to, at: 0 } });
       }
       if (choice.object === "newPage") return latest.current.onNewPage();
+      if (choice.object === "picture") return latest.current.onPictures();
       apply(
         insertObject(
           blocks(),
@@ -372,6 +378,16 @@ export function useEditor(session: NoteSession, needs: EditorNeeds) {
           },
           `table:${id}`,
         ),
+      caption: (id, caption) =>
+        session.change(
+          {
+            blocks: blocks().map((one) =>
+              one.id === id ? ({ ...one, caption } as NoteBlock) : one,
+            ),
+          },
+          `caption:${id}`,
+        ),
+      show: (id, view) => apply({ blocks: showIn(blocks(), id, view), caret: null }),
       pick: (id) =>
         setPicked((now) => {
           const next = new Set(now);
@@ -404,6 +420,8 @@ export function useEditor(session: NoteSession, needs: EditorNeeds) {
       },
       record: (record: Extract<NoteBlock, { type: "record" }>["record"]) =>
         apply(insertObject(blocks(), place.current.id, { type: "record", record })),
+      pictures: (added: readonly Added[]) =>
+        apply(insertPictures(blocks(), place.current.id, added)),
       mark: (mark: "**" | "*") => {
         const { id } = place.current;
         if (id) words(id, (text, at) => toggleMark(text, at, mark));

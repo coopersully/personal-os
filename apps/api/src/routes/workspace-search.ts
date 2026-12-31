@@ -49,7 +49,7 @@ export function registerWorkspaceSearchRoutes({
       principal.userId,
       async () => {
         const reviews =
-          query.kind === "content"
+          query.kind === "content" || workspace === "notes"
             ? { items: [], unavailable: false }
             : await workItems.searchItems(principal, workspace, context.get("requestId")).then(
                 ({ items, unavailableSources }) => ({
@@ -59,7 +59,13 @@ export function registerWorkspaceSearchRoutes({
                 () => ({ items: [], unavailable: true }),
               );
         context.req.raw.signal.throwIfAborted();
-        const result = await search.search(principal.userId, workspace, query, reviews.items);
+        const result = await search.search(
+          principal.userId,
+          workspace,
+          query,
+          reviews.items,
+          principal.actorType === "user",
+        );
         return context.json({
           ...result,
           ...(reviews.unavailable ? { unavailable: ["reviews"] } : {}),

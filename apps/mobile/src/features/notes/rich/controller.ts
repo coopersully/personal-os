@@ -42,6 +42,7 @@ import {
   indentBlock,
   insertAfter,
   insertObject,
+  insertPictures,
   joinBack,
   type LinkQuery,
   linkQuery,
@@ -51,6 +52,7 @@ import {
   reshape,
   type Selection as Span,
   shapeOf,
+  showIn,
   slashQuery,
   split,
   textBlock,
@@ -60,6 +62,7 @@ import {
 import { openLink } from "../inline-text";
 import { lineActions, taskFrom } from "../line-actions";
 import type { LinkChoice } from "../link-list";
+import type { Added } from "../pictures";
 import { keepPlace, readPlace } from "../places";
 import { recordTitle } from "../record-title";
 import type { NoteSession } from "../session";
@@ -1012,6 +1015,14 @@ export class RichPage {
       this.link(selection.from, selection.to, address);
       return true;
     }
+    // Words copied from another app can bring a picture of themselves. The words are what is meant.
+    const pictures = text.trim()
+      ? []
+      : [...copied.files].filter(({ type }) => type.startsWith("image/"));
+    if (pictures.length) {
+      this.needs.onPictures(pictures);
+      return true;
+    }
     const found = this.blocksIn(copied, text);
     if (!found.length) return true;
     if (picked) {
@@ -1287,6 +1298,7 @@ export class RichPage {
       });
     }
     if (choice.object === "newPage") return this.needs.onNewPage();
+    if (choice.object === "picture") return this.needs.onPictures();
     const rows = [
       ["", ""],
       ["", ""],
@@ -1340,6 +1352,8 @@ export class RichPage {
   };
   record = (record: NoteRecordRef) =>
     this.apply(insertObject(this.blocks(), this.last, { type: "record", record }));
+  pictures = (added: readonly Added[]) =>
+    this.apply(insertPictures(this.blocks(), this.last, added));
   mark = (mark: "**" | "*") => {
     this.toggle(mark === "**" ? marks.bold : marks.italic);
     this.focus();
@@ -1387,6 +1401,16 @@ export class RichPage {
       null,
       `table:${id}`,
     );
+  setCaption = (id: string, caption: string) =>
+    this.commit(
+      this.blocks().map((one) =>
+        one.id === id && one.type === "image" ? { ...one, caption } : one,
+      ),
+      null,
+      `caption:${id}`,
+    );
+  /** Shows a collection's pages here, in one of its views, or null for one row. */
+  setShow = (id: string, view: string | null) => this.commit(showIn(this.blocks(), id, view), null);
   picking = {
     copy: (ids: ReadonlySet<string>) =>
       copyText(this.markdown(this.blocks().filter(({ id }) => ids.has(id))).trimEnd()),

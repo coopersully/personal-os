@@ -172,6 +172,10 @@ hidden and the API answers 403.
 `search_notes`, `get_note` and `list_notes_about` (`notes:read`), and `create_note`, `edit_note` and
 `update_note` (`notes:write`), work on the pages in the Notes workspace.
 
+- `get_notes_upkeep` lists what there is to tidy and what was done; `tidy_notes` makes one change or undoes
+  one. The server holds the rules: only empty titles and fields are filled, a link keeps the words, moving or
+  combining pages waits for the person's yes, at most three questions a day, and nothing settled is done or
+  asked again. Private pages, templates and Trash are out of reach.
 - Pages are read and written as Markdown. `create_note` also takes HTML and drops what runs in it.
 - `edit_note` changes blocks by id under a lock, so it never writes back an old copy of the page. Read the
   ids with `get_note` and `format: "blocks"`. The page before the change stays in its history.

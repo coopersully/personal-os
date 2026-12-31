@@ -41,6 +41,7 @@ describe("Coordinator host", () => {
       mail: false,
       tasks: false,
       calendar: false,
+      notes: false,
       coordinator: true,
     });
 

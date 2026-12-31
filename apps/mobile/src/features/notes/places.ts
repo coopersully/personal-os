@@ -19,3 +19,20 @@ export function keepPlace(id: string, place: Place) {
     // Without storage the page opens at its top, unfolded.
   }
 }
+
+const tabKey = (id: string) => `nohmi.note-view.v1.${id}`;
+/** Which of a collection's views was open here last. Another device keeps its own. */
+export function readTab(id: string): string | null {
+  try {
+    return localStorage.getItem(tabKey(id));
+  } catch {
+    return null;
+  }
+}
+export function keepTab(id: string, tab: string) {
+  try {
+    localStorage.setItem(tabKey(id), tab);
+  } catch {
+    // Without storage a collection opens on its first view.
+  }
+}

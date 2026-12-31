@@ -140,6 +140,7 @@ function Version({ version, pageId }: { version: NoteVersionPage; pageId: string
     onRecord: () => {},
     onLinkedPage: async () => null,
     onNewPage: () => {},
+    onPictures: () => {},
     onTask: async () => null,
   });
   return (

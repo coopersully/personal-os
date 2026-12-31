@@ -4,9 +4,12 @@ import {
   type NoteRecordRef,
   newBlockId,
   normalizeBlocks,
+  noteImageHref,
   noteLimits,
   noteRecordHref,
   noteRecordKindLabels,
+  parseNoteImageHref,
+  parseNoteRecordHref,
 } from "./blocks.js";
 import { fitBlocks } from "./fit.js";
 import { escapeInline, type InlineTag, inlineTags, isSafeNoteHref, parseInline } from "./inline.js";
@@ -318,9 +321,24 @@ export function htmlToBlocks(source: string): NoteBlock[] {
     } else if (name === "br") {
       if (draft) draft.text += "\n";
     } else if (name === "img") {
-      const { src = "", alt = "" } = attributes(rest);
-      if (/^https?:\/\/\S+$/i.test(src))
+      const { src = "", alt = "", "data-file": file = "" } = attributes(rest);
+      const image = parseNoteImageHref(file);
+      if (image) {
+        flush();
+        const caption = alt.replace(/\s+/g, " ").trim().slice(0, noteLimits.imageText);
+        drafts.push({ type: "image", ...image, caption, indent: depth() });
+      } else if (/^https?:\/\/\S+$/i.test(src))
         write(`[${escapeInline(alt.replace(/\s+/g, " ") || "Image")}](${linkTarget(src)})`);
+    } else if (name === "p" && !ends && attributes(rest)["data-record"] !== undefined) {
+      // A record on its own line, as nohmi writes it. Everything up to the end of the line is its name.
+      const { "data-record": address = "", "data-view": view } = attributes(rest);
+      const record = parseNoteRecordHref(address);
+      if (!record) continue;
+      flush();
+      const end = matchingEnd(source, reader.at, name);
+      reader.skipTo(end.end);
+      const show = record.kind === "page" && view && /^[A-Za-z0-9_-]{1,40}$/.test(view) && view;
+      drafts.push({ type: "record", record, indent: depth(), ...(show && { show }) });
     } else if (blocky.has(name)) {
       // A paragraph just inside a list item is that item's words.
       if (draft && !(draft.text || draft.type === "text") && !ends) continue;
@@ -484,9 +502,17 @@ export function blocksToHtml(
         );
         break;
       }
+      case "image":
+        // The picture itself is not in the document, so its words stand in for it.
+        out.push(
+          `<p><img data-file="${noteImageHref(block)}" alt="${escapeHtml(block.caption)}" width="${block.width}" height="${block.height}"></p>`,
+        );
+        break;
       case "record": {
         const title = options.title?.(block.record) || noteRecordKindLabels[block.record.kind];
-        out.push(`<p><a href="${noteRecordHref(block.record)}">${escapeHtml(title)}</a></p>`);
+        const href = noteRecordHref(block.record);
+        const view = block.show ? ` data-view="${escapeHtml(block.show)}"` : "";
+        out.push(`<p data-record="${href}"${view}><a href="${href}">${escapeHtml(title)}</a></p>`);
         break;
       }
     }

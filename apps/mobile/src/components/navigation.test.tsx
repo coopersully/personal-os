@@ -523,7 +523,7 @@ it("searches every workspace from Today one at a time and groups real results by
   // The API replaces an account's queued search with a newer one, so requests never overlap.
   expect(most).toBe(1);
   expect(h.searchWorkspace.mock.calls.map(([workspace, query]) => [workspace, query])).toEqual(
-    ["tasks", "finances", "calendar", "mail"].map((workspace) => [
+    ["tasks", "finances", "calendar", "notes", "mail"].map((workspace) => [
       workspace,
       { q: "dentist", kind: "content", limit: 5, includeArchived: true },
     ]),
@@ -600,7 +600,7 @@ it("says which workspaces have no matches", async () => {
   await act(async () => {});
   fireEvent.change(screen.getByLabelText("Search Today"), { target: { value: "zzz" } });
   expect(
-    await screen.findByText("No matches in tasks, mail, finances and calendar."),
+    await screen.findByText("No matches in tasks, mail, finances, calendar and notes."),
   ).toBeVisible();
   expect(screen.queryByRole("heading")).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: /again/ })).not.toBeInTheDocument();
@@ -648,10 +648,12 @@ it("names every failed workspace in one toast and does not blame the connection 
   render(<Shell />);
   await act(async () => {});
   fireEvent.change(screen.getByLabelText("Search Today"), { target: { value: "dentist" } });
-  await screen.findByRole("button", { name: "Search tasks, mail, finances and calendar again" });
+  await screen.findByRole("button", {
+    name: "Search tasks, mail, finances, calendar and notes again",
+  });
   expect(h.error).toHaveBeenCalledTimes(1);
   expect(h.error).toHaveBeenCalledWith(
-    "Couldn’t search tasks, mail, finances and calendar. Check your connection and try again.",
+    "Couldn’t search tasks, mail, finances, calendar and notes. Check your connection and try again.",
     { id: "workspace-search" },
   );
   h.error.mockClear();

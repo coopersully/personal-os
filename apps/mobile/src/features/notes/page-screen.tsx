@@ -45,9 +45,11 @@ import { useAuth } from "../auth/context";
 import { leavePage } from "../shell/leave-page";
 import { State } from "../tasks/ui";
 import { Around } from "./around";
+import { choosePictures, picturesFrom } from "./choose-pictures";
 import { Collection } from "./collection";
 import { useOfferedCommands } from "./commands";
 import { copyText } from "./copy-text";
+import { Cover } from "./cover";
 import { type Beginning, useNoteChanges, useNoteSession, useSnapshot } from "./data";
 import { dayAfter, dayHref, dayWord, useToday } from "./days";
 import { EditorBody, EditorLists } from "./editor";
@@ -62,6 +64,7 @@ import { deleteForever } from "./note-rows";
 import { openNote } from "./open";
 import { Outline } from "./outline";
 import { CloseBeside, Pane, Panes, useActivePane, useLeave } from "./pane-view";
+import { addPictures } from "./pictures";
 import { LinkPreview } from "./preview";
 import { noteTitle, refreshLists, useNoteDay, useNoteFields, useNoteRecords } from "./queries";
 import { RecordPicker } from "./record-block";
@@ -282,6 +285,14 @@ function PageView({
       editor.record({ kind: "page", id: child });
       openNote(child);
     },
+    onPictures: async (files) => {
+      editor.hold();
+      const added = await addPictures(api, client, () =>
+        files ? picturesFrom(files) : choosePictures(),
+      );
+      editor.release();
+      if (added.length) editor.pictures(added);
+    },
     onLinkedPage: async (named) => {
       try {
         // A page named on a hidden one is hidden too, and only the saved page says whether it is.
@@ -329,6 +340,10 @@ function PageView({
     if (saved) return startFrom({ ...saved, template });
     actionToast("Couldn’t copy this page").error("nohmi can’t save right now. Try again soon.");
   };
+  const cover = async () => {
+    const [picture] = await addPictures(api, client, () => choosePictures(1));
+    if (picture) await change({ cover: picture.file });
+  };
   const line = blocks.find((block) => block.id === editor.active);
   const lineActions = line ? editor.menu(line) : [];
   const lineRow = ({ id: key, label, icon, onPress, destructive }: RowAction) => ({
@@ -368,6 +383,16 @@ function PageView({
           onPress: () => void change({ pinned: !note?.pinnedAt }),
         },
         { id: "look", label: "Icon and color", icon: "palette", onPress: () => setSheet("look") },
+        ...(note?.cover
+          ? []
+          : [
+              {
+                id: "cover",
+                label: "Add cover",
+                icon: "fileImage" as const,
+                onPress: () => void cover(),
+              },
+            ]),
         { id: "move", label: "Move", icon: "project", onPress: () => setSheet("move") },
         {
           id: "private",
@@ -491,6 +516,14 @@ function PageView({
             paddingBottom: Math.max(insets.bottom, 20) + (editor.picked ? 60 : 20),
           }}
         >
+          {!!note?.cover && (
+            <Cover
+              file={note.cover}
+              tall={roomy}
+              onChange={readOnly ? undefined : () => void cover()}
+              onRemove={() => void change({ cover: null })}
+            />
+          )}
           <PageProblems />
           {path.length > 0 && <Path path={path} />}
           {/* Another day takes the whole window, so the bar is only on the first page. */}

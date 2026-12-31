@@ -2,6 +2,8 @@ import { ApiClientError } from "@personal-os/api-client";
 import {
   type Note,
   type NoteBlock,
+  type NoteProperties,
+  type NoteSummary,
   noteRecordHref,
   noteRecords,
   sameBlocks,
@@ -22,7 +24,7 @@ import { useAuth } from "../auth/context";
 import { forgetDraft, readDraft, readDrafts, writeDraft } from "./drafts";
 import { forgetBegun, isBegunHere } from "./open";
 import { sessions, stopNoteSessions } from "./open-sessions";
-import { pageKey, refreshLists } from "./queries";
+import { pageKey, refreshLists, showInLists } from "./queries";
 import { isBlank, type NewPage, NoteSession } from "./session";
 
 let owner: string | undefined;
@@ -201,6 +203,18 @@ export function useKeptDrafts() {
   }, [get, client, user]);
 }
 
+type Values = NonNullable<UpdateNoteInput["properties"]>;
+/** Values on their way to the server, by page. The lists show them before it answers. */
+const sending = new Map<string, Values[]>();
+const withSent = (id: string, properties: NoteProperties) =>
+  Object.fromEntries(
+    Object.entries(
+      (sending.get(id) ?? []).reduce<Values>((all, values) => Object.assign(all, values), {
+        ...properties,
+      }),
+    ).filter(([, value]) => value !== null),
+  ) as NoteProperties;
+
 /** Changes to a page that are not its words: where it is, how it looks and whether it is there. */
 export function useNoteChanges() {
   const api = useAuth().session.api();
@@ -208,8 +222,27 @@ export function useNoteChanges() {
   const applied = (note: Note) => {
     client.setQueryData(pageKey(note.id), note);
     sessions.get(note.id)?.session.receive(note);
-    void refreshLists(client);
+    showInLists(client, note.id, (page) => ({
+      ...page,
+      ...(Object.fromEntries(
+        Object.keys(page).flatMap((key) => (key in note ? [[key, note[key as keyof Note]]] : [])),
+      ) as Partial<NoteSummary>),
+      properties: withSent(note.id, note.properties),
+    }));
+    // Lists read while another value is on its way would show the old one for a moment.
+    if (!sending.size) void refreshLists(client);
     return note;
+  };
+  /** Shows new values at once, and says when they have arrived or could not. */
+  const show = (id: string, values: Values) => {
+    void client.cancelQueries({ queryKey: ["notes", "list"] });
+    sending.set(id, [...(sending.get(id) ?? []), values]);
+    showInLists(client, id, (page) => ({ ...page, properties: withSent(id, page.properties) }));
+    return () => {
+      const left = (sending.get(id) ?? []).filter((one) => one !== values);
+      if (left.length) sending.set(id, left);
+      else sending.delete(id);
+    };
   };
   const failed = (what: string, error: unknown, work?: ToastId) => {
     actionToast(what).error({ description: plainReason(error), ...(work && { id: work }) });
@@ -222,9 +255,14 @@ export function useNoteChanges() {
     /** What the pressed button says it is doing, so a failure shows beside it. */
     work?: ToastId,
   ) => {
+    const arrived = input.properties && show(id, input.properties);
     try {
-      return applied(await api.updateNote(id, input));
+      const note = await api.updateNote(id, input);
+      arrived?.();
+      return applied(note);
     } catch (error) {
+      arrived?.();
+      if (arrived) void refreshLists(client);
       return failed(what, error, work);
     }
   };

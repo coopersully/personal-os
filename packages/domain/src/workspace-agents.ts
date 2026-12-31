@@ -5,12 +5,19 @@ import type {
 } from "./automation-host-continuation.js";
 
 /**
- * One registry of nohmi's agents: one hourly upkeep agent per workspace plus the coordinator.
+ * One registry of nohmi's agents: one upkeep agent per workspace plus the coordinator.
  * Each workspace owns what its agent does; this registry only says which agents exist, what each
  * owns, and which scope set identifies its automation host. See docs/specs/workspace-agents.md.
  */
 
-export const workspaceAgentKeys = ["finances", "mail", "tasks", "calendar", "coordinator"] as const;
+export const workspaceAgentKeys = [
+  "finances",
+  "mail",
+  "tasks",
+  "calendar",
+  "notes",
+  "coordinator",
+] as const;
 export type WorkspaceAgentKey = (typeof workspaceAgentKeys)[number];
 
 /** How a host's granted scopes are matched to an agent. */
@@ -81,6 +88,12 @@ export const tasksHostScopes = [
   "reminders:read",
 ] as const;
 
+/**
+ * The Notes agent tidies pages through its own tools: names, links and empty fields with Undo, and
+ * questions before pages move or combine. It reads nothing but Notes.
+ */
+export const notesHostScopes = ["notes:read", "notes:write"] as const;
+
 const mailScopeRule = { kind: "exact", scopes: managedMailHostScopes } as const;
 const calendarScopeRule = { kind: "exact", scopes: calendarHostScopes } as const;
 const tasksScopeRule = { kind: "exact", scopes: tasksHostScopes } as const;
@@ -122,6 +135,15 @@ export const workspaceAgents: Readonly<Record<WorkspaceAgentKey, WorkspaceAgentD
     ],
     host: {
       scopes: calendarScopeRule,
+      triggers: ["recurring", "scheduled"],
+    },
+  },
+  notes: {
+    key: "notes",
+    name: "notes",
+    owns: ["names, links and empty fields of the person's pages", "which pages belong together"],
+    host: {
+      scopes: { kind: "exact", scopes: notesHostScopes },
       triggers: ["recurring", "scheduled"],
     },
   },

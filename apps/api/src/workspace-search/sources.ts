@@ -30,6 +30,8 @@ export type SearchSource = {
    */
   at?: string;
   where: string;
+  /** Records only the person may find. An agent's search goes past them. */
+  personOnly?: string;
 };
 const source = (value: SearchSource) => value;
 /** The merchant and day the ledger shows: the person's own name for it, on their calendar. */
@@ -143,6 +145,22 @@ export const workspaceSearchSources: Record<SearchableWorkspace, SearchSource[]>
       href: "'/mail?mailbox=' || t.id",
       state: "NULL::text",
       where: "t.deleted_at IS NULL AND t.role <> 'trash' AND a.mail_enabled",
+    }),
+  ],
+  notes: [
+    source({
+      from: "note_pages t LEFT JOIN note_pages p ON p.id = t.parent_id AND p.user_id = t.user_id",
+      kind: "Page",
+      kindSql: "CASE WHEN t.kind = 'collection' THEN 'Collection' ELSE 'Page' END",
+      title: "t.title",
+      // Where it is, then how it begins.
+      preview: "concat(nullif(p.title, '') || ' · ', t.search_text)",
+      text: "concat(t.title, ' ', t.search_text)",
+      href: "'/notes/page?id=' || t.id",
+      state: "NULL::text",
+      at: "t.updated_at",
+      where: "t.trashed_at IS NULL AND t.template = false",
+      personOnly: "t.private",
     }),
   ],
   finances: [

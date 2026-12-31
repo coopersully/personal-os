@@ -1,4 +1,4 @@
-import { addLocalDays, dateIn, type LocalDate } from "@personal-os/domain";
+import { addLocalDays, dateIn, type LocalDate, localDateAt } from "@personal-os/domain";
 import { type Href, router } from "expo-router";
 import { useDateIn } from "../../lib/use-date-in";
 import { useAuth } from "../auth/context";
@@ -37,3 +37,9 @@ export const dayWord = (day: string, today: string) =>
       : day === dayAfter(today, 1)
         ? "Tomorrow"
         : null;
+
+/** The day a moment falls on where the person lives. */
+export function useDayOf() {
+  const zone = useZone();
+  return (instant: string) => written(localDateAt(new Date(instant), zone));
+}

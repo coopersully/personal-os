@@ -141,6 +141,13 @@ function ActiveKeys() {
         icon: "categoryLayers",
         run: () => openNotes("templates"),
       },
+      {
+        id: "import",
+        label: "Import",
+        icon: "inbox",
+        words: "notion obsidian markdown zip bring",
+        run: () => openNotes("import"),
+      },
       { id: "trash", label: "Trash", icon: "trash", run: () => openNotes("trash") },
       {
         id: "shortcuts",

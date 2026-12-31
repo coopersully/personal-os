@@ -280,6 +280,34 @@ export function insertObject(
   return done(next, { id: line.id, at: 0 });
 }
 
+/** Pictures after a line, with a line under them to go on writing. */
+export function insertPictures(
+  blocks: readonly NoteBlock[],
+  id: string | null,
+  pictures: readonly { file: string; width: number; height: number }[],
+): Change {
+  let change: Change = { blocks: [...blocks], caret: null };
+  let after = id;
+  for (const picture of pictures) {
+    const made = { ...picture, type: "image", caption: "", indent: 0, id: newBlockId() } as const;
+    const now = change.blocks.find((one) => one.id === after);
+    const empty = now?.type === "text" && !now.text;
+    change = insertAfter(change.blocks, after, [made]);
+    after = empty ? now.id : made.id;
+  }
+  const at = change.blocks.findIndex((one) => one.id === after);
+  const last = change.blocks[at];
+  if (!pictures.length || !last) return change;
+  const below = change.blocks[at + 1];
+  if (below?.type === "text" && below.indent === last.indent)
+    return done(change.blocks, { id: below.id, at: 0 });
+  const line = textBlock("", last.indent);
+  return done([...change.blocks.slice(0, at + 1), line, ...change.blocks.slice(at + 1)], {
+    id: line.id,
+    at: 0,
+  });
+}
+
 /** Pasted text. One line joins the words around it; more become blocks. */
 export function paste(
   blocks: readonly NoteBlock[],
@@ -578,3 +606,15 @@ export function keepIds(before: readonly NoteBlock[], after: readonly NoteBlock[
     }),
   );
 }
+
+/** Shows a collection on a page in one of its views, or as one row. */
+export const showIn = (
+  blocks: readonly NoteBlock[],
+  id: string,
+  view: string | null,
+): NoteBlock[] =>
+  blocks.map((block) => {
+    if (block.id !== id || block.type !== "record") return block;
+    const { show: _, ...row } = block;
+    return view ? { ...row, show: view } : row;
+  });

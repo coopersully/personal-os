@@ -12,6 +12,8 @@ export type Editor = SharedEditor & { page: RichPage; address: Address | null };
 const objectHost = (page: RichPage) =>
   ({
     table: page.setRows,
+    show: page.setShow,
+    caption: page.setCaption,
     language: page.setLanguage,
     menu: page.menu,
     save: () => page.session.save(),
@@ -46,6 +48,7 @@ export function useEditor(session: NoteSession, needs: EditorNeeds): Editor {
     linkTo: page.linkTo,
     offer: page.offer,
     record: page.record,
+    pictures: page.pictures,
     mark: page.mark,
     link: page.address,
     indent: page.shift,

@@ -19,9 +19,11 @@ import { Modal } from "../../components/modal";
 import { RowPressable } from "../../components/row-pressable";
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { SheetHeader } from "../../components/sheet-header";
+import { useSwitchColors } from "../../components/switch-colors";
 import { spacing, touchTarget, useTheme, withAlpha } from "../../theme";
 import { DateField } from "../tasks/date-field";
 import { confirm } from "../tasks/ui";
+import { DatePick } from "./date-pick";
 import { fieldTypes, labeledChoices, newFieldId, valueWords } from "./field-logic";
 
 type Change = (value: NoteValue | null) => Promise<boolean>;
@@ -101,31 +103,45 @@ function FieldRow({
   );
 }
 
-function FieldValue({
+export function FieldValue({
   field,
   value: saved,
+  label = field.name,
+  empty = "Empty",
+  line = false,
   onChange,
 }: {
   field: NoteField;
   value: NoteValue | undefined;
+  /** What a screen reader calls it, where the field's name alone would not say whose it is. */
+  label?: string;
+  empty?: string;
+  /** In a table's row, which does not grow. */
+  line?: boolean;
   onChange: Change;
 }) {
   const t = useTheme();
+  const switchColors = useSwitchColors(t.notes);
   const { value, read, send } = useSentValue(saved, onChange);
   const [open, setOpen] = useState(false);
   const words = valueWords(field, value);
   const shown = (
-    <Text style={{ color: words ? t.ink : t.secondary, fontSize: 16 }}>{words || "Empty"}</Text>
+    <Text
+      numberOfLines={line ? 1 : undefined}
+      style={{ color: words ? t.ink : t.secondary, fontSize: line ? 15 : 16 }}
+    >
+      {words || empty}
+    </Text>
   );
   switch (field.type) {
     case "checkbox":
       return (
         <View style={{ alignItems: "flex-start" }}>
           <Switch
-            accessibilityLabel={field.name}
+            accessibilityLabel={label}
             value={value === true}
             onValueChange={(on) => void send(on)}
-            trackColor={{ true: t.notes }}
+            {...switchColors}
           />
         </View>
       );
@@ -138,7 +154,7 @@ function FieldValue({
       const options = labeledChoices(field);
       return (
         <Dropdown
-          label={`${field.name}, ${words || "empty"}`}
+          label={`${label}, ${words || "empty"}`}
           menuLabel={field.name}
           disabled={!options.length}
           groups={[
@@ -170,11 +186,22 @@ function FieldValue({
       );
     }
     case "date":
+      if (open && line)
+        return (
+          <DatePick
+            bare
+            label={label}
+            value={typeof value === "string" ? value : null}
+            onChange={(day) => void send(day)}
+            onClose={() => setOpen(false)}
+          />
+        );
       return open ? (
         <DateField
-          label={field.name}
+          label={label}
           dateOnly
           open
+          leaves
           value={typeof value === "string" ? value : null}
           onChange={(day) => void send(day)}
           onClose={() => setOpen(false)}
@@ -182,7 +209,7 @@ function FieldValue({
       ) : (
         <RowPressable
           accessibilityRole="button"
-          accessibilityLabel={`${field.name}, ${words || "empty"}`}
+          accessibilityLabel={`${label}, ${words || "empty"}`}
           onPress={() => setOpen(true)}
           style={{ minHeight: touchTarget, justifyContent: "center" }}
         >
@@ -190,7 +217,16 @@ function FieldValue({
         </RowPressable>
       );
     default:
-      return <WordsValue field={field} value={value} onChange={onChange} />;
+      return (
+        <WordsValue
+          field={field}
+          value={value}
+          label={label}
+          empty={empty}
+          line={line}
+          onChange={onChange}
+        />
+      );
   }
 }
 
@@ -198,10 +234,16 @@ function FieldValue({
 function WordsValue({
   field,
   value,
+  label,
+  empty,
+  line,
   onChange,
 }: {
   field: NoteField;
   value: NoteValue | undefined;
+  label: string;
+  empty: string;
+  line: boolean;
   onChange: Change;
 }) {
   const t = useTheme();
@@ -229,9 +271,9 @@ function WordsValue({
   return (
     <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center" }}>
       <TextInput
-        accessibilityLabel={field.name}
+        accessibilityLabel={label}
         value={draft ?? saved}
-        placeholder="Empty"
+        placeholder={empty}
         placeholderTextColor={t.secondary}
         maxLength={2000}
         keyboardType={
@@ -252,16 +294,16 @@ function WordsValue({
         style={{
           flex: 1,
           minWidth: 0,
-          minHeight: touchTarget,
+          minHeight: line ? (problem ? 28 : 48) : touchTarget,
           padding: 0,
           color: t.ink,
-          fontSize: 16,
+          fontSize: line ? 15 : 16,
         }}
       />
       {field.type === "url" && !!saved && draft === null && (
         <Pressable
           accessibilityRole="link"
-          accessibilityLabel={`Open ${field.name}`}
+          accessibilityLabel={`Open ${label}`}
           onPress={() => void Linking.openURL(saved).catch(() => {})}
           style={{
             width: touchTarget,
@@ -276,7 +318,8 @@ function WordsValue({
       {problem && (
         <Text
           accessibilityRole="alert"
-          style={{ width: "100%", color: t.destructive, fontSize: 13 }}
+          numberOfLines={line ? 1 : undefined}
+          style={{ width: "100%", color: t.destructive, fontSize: line ? 12 : 13 }}
         >
           {problem}
         </Text>

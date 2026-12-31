@@ -64,6 +64,14 @@
       ],
       "expo-secure-store",
       "expo-asset",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Allow nohmi to add the pictures you choose to your notes.",
+          "cameraPermission": "Allow nohmi to take pictures for your notes.",
+          "microphonePermission": false
+        }
+      ],
       "expo-notifications",
       [
         "expo-location",

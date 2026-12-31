@@ -121,3 +121,15 @@ export function boardColumns(pages: readonly NoteSummary[], field: NoteField): B
     ? [...columns, { id: null, name: `No ${field.name.toLowerCase()}`, pages: rest }]
     : columns;
 }
+
+/** What a page says about itself in a list: its values, short. */
+export const factsOf = (page: NoteSummary, fields: readonly NoteField[]) =>
+  fields
+    .map((field) =>
+      field.type === "checkbox"
+        ? page.properties[field.id] === true
+          ? field.name
+          : ""
+        : valueWords(field, page.properties[field.id]),
+    )
+    .filter(Boolean);

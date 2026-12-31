@@ -1,4 +1,5 @@
 import {
+  createNoteFileInputSchema,
   createNoteInputSchema,
   editNoteInputSchema,
   idSchema,
@@ -7,6 +8,9 @@ import {
   noteRecordRefSchema,
   noteRecordSearchSchema,
   noteRecordsInputSchema,
+  noteUpkeepAnswerSchema,
+  noteUpkeepChangeSchema,
+  noteUpkeepWorkQuerySchema,
   saveNoteInputSchema,
   updateNoteInputSchema,
 } from "@personal-os/domain";
@@ -14,14 +18,18 @@ import type { Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { ZodError, type z } from "zod";
 import { AppError } from "../errors.js";
+import type { NoteFiles } from "../notes/files.js";
 import type { createNoteRecords } from "../notes/records.js";
 import type { NotesService } from "../notes/service.js";
+import type { NoteUpkeepService } from "../notes/upkeep.js";
 import type { AppEnv, Principal } from "../types.js";
 import { parseBody, requireFeatureAccess, requireScope } from "./support.js";
 
 type NotesRouteOptions = {
   app: Hono<AppEnv>;
   notes: NotesService;
+  files: NoteFiles;
+  upkeep: NoteUpkeepService;
   records: ReturnType<typeof createNoteRecords>;
   mutationContext: (context: Context<AppEnv>) => { principal: Principal; requestId: string };
 };
@@ -44,7 +52,14 @@ async function parseWords<T>(context: Context, schema: z.ZodType<T>): Promise<T>
 }
 
 /** Register the Notes HTTP surface (docs/specs/notes-workspace.md). */
-export function registerNotesRoutes({ app, notes, records, mutationContext }: NotesRouteOptions) {
+export function registerNotesRoutes({
+  app,
+  notes,
+  files,
+  upkeep,
+  records,
+  mutationContext,
+}: NotesRouteOptions) {
   // Reading titles is a read, though its list of records travels in a body.
   app.post("/v1/notes/records", requireScope("notes:read"), async (context) => {
     const { records: refs } = await parseBody(context, noteRecordsInputSchema);
@@ -89,6 +104,50 @@ export function registerNotesRoutes({ app, notes, records, mutationContext }: No
     context.json({
       day: await notes.day(context.get("principal"), noteDaySchema.parse(context.req.param()).day),
     }),
+  );
+  app.get("/v1/notes/today/:day", async (context) =>
+    context.json(
+      await notes.today(context.get("principal"), noteDaySchema.parse(context.req.param()).day),
+    ),
+  );
+  app.post("/v1/notes/files", async (context) =>
+    context.json(
+      {
+        file: await files.add(
+          context.get("principal"),
+          await parseWords(context, createNoteFileInputSchema),
+        ),
+      },
+      201,
+    ),
+  );
+  app.get("/v1/notes/files/:id", async (context) =>
+    context.json({ file: await files.get(context.get("principal"), id(context)) }),
+  );
+  app.get("/v1/notes/upkeep", async (context) =>
+    context.json(await upkeep.list(context.get("principal"))),
+  );
+  app.get("/v1/notes/upkeep/work", async (context) => {
+    const { since } = noteUpkeepWorkQuerySchema.parse(context.req.query());
+    const from = since ? new Date(since) : new Date(Date.now() - 24 * 60 * 60_000);
+    return context.json(await upkeep.work(context.get("principal"), from));
+  });
+  app.post("/v1/notes/upkeep", async (context) =>
+    context.json(
+      await upkeep.tidy(await parseBody(context, noteUpkeepChangeSchema), mutationContext(context)),
+    ),
+  );
+  app.post("/v1/notes/upkeep/:id/answer", async (context) =>
+    context.json({
+      item: await upkeep.answer(
+        id(context),
+        (await parseBody(context, noteUpkeepAnswerSchema)).yes,
+        mutationContext(context),
+      ),
+    }),
+  );
+  app.post("/v1/notes/upkeep/:id/undo", async (context) =>
+    context.json({ item: await upkeep.undo(id(context), mutationContext(context)) }),
   );
   app.get("/v1/notes/pages", async (context) =>
     context.json(

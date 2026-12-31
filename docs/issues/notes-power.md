@@ -15,9 +15,9 @@ The order was chosen on December 31, 2026: each step merges as it is ready. The 
       editor is improved instead. iPhone keeps its own editor and shows formatting as it is typed.
 - [x] **4. Connections.** What links here with the sentence around it, mentions without a link, previews, an
       outline, two pages side by side, and a small map one link away.
-- [ ] **5. Collections.** Search, filters, saved views, editing in the table, dragging on the board, a shelf
+- [x] **5. Collections.** Search, filters, saved views, editing in the table, dragging on the board, a shelf
       and a calendar, and a view inside a page. On iPhone the table's first column stays in place too.
-- [ ] **6. What the first plan left.** Images and covers, import from Notion, nightly upkeep, and Notes in
+- [x] **6. What the first plan left.** Images and covers, import from Notion, nightly upkeep, and Notes in
       Today and in the search that covers every workspace.
 
 ## Step 1: what changed
@@ -92,6 +92,41 @@ The order was chosen on December 31, 2026: each step merges as it is ready. The 
   pages and does not step through what was open in the second half.
 - [ ] iPhone has no room for a margin. Its outline comes with the formatting there.
 
+## Step 5: what changed
+
+- A collection keeps several views under tabs. Each is a list, a table, a board, a shelf or a calendar with
+  its own order and filters, and can have a name.
+- Values are changed in the table where they stand, and pressing a column’s name sorts by it. The names stay
+  in place on iPhone too.
+- A card is dragged between columns with a mouse. On a touch screen it moves with its menu, because a finger
+  scrolls there.
+- A page can show a collection’s pages in one of its views. Its line’s menu has **Show its pages**.
+- Nothing new in the database: the views are in the collection’s `view`, which is JSON.
+- A hundred pages are drawn at a time, and fifty in a column of a board.
+- An independent review found eighteen things, the worst that two quick changes to the views could undo each
+  other, and that Find said there was nothing before it had looked. All are fixed. Removing a view can be
+  undone, and a value changed in the table or on the board shows at once.
+
+## Step 6: what changed
+
+- Pictures can be pasted, dropped or chosen, on iPhone too, and a page can have a cover. They are made smaller
+  on the device before they are sent.
+- **Import** brings in a Notion export or a folder of Markdown, with links, collections and pictures. It is on
+  the Mac and in a browser.
+- Notes are in the search that covers every workspace.
+- A Notes agent tidies pages at night. The [spec](../specs/notes-workspace.md#upkeep) has its rules.
+- Today has the agent's questions, the day's page and pages about today's events and tasks.
+- Migrations `0303` (pictures) and `0304` (`note_upkeep`) only add.
+- An independent review found twenty-three things. The worst were that combining two pages could stop halfway,
+  and could copy a page hidden from agents since into one they read. A tidying change now happens whole or
+  not at all, and what is asked is checked again when the person answers. All but these are settled:
+  - Undoing a merge brings the other page back as it was. Links to it on pages changed since keep leading to
+    the page that was kept.
+  - The iPhone app still declares the camera, although only the photo library is used: the picture library
+    it uses refers to the camera, and Apple can refuse an upload without that sentence.
+  - A page over the size limit comes in with its title alone, and the import says so.
+- [ ] Turned on once in a real Claude, which only the person's own account can show.
+
 ## Decisions
 
 - ProseMirror directly, not Tiptap. Tiptap adds its own extension system on top, and everything here needs
@@ -106,11 +141,27 @@ The order was chosen on December 31, 2026: each step merges as it is ready. The 
 - A day’s page follows the last one: once the person shows one to agents, the next starts shown.
 - A copy keeps a page’s words, look and fields, not the pages inside it.
 
+## Going back to an older release
+
+A release from before step 5 can’t read a collection whose first view is a shelf or a calendar, and fails to
+open its page. Nothing is lost. Before going back that far, turn those views into lists:
+
+```sql
+update note_pages set view = jsonb_set(view, '{layout}', '"list"')
+where view->>'layout' in ('shelf', 'calendar');
+```
+
+A release from before step 6 doesn’t know pictures either. A page with one can’t be opened there, and opens
+again after the update. `select id, title from note_pages where blocks @> '[{"type": "image"}]'` lists them.
+
+The other views stay in `tabs` until someone changes that collection’s view on the older release. An installed app from before step 5 has the
+same limit until it updates.
+
 ## What can still fail after green tests
 
 - Whether the Mac app’s window passes on ⌘N and ⌘T can only be seen in the Mac app.
 - The strip above a note opened from a sheet can only be seen on an iPhone.
-- A table's first column stays in place in a browser only, until step 5.
+- The table scrolling under a finger, and its keyboard, can only be judged on an iPhone.
 
 ## Evidence
 
@@ -124,5 +175,7 @@ The order was chosen on December 31, 2026: each step merges as it is ready. The 
   nobody touched stay the same, and typing, keys, whole lines, copying and links.
 - `packages/domain/src/notes/places.test.ts`: the sentence around a link, and mentions. The screens tests cover
   linking one, with Undo and with an edit in between, and `speed.test.tsx` two pages side by side.
+- `packages/domain/src/notes/views.test.ts`: every filter, and what an older app keeps. `view-logic.test.ts`
+  and `board-drag.web.test.tsx` beside the screens: tabs, months, and dragging.
 - `e2e/notes.spec.ts`: the same in a real browser, saved and opened again.
 - Looked at in a browser on December 31, 2026, at 1280 and 390 wide, light and dark, with made-up pages.

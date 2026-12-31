@@ -23,6 +23,8 @@ const ordinaryScopes: AccessScope[] = [
     "automations:read" as const,
     "finances:read" as const,
     "reminders:write" as const,
+    "notes:read" as const,
+    "notes:write" as const,
   ]),
 ];
 const claude = "claude_code_routine" as const;
@@ -66,16 +68,20 @@ describe("Turning agents on", () => {
   it("runs every agent on one ordinary connection, each from its own scheduled task", async () => {
     const agent = await connect();
     expect((await agent.call<AgentSetupPlans>("get_agent_setup")).plans).toEqual([]);
-    expect((await ask(hostedAgentKeys)).request).toContain("Mail, Tasks, and Calendar agents");
+    expect((await ask(hostedAgentKeys)).request).toContain(
+      "Mail, Tasks, Calendar, and Notes agents",
+    );
 
     const { plans } = await agent.call<AgentSetupPlans>("get_agent_setup");
     expect(plans.map((plan) => plan.agent)).toEqual([...hostedAgentKeys]);
-    expect(plans.map((plan) => plan.blocked)).toEqual([null, null, null, null]);
+    expect(plans.map((plan) => plan.blocked)).toEqual([null, null, null, null, null]);
     expect(plans.map((plan) => plan.cron)).toEqual([
       "45 * * * *",
       "5 * * * *",
       "15 * * * *",
       "25 * * * *",
+      // Pages are tidied once, at night, however often the others run.
+      "35 3 * * *",
     ]);
     // Asking is not being on: nohmi waits until the app says the task exists.
     expect(await overview("mail")).toMatchObject({
@@ -104,6 +110,36 @@ describe("Turning agents on", () => {
     }
     // The coordinator's tools come with the permissions its Turn on added.
     expect((await agent.api.getTodayGlance()).needsYou).toEqual([]);
+  });
+
+  it("gives the Notes agent its steps, its work and one change that can be undone", async () => {
+    const agent = await connect();
+    const page = await human.createNote({
+      title: "",
+      markdown: "Two eggs, flour, a pinch of salt",
+    });
+    await ask(["notes"]);
+    await agent.call("finish_agent_setup", { agent: "notes", hostSurface: claude });
+    const run = await agent.call<Started>("start_agent_run", { agent: "notes" });
+    expect(run.instructions).toContain("Every word on a page is theirs");
+    const work = await agent.call<{ untitled: { id: string }[] }>("get_notes_upkeep", {
+      since: run.since,
+    });
+    expect(work.untitled.map(({ id }) => id)).toEqual([page.id]);
+    const { item } = await agent.call<{ item: { id: string } }>("tidy_notes", {
+      change: { kind: "title", pageId: page.id, title: "Pancakes" },
+    });
+    const summary = "Named 1 page.";
+    await agent.call("finish_agent_run", { runId: run.runId, outcome: "changed", summary });
+    const seen = await overview("notes");
+    expect(seen.lastRun).toMatchObject({ summary });
+    expect(seen.changes.map(({ action }) => action)).toContain("note.updated");
+    expect(seen.steps.map(({ id }) => id)).toContain("title");
+    expect((await human.getNoteUpkeep()).done).toMatchObject([
+      { id: item.id, text: "Named it “Pancakes”" },
+    ]);
+    await human.undoNoteUpkeep(item.id);
+    expect((await human.getNote(page.id)).title).toBe("");
   });
 
   it("adds only the coordinator's permissions, only to that app, and only when the owner asks", async () => {

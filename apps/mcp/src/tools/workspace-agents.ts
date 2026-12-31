@@ -13,6 +13,7 @@ import {
   isTasksHostScopeSet,
   loadWorkspaceAgentInstructionsSchema,
   managedMailHostScopes,
+  notesHostScopes,
   postAgentMessageSchema,
   processWorkspaceChatSchema,
   readAgentSetupSchema,
@@ -27,6 +28,7 @@ const hostScopes: Record<HostedAgentKey, readonly AccessScope[]> = {
   mail: managedMailHostScopes,
   tasks: tasksHostScopes,
   calendar: calendarHostScopes,
+  notes: notesHostScopes,
   coordinator: coordinatorHostScopes,
 };
 
@@ -52,7 +54,7 @@ export function registerWorkspaceAgentTools(
     {
       title: "Get what it takes to turn on a nohmi agent",
       description:
-        "Start here when the person asks to turn on, move or reschedule nohmi's Mail, Tasks, Calendar or Coordinator agent. Returns a plan for each agent they turned on in nohmi (or the one you name): the scheduled task's name, times, time zone and entire prompt, any scheduled task to update instead of adding another, and the steps to follow. Reading it changes nothing.",
+        "Start here when the person asks to turn on, move or reschedule nohmi's Mail, Tasks, Calendar, Notes or Coordinator agent. Returns a plan for each agent they turned on in nohmi (or the one you name): the scheduled task's name, times, time zone and entire prompt, any scheduled task to update instead of adding another, and the steps to follow. Reading it changes nothing.",
       inputSchema: readAgentSetupSchema,
     },
     async (input) => apiResult(() => api.getAgentSetupPlans(input)),
@@ -72,7 +74,7 @@ export function registerWorkspaceAgentTools(
     {
       title: "Start a run of a nohmi agent",
       description:
-        "Call first in every run of nohmi's Mail, Tasks, Calendar or Coordinator agent. Returns the current instructions to follow, the runId, the host values its tools ask for, and since: the moment to read from so nothing is missed. If state is off, follow the instructions and stop.",
+        "Call first in every run of nohmi's Mail, Tasks, Calendar, Notes or Coordinator agent. Returns the current instructions to follow, the runId, the host values its tools ask for, and since: the moment to read from so nothing is missed. If state is off, follow the instructions and stop.",
       inputSchema: startAgentRunSchema,
     },
     async (input) => apiResult(() => api.startAgentRun(input)),
@@ -98,7 +100,8 @@ export function registerWorkspaceAgentTools(
     async (input) => apiResult(() => api.postAgentMessage(input)),
   );
 
-  const [first, ...rest] = hostableAgents(scopes);
+  // Notes is only turned on by name, so the older tools that need IDs leave it out.
+  const [first, ...rest] = hostableAgents(scopes).filter((agent) => agent !== "notes");
   if (!first) return;
   const workspace = z.enum([first, ...rest]);
   const own = [first, ...rest].filter((agent) => agent !== "coordinator");

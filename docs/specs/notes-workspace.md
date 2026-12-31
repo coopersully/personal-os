@@ -41,16 +41,38 @@ Everything in the stories above: pages inside pages, blocks, the editor on iPhon
 Markdown and HTML in and out, code, records on a page, collections, search, Trash, page history,
 private pages, and tools for agents.
 
+## Upkeep
+
+A Notes agent, turned on from the Agents page, tidies once a night. The server holds every rule, whatever
+the agent sends (`apps/api/src/notes/upkeep.ts`):
+
+- **By itself, each with Undo:** names a page that has no title, links the first place a page writes another
+  one's title, and fills an empty field from what the page says.
+- **Only after a yes:** puts pages in one page, or combines two. At most three questions a day. A no is kept
+  and never asked again.
+- It never adds, changes or removes a word. Combining keeps both texts and moves the second page to Trash.
+- Private pages, templates and Trash are out of its reach. Tidying does not move a page in Recent.
+- It has no channel. It asks in the Decisions stack in Notes and on Today, and what it did is one folded line
+  at the end of Recent.
+
+## Pictures and import
+
+- A picture is kept in `note_files` and shown by its id. It goes for good once no page, kept version or
+  cover names it. Agents see that a picture is there, not what is in it.
+- **Import** on the Mac and in a browser reads a Notion export or a folder of Markdown, as Obsidian keeps it:
+  pages inside pages, links between them, tables as collections, and pictures. Files are read on the
+  device. Everything goes under one new page, so moving that page to Trash takes the import back.
+
+## In the rest of nohmi
+
+- The search that covers every workspace finds pages. Private ones only for the person.
+- Today shows the day's page to someone who wrote one in the last two weeks, and up to three pages about
+  today's events and tasks. With neither there is nothing.
+
 ## What waits
 
-- **Nightly upkeep**: titling, linking and filling fields with Undo, and asking before it groups or
-  merges. It needs real pages to work on first. It never changes the person's words.
-- **Notion import** beyond pasting or sending Markdown and HTML. An agent connected to both can
-  already move pages across.
-- Images and files on a page. nohmi has no file store yet; an image link stays a link.
 - Sharing pages, comments and two people typing at once.
 - Formulas, and collections that look things up in each other.
-- Notes in Today and in the search that covers every workspace.
 
 ## Storage
 
@@ -155,8 +177,29 @@ which makes a page that starts with that record.
 
 A collection is a page whose child pages are its rows. A field is text, number, date, checkbox, link,
 one choice or several choices. Values live on the row's page, so moving it out keeps them, and
-removing a field hides its values and does not destroy them. List, table and board are three ways
-to draw the same rows.
+removing a field hides its values and does not destroy them.
+
+A **view** is one way to look at those rows: a list, a table, a board, a shelf or a calendar, with its
+own order and filters. A collection has one view and can keep up to twelve more, each under its own tab.
+The device remembers which was open last.
+
+- **Table.** Every value is changed where it stands. The names stay in place while the rest scrolls
+  sideways, on iPhone too.
+- **Board.** One column for each choice. A card moves with its menu, and with a mouse it is also dragged.
+- **Shelf.** A card for each page in its color.
+- **Calendar.** A month by any date field, or by the day a page was made or last edited. It says how many
+  pages have no date there.
+- **Filters.** Every filter of a view must pass. “This week” and “This month” move along with the days,
+  where the person lives.
+- **Find** looks in titles, values and the words inside the pages. It is not kept with the view.
+- **On another page.** A line that points at a collection can show its pages in one of its views, still
+  editable. A list, a table or a shelf shows the first twenty there. A board and a calendar show them all. In Markdown that is `![Title](nohmi:page/<id>#<view>)`, where `main` is the first
+  view.
+
+The first view is stored where the only one used to be, and the others beside it in `view.tabs`, so an
+app or an agent that knows one view keeps working and can't drop the rest. A change to the views sends only
+what changed, and the server puts it into what is there. A view this version can't read becomes a list. The app reads at most 2,000
+pages of a collection and says so when there are more.
 
 ## The editor
 

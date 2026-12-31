@@ -64,6 +64,7 @@ const dailyPosts = 10;
  * was granted when they connected. */
 const grantedByTurningOn: Partial<Record<HostedAgentKey, readonly AccessScope[]>> = {
   coordinator: ["today:read", "today:delegate", "today:publish", "automations:read"],
+  notes: ["notes:read", "notes:write"],
 };
 /** Where a run reads from: the last one that finished, else where the first one started. */
 export function readFrom(

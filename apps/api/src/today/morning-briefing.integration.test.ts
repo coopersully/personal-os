@@ -434,7 +434,14 @@ describe.sequential("daily morning briefing notification", () => {
       decisionAlerts: { enabled: false },
       status: "not_started",
       agentOrderAskedAt: null,
-      agents: { finances: false, mail: false, tasks: false, calendar: false, coordinator: false },
+      agents: {
+        finances: false,
+        mail: false,
+        tasks: false,
+        calendar: false,
+        notes: false,
+        coordinator: false,
+      },
       workspaceSetUp: false,
     });
     const post = (step: string) =>

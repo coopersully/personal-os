@@ -1321,7 +1321,7 @@ export function createOpenApiDocument(apiBaseUrl: string) {
               name: "workspace",
               in: "path",
               required: true,
-              schema: { type: "string", enum: ["calendar", "tasks", "mail", "finances"] },
+              schema: { type: "string", enum: ["calendar", "tasks", "mail", "finances", "notes"] },
             },
             {
               name: "q",

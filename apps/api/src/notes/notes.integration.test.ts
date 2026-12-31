@@ -10,6 +10,7 @@ import {
   goals,
   mailThreads,
   migrateDatabase,
+  noteFiles,
   notePages,
   noteVersions,
   reminders,
@@ -21,8 +22,10 @@ import {
   type AccessScope,
   createNoteInputSchema,
   editNoteInputSchema,
+  type Note,
   type NoteBlock,
   noteListQuerySchema,
+  noteUpkeepChangeSchema,
   saveNoteInputSchema,
   updateNoteInputSchema,
 } from "@personal-os/domain";
@@ -32,8 +35,10 @@ import { Hono } from "hono";
 import { errorResponse } from "../errors.js";
 import { registerNotesRoutes } from "../routes/notes.js";
 import type { AppEnv, Principal } from "../types.js";
+import { createNoteFiles } from "./files.js";
 import { createNoteRecords } from "./records.js";
 import { createNotesService } from "./service.js";
+import { createNoteUpkeep } from "./upkeep.js";
 
 const everything: AccessScope[] = [
   "notes:read",
@@ -51,6 +56,16 @@ const text = (id: string, words: string): NoteBlock => ({
   text: words,
   indent: 0,
 });
+
+/** The first bytes of a picture, which is all that is read of it. */
+const png = (width: number, height: number, size = 40) => {
+  const bytes = Buffer.alloc(size);
+  bytes.write("\x89PNG\r\n\x1a\n", "latin1");
+  bytes.write("IHDR", 12);
+  bytes.writeUInt32BE(width, 16);
+  bytes.writeUInt32BE(height, 20);
+  return bytes;
+};
 
 describe.sequential("notes", () => {
   let container: StartedPostgreSqlContainer;
@@ -71,6 +86,7 @@ describe.sequential("notes", () => {
     requestId: "notes-test",
   });
   const service = () => createNotesService({ db: database.db, now: () => clock });
+  const upkeep = () => createNoteUpkeep({ db: database.db, now: () => clock });
   const later = (minutes: number) => {
     clock = new Date(clock.getTime() + minutes * 60_000);
   };
@@ -551,9 +567,33 @@ describe.sequential("notes", () => {
     expect((await service().get(as().principal, books.id)).view).toEqual({
       layout: "board",
       groupBy: "s",
+      dateBy: null,
       sortBy: "edited",
       descending: true,
+      filters: [],
     });
+  });
+
+  it("changes the part of a collection's views that was sent, and keeps the rest", async () => {
+    const books = await create({ title: "Books", kind: "collection" });
+    const views = async () => (await service().get(as().principal, books.id)).view;
+    const tab = { id: "t", name: "Shelf", layout: "shelf" };
+    await update(books.id, { view: { layout: "table", name: "Reading", tabs: [tab] } });
+    await update(books.id, { view: { sortBy: "title" } });
+    expect(await views()).toMatchObject({
+      layout: "table",
+      name: "Reading",
+      sortBy: "title",
+      tabs: [{ id: "t", name: "Shelf" }],
+    });
+    await update(books.id, { view: { name: null } });
+    expect(await views()).not.toHaveProperty("name");
+    // A view this version can't read is shown as a list instead of failing the page.
+    await database.db
+      .update(notePages)
+      .set({ view: { layout: "globe" } as never })
+      .where(eq(notePages.id, books.id));
+    expect(await views()).toMatchObject({ layout: "list", sortBy: "edited" });
   });
 
   it("shows records as they are now, to those who may read them", async () => {
@@ -753,6 +793,428 @@ describe.sequential("notes", () => {
     expect((await around(art.id))[1]).toEqual(["Older: Hang the [art (old)] by The shortlist."]);
   });
 
+  it("keeps pictures for the person, until no page and no version shows them", async () => {
+    const files = createNoteFiles({ db: database.db, now: () => clock });
+    const { principal } = as();
+    const add = (id: string, bytes = png(1200, 800), who = principal) =>
+      files.add(who, { id, data: bytes.toString("base64") });
+    const ids = [1, 2, 3, 4].map((n) => `${n}0000000-0000-4000-8000-000000000000`) as string[];
+    const [onPage = "", asCover = "", before = "", loose = ""] = ids;
+    const about = { id: onPage, type: "image/png", width: 1200, height: 800 };
+    expect(await add(onPage)).toEqual(about);
+    // Sent twice, kept once.
+    expect(await add(onPage)).toEqual(about);
+    for (const id of ids.slice(1)) await add(id);
+    expect(await files.get(principal, onPage)).toEqual({
+      ...about,
+      data: png(1200, 800).toString("base64"),
+    });
+    await expect(add(absent, Buffer.from("<svg onload=alert(1)>".repeat(3)))).rejects.toThrow(
+      "Use a JPEG",
+    );
+    await expect(add(absent, png(1, 1, 2_500_001))).rejects.toThrow("too large");
+
+    const agent = as("agent").principal;
+    await expect(files.get(agent, onPage)).rejects.toThrow("only shown to the person");
+    await expect(add(absent, png(1, 1), agent)).rejects.toThrow("only shown to the person");
+    const other = as("user", 1).principal;
+    await expect(files.get(other, onPage)).rejects.toThrow("gone");
+    await expect(add(onPage, png(1, 1), other)).rejects.toThrow("Add the picture again");
+
+    const picture = (id: string) => `![A view](nohmi:file/${id}#1200x800)`;
+    const page = await create({ title: "Trip", markdown: picture(before), cover: asCover });
+    expect(page).toMatchObject({ cover: asCover, preview: "A view" });
+    await save(page.id, {
+      baseRevision: 1,
+      title: "Trip",
+      blocks: [{ ...page.blocks[0], file: onPage }],
+    });
+    const copied = await create({ copyOf: page.id });
+    expect(copied.cover).toBe(asCover);
+    const kept = async () =>
+      (
+        await database.db
+          .select({ id: noteFiles.id })
+          .from(noteFiles)
+          .where(eq(noteFiles.userId, principal.userId))
+          .orderBy(noteFiles.id)
+      ).map(({ id }) => id);
+    clock = new Date(clock.getTime() + 31 * 86_400_000);
+    await add(absent);
+    expect(await kept()).toEqual([onPage, asCover, before, absent]);
+    expect(await kept()).not.toContain(loose);
+
+    // The copy still shows two of them. The one in the earlier version goes with its page.
+    await service().trash(page.id, as());
+    await service().remove(page.id, as());
+    expect(await kept()).toEqual([onPage, asCover, absent]);
+    await update(copied.id, { cover: null });
+    await service().trash(copied.id, as());
+    await service().remove(copied.id, as());
+    expect(await kept()).toEqual([asCover, absent]);
+  });
+
+  describe("upkeep", () => {
+    // Each test is a day after the one before, so every one has its three questions.
+    beforeEach(() => later(2 * 24 * 60));
+    const agent = () => as("agent");
+    const read = async (id: string) => service().get(as().principal, id);
+    const words = async (id: string) => (await read(id)).blocks;
+
+    it("names a page that has no title, once, and puts it back", async () => {
+      const page = await create({ title: "" });
+      expect(
+        await upkeep().tidy({ kind: "title", pageId: page.id, title: "Tea" }, agent()),
+      ).toEqual({ state: "skipped", why: "The page is empty." });
+      await save(page.id, {
+        baseRevision: 1,
+        title: "",
+        blocks: [text("a", "Steep the green one for two minutes at eighty degrees")],
+      });
+      const before = await read(page.id);
+      later(60);
+      const { untitled } = await upkeep().work(agent().principal, new Date(0));
+      expect(untitled.map(({ id }) => id)).toContain(page.id);
+      const { item } = await upkeep().tidy(
+        { kind: "title", pageId: page.id, title: "Green tea" },
+        agent(),
+      );
+      expect(item).toMatchObject({ state: "done", text: "Named it “Green tea”" });
+      // Tidying is not writing, so Recent keeps its order.
+      expect(await read(page.id)).toMatchObject({
+        title: "Green tea",
+        updatedAt: before.updatedAt,
+      });
+      const again = await upkeep().tidy({ kind: "title", pageId: page.id, title: "Tea" }, agent());
+      expect(again.state).toBe("skipped");
+
+      const undone = await upkeep().undo(item?.id as string, as());
+      expect(undone?.state).toBe("undone");
+      expect((await read(page.id)).title).toBe("");
+      // What the person put back is left alone, and no longer listed as work.
+      expect(
+        (await upkeep().tidy({ kind: "title", pageId: page.id, title: "Tea" }, agent())).state,
+      ).toBe("skipped");
+      expect(
+        (await upkeep().work(agent().principal, new Date(0))).untitled.map(({ id }) => id),
+      ).not.toContain(page.id);
+    });
+
+    it("does not undo a title the person has changed since", async () => {
+      const page = await create({ title: "", markdown: "Oat milk, not almond, says the cafe" });
+      const { item } = await upkeep().tidy(
+        { kind: "title", pageId: page.id, title: "Milk" },
+        agent(),
+      );
+      await update(page.id, { title: "Coffee order" });
+      await expect(upkeep().undo(item?.id as string, as())).rejects.toMatchObject({
+        code: "conflict",
+      });
+      expect((await read(page.id)).title).toBe("Coffee order");
+    });
+
+    it("links a page where its title is written and keeps the words", async () => {
+      const to = await create({ title: "Harbor walk" });
+      const page = await create({ title: "Saturday", markdown: "Do the harbor walk, then lunch." });
+      const work = await upkeep().work(agent().principal, new Date(clock.getTime() - 60_000));
+      expect(work.mentions).toContainEqual({
+        pageId: page.id,
+        title: "Saturday",
+        toPageId: to.id,
+        toTitle: "Harbor walk",
+      });
+      const change = { kind: "link", pageId: page.id, toPageId: to.id } as const;
+      const { item } = await upkeep().tidy(change, agent());
+      expect(item?.text).toBe("Linked “Harbor walk”");
+      const [linked] = await words(page.id);
+      expect(JSON.stringify(linked)).toContain(to.id);
+      expect(JSON.stringify(linked)).toContain("harbor walk");
+      await upkeep().undo(item?.id as string, as());
+      expect(JSON.stringify(await words(page.id))).not.toContain(to.id);
+    });
+
+    it("fills only an empty field, and only with a value the field takes", async () => {
+      const books = await create({
+        title: "Books read",
+        kind: "collection",
+        fields: [{ id: "pages", name: "Pages", type: "number" }],
+      });
+      const book = await create({
+        title: "Dune",
+        parentId: books.id,
+        markdown: "All 612 pages of it.",
+      });
+      const work = await upkeep().work(agent().principal, new Date(clock.getTime() - 60_000));
+      expect(work.empty).toMatchObject([
+        { pageId: book.id, collection: "Books read", fields: [{ id: "pages" }] },
+      ]);
+      const fill = (value: number | string) =>
+        upkeep().tidy({ kind: "fill", pageId: book.id, fieldId: "pages", value }, agent());
+      await expect(fill("many")).rejects.toMatchObject({
+        code: "invalid_request",
+      });
+      const { item } = await fill(612);
+      expect(item?.text).toBe("Set Pages to 612");
+      expect((await fill(600)).state).toBe("skipped");
+      expect((await read(book.id)).properties).toEqual({ pages: 612 });
+      await upkeep().undo(item?.id as string, as());
+      expect((await read(book.id)).properties).toEqual({});
+    });
+
+    it("asks before pages move, three times a day at most, and only the person answers", async () => {
+      const pages = await Promise.all(
+        ["Soup", "Bread", "Pasta", "Salad"].map((title) => create({ title, markdown: title })),
+      );
+      const [soup, bread, pasta, salad] = pages.map(({ id }) => id) as [
+        string,
+        string,
+        string,
+        string,
+      ];
+      const ask = (pageIds: string[], title = "Recipes") =>
+        upkeep().tidy({ kind: "group", pageIds, title, reason: "All are recipes." }, agent());
+      const { state, item } = await ask([soup, bread]);
+      expect(state).toBe("waiting");
+      expect(item).toMatchObject({
+        text: "Put these 2 pages in “Recipes”?",
+        reason: "All are recipes.",
+      });
+      expect((await read(soup)).parentId).toBeNull();
+      const id = item?.id as string;
+      await expect(upkeep().answer(id, true, agent())).rejects.toMatchObject({ code: "forbidden" });
+
+      expect((await upkeep().answer(id, true, as()))?.state).toBe("done");
+      const into = (await read(soup)).parentId as string;
+      expect(await read(into)).toMatchObject({ title: "Recipes", childCount: 2 });
+      expect((await read(bread)).parentId).toBe(into);
+      // Undone at once, it asks again. Undone later, it is a no.
+      expect((await upkeep().undo(id, as()))?.state).toBe("waiting");
+      expect((await read(soup)).parentId).toBeNull();
+      expect((await read(into)).trashedAt).not.toBeNull();
+      expect((await upkeep().answer(id, false, as()))?.state).toBe("kept");
+      later(5);
+      expect((await ask([bread, soup])).state).toBe("skipped");
+
+      expect((await ask([pasta, salad])).state).toBe("waiting");
+      expect((await ask([soup, pasta])).state).toBe("waiting");
+      expect((await ask([soup, salad])).why).toMatch(/today’s questions/);
+      expect((await upkeep().work(agent().principal, clock)).questionsLeft).toBe(0);
+    });
+
+    it("combines two pages without losing a word, a link or a page inside", async () => {
+      const keep = await create({ title: "Porto", markdown: "Ribeira first" });
+      const from = await create({ title: "Porto trip", markdown: "Francesinha for lunch" });
+      const inside = await create({ title: "Trains", parentId: from.id });
+      const leading = await create({ title: "Spring", markdown: "Plans: Porto trip." });
+      await upkeep().tidy({ kind: "link", pageId: leading.id, toPageId: from.id }, agent());
+      const { item } = await upkeep().tidy(
+        { kind: "merge", keepId: keep.id, fromId: from.id, reason: "Both plan Porto." },
+        agent(),
+      );
+      const id = item?.id as string;
+      await upkeep().answer(id, true, as());
+      const together = JSON.stringify(await words(keep.id));
+      for (const line of ["Ribeira first", "Porto trip", "Francesinha for lunch"])
+        expect(together).toContain(line);
+      expect((await read(from.id)).trashedAt).not.toBeNull();
+      expect(await read(inside.id)).toMatchObject({ parentId: keep.id, trashedAt: null });
+      expect(JSON.stringify(await words(leading.id))).toContain(keep.id);
+
+      await upkeep().undo(id, as());
+      expect(JSON.stringify(await words(keep.id))).not.toContain("Francesinha");
+      expect((await read(from.id)).trashedAt).toBeNull();
+      expect((await read(inside.id)).parentId).toBe(from.id);
+      expect(JSON.stringify(await words(leading.id))).toContain(from.id);
+    });
+
+    it("holds what was asked against what is true when it is answered", async () => {
+      const [keep, from, other] = (await Promise.all(
+        ["Tiles", "Tiles again", "Grout"].map((title) => create({ title, markdown: title })),
+      )) as [Note, Note, Note];
+      const merge = { kind: "merge", reason: "Both list tiles." } as const;
+      const { item } = await upkeep().tidy({ ...merge, keepId: keep.id, fromId: from.id }, agent());
+      const id = item?.id as string;
+      // Hidden from agents since: its words must not reach a page they read.
+      await update(from.id, { private: true });
+      expect((await upkeep().list(as().principal)).questions).toEqual([]);
+      await expect(upkeep().answer(id, true, as())).rejects.toMatchObject({ code: "conflict" });
+      expect(JSON.stringify(await words(keep.id))).not.toContain("again");
+
+      const asked = await upkeep().tidy(
+        { kind: "group", pageIds: [keep.id, other.id], title: "Bathroom", reason: "One room." },
+        agent(),
+      );
+      const group = asked.item?.id as string;
+      await upkeep().answer(group, true, as());
+      expect((await upkeep().answer(group, true, as()))?.state).toBe("done");
+      // Another device said yes. Its answer stands, and this one is told so.
+      await expect(upkeep().answer(group, false, as())).rejects.toMatchObject({
+        code: "conflict",
+      });
+      await expect(upkeep().undo(group, agent())).rejects.toMatchObject({ code: "forbidden" });
+      expect((await read(keep.id)).parentId).not.toBeNull();
+    });
+
+    it("refuses to ask what can't be done", async () => {
+      const top = await create({ title: "House", markdown: "All of it" });
+      const inner = await create({ title: "Roof", parentId: top.id, markdown: "Slate" });
+      const shelf = await create({ title: "Shelf", kind: "collection" });
+      const row = await create({ title: "Emma", parentId: shelf.id, markdown: "Read twice" });
+      const why = async (change: Parameters<ReturnType<typeof upkeep>["tidy"]>[0]) =>
+        (await upkeep().tidy(change, agent())).why;
+      const reason = "They match.";
+      expect(await why({ kind: "merge", keepId: inner.id, fromId: top.id, reason })).toMatch(
+        /inside the other/,
+      );
+      expect(await why({ kind: "merge", keepId: top.id, fromId: row.id, reason })).toMatch(
+        /stay in it/,
+      );
+      expect(
+        await why({ kind: "group", pageIds: [inner.id, row.id], title: "New", reason }),
+      ).toMatch(/stay in it/);
+      expect(await why({ kind: "merge", keepId: top.id, fromId: shelf.id, reason })).toMatch(
+        /don’t merge/,
+      );
+      const twice = { kind: "group", pageIds: [top.id, top.id], title: "New", reason };
+      expect(noteUpkeepChangeSchema.safeParse(twice).success).toBe(false);
+    });
+
+    it("asks three things a day also when they are asked at once", async () => {
+      const pages = await Promise.all([1, 2, 3, 4, 5, 6, 7].map((n) => create({ title: `P${n}` })));
+      const first = pages[0]?.id as string;
+      const results = await Promise.all(
+        pages
+          .slice(1)
+          .map(({ id }) =>
+            upkeep().tidy(
+              { kind: "group", pageIds: [first, id], title: "One", reason: "Alike." },
+              agent(),
+            ),
+          ),
+      );
+      expect(results.filter(({ state }) => state === "waiting")).toHaveLength(3);
+      expect((await upkeep().list(as().principal)).questions.length).toBeGreaterThanOrEqual(3);
+    });
+
+    it("changes nothing when a step fails, and puts pages at the top when their place is gone", async () => {
+      const long = (name: string) =>
+        create({
+          title: name,
+          markdown: Array.from({ length: 15 }, () => "a".repeat(19_000)).join("\n\n"),
+        });
+      const [keep, from] = [await long("Long"), await long("Longer")];
+      const { item } = await upkeep().tidy(
+        { kind: "merge", keepId: keep.id, fromId: from.id, reason: "Both are long." },
+        agent(),
+      );
+      await expect(upkeep().answer(item?.id as string, true, as())).rejects.toMatchObject({
+        code: "conflict",
+      });
+      expect((await read(from.id)).trashedAt).toBeNull();
+      expect((await read(keep.id)).revision).toBe(keep.revision);
+
+      const old = await create({ title: "Old place" });
+      const pages = [
+        await create({ title: "Lamp", parentId: old.id }),
+        await create({ title: "Rug", parentId: old.id }),
+      ];
+      const asked = await upkeep().tidy(
+        {
+          kind: "group",
+          pageIds: pages.map(({ id }) => id),
+          title: "Bedroom",
+          reason: "One room.",
+        },
+        agent(),
+      );
+      await upkeep().answer(asked.item?.id as string, true, as());
+      await service().trash(old.id, as());
+      await service().remove(old.id, as());
+      await upkeep().undo(asked.item?.id as string, as());
+      expect((await read(pages[0]?.id as string)).parentId).toBeNull();
+    });
+
+    it("never sees or touches a private page, a template or another person’s", async () => {
+      const own = await create({
+        title: "",
+        private: true,
+        markdown: "Only for me, not for any agent",
+      });
+      const template = await create({ title: "", markdown: "How every week begins for me" });
+      await update(template.id, { template: true });
+      for (const { id } of [own, template])
+        expect(
+          (await upkeep().tidy({ kind: "title", pageId: id, title: "Named" }, agent())).state,
+        ).toBe("skipped");
+      // The person's own reading has the same list, because its work is for agents.
+      const work = await upkeep().work(as().principal, new Date(0));
+      expect(JSON.stringify(work)).not.toContain("Only for me");
+      expect(JSON.stringify(work)).not.toContain("How every week");
+
+      const page = await create({ title: "", markdown: "Call the plumber about the tap" });
+      const other = as("user", 1);
+      expect(
+        (await upkeep().tidy({ kind: "title", pageId: page.id, title: "Tap" }, other)).state,
+      ).toBe("skipped");
+      const { item } = await upkeep().tidy(
+        { kind: "title", pageId: page.id, title: "Tap" },
+        agent(),
+      );
+      await expect(upkeep().undo(item?.id as string, other)).rejects.toMatchObject({
+        code: "not_found",
+      });
+      // Once a page turns private, an agent no longer reads what was done to it.
+      await update(page.id, { private: true });
+      const done = async (context: ReturnType<typeof as>) =>
+        (await upkeep().list(context.principal)).done.map(({ id }) => id);
+      expect(await done(as())).toContain(item?.id);
+      expect(await done(agent())).not.toContain(item?.id);
+    });
+  });
+
+  it("gives Today the day's page and the pages about what is on it", async () => {
+    clock = new Date("2027-03-02T12:00:00.000Z");
+    const me = as().principal;
+    const today = (day: string) => service().today(me, day);
+    expect(await today("2027-03-02")).toEqual({ day: null, about: [] });
+    const [list] = await database.db
+      .insert(taskLists)
+      .values({ userId: people[0] as string, name: "House", normalizedName: "house" })
+      .returning();
+    const [task] = await database.db
+      .insert(reminders)
+      .values({
+        userId: people[0] as string,
+        kind: "task",
+        title: "Call the landlord",
+        dueAt: new Date("2027-03-02T18:00:00.000Z"),
+        taskLifecycle: "open",
+        taskRevision: 1,
+        taskListId: list?.id,
+      })
+      .returning();
+    const page = await create({ title: "Lease" });
+    await save(page.id, {
+      baseRevision: 1,
+      title: "Lease",
+      blocks: [
+        { id: "r", indent: 0, type: "record", record: { kind: "task", id: task?.id as string } },
+      ],
+    });
+    expect((await today("2027-03-02")).about).toEqual([
+      { id: page.id, title: "Lease", icon: null, color: null, about: "Call the landlord" },
+    ]);
+    expect((await today("2027-03-01")).about).toEqual([]);
+    // Someone who wrote a day's page is offered the next ones for two weeks.
+    await create({ day: "2027-03-01", markdown: "Slept in" });
+    expect((await today("2027-03-01")).day?.made).toBe(true);
+    expect((await today("2027-03-02")).day?.made).toBe(false);
+    expect((await today("2027-03-16")).day).toBeNull();
+    await expect(service().today(as("agent").principal, "2027-03-02")).rejects.toMatchObject({
+      code: "forbidden",
+    });
+  });
+
   it("serves the routes with their permissions", async () => {
     let context = as();
     const app = new Hono<AppEnv>();
@@ -765,6 +1227,8 @@ describe.sequential("notes", () => {
     registerNotesRoutes({
       app,
       notes: service(),
+      upkeep: upkeep(),
+      files: createNoteFiles({ db: database.db }),
       records: createNoteRecords(database.db),
       mutationContext: (c) => ({ principal: c.get("principal"), requestId: c.get("requestId") }),
     });
@@ -778,6 +1242,22 @@ describe.sequential("notes", () => {
       const words = await response.text();
       return { status: response.status, body: words ? JSON.parse(words) : null };
     };
+    const picture = { id: absent.replace("9", "5"), data: png(3, 2).toString("base64") };
+    expect((await call("POST", "files", picture)).body.file).toMatchObject({ width: 3, height: 2 });
+    expect((await call("GET", `files/${picture.id}`)).body.file.data).toBe(picture.data);
+    expect((await call("POST", "files", { id: absent, data: "?" })).status).toBe(400);
+    expect((await call("GET", "today/2027-01-01")).body).toMatchObject({ about: [] });
+    const blank = await call("POST", "pages", { title: "", markdown: "Pick up the dry cleaning" });
+    const named = { kind: "title", pageId: blank.body.page.id, title: "Errand" };
+    const tidied = await call("POST", "upkeep", named);
+    expect(tidied.body).toMatchObject({ state: "done", item: { text: "Named it “Errand”" } });
+    const tidy = `upkeep/${tidied.body.item.id}`;
+    expect((await call("GET", "upkeep")).body.done[0].id).toBe(tidied.body.item.id);
+    expect((await call("GET", "upkeep/work")).body).toMatchObject({ mentions: [] });
+    expect((await call("POST", `${tidy}/undo`)).body.item.state).toBe("undone");
+    // It was tidied without asking, so there is nothing to answer.
+    expect((await call("POST", `${tidy}/answer`, { yes: true })).status).toBe(409);
+    await call("POST", `pages/${named.pageId}/trash`);
     const made = await call("POST", "pages", { title: "A", markdown: "one" });
     expect(made.status).toBe(201);
     const { id } = made.body.page;

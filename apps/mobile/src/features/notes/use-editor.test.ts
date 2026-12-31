@@ -31,6 +31,7 @@ function open(blocks: NoteBlock[]) {
     records: new Map([[`nohmi:task/${uuid(7)}`, record("task", uuid(7), "Buy milk")]]),
     onRecord: vi.fn(),
     onNewPage: vi.fn(),
+    onPictures: vi.fn(),
     onLinkedPage: vi.fn(async (): Promise<NoteRecordRef | null> => ({ kind: "page", id: uuid(8) })),
     onTask: vi.fn(async (): Promise<string | null> => uuid(7)),
   } satisfies EditorNeeds;

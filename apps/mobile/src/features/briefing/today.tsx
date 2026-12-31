@@ -32,6 +32,7 @@ import {
   useWorkspaceHeaderInset,
   WorkspaceHeroVisibility,
 } from "../../components/workspace-header-inset";
+import { useWorkspaceAccess } from "../../navigation/access";
 import { spacing, useTheme } from "../../theme";
 import { lookIcon } from "../appearance/record-icon";
 import { useAuth } from "../auth/context";
@@ -41,6 +42,8 @@ import { useReadyReplies } from "../decisions/ready-replies";
 import { scheduleFace } from "../decisions/schedule-card";
 import { openMonths, useMonthFinished } from "../finances/months-data";
 import { usePaydayGoals } from "../finances/payday";
+import { NotesOnToday } from "../notes/on-today";
+import { useNoteQuestions, useNoteUpkeep } from "../notes/upkeep";
 import { useAnswerCloud, useCloudStorage } from "../settings/cloud-data";
 import { cloudCard } from "../settings/cloud-storage";
 import { useAnswerComputer, useComputers } from "../settings/computers-data";
@@ -92,7 +95,7 @@ export const paydayRowPrefix = "finance_review:payday:";
 
 /**
  * Everything that waits for a yes or no, in one stack: setup, times to move, replies that are ready,
- * what a paycheck is for, then computers and storage. Its section header has no panel so waiting
+ * what a paycheck is for, pages to tidy, then computers and storage. Its section header has no panel so waiting
  * cards can peek out behind the top one.
  */
 function Decisions({
@@ -101,6 +104,7 @@ function Decisions({
   setup,
   replies,
   payday,
+  notes,
   computers,
   cloud,
 }: {
@@ -110,6 +114,8 @@ function Decisions({
   /** Mail replies that are written and only wait to be sent. */
   replies: readonly OwnDecision[];
   payday: readonly OwnDecision[];
+  /** Pages the Notes agent would move or combine. */
+  notes: readonly OwnDecision[];
   /** The one question about the person's own computers, after what their workspaces ask. */
   computers: ComputerOverview | undefined;
   /** What nohmi or an agent asks about their cloud storage, last. */
@@ -135,6 +141,7 @@ function Decisions({
     ...asked,
     ...replies,
     ...payday,
+    ...notes,
     ...(computer
       ? [
           {
@@ -433,8 +440,18 @@ function AddWorkspaces({ glance }: { glance: TodayGlance }) {
 const wideTodayWidth = 640;
 
 /** What is asked outside the workspaces, for a day that would otherwise read as an all-clear. */
-function otherQuestions(computer: ComputerQuestion | null, cloud: readonly CloudQuestion[]) {
+function otherQuestions(
+  computer: ComputerQuestion | null,
+  cloud: readonly CloudQuestion[],
+  notes: number,
+) {
   const [first] = cloud;
+  if (notes)
+    return computer || first
+      ? "A few questions, one of them about your notes."
+      : notes === 1
+        ? "One question, about your notes."
+        : `${notes} questions, about your notes.`;
   if (computer)
     return first
       ? "A few questions, about your computer and storage."
@@ -489,6 +506,8 @@ export default function TodayHome() {
     !!glance?.needsYou.some(({ id }) => id.startsWith(paydayRowPrefix)),
   );
   const ready = useReadyReplies(glance ?? undefined);
+  const opensNotes = useWorkspaceAccess().opens("/notes");
+  const notes = useNoteQuestions(useNoteUpkeep(opensNotes).data);
   // Refreshing the page also rereads setup, so a workspace signal that was unknown can recover.
   const refresh = async () => {
     void setupRead.refetch();
@@ -540,7 +559,7 @@ export default function TodayHome() {
           ? { ...glance, verdict: { ...glance.verdict, kind: "stale" } }
           : glance,
         new Date(),
-        otherQuestions(computer, cloud),
+        otherQuestions(computer, cloud, notes.length),
       )
     : {
         // The page is itself from the first frame; only what it says about the day is missing.
@@ -745,6 +764,7 @@ export default function TodayHome() {
                 setup={orderQuestion}
                 replies={ready.replies}
                 payday={payday}
+                notes={notes}
                 computers={computers.data}
                 cloud={storage.data}
               />
@@ -774,6 +794,7 @@ export default function TodayHome() {
               ) : (
                 <RestOfDay glance={glance} schedule={schedule} />
               )}
+              {opensNotes && <NotesOnToday />}
               <Tomorrow glance={glance} data={data} />
               <HandledForYou key={`handled-${data.owner}`} glance={glance} />
               {glance.verdict.kind === "not_set_up" && <AddWorkspaces glance={glance} />}

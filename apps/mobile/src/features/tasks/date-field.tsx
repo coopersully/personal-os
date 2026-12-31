@@ -11,6 +11,10 @@ export interface DateFieldProps {
   open?: boolean;
   /** Told when Done, Clear or a shortcut ends the choice, for a caller that shows the value. */
   onClose?: (() => void) | undefined;
+  /** Only the browser's control, where its name stands above or beside it already. */
+  bare?: boolean;
+  /** In a browser, Return, Escape and leaving the field end the choice too. */
+  leaves?: boolean;
 }
 export function DateField({ label, value, onChange, dateOnly = false }: DateFieldProps) {
   return (

@@ -9,10 +9,13 @@ vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
   return createRequire(`${process.cwd()}/package.json`)("react");
 });
-const h = vi.hoisted(() => ({ searchWorkspace: vi.fn() }));
+const h = vi.hoisted(() => ({
+  searchWorkspace: vi.fn(),
+  getWorkspaceSettings: vi.fn(async () => ({ preferences: { includeArchivedInSearch: true } })),
+}));
 vi.mock("sonner-native", () => ({ toast: { error: vi.fn(), loading: vi.fn(), success: vi.fn() } }));
 vi.mock("../auth/context", () => {
-  const api = { searchWorkspace: h.searchWorkspace };
+  const api = h;
   return { useAuth: () => ({ state: { user: { id: "owner" } }, session: { api: () => api } }) };
 });
 
@@ -38,16 +41,19 @@ it("asks Mail last, so a slow mailbox holds up nothing else", async () => {
     <QueryClientProvider client={client}>{children}</QueryClientProvider>
   );
   const view = renderHook(
-    () => useWorkspaceSearch(["tasks", "mail", "finances", "calendar"], "invoice", true),
+    () => useWorkspaceSearch(["tasks", "mail", "finances", "calendar", "notes"], "invoice", null),
     { wrapper },
   );
-  for (let turn = 0; turn < 5; turn += 1) await act(async () => vi.advanceTimersByTimeAsync(300));
-  expect(asked).toEqual(["tasks", "finances", "calendar", "mail"]);
+  for (let turn = 0; turn < 9; turn += 1) await act(async () => vi.advanceTimersByTimeAsync(300));
+  expect(asked).toEqual(["tasks", "finances", "calendar", "notes", "mail"]);
+  // Notes has no settings to read first.
+  expect(h.getWorkspaceSettings).not.toHaveBeenCalledWith("notes");
   expect(view.result.current.groups.map(({ workspace, status }) => [workspace, status])).toEqual([
     ["tasks", "ready"],
     ["mail", "waiting"],
     ["finances", "ready"],
     ["calendar", "ready"],
+    ["notes", "ready"],
   ]);
   client.clear();
 });

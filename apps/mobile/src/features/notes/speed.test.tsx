@@ -71,6 +71,8 @@ vi.mock("../auth/context", () => {
   const state = { status: "signedIn", user };
   return { useOptionalAuth: () => null, useAuth: () => ({ state, session }) };
 });
+vi.mock("expo-image", () => ({ Image: () => null }));
+vi.mock("./choose-pictures", () => ({}));
 vi.mock("expo-router", async () => {
   const { useEffect } = await import("react");
   return {

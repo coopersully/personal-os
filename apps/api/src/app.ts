@@ -18,6 +18,7 @@ import {
   desktopActivityQuerySchema,
   featureAccessPolicies,
   managedMailHostScopes,
+  notesHostScopes,
   tasksHostScopes,
 } from "@personal-os/domain";
 import { and, eq, isNull, sql } from "drizzle-orm";
@@ -141,8 +142,11 @@ import { createMailMaintenanceService } from "./mail/maintenance-service.js";
 import { createManagedMailNoticeDispatcher } from "./mail/managed-notices.js";
 import { createMailService } from "./mail/service.js";
 import { createMailStewardshipService } from "./mail/stewardship-service.js";
+import { createNotesAgentHostService } from "./notes/agent-host.js";
+import { createNoteFiles } from "./notes/files.js";
 import { createNoteRecords } from "./notes/records.js";
 import { createNotesService } from "./notes/service.js";
+import { createNoteUpkeep } from "./notes/upkeep.js";
 import { createNativePushRuntime } from "./notifications/native-push-runtime.js";
 import { createNativePushService } from "./notifications/native-push-service.js";
 import { createApnsTransport } from "./notifications/native-push-transport.js";
@@ -695,6 +699,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   const managedMailHosts = createManagedMailHostService(dependencies.db, now);
   const coordinatorHosts = createCoordinatorHostService(dependencies.db, now);
   const calendarAgentHosts = createCalendarAgentHostService(dependencies.db, now);
+  const notesAgentHosts = createNotesAgentHostService(dependencies.db, now);
   const tasksAgentHosts = createTasksAgentHostService(dependencies.db, now);
   const mailMaintenance = createMailMaintenanceService({
     beginHostRun: managedMailHosts.beginRun,
@@ -1515,9 +1520,12 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     tags: knowledgeTags,
   });
   registerGoalsRoutes({ app, goals: goalService, mutationContext });
+  const notes = createNotesService({ db: dependencies.db, now });
   registerNotesRoutes({
     app,
-    notes: createNotesService({ db: dependencies.db, now }),
+    notes,
+    upkeep: createNoteUpkeep({ db: dependencies.db, now }),
+    files: createNoteFiles({ db: dependencies.db, now }),
     records: createNoteRecords(dependencies.db),
     mutationContext,
   });
@@ -1728,6 +1736,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
         mail: workspaceAgentHost(managedMailHosts, managedMailHostScopes, now),
         tasks: workspaceAgentHost(tasksAgentHosts, tasksHostScopes, now),
         calendar: workspaceAgentHost(calendarAgentHosts, calendarHostScopes, now),
+        notes: workspaceAgentHost(notesAgentHosts, notesHostScopes, now),
       },
     }),
   );

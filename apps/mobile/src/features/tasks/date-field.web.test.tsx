@@ -117,3 +117,29 @@ it("reverts a skipped live filter on blur and reflects Reset", () => {
   expect(field).toHaveValue("");
   expect(screen.queryByText(/The clock skips that time/)).toBeNull();
 });
+
+it("ends the choice on Return, Escape and leaving, only where that is asked for", () => {
+  const close = vi.fn();
+  const field = (more: object) => (
+    <DateField
+      label="Day"
+      dateOnly
+      value="2026-12-15"
+      onChange={vi.fn()}
+      onClose={close}
+      {...more}
+    />
+  );
+  const view = render(field({}));
+  fireEvent.blur(screen.getByLabelText("Day"));
+  fireEvent.keyDown(screen.getByLabelText("Day"), { key: "Enter" });
+  expect(close).not.toHaveBeenCalled();
+  view.unmount();
+  render(field({ leaves: true, bare: true }));
+  const day = screen.getByLabelText("Day");
+  expect(day).toHaveFocus();
+  expect(screen.queryByText("Day")).toBeNull();
+  for (const key of ["a", "Enter", "Escape"]) fireEvent.keyDown(day, { key });
+  fireEvent.blur(day);
+  expect(close).toHaveBeenCalledTimes(3);
+});

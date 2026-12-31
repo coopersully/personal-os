@@ -198,7 +198,14 @@ function setup(overrides: Partial<TodaySetup> = {}): TodaySetup {
     decisionAlerts: { enabled: false },
     status: "not_started",
     agentOrderAskedAt: null,
-    agents: { finances: false, mail: false, tasks: false, calendar: false, coordinator: true },
+    agents: {
+      finances: false,
+      mail: false,
+      tasks: false,
+      calendar: false,
+      notes: false,
+      coordinator: true,
+    },
     workspaceSetUp: true,
     ...overrides,
   };
@@ -562,7 +569,14 @@ it("keeps the decision alert off until asked, and restores it when a save fails"
 
 it("hides the decision alert until an agent is added", async () => {
   saved = setup({
-    agents: { finances: false, mail: false, tasks: false, calendar: false, coordinator: false },
+    agents: {
+      finances: false,
+      mail: false,
+      tasks: false,
+      calendar: false,
+      notes: false,
+      coordinator: false,
+    },
   });
   mount(<DecisionAlertSettings />);
   await waitFor(() => expect(h.api.getTodaySetup).toHaveBeenCalled());

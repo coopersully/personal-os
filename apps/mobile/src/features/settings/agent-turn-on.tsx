@@ -32,6 +32,7 @@ import {
 import { Choice } from "../tasks/ui";
 import { agentNames, clockTime, runBroke, runEnded, surfaceNames } from "./agent-activity";
 import { cadenceLine, cadenceNames, cadenceOf } from "./agent-cadence";
+import { agentColor, agentIcon, opensAgent } from "./agent-look";
 import { nightPalette, RunDay } from "./agents-night";
 import { useSettingsAction, useSettingsResource } from "./data";
 import { useAgentOverview } from "./overview-data";
@@ -44,6 +45,7 @@ export const isHosted = (key: string): key is HostedAgentKey =>
 /** What each agent does, in the words shown before it is on. */
 export const agentPitch: Record<HostedAgentKey, string> = {
   coordinator: "Puts Today in order",
+  notes: "Names and links pages at night",
   mail: "Sorts, sums up, drafts replies",
   tasks: "Finds to-dos, closes what’s done",
   calendar: "Adds events, finds clashes",
@@ -63,6 +65,11 @@ const promises: Record<HostedAgentKey, readonly [IconName, string, string][]> = 
     ["calendar", "Adds times agreed in your mail", "Each one has Undo"],
     ["attention", "Finds clashes", "You choose what gives"],
     ["people", "Asks before others hear of it", "It never invites or replies to anyone"],
+  ],
+  notes: [
+    ["edit", "Names pages without a title", "Each one has Undo"],
+    ["link", "Links pages and fills in fields", "It never changes what you wrote"],
+    ["comment", "Asks before pages move or combine", "Three questions a day at most"],
   ],
   coordinator: [
     ["today", "Puts Today in order", "What needs you most comes first"],
@@ -102,9 +109,7 @@ export function AgentTurnOnScreen() {
   const access = useWorkspaceAccess();
   // An account only turns on the agents of its own workspaces.
   const named = agents.split(",");
-  const keys = hostedAgentKeys.filter(
-    (key) => named.includes(key) && (key === "coordinator" ? access.full : access.includes(key)),
-  );
+  const keys = hostedAgentKeys.filter((key) => named.includes(key) && opensAgent(key, access));
   if (!keys.length) return <Redirect href="/settings/agents" />;
   return state.user ? (
     <TurnOn key={`${state.user.id}:${session.epoch()}:${keys}`} agents={keys} />
@@ -203,7 +208,10 @@ function Choose({
   const others = overview.agents.find(({ surface }) => surface);
   const connected = directory.data && connectedSurfaces(directory.data);
   const [picked, setPicked] = useState<AutomationHostSurface>();
-  const [cadence, setCadence] = useState<AgentCadence>(cadenceOf(current?.trigger ?? null));
+  const [cadence, setCadence] = useState<AgentCadence>(
+    // Notes is tidied once, while the person sleeps.
+    only === "notes" ? "daily" : cadenceOf(current?.trigger ?? null),
+  );
   const [left, setLeft] = useState<ReadonlySet<HostedAgentKey>>(new Set());
   const surface =
     picked ??
@@ -217,7 +225,7 @@ function Choose({
   const chosen = agents.filter((key) => !left.has(key));
   const timeZone = state.user?.planningTimezone ?? "UTC";
   const trigger = agentCadenceTrigger(only ?? "mail", cadence, surface, timeZone);
-  const every = cadenceNames[cadence].toLowerCase();
+  const every = only === "notes" ? "every night" : cadenceNames[cadence].toLowerCase();
   const submit = async () => {
     const asked = await action.run((api) =>
       api.requestAgentSetup({ agents: chosen, hostSurface: surface, cadence }),
@@ -302,17 +310,19 @@ function Choose({
           options={surfaces.map((value) => ({ value, label: surfaceNames[value] }))}
           onChange={(value) => setPicked(value as AutomationHostSurface)}
         />
-        <Choice
-          label="How often"
-          icon="clock"
-          value={cadence}
-          disabled={action.pending}
-          options={agentCadenceSchema.options.map((value) => ({
-            value,
-            label: cadenceNames[value],
-          }))}
-          onChange={(value) => setCadence(value as AgentCadence)}
-        />
+        {only !== "notes" && (
+          <Choice
+            label="How often"
+            icon="clock"
+            value={cadence}
+            disabled={action.pending}
+            options={agentCadenceSchema.options.map((value) => ({
+              value,
+              label: cadenceNames[value],
+            }))}
+            onChange={(value) => setCadence(value as AgentCadence)}
+          />
+        )}
         {/* The browser has no page for one agent’s steps. */}
         {only && Platform.OS !== "web" && (
           <PageRow
@@ -325,6 +335,11 @@ function Choose({
       {ready && chosen.includes("coordinator") && !(only && changing) && (
         <PageNote
           text={`Turning on the coordinator lets ${app} read and reorder Today, and see what your other agents are doing.`}
+        />
+      )}
+      {ready && chosen.includes("notes") && !(only && changing) && (
+        <PageNote
+          text={`Turning on Notes lets ${app} read and tidy your pages, except the private ones.`}
         />
       )}
       <PageNote
@@ -342,12 +357,7 @@ function Choose({
 
 export function AgentTile({ agent, icon }: { agent: HostedAgentKey; icon?: IconName }) {
   const t = useTheme();
-  return (
-    <RowTile
-      icon={icon ?? (agent === "coordinator" ? "memory" : agent)}
-      color={agent === "coordinator" ? rowTone.ink : t[agent]}
-    />
-  );
+  return <RowTile icon={icon ?? agentIcon(agent)} color={agentColor(agent, t)} />;
 }
 
 type HostedAgent = AgentOverviewAgent & { agent: HostedAgentKey };

@@ -8,7 +8,7 @@ import { panes } from "./panes";
 
 export const notePageHref = (id: string) => ({ pathname: "/notes/page", params: { id } }) as Href;
 /** Opens one of the workspace’s lists, such as Templates. */
-export const openNotes = (page: "" | "collections" | "templates" | "trash") =>
+export const openNotes = (page: "" | "collections" | "templates" | "trash" | "import") =>
   leavePage(() => router.push((page ? `/notes/${page}` : "/notes") as Href));
 
 /** Where a record opens. An email has no page of its own: it opens over the one on screen. */

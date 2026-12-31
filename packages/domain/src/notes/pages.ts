@@ -10,6 +10,7 @@ import {
   storable,
 } from "./blocks.js";
 import type { NotePlace } from "./places.js";
+import { type NoteView, noteViewChangeSchema, noteViewSchema } from "./views.js";
 
 export const noteColors = [
   "orange",
@@ -120,16 +121,6 @@ export function noteValueProblem(field: NoteField, value: NoteValue): string | n
   }[field.type];
 }
 
-export const noteViewSchema = z.object({
-  layout: z.enum(["list", "table", "board"]).default("list"),
-  /** The select field a board's columns come from. */
-  groupBy: shortId.nullable().default(null),
-  /** A field id, or `title`, `created` or `edited`. */
-  sortBy: shortId.default("edited"),
-  descending: z.boolean().default(true),
-});
-export type NoteView = z.infer<typeof noteViewSchema>;
-
 export const noteKindSchema = z.enum(["page", "collection"]);
 export type NoteKind = z.infer<typeof noteKindSchema>;
 const title = z.string().trim().max(noteLimits.title).overwrite(storable);
@@ -181,6 +172,8 @@ export type NoteSummary = {
   title: string;
   icon: string | null;
   color: NoteColor | null;
+  /** The picture across the top of the page. */
+  cover: string | null;
   private: boolean;
   pinnedAt: string | null;
   /** The first words, for a list. */
@@ -245,6 +238,7 @@ export const createNoteInputSchema = z
     title: title.default(""),
     icon: icon.nullable().default(null),
     color: noteColorSchema.nullable().default(null),
+    cover: idSchema.nullable().default(null),
     private: z.boolean().default(false),
     blocks: noteBlocksSchema.optional(),
     markdown: z
@@ -289,6 +283,19 @@ export type NoteDay = {
   start: { title: string; private: boolean; blocks: z.infer<typeof noteBlocksSchema> };
 };
 
+/** What Notes adds to Today: the day's page, and the pages about what is on today. */
+export type NotesToday = {
+  /** Null when it isn't made and the person hasn't kept a page for a day lately. */
+  day: { id: string; made: boolean } | null;
+  about: {
+    id: string;
+    title: string;
+    icon: string | null;
+    color: NoteColor | null;
+    about: string;
+  }[];
+};
+
 /** The words of a page. `baseRevision` is the page the edit started from. */
 export const saveNoteInputSchema = z.object({
   baseRevision: z.int().min(1),
@@ -304,12 +311,15 @@ export const updateNoteInputSchema = z
     parentId: idSchema.nullable().optional(),
     icon: icon.nullable().optional(),
     color: noteColorSchema.nullable().optional(),
+    cover: idSchema.nullable().optional(),
     private: z.boolean().optional(),
     pinned: z.boolean().optional(),
     kind: noteKindSchema.optional(),
     template: z.boolean().optional().describe("Keep this page as a template to start others from"),
     fields: noteFieldsSchema.optional(),
-    view: noteViewSchema.optional(),
+    view: noteViewChangeSchema
+      .optional()
+      .describe("What to change of a collection’s first view. What is left out stays as it is."),
     /** Values to set, by field id. `null` clears one; the rest stay. */
     properties: z.record(shortId, noteValueSchema.nullable()).optional(),
   })

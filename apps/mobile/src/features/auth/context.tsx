@@ -4,6 +4,7 @@ import { AppState } from "react-native";
 import { actionToast } from "../../components/action-toast";
 import { forgetToday } from "../briefing/saved-today";
 import { resetManagerDraft } from "../manager/conversation-draft";
+import { resetImport } from "../notes/import-state";
 import { stopNoteSessions } from "../notes/open-sessions";
 import { mobileApiOrigin } from "./origin";
 import { bindForegroundRefresh } from "./query-lifecycle";
@@ -27,6 +28,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
           resetManagerDraft();
           forgetToday();
           stopNoteSessions();
+          resetImport();
         }
         setState(next);
       },

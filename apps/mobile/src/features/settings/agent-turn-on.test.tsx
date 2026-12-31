@@ -187,6 +187,24 @@ const heading = (name: string | RegExp) => screen.findByRole("heading", { name }
 /** The page looks again by itself every few seconds. */
 const look = () => act(async () => vi.advanceTimersByTimeAsync(5_000));
 
+it("tidies Notes once a night, and says what it may see", async () => {
+  h.params = { agents: "notes" };
+  show();
+  expect(await heading("Notes, looked after every night")).toBeVisible();
+  expect(screen.queryByLabelText("How often")).toBeNull();
+  expect(
+    screen.getByText(
+      "Turning on Notes lets Claude read and tidy your pages, except the private ones.",
+    ),
+  ).toBeVisible();
+  await press("Set up in Claude");
+  expect(h.api.requestAgentSetup).toHaveBeenCalledWith({
+    agents: ["notes"],
+    hostSurface: claude,
+    cadence: "daily",
+  });
+});
+
 it("asks Claude with the request typed in, waits, then shows the first run", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   show();

@@ -17,6 +17,8 @@ const field = (type: NoteField["type"]): NoteField => ({
 const view = (sortBy: string, descending = false): NoteView => ({
   layout: "list",
   groupBy: null,
+  dateBy: null,
+  filters: [],
   sortBy,
   descending,
 });

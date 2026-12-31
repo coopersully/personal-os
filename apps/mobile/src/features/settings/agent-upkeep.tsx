@@ -30,6 +30,7 @@ import { PageRow, PageTitle, RowGroup, SectionTitle } from "../tasks/page-parts"
 import { confirm } from "../tasks/ui";
 import { agentLine, agentNames, runBroke, runTime, surfaceNames } from "./agent-activity";
 import { cadenceLine } from "./agent-cadence";
+import { opensAgent } from "./agent-look";
 import { AgentsWaiting, isHosted } from "./agent-turn-on";
 import { useSettingsAction, useSettingsResource } from "./data";
 import { useAgentOverview } from "./overview-data";
@@ -42,6 +43,7 @@ const agentPages: Partial<Record<WorkspaceAgentKey, string>> = {
   mail: "/mail/managed",
   tasks: "/tasks/agent",
   calendar: "/calendar/agent",
+  notes: "/notes",
 };
 const stepIcons: Record<string, IconName> = {
   chat: "comment",
@@ -59,6 +61,11 @@ const stepIcons: Record<string, IconName> = {
   week: "today",
   reach: "hand",
   conflicts: "calendar",
+  look: "search",
+  title: "edit",
+  link: "link",
+  fill: "grid",
+  ask: "comment",
 };
 /** Mail's and the coordinator's steps have no names of their own, only an order. */
 const orderedIcons: Partial<Record<WorkspaceAgentKey, readonly IconName[]>> = {
@@ -77,7 +84,7 @@ export function AgentUpkeepScreen() {
   const access = useWorkspaceAccess();
   const key = workspaceAgentKeys.find((value) => value === agent);
   // An account only opens the agents of its own workspaces.
-  const allowed = key && (key === "coordinator" ? access.full : access.includes(key));
+  const allowed = key && opensAgent(key, access);
   if (!allowed) return <Redirect href="/settings/agents" />;
   return state.user ? (
     <Upkeep
@@ -136,7 +143,8 @@ function Upkeep({
           },
         ]
       : []),
-    ...(hosted && agent && agent.state !== "off"
+    // Notes always runs once, at night.
+    ...(hosted && hosted !== "notes" && agent && agent.state !== "off"
       ? [
           {
             id: "cadence",

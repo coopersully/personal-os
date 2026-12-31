@@ -30,13 +30,16 @@ const actionOwners: ReadonlyArray<[RegExp, WorkspaceAgentKey]> = [
   [/^mail/, "mail"],
   [/^task/, "tasks"],
   [/^calendar/, "calendar"],
+  [/^note/, "notes"],
   [/^(today|coordinator|week_plan)/, "coordinator"],
 ];
 
-/** An account sees its own workspaces' agents; the coordinator reads them all, so it needs all. */
+/** An account sees its own workspaces' agents; the coordinator and Notes need all of them. */
 export const visibleAgents = (workspaces: readonly AccountSetupWorkspace[]) =>
   workspaceAgentKeys.filter((agent) =>
-    agent === "coordinator" ? hasFullAccess(workspaces) : workspaces.includes(agent),
+    agent === "coordinator" || agent === "notes"
+      ? hasFullAccess(workspaces)
+      : workspaces.includes(agent),
   );
 
 const ownerOf = (action: string) => actionOwners.find(([pattern]) => pattern.test(action))?.[1];

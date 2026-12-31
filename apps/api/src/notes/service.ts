@@ -8,6 +8,7 @@ import {
 } from "@personal-os/database";
 import {
   applyNoteEdits,
+  changeNoteView,
   type createNoteInputSchema,
   type editNoteInputSchema,
   htmlToBlocks,
@@ -23,8 +24,10 @@ import {
   type NoteList,
   type NotePlace,
   type NoteProperties,
+  type NoteRecordKind,
   type NoteRecordRef,
   type NoteSummary,
+  type NotesToday,
   type NoteValue,
   type NoteVersion,
   type NoteVersionPage,
@@ -37,7 +40,6 @@ import {
   noteSearchTerms,
   noteText,
   noteValueProblem,
-  noteViewSchema,
   plainInline,
   sameBlocks,
   type saveNoteInputSchema,
@@ -50,6 +52,7 @@ import { auditValues } from "../audit.js";
 import { requireDatabaseRecord } from "../database.js";
 import { AppError } from "../errors.js";
 import type { Principal } from "../types.js";
+import { dropUnused, filesOn, theseFiles } from "./files.js";
 import { createNoteRecords, dayRecords, likePattern, visiblePages } from "./records.js";
 
 type MutationContext = { principal: Principal; requestId: string };
@@ -63,6 +66,9 @@ const dayPageId = (userId: string, day: string) => {
   const hex = hash(`nohmi:note-day:${userId}:${day}`);
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-8${hex.slice(13, 16)}-a${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
 };
+/** The pages of one person move one at a time, so two moves cannot close a loop together. */
+export const lockNotes = (tx: Pick<Database, "execute">, userId: string) =>
+  tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`notes:${userId}`}, 0))`);
 const dayTitle = (day: string) =>
   new Date(`${day}T12:00:00Z`).toLocaleDateString("en-US", {
     weekday: "long",
@@ -71,6 +77,8 @@ const dayTitle = (day: string) =>
     timeZone: "UTC",
   });
 
+/** Someone who wrote a day's page this lately keeps one, so Today offers the next. */
+const keepsDays = 14;
 /** A version is kept at most this often while one writer is typing. */
 const versionGapMs = 10 * 60_000;
 const versionsKept = 50;
@@ -87,6 +95,7 @@ const summaryColumns = {
   title: notePages.title,
   icon: notePages.icon,
   color: notePages.color,
+  cover: notePages.cover,
   private: notePages.private,
   pinnedAt: notePages.pinnedAt,
   properties: notePages.properties,
@@ -125,6 +134,7 @@ const summary = (row: SummaryRow): NoteSummary => ({
   title: row.title,
   icon: row.icon,
   color: row.color,
+  cover: row.cover,
   private: row.private,
   pinnedAt: row.pinnedAt?.toISOString() ?? null,
   preview: row.preview.replace(/\s+/g, " ").trim(),
@@ -251,7 +261,7 @@ export function createNotesService({ db, now }: { db: Database; now: () => Date 
       }),
       blocks: row.blocks,
       fields: row.fields,
-      view: noteViewSchema.parse(row.view ?? {}),
+      view: changeNoteView(row.view),
       revision: row.revision,
       path: await above(tx, principal, row.parentId),
     };
@@ -275,10 +285,6 @@ export function createNotesService({ db, now }: { db: Database; now: () => Date 
       }),
     );
   }
-  /** The pages of one person move one at a time, so two moves cannot close a loop together. */
-  const lockTree = (tx: Transaction, userId: string) =>
-    tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`notes:${userId}`}, 0))`);
-
   async function relink(tx: Transaction, row: Pick<Row, "id" | "userId">, blocks: NoteBlock[]) {
     await tx.delete(noteLinks).where(eq(noteLinks.pageId, row.id));
     const links = noteRecords(blocks);
@@ -388,7 +394,7 @@ export function createNotesService({ db, now }: { db: Database; now: () => Date 
   ) {
     const { principal } = context;
     const row = await db.transaction(async (tx) => {
-      await lockTree(tx, principal.userId);
+      await lockNotes(tx, principal.userId);
       const from = await find(tx, principal, input.copyOf);
       const parent = await parentOf(tx, principal, input.parentId);
       checkValues(parent?.fields ?? [], input.properties);
@@ -409,6 +415,7 @@ export function createNotesService({ db, now }: { db: Database; now: () => Date 
           title: input.title || from.title,
           icon: input.icon ?? from.icon,
           color: input.color ?? from.color,
+          cover: input.cover ?? from.cover,
           private: hidden || (parent?.private ?? false),
           hidden,
           blocks: from.blocks,
@@ -571,6 +578,65 @@ export function createNotesService({ db, now }: { db: Database; now: () => Date 
       };
     },
 
+    /** What Today shows from Notes: the page for the day, and pages about its events and tasks. */
+    async today(principal: Principal, day: string): Promise<NotesToday> {
+      if (principal.actorType !== "user") throw personOnly("read Notes for Today");
+      const live = and(eq(notePages.userId, principal.userId), isNull(notePages.trashedAt));
+      const [last] = await db
+        .select({ day: notePages.day })
+        .from(notePages)
+        .where(
+          and(
+            live,
+            sql`${notePages.day} between ${day}::date - ${keepsDays}::int and ${day}::date`,
+          ),
+        )
+        .orderBy(desc(notePages.day))
+        .limit(1);
+      const refs = await dayRecords(db, principal, day);
+      const rows = refs.length
+        ? await db
+            .select({
+              id: notePages.id,
+              title: notePages.title,
+              icon: notePages.icon,
+              color: notePages.color,
+              kind: noteLinks.targetKind,
+              target: noteLinks.targetId,
+            })
+            .from(noteLinks)
+            .innerJoin(notePages, eq(notePages.id, noteLinks.pageId))
+            .where(
+              and(
+                live,
+                isNull(notePages.day),
+                eq(notePages.template, false),
+                or(
+                  ...refs.map(({ kind, id }) =>
+                    and(eq(noteLinks.targetKind, kind), eq(noteLinks.targetId, id)),
+                  ),
+                ),
+              ),
+            )
+            .orderBy(desc(notePages.updatedAt), asc(notePages.id))
+            .limit(20)
+        : [];
+      const pages = rows
+        .filter(({ id }, index) => rows.findIndex((row) => row.id === id) === index)
+        .slice(0, 3);
+      const named = await createNoteRecords(db).resolve(
+        principal,
+        pages.map(({ kind, target }) => ({ kind: kind as NoteRecordKind, id: target })),
+      );
+      return {
+        day: last ? { id: dayPageId(principal.userId, day), made: last.day === day } : null,
+        about: pages.map(({ id, title, icon, color, target }) => {
+          const record = named.find((one) => one.id === target);
+          return { id, title, icon, color, about: record?.state === "ok" ? record.title : "" };
+        }),
+      };
+    },
+
     /** The pages that point at a record, newest first. */
     async about(principal: Principal, ref: NoteRecordRef): Promise<NoteAbout[]> {
       const rows = await db
@@ -674,7 +740,7 @@ export function createNotesService({ db, now }: { db: Database; now: () => Date 
           ? takeTitle(parsed.data)
           : { title: input.title, blocks: parsed.data };
       const row = await db.transaction(async (tx) => {
-        await lockTree(tx, principal.userId);
+        await lockNotes(tx, principal.userId);
         const parent = await parentOf(tx, principal, input.parentId);
         checkValues(parent?.fields ?? [], input.properties);
         const [created] = await tx
@@ -687,6 +753,7 @@ export function createNotesService({ db, now }: { db: Database; now: () => Date 
             title: taken.title,
             icon: input.icon,
             color: input.color,
+            cover: input.cover,
             private: input.private || (parent?.private ?? false),
             hidden: input.private,
             blocks: taken.blocks,
@@ -758,7 +825,7 @@ export function createNotesService({ db, now }: { db: Database; now: () => Date 
         throw personOnly("change who sees a page");
       const row = await db.transaction(async (tx) => {
         if (input.parentId !== undefined || input.private !== undefined)
-          await lockTree(tx, principal.userId);
+          await lockNotes(tx, principal.userId);
         let page = await editable(tx, principal, id);
         if (input.template && page.day)
           throw new AppError("conflict", "The page for a day can’t be a template. Copy it first.");
@@ -776,7 +843,7 @@ export function createNotesService({ db, now }: { db: Database; now: () => Date 
             "conflict",
             "The page above this one is private, so this one is too. Move it out first.",
           );
-        const { properties: values, pinned, private: hidden, title, ...rest } = input;
+        const { properties: values, pinned, private: hidden, title, view, ...rest } = input;
         const properties: NoteProperties = { ...page.properties };
         if (values) {
           checkValues(parent?.fields ?? [], values);
@@ -796,6 +863,7 @@ export function createNotesService({ db, now }: { db: Database; now: () => Date 
               .update(notePages)
               .set({
                 ...rest,
+                ...(view && { view: changeNoteView(page.view, view) }),
                 properties,
                 ...(pinned === undefined ? {} : { pinnedAt: pinned ? now() : null }),
                 ...(placed ? { hidden: own, private: own || (parent?.private ?? false) } : {}),
@@ -819,7 +887,7 @@ export function createNotesService({ db, now }: { db: Database; now: () => Date 
     async trash(id: string, context: MutationContext): Promise<Note> {
       const { principal } = context;
       const row = await db.transaction(async (tx) => {
-        await lockTree(tx, principal.userId);
+        await lockNotes(tx, principal.userId);
         const page = await find(tx, principal, id, true);
         if (page.trashedAt) return page;
         const below = await branch(tx, principal.userId, id);
@@ -848,7 +916,7 @@ export function createNotesService({ db, now }: { db: Database; now: () => Date 
     async restore(id: string, context: MutationContext): Promise<Note> {
       const { principal } = context;
       const row = await db.transaction(async (tx) => {
-        await lockTree(tx, principal.userId);
+        await lockNotes(tx, principal.userId);
         const page = await find(tx, principal, id, true);
         if (!page.trashedAt) return page;
         const below = await branch(tx, principal.userId, id);
@@ -887,11 +955,17 @@ export function createNotesService({ db, now }: { db: Database; now: () => Date 
       const { principal } = context;
       if (principal.actorType !== "user") throw personOnly("delete a page forever");
       await db.transaction(async (tx) => {
-        await lockTree(tx, principal.userId);
+        await lockNotes(tx, principal.userId);
         const page = await find(tx, principal, id, true);
         if (!page.trashedAt)
           throw new AppError("conflict", "Move this page to Trash before you delete it.");
+        const below = await branch(tx, principal.userId, id);
+        const files = await filesOn(
+          tx,
+          below.map((item) => item.id),
+        );
         await tx.delete(notePages).where(eq(notePages.id, id));
+        if (files.length) await dropUnused(tx, principal.userId, theseFiles(files));
         await audit(tx, context, "deleted", page);
       });
     },

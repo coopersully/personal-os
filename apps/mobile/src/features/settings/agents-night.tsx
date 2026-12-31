@@ -10,6 +10,7 @@ export const glow = {
   tasks: "#b48aff",
   calendar: "#7db4ff",
   finances: "#71d5a0",
+  notes: "#f0b45f",
   coordinator: "#ffffff",
 };
 

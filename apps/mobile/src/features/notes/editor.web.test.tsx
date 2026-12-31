@@ -101,6 +101,7 @@ const needs: EditorNeeds = {
   records: new Map<string, NoteRecord>(),
   onRecord: vi.fn(),
   onNewPage: vi.fn(),
+  onPictures: vi.fn(),
   onLinkedPage: vi.fn(async () => ({ kind: "page" as const, id: uuid(9) })),
   onTask: vi.fn(async () => uuid(8)),
 };

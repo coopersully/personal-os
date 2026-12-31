@@ -79,6 +79,7 @@ describe("workspace search projection admission", () => {
       "mail",
       { kind: "all", q: "board packet", offset: 20, limit: 10, includeArchived: false },
       reviews,
+      false,
     );
   });
 
@@ -129,6 +130,7 @@ describe("workspace search projection admission", () => {
       "mail",
       expect.objectContaining({ kind: "content", q: "board" }),
       [],
+      true,
     );
   });
 
@@ -154,6 +156,7 @@ describe("workspace search projection admission", () => {
         "mail",
         expect.objectContaining({ kind }),
         reviews,
+        true,
       );
     },
   );
@@ -167,7 +170,13 @@ describe("workspace search projection admission", () => {
       expect(response.status).toBe(200);
       await expect(response.json()).resolves.toEqual({ ...content, unavailable: ["reviews"] });
       expect(workItems.searchItems).toHaveBeenCalledOnce();
-      expect(search).toHaveBeenCalledWith("reader", "mail", expect.objectContaining({ kind }), []);
+      expect(search).toHaveBeenCalledWith(
+        "reader",
+        "mail",
+        expect.objectContaining({ kind }),
+        [],
+        true,
+      );
     },
   );
 });
@@ -247,5 +256,6 @@ it("finishes active review SQL before admitting a replacement and skips abandone
     "mail",
     expect.objectContaining({ q: "latest" }),
     [],
+    true,
   );
 });

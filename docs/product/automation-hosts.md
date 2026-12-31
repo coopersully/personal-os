@@ -280,12 +280,12 @@ then shares its name and avatar with settings and activity across the account.
 
 ## Turning an agent on
 
-The person turns on Mail, Tasks, Calendar or the coordinator from the Agents page. Finances turns on
+The person turns on Mail, Tasks, Calendar, Notes or the coordinator from the Agents page. Finances turns on
 from its own page, because its schedule also needs permission to act on money.
 
 1. The app saves the request (`POST /v1/agents/setups`): which agents, Claude or Codex, and how often.
    It lasts seven days. The signed-in tap is also the consent for the permissions only the coordinator
-   needs. nohmi adds them to that app's own live connections that already hold everything else, and
+   or Notes needs. nohmi adds them to that app's own live connections that already hold everything else, and
    records it as `agent_connection.permissions_added`. An agent can never add permissions. The page
    says so before the tap. The permissions stay on the connection after a cancel or a turn off; the
    person removes them by disconnecting the app.
@@ -314,7 +314,12 @@ a connection, a change is credited only to the agent that owns that kind of reco
 
 On a shared connection the limits on each agent are its instructions and the approval rules every
 connection has, not a smaller set of permissions. For example, the Tasks agent is told never to answer
-its own cards. A connection with only one agent's permissions still limits it in the API.
+its own cards. A connection with only one agent's permissions still limits it in the API,
+except for Notes: its tidying and its general changes need the same permission, so there too its
+instructions are the limit.
+
+Notes always runs once a day, at 3:35 AM in Claude, whatever is picked for the others. It has no channel:
+it asks with cards in Notes and on Today, and changes pages only through `tidy_notes`.
 
 What nohmi can't prove: that the app will start a run on time, that the person tapped **Schedule** on
 the app's own card, or that they chose **Always allow** for nohmi's tools. The Agents page shows a late

@@ -195,3 +195,98 @@ test("a page shows what is around it, and two stand side by side", async ({ page
   await expect(beside).toHaveCount(0);
   await expect(page.getByLabel("Title", { exact: true })).toHaveValue(title);
 });
+
+test("a collection keeps its views, filters, values and board, also on another page", async ({
+  page,
+  hasTouch,
+}, { project }) => {
+  test.setTimeout(90_000);
+  await signInAs(page, "demo-full");
+  const make = async (body: object) => {
+    const made = await page.request.post("/v1/notes/pages", { data: body });
+    expect(made.ok()).toBe(true);
+    return (await made.json()).page.id as string;
+  };
+  const title = `Reading ${project.name}`;
+  const id = await make({
+    title,
+    kind: "collection",
+    fields: [
+      { id: "a", name: "Author", type: "text" },
+      {
+        id: "s",
+        name: "Status",
+        type: "select",
+        options: [
+          { id: "w", name: "To read" },
+          { id: "f", name: "Finished" },
+        ],
+      },
+    ],
+  });
+  await make({ title: "Circe", parentId: id, properties: { a: "Miller", s: "w" } });
+  await make({ title: "Gilead", parentId: id });
+  const saved = (words: string) =>
+    page.waitForResponse(
+      (response) =>
+        response.request().method() === "PATCH" &&
+        !!response.request().postData()?.includes(words) &&
+        response.ok(),
+    );
+  await page.goto(`/notes/page?id=${id}`);
+  const main = page.getByRole("main");
+  await expect(main.getByText("Miller · To read")).toBeVisible();
+
+  await main.getByRole("button", { name: "New view" }).click();
+  const table = saved("table");
+  await page.getByRole("button", { name: "Table", exact: true }).click();
+  await table;
+  const author = main.getByRole("textbox", { name: "Author of Gilead" });
+  await author.fill("Robinson");
+  const value = saved("Robinson");
+  await author.press("Enter");
+  await value;
+
+  // The menu gives its place to the field, which keeps what is typed.
+  await main.getByRole("button", { name: "Add a filter" }).click();
+  await page.getByRole("button", { name: "Author", exact: true }).click();
+  await expect(main.getByRole("textbox", { name: "Author has" })).toBeFocused();
+  await page.keyboard.type("robin");
+  const filter = saved("robin");
+  await page.keyboard.press("Enter");
+  await filter;
+  await expect(main.getByRole("button", { name: "Open Circe" })).toHaveCount(0);
+  await page.reload();
+  await expect(main.getByRole("tab", { name: "Table" })).toHaveAttribute("aria-selected", "true");
+  await expect(main.getByRole("button", { name: "Remove filter, Author has robin" })).toBeVisible();
+  await expect(author).toHaveValue("Robinson");
+
+  if (!hasTouch) {
+    await main.getByRole("button", { name: "New view" }).click();
+    const board = saved("board");
+    await page.getByRole("button", { name: "Board", exact: true }).click();
+    await board;
+    await main.getByRole("button", { name: "Open Gilead" }).hover();
+    await page.mouse.down();
+    const finished = main.getByRole("group", { name: "Finished" });
+    const to = await finished.boundingBox();
+    if (!to) throw new Error("The board has no column to drop on.");
+    const moved = saved('"s":"f"');
+    await page.mouse.move(to.x + to.width / 2, to.y + 20, { steps: 6 });
+    await page.mouse.up();
+    await moved;
+    await expect(finished.getByRole("button", { name: "Open Gilead" })).toBeVisible();
+    await expect(page).toHaveURL(new RegExp(id));
+  }
+
+  const other = await make({
+    title: `Shelf ${project.name}`,
+    markdown: `![x](nohmi:page/${id}#main)`,
+  });
+  await page.goto(`/notes/page?id=${other}`);
+  const shown = main.getByRole("group", { name: title });
+  await expect(shown.getByText("Circe")).toBeVisible();
+  await shown.getByRole("button", { name: "View, List" }).click();
+  await page.getByRole("radio", { name: "Table" }).click();
+  await expect(shown.getByRole("textbox", { name: "Author of Gilead" })).toHaveValue("Robinson");
+});

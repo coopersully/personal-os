@@ -26,7 +26,14 @@ const host = (
 
 describe("workspace agent registry", () => {
   it("lists one agent per workspace plus the coordinator", () => {
-    expect(workspaceAgentKeys).toEqual(["finances", "mail", "tasks", "calendar", "coordinator"]);
+    expect(workspaceAgentKeys).toEqual([
+      "finances",
+      "mail",
+      "tasks",
+      "calendar",
+      "notes",
+      "coordinator",
+    ]);
     for (const key of workspaceAgentKeys) {
       expect(workspaceAgents[key].key).toBe(key);
       expect(workspaceAgents[key].owns.length).toBeGreaterThan(0);

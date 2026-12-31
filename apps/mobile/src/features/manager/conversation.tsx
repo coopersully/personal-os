@@ -396,7 +396,13 @@ function Conversation({
   // Tasks and Calendar ask on their own pages, so their chats are only for talking.
   const unasked = workspace === "tasks" || workspace === "calendar";
   const suggests =
-    !!ready && !draft.text && !waiting && !draft.conversation && !decision && chatIsQuiet(entries);
+    !!ready &&
+    !unanswerable &&
+    !draft.text &&
+    !waiting &&
+    !draft.conversation &&
+    !decision &&
+    chatIsQuiet(entries);
   // Only what is written while the chat is open arrives. A page of older messages is just there.
   const settled = useRef(false);
   useEffect(() => {

@@ -50,13 +50,13 @@ test("captures the signed-in shell at 1280 and 390 wide", async ({ page }, info)
   // Mail and Calendar have their own chat and draft; nohmi's draft waits for the next shared page.
   await page.getByRole("link", { name: "Mail", exact: true }).first().click();
   await expect(page).toHaveURL(/\/mail/);
-  await expect(pane.getByRole("heading", { name: "Mail" })).toBeVisible();
+  await expect(pane.getByRole("heading", { name: "Mail", exact: true })).toBeVisible();
   await expect(pane.getByRole("textbox").first()).toHaveValue("");
   await page.waitForTimeout(1_500);
   await page.screenshot({ path: join(directory, `${label}-pane-mail-1280.png`) });
   await page.getByRole("link", { name: "Calendar", exact: true }).first().click();
   await expect(page).toHaveURL(/\/calendar/);
-  await expect(pane.getByRole("heading", { name: "Calendar" })).toBeVisible();
+  await expect(pane.getByRole("heading", { name: "Calendar", exact: true })).toBeVisible();
   await expect(pane.getByRole("textbox").first()).toHaveValue("");
   await page.getByRole("link", { name: "Today", exact: true }).first().click();
   await expect(page).toHaveURL(/\/today$/);
@@ -74,6 +74,8 @@ test("captures the signed-in shell at 1280 and 390 wide", async ({ page }, info)
   await expect(pane).toBeHidden();
   await page.screenshot({ path: join(directory, `${label}-pane-hidden-1280.png`) });
   await page.getByRole("button", { name: "Open agent chat" }).click();
+  await page.getByRole("link", { name: "Today", exact: true }).first().click();
+  await expect(page).toHaveURL(/\/today$/);
   await expect(pane.getByRole("textbox").first()).toHaveValue("Draft kept across workspaces");
 
   // A web-only page (Settings > Desktop App) renders in the lazily loaded web host under the

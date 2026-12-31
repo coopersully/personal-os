@@ -844,3 +844,17 @@ it("speaks as nohmi in the main chat, without naming a run", async () => {
   expect(screen.queryByText(/Answered by/)).toBeNull();
   expect(screen.getByRole("group", { name: "nohmi" })).toBeTruthy();
 });
+
+it("offers questions to start with only when an agent can answer, and a tap never sends one", async () => {
+  mount(true, "mail");
+  fireEvent.click(await screen.findByRole("button", { name: "What needs a reply?" }));
+  expect(input().value).toBe("What needs a reply?");
+  expect(h.post).not.toHaveBeenCalled();
+  expect(screen.queryByRole("button", { name: "What came in today?" })).toBeNull();
+  cleanup();
+  resetManagerDraft();
+  h.history.mockResolvedValue({ ...page, upkeepConnected: false });
+  mount(true, "mail");
+  await screen.findByRole("button", { name: "Connect your agent" });
+  expect(screen.queryByRole("button", { name: "What needs a reply?" })).toBeNull();
+});

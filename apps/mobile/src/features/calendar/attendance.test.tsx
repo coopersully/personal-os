@@ -2,7 +2,7 @@
 import type { CalendarEvent } from "@personal-os/domain";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { AttendanceActions } from "./attendance";
+import { AttendanceActions, attendanceLinks } from "./attendance";
 
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
@@ -71,4 +71,49 @@ it("still reserves a tab in a browser, where a blocked popup needs the person", 
     expect(h.error).toHaveBeenCalledWith("Allow popups to open this link.", expect.anything()),
   );
   expect(h.openURL).not.toHaveBeenCalled();
+});
+
+it("offers directions only for a whole address, and never for private notes", () => {
+  const leads = (location: string) => attendanceLinks({ ...event, location }).directions !== null;
+  for (const place of [
+    "Room 12",
+    "12 Main Street",
+    "Room 4, 12 Main Street",
+    "12 Main Street, Suite 300",
+    "12 Main Street, Springfield, IL 62701",
+    "12 Main Street, IL 62701",
+    "10 Downing Street, London SW1A 2AA",
+    "5 George Street, Sydney NSW 2000",
+  ])
+    expect([place, leads(place)]).toEqual([place, true]);
+  for (const place of [
+    "Mum’s house",
+    "Room 4, Mum’s house",
+    "Suite 5, the usual",
+    "12 Main Street, door code 4411",
+    "12 Main Street, ring twice",
+    "12 Main Street, bring wine, IL 62701",
+    "12 Main Street, Springfield, Greene County, IL 62701",
+    `12 ${"Long ".repeat(60)}Street`,
+  ])
+    expect([place, leads(place)]).toEqual([place, false]);
+  expect(attendanceLinks({ ...event, status: "cancelled", location: "Room 12" })).toEqual({
+    join: null,
+    directions: null,
+  });
+});
+
+it("opens the link it has when the event can’t be read, and none that the event lost", async () => {
+  Object.assign(window, { __TAURI_INTERNALS__: { invoke: vi.fn() } });
+  h.getEvent.mockRejectedValueOnce(new Error("offline"));
+  render(<AttendanceActions event={event} />);
+  const join = screen.getByRole("button", { name: /Join video call/ });
+  fireEvent.click(join);
+  await vi.waitFor(() => expect(h.openURL).toHaveBeenCalledTimes(1));
+  h.getEvent.mockResolvedValueOnce({ ...event, conferenceUrl: null });
+  fireEvent.click(join);
+  await vi.waitFor(() =>
+    expect(h.error).toHaveBeenCalledWith("Couldn’t open the call.", expect.anything()),
+  );
+  expect(h.openURL).toHaveBeenCalledTimes(1);
 });

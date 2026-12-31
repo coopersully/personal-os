@@ -895,6 +895,32 @@ it("turns days, weeks and months with a swipe", async () => {
   expect(await button("Thursday, December 10, choose a date")).toBeVisible();
 });
 
+it("keeps a tap, a cancelled hold and an unmoved event from changing anything", async () => {
+  h.api.listEvents = vi.fn().mockResolvedValue([dinner]);
+  h.api.updateEvent = vi.fn();
+  mount(<CalendarRoute />);
+  await press("Week");
+  const held = await button(/^Dinner with Maya/);
+  const at = { absoluteX: 200, absoluteY: 300, translationX: 0 };
+  act(() => {
+    pan(held).onActivate?.(at);
+    pan(held).onUpdate?.({ ...at, translationY: 60 });
+    pan(held).onDeactivate?.({ ...at, translationY: 60, canceled: true });
+  });
+  // Far enough to be a drag, and too short for a quarter of an hour.
+  act(() => {
+    pan(held).onActivate?.(at);
+    pan(held).onDeactivate?.({ ...at, translationY: 7, canceled: false });
+  });
+  expect(h.api.updateEvent).not.toHaveBeenCalled();
+  const empty = await button("Add an event on Wednesday, December 9");
+  act(() => {
+    pan(empty).onActivate?.(place(20, 600));
+    pan(empty).onDeactivate?.({ ...place(20, 660), canceled: true });
+  });
+  expect(h.push).not.toHaveBeenCalled();
+});
+
 it("shows a month with the chosen day below it, which a second tap opens", async () => {
   h.api.listEvents = vi.fn().mockResolvedValue([
     dinner,

@@ -309,6 +309,9 @@ export type FinanceMaintenanceDispatchBatchResult = {
   runs: FinanceMaintenanceRun[];
 };
 
+/** The rules a run started under changed; its replacement is already queued. */
+export const financeRulebookChangedCode = "finance_rulebook_changed";
+
 class FinanceRulebookChangedError extends Error {
   public constructor(public readonly currentRulebookVersion: string) {
     super("The Finance rulebook changed while maintenance was running.");
@@ -1612,14 +1615,21 @@ export function createFinanceMaintenanceService({
       if (error instanceof FinanceRulebookChangedError) {
         const settled = await maintenance.settle({
           claimId,
-          result: { code: "finance_rulebook_changed", message: error.message },
+          result: { code: financeRulebookChangedCode, message: error.message },
           runId,
           status: "failed_terminal",
         });
         // The person approved a budget or changed a rule. Start over under the new one, unless
-        // someone already has.
+        // someone already has. The same host keeps it: a run with no host waits for a check that
+        // no scheduled agent is allowed to make.
         await maintenance
-          .createOrResume(run.userId, "finances", run.scope, error.currentRulebookVersion)
+          .createOrResume(
+            run.userId,
+            "finances",
+            run.scope,
+            error.currentRulebookVersion,
+            await maintenance.getHostBinding(runId),
+          )
           .catch((failure: unknown) => {
             if (!(failure instanceof AppError)) throw failure;
           });

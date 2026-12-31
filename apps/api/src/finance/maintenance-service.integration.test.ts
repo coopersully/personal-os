@@ -1,8 +1,10 @@
+import { randomUUID } from "node:crypto";
 import { rm } from "node:fs/promises";
 import {
   accessTokens,
   attentionItems,
   auditEvents,
+  automationHostSchedules,
   createDatabaseClient,
   type DatabaseClient,
   financeAccounts,
@@ -1957,6 +1959,18 @@ describe.sequential("Finance maintenance service", () => {
       },
     });
     const run = await service.startOrResume(ownerId, { type: "all_outstanding" });
+    const host = { automationScheduleId: randomUUID(), authorizationConnectionId: randomUUID() };
+    // Only the owner and id matter here: the run keeps a reference to its schedule.
+    await database.db.insert(automationHostSchedules).values({
+      id: host.automationScheduleId,
+      userId: ownerId,
+      authorizationConnectionId: host.authorizationConnectionId,
+      schedule: {} as typeof automationHostSchedules.$inferInsert.schedule,
+    });
+    await database.db
+      .update(workspaceMaintenanceRuns)
+      .set(host)
+      .where(eq(workspaceMaintenanceRuns.id, run.id));
     await service.dispatchRun(run.id);
 
     await expect(service.getRun(ownerId, run.id)).resolves.toMatchObject({
@@ -1978,6 +1992,8 @@ describe.sequential("Finance maintenance service", () => {
     expect(queued).toEqual([{ id: replacement.id }]);
     expect(replacement).toMatchObject({ rulebookVersion: changedRulebook, status: "queued" });
     expect(replacement.id).not.toBe(run.id);
+    // It stays with the host that will come back to check it.
+    await expect(workspace.getHostBinding(replacement.id)).resolves.toEqual(host);
   });
 
   it("rechecks the rulebook before refreshing durable questions", async () => {

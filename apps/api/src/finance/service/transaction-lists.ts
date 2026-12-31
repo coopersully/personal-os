@@ -169,7 +169,8 @@ export function createFinanceTransactionLists(
     const needsReview = query.forPerson
       ? sql`((${financeTransactions.needsReview} or ${hasOpenReview}) and not ${matchingTransfer})`
       : sql`(${financeTransactions.needsReview} or ${hasOpenReview})`;
-    if (query.review === "needs_review") conditions.push(needsReview);
+    if (query.review === "needs_review")
+      conditions.push(query.flaggedOnly ? eq(financeTransactions.needsReview, true) : needsReview);
     if (query.review === "resolved") conditions.push(sql`not ${needsReview}`);
     const sortColumn =
       sortBy === "amount"

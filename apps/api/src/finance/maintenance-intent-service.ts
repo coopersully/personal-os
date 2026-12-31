@@ -73,6 +73,7 @@ import {
 import {
   type FinanceMaintenanceService,
   financeNeedsConfirmationCode,
+  financeRulebookChangedCode,
 } from "./maintenance-service.js";
 import { readFinanceMonthlyWork } from "./monthly-work.js";
 import { activeMissingFinancePersonFacts } from "./person-fact-recovery.js";
@@ -95,6 +96,16 @@ const activeStatuses = [
   "blocked",
   "failed_recoverable",
 ] as const;
+
+/**
+ * How long one call keeps preparing evidence. Preparation saves a page at a time, and a host asked
+ * to come back for every page can end its session before the check opens. No page starts after this,
+ * so the reply stays well inside what an agent's client waits for.
+ */
+const preparationBudgetMs = 25_000;
+
+/** After this long without a change, whoever started a run without a schedule is not working on it. */
+const unhostedIdleMinutes = 15;
 
 /** Blocks whose saved evidence is stale: resuming would only compare it again and re-block. */
 const staleEvidenceCodes = new Set([
@@ -541,6 +552,101 @@ export function createFinanceMaintenanceIntentService({
     if (!resumed) throw new AppError("conflict", "The Finance run changed during recovery.");
     return resumed;
   }
+  /**
+   * A run started without a schedule, by the app or an unscheduled agent, has no host coming back
+   * for its check, and while it waits every scheduled start is refused. The next scheduled host
+   * takes it over once it has sat idle. A submitted check keeps the authority it was given.
+   */
+  async function canAdoptUnhostedRun(
+    tx: Transaction,
+    run: typeof workspaceMaintenanceRuns.$inferSelect,
+  ): Promise<boolean> {
+    const [idle] = await tx
+      .select({ id: workspaceMaintenanceRuns.id })
+      .from(workspaceMaintenanceRuns)
+      .where(
+        and(
+          eq(workspaceMaintenanceRuns.id, run.id),
+          eq(workspaceMaintenanceRuns.userId, run.userId),
+          eq(workspaceMaintenanceRuns.status, "awaiting_agent_challenge"),
+          isNull(workspaceMaintenanceRuns.automationScheduleId),
+          isNull(workspaceMaintenanceRuns.authorizationConnectionId),
+          sql`${workspaceMaintenanceRuns.updatedAt} < NOW() - ${unhostedIdleMinutes} * INTERVAL '1 minute'`,
+          sql`NOT EXISTS (SELECT 1 FROM ${financeLedgerChallenges} submitted
+            WHERE submitted.run_id = ${run.id}::uuid AND submitted.user_id = ${run.userId}::uuid
+            AND submitted.state IN ('submitted','resolved'))`,
+        ),
+      );
+    return idle !== undefined;
+  }
+  /** The run that replaced one whose rules changed, when the same host still holds it. */
+  async function rulebookSuccessor(userId: string, runId: string): Promise<string | null> {
+    return db.transaction(async (tx) => {
+      await lock(tx, userId);
+      const row = await ownedRun(tx, userId, runId);
+      if (
+        row?.status !== "failed_terminal" ||
+        (row.settledResult as { code?: unknown } | null)?.code !== financeRulebookChangedCode
+      )
+        return null;
+      const [open] = await tx
+        .select()
+        .from(workspaceMaintenanceRuns)
+        .where(
+          and(
+            eq(workspaceMaintenanceRuns.userId, userId),
+            eq(workspaceMaintenanceRuns.domain, "finances"),
+            inArray(workspaceMaintenanceRuns.status, [...activeStatuses]),
+          ),
+        );
+      return open &&
+        isDeepStrictEqual(open.scope, row.scope) &&
+        open.automationScheduleId === row.automationScheduleId &&
+        open.authorizationConnectionId === row.authorizationConnectionId
+        ? open.id
+        : null;
+    });
+  }
+  /**
+   * Work on a run until it needs someone or this call's time is up, and return the run to report.
+   * Every page is saved, so whatever is left resumes on the next call or the scheduled tick.
+   */
+  async function dispatchUntilPaused(userId: string, startingRunId: string): Promise<string> {
+    const deadline = Date.now() + preparationBudgetMs;
+    let runId = startingRunId;
+    let cursor: unknown;
+    let rebuilt = false;
+    for (;;) {
+      const run = await maintenance.dispatchRun(runId);
+      const checkpoint = run?.checkpoint as
+        | { phase?: unknown; cursor?: unknown }
+        | null
+        | undefined;
+      const successor = await rulebookSuccessor(userId, runId);
+      if (successor) {
+        runId = successor;
+        cursor = undefined;
+      } else if (
+        run?.status === "queued" &&
+        checkpoint?.phase === "prepare" &&
+        checkpoint.cursor &&
+        !isDeepStrictEqual(checkpoint.cursor, cursor)
+      ) {
+        cursor = checkpoint.cursor;
+      } else if (
+        !rebuilt &&
+        run?.status === "queued" &&
+        checkpoint?.phase === "prepare" &&
+        !checkpoint.cursor
+      ) {
+        // Evidence changed and preparation starts over. Follow it once, so a run that keeps
+        // changing still returns to the agent.
+        rebuilt = true;
+        cursor = undefined;
+      } else return runId;
+      if (Date.now() >= deadline) return runId;
+    }
+  }
   async function resolveRun(input: FinanceMaintenanceInput, principal: Principal) {
     const userId = principal.userId;
     return db.transaction(async (tx) => {
@@ -770,6 +876,11 @@ export function createFinanceMaintenanceIntentService({
       }
       if (input.operation === "start") {
         let recoveredUnboundPreflight = false;
+        const adopted =
+          scheduleId !== null &&
+          previousRun !== undefined &&
+          isDeepStrictEqual(previousRun.scope, input.scope) &&
+          (await canAdoptUnhostedRun(tx, previousRun));
         if (previousRun && isDeepStrictEqual(previousRun.scope, input.scope)) {
           await requireHostRunAuthority(tx, previousRun, principal, now());
           const unboundPreflight =
@@ -798,6 +909,7 @@ export function createFinanceMaintenanceIntentService({
           if (
             previousRun &&
             !recoveredUnboundPreflight &&
+            !adopted &&
             (row.automationScheduleId !== scheduleId ||
               row.authorizationConnectionId !== principal.authorizationConnectionId)
           )
@@ -809,10 +921,26 @@ export function createFinanceMaintenanceIntentService({
               automationScheduleId: scheduleId,
             })
             .where(eq(workspaceMaintenanceRuns.id, row.id));
+          if (adopted)
+            await tx.insert(auditEvents).values(
+              auditValues({
+                action: "finance.maintenance_host_adopted",
+                entityId: row.id,
+                entityType: "workspace_maintenance_run",
+                principal,
+                requestId: `finance-host-adoption:${row.id}`,
+                before: { automationScheduleId: null, status: row.status },
+                after: { automationScheduleId: scheduleId, status: row.status },
+              }),
+            );
         }
         const resumed = await resumeBlocked(tx, row, principal);
         await reconcileSetup(tx, resumed, true);
-        return bindConversation(runValue(resumed), null, !previousRun || recoveredUnboundPreflight);
+        return bindConversation(
+          runValue(resumed),
+          null,
+          !previousRun || recoveredUnboundPreflight || adopted,
+        );
       }
       const current = await ownedRun(tx, userId, input.runId);
       if (current) {
@@ -1086,9 +1214,8 @@ export function createFinanceMaintenanceIntentService({
         throw error;
       });
       if (!resolved.run) return result(await payload(principal.userId, null, resolved.recovery));
-      const runId = resolved.run.id;
-      await recoverHandoff(principal.userId, runId);
-      await maintenance.dispatchRun(runId);
+      await recoverHandoff(principal.userId, resolved.run.id);
+      const runId = await dispatchUntilPaused(principal.userId, resolved.run.id);
       const run = await db.transaction(async (tx) => {
         await lock(tx, principal.userId);
         const row = await ownedRun(tx, principal.userId, runId);

@@ -129,6 +129,7 @@ export type WorkspaceMaintenanceService = {
   checkpointAndRelease: (input: CheckpointAndReleaseInput) => Promise<MaintenanceRun>;
   completeStep: (input: CompleteStepInput) => Promise<void>;
   failStep: (input: FailStepInput) => Promise<void>;
+  getHostBinding: (runId: string) => Promise<MaintenanceHostBinding | undefined>;
   getOwnedRun: (userId: string, runId: string) => Promise<MaintenanceRun>;
   listBlockedRuns: (domain: AssistantDomain, input: ListBlockedInput) => Promise<MaintenanceRun[]>;
   listDueRunIds: (domain: AssistantDomain, limit: number) => Promise<string[]>;
@@ -285,6 +286,22 @@ export function createWorkspaceMaintenanceService({
           "A concurrent workspace maintenance run changed before it could be resumed.",
         );
       return compatibleOrConflict(raced, scope, rulebookVersion, host);
+    },
+
+    async getHostBinding(runId) {
+      const [run] = await db
+        .select({
+          automationScheduleId: workspaceMaintenanceRuns.automationScheduleId,
+          authorizationConnectionId: workspaceMaintenanceRuns.authorizationConnectionId,
+        })
+        .from(workspaceMaintenanceRuns)
+        .where(eq(workspaceMaintenanceRuns.id, runId));
+      return run?.automationScheduleId && run.authorizationConnectionId
+        ? {
+            automationScheduleId: run.automationScheduleId,
+            authorizationConnectionId: run.authorizationConnectionId,
+          }
+        : undefined;
     },
 
     async claim(runId, domain) {

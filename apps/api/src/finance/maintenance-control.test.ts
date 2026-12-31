@@ -1,6 +1,11 @@
 import { financePositionFactNames } from "@personal-os/domain";
 import { createFinanceMaintenanceService } from "./maintenance-service.js";
 
+const hostBinding = {
+  automationScheduleId: "00000000-0000-4000-8000-0000000000a1",
+  authorizationConnectionId: "00000000-0000-4000-8000-0000000000a2",
+};
+
 function fixture() {
   const id = "11111111-1111-4111-8111-111111111111";
   const revision = `sha256:${"a".repeat(64)}`;
@@ -88,6 +93,7 @@ function fixture() {
     maintenance: {
       claim: vi.fn(async () => ({ claimId: id, run })),
       createOrResume: vi.fn(async () => run),
+      getHostBinding: vi.fn(async () => hostBinding),
       listStepRecords: vi.fn(async () => records),
       completeStep: vi.fn(async (input: { step: string; result: unknown }) => {
         records.push({
@@ -419,6 +425,7 @@ it("starts over under the new rules when they change mid-run", async () => {
     "finances",
     expect.anything(),
     `sha256:${"b".repeat(64)}`,
+    hostBinding,
   );
   expect(f.health).not.toHaveBeenCalled();
 });

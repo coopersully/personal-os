@@ -198,6 +198,8 @@ export type TransactionListQuery = Omit<FinanceTransactionQuery, "sortBy" | "sor
   Partial<Pick<FinanceTransactionQuery, "sortBy" | "sortDirection">> & {
     /** "Needs review" then means the person, and leaves out what upkeep settles. */
     forPerson?: boolean;
+    /** "Needs review" then means the transaction's own flag, not only a case left open on it. */
+    flaggedOnly?: boolean;
   };
 
 /** The record filters of a transaction list; budget scope, search, paging and sort stay separate. */

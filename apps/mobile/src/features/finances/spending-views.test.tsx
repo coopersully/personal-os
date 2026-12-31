@@ -87,6 +87,7 @@ vi.mock("react-native", () => {
     </div>
   );
   return {
+    Animated: { Value: class {}, View: Box },
     StyleSheet: { create: (value: unknown) => value, hairlineWidth: 1 },
     AppState: { currentState: "active", addEventListener: () => ({ remove: vi.fn() }) },
     Keyboard: { addListener: () => ({ remove: vi.fn() }) },

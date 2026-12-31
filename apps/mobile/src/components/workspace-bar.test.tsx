@@ -211,7 +211,7 @@ it("keeps everything the account menu had", async () => {
   render(<WorkspaceBar sky="dark" />);
   expect(menu()).toEqual(["Agent chat", "Tasks settings", "Sign out"]);
   press("Agent chat");
-  expect(h.router.push).toHaveBeenLastCalledWith("/agent-chat");
+  expect(h.router.push).toHaveBeenLastCalledWith("/tasks/chat");
   press("Tasks settings");
   expect(h.router.push).toHaveBeenLastCalledWith("/settings/tasks");
   h.logout.mockRejectedValueOnce(new Error("offline"));

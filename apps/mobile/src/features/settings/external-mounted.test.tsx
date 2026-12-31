@@ -698,14 +698,14 @@ it("saves notification quiet-mode/detail/reminder configuration using real revis
       <FinanceNotificationPolicyScreen />
     </MobileDataProvider>,
   );
-  await screen.findByText("Use the same as all texts");
-  fireEvent.click(screen.getByText("Use the same as all texts"));
+  await screen.findByText("Use the same as the rest");
+  fireEvent.click(screen.getByText("Use the same as the rest"));
   expect(h.api.resetFinanceNotificationPreferences).not.toHaveBeenCalled();
   await confirm();
   await waitFor(() =>
     expect(h.api.resetFinanceNotificationPreferences).toHaveBeenCalledWith({ expectedRevision: 9 }),
   );
-  await screen.findByText("Same as all texts until you change something.");
+  await screen.findByText("Same as the rest until you change something.");
 });
 it("retains invalid policy days and permits explicit draft discard instead of writing invalid values", async () => {
   show(<GlobalNotificationPolicyScreen />);
@@ -722,12 +722,12 @@ it("retains invalid policy days and permits explicit draft discard instead of wr
 it("recovers a denied reset and declines review without adopting a remote revision", async () => {
   h.api.resetFinanceNotificationPreferences.mockRejectedValueOnce(new Error("Offline"));
   show(<FinanceNotificationPolicyScreen />);
-  await screen.findByText("Use the same as all texts");
-  fireEvent.click(screen.getByText("Use the same as all texts"));
+  await screen.findByText("Use the same as the rest");
+  fireEvent.click(screen.getByText("Use the same as the rest"));
   await confirm();
   await screen.findByText("Load the latest settings");
   expect(
-    (screen.getByText("Use the same as all texts").closest("button") as HTMLButtonElement).disabled,
+    (screen.getByText("Use the same as the rest").closest("button") as HTMLButtonElement).disabled,
   ).toBe(true);
   fireEvent.click(screen.getByText("Load the latest settings"));
   // Quiet hours read as times of day, the way the page's own pickers show them.
@@ -738,7 +738,7 @@ it("recovers a denied reset and declines review without adopting a remote revisi
     ),
   );
   expect(
-    (screen.getByText("Use the same as all texts").closest("button") as HTMLButtonElement).disabled,
+    (screen.getByText("Use the same as the rest").closest("button") as HTMLButtonElement).disabled,
   ).toBe(true);
   expect(h.api.resetFinanceNotificationPreferences).toHaveBeenCalledTimes(1);
 });
@@ -1076,7 +1076,7 @@ it("retries unavailable notification policy, confirms dirty close, navigates Tex
   await screen.findByText("Save policy");
   act(() => h.close?.());
   expect(h.back).toHaveBeenCalledOnce();
-  fireEvent.click(screen.getAllByLabelText("Text me")[0]);
+  fireEvent.click(screen.getAllByLabelText("Allow texts and alerts")[0]);
   fireEvent.change(screen.getAllByLabelText("Until")[0], { target: { value: "450" } });
   act(() => h.close?.());
   expect(h.alert).toHaveBeenLastCalledWith(

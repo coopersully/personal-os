@@ -25,7 +25,7 @@ export function NotificationsSettingsScreen() {
 }
 function policySummary(status: NotificationStatus, scope: "global" | "finances") {
   const saved = status.preferences.find((row) => row.scope === scope);
-  if (scope === "finances" && !saved) return "Same as all texts";
+  if (scope === "finances" && !saved) return "Same as the rest";
   const preferences = saved?.preferences ?? defaultNotificationPreferences;
   return `${preferences.enabled ? "On" : "Off"} · ${preferences.quietMode === "any_time" ? "Any time" : "Quiet hours"}`;
 }
@@ -50,15 +50,15 @@ function Notifications() {
       <NotificationSettings />
       <MorningBriefingSettings />
       <DecisionAlertSettings />
-      <Section title="Texts">
+      <Section title="Quiet hours and texts">
         <SettingsRow
-          label="All texts"
+          label="Texts and alerts"
           icon="mail"
           value={status.data ? policySummary(status.data, "global") : ""}
           onPress={() => router.push("/settings/notifications/global")}
         />
         <SettingsRow
-          label="Finances texts"
+          label="Only Finances"
           icon="finances"
           value={status.data ? policySummary(status.data, "finances") : ""}
           onPress={() => router.push("/settings/notifications/finances")}
@@ -98,7 +98,9 @@ function PolicyPage({ scope }: { scope: "global" | "finances" }) {
   if (!status.data)
     return (
       <FormBody>
-        <Stack.Screen options={{ title: scope === "global" ? "All texts" : "Finances texts" }} />
+        <Stack.Screen
+          options={{ title: scope === "global" ? "Texts and alerts" : "Finances texts and alerts" }}
+        />
         <State loading={status.isPending} retry={() => void status.refetch()} />
       </FormBody>
     );
@@ -168,7 +170,7 @@ function NotificationPolicy({
     <View style={{ flex: 1 }}>
       <Stack.Screen
         options={{
-          title: scope === "global" ? "All texts" : "Finances texts",
+          title: scope === "global" ? "Texts and alerts" : "Finances texts and alerts",
           ...editorDismissOptions({
             label: changed ? "Cancel" : "Close",
             disabled: action.pending,
@@ -189,7 +191,7 @@ function NotificationPolicy({
         )}
         <Section>
           <ToggleRow
-            label="Text me"
+            label="Allow texts and alerts"
             value={draft.enabled}
             disabled={action.pending}
             onChange={(value) => update("enabled", value)}
@@ -275,7 +277,7 @@ function NotificationPolicy({
                     );
                     const retained = { ...preferences, ...localChanges };
                     const describe = (value: NotificationPreferences) =>
-                      `Text me: ${value.enabled ? "On" : "Off"}\nQuiet hours: ${value.quietMode === "any_time" ? "Any time" : `${clock(value.quietStartMinute)}–${clock(value.quietEndMinute)}`}\nRemind me again: ${value.reminderDays === null ? "Off" : `after ${value.reminderDays} days`}\nDetail: ${value.detail === "context" ? "More" : "Less"}`;
+                      `Texts and alerts: ${value.enabled ? "On" : "Off"}\nQuiet hours: ${value.quietMode === "any_time" ? "Any time" : `${clock(value.quietStartMinute)}–${clock(value.quietEndMinute)}`}\nRemind me again: ${value.reminderDays === null ? "Off" : `after ${value.reminderDays} days`}\nDetail: ${value.detail === "context" ? "More" : "Less"}`;
                     confirm(
                       "These settings changed elsewhere",
                       `Saved now:\n${describe(preferences)}\n\nYours:\n${describe(retained)}\n\nKeep yours, then save?`,
@@ -295,18 +297,18 @@ function NotificationPolicy({
           )}
           {scope === "finances" && revision !== null && (
             <Action
-              label="Use the same as all texts"
+              label="Use the same as the rest"
               disabled={action.pending || needsReview}
               onPress={() =>
                 confirm(
-                  "Use the same as all texts?",
+                  "Use the same as the rest?",
                   "Your choices for Finances will be removed.",
                   () =>
                     void action
                       .run(
                         (api) =>
                           api.resetFinanceNotificationPreferences({ expectedRevision: revision }),
-                        "Finances now matches all texts",
+                        "Finances now matches the rest",
                       )
                       .then((result) => {
                         if (result.ok) {
@@ -324,7 +326,7 @@ function NotificationPolicy({
             />
           )}
           {scope === "finances" && revision === null && (
-            <SectionNote>Same as all texts until you change something.</SectionNote>
+            <SectionNote>Same as the rest until you change something.</SectionNote>
           )}
           {changed && (
             <Action

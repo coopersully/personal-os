@@ -17,6 +17,12 @@ preferences” should make sense, and blocks of text should be shorter, a pictur
 
 ## Front page
 
-- [ ] “Your day” on top of Settings: quiet hours, briefing and work hours on one line you can drag.
-- [ ] Workspaces show what they send without opening a page.
-- [ ] The Notes row on iPhone opens something or goes away.
+- [x] “Your day” on top of Settings on iPhone: drag the sun (morning briefing), the ends of Work and the moon
+  (when quiet starts). Each saves on release. The rows under it change the same things without a drag.
+- [x] One tap switches Mail, Finances and Tasks alerts on this iPhone.
+- [x] Workspaces are colored tiles. Notes has no settings, so it has no tile.
+- [x] The shared rules are called “Texts and alerts”, because they hold alerts as well as texts.
+- [ ] Seen on a real iPhone: dragging inside the scrolling page, and the alert tiles.
+
+Not built: “only what needs me” per workspace, which needs the server to sort alerts first. Alerts for due
+tasks are made on the iPhone and do not wait for quiet hours to end; neither does the morning briefing.

@@ -1,5 +1,23 @@
 # nohmi — Implementation Log
 
+## 2026-12-31 — Settings open on your day
+
+- Settings on iPhone starts with the day as a picture. Drag the sun for the morning briefing, the ends of Work
+  for work hours and the moon for when quiet starts. Rows under it show the times and open each page.
+- Mail, Finances and Tasks alerts switch with one tap, and workspaces are colored tiles. Notes is no longer
+  listed there: it has no settings, and its row led nowhere.
+- “All texts” is now “Texts and alerts”. Those rules always held alerts too. Web and Mac keep their layout. See
+  the [checklist](../issues/visual-settings.md).
+
+## 2026-12-31 — One design for every chat
+
+- nohmi, Mail, Tasks, Calendar and Finances share one chat: the same bubbles in the workspace's color, one mark
+  and name for each group, record pills, bars beside comparable amounts, one waiting line and one message field.
+- Tasks and Calendar have a chat page, which only the server had before. “Agent chat” and the pane beside a page
+  open the chat of the workspace the person is in; Today and Notes open nohmi's.
+- A quiet chat suggests three questions. A tap writes one in the message field and never sends it. See the
+  [checklist](../issues/workspace-chats.md).
+
 ## 2026-12-31 — Mail decisions offer a reminder, a task or an event
 
 - When an email needs something other than a reply, its decision offers what would finish it: a reminder ahead

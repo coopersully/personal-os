@@ -57,6 +57,18 @@ Use the shared [feedback rubric](../feedback.md) for every operation.
   stale warning. Each error has one announcement owner.
 
 
+## The iPhone front page
+
+1. The account.
+2. The day, from before dawn to midnight: sun is the morning briefing, the block is work, the moon is when quiet
+   starts. Each drags and saves on release. A row for each opens its page, so nothing needs a drag, and
+   VoiceOver reads only the rows. A briefing that is off has no sun; quiet hours that are off have no moon.
+3. “Can alert you”: one switch tile each for Mail, Finances and Tasks. In color when on, gray when off.
+4. Workspaces, one colored tile each. A workspace without settings has no tile.
+5. Notifications, Look, Agents, Devices, Cloud storage, Memory and Connections.
+
+An account with only some workspaces, and a workspace’s own app, show only what applies to them.
+
 ## Pictures and words
 
 - A group whose choices change how something looks or works starts with a picture of the result, from

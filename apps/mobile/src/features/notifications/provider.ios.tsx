@@ -328,6 +328,10 @@ export function NotificationProvider({ children }: PropsWithChildren) {
     </Context.Provider>
   );
 }
+/** Task and reminder alerts on this iPhone, for a page that switches them. */
+export function useDueAlerts() {
+  return useContext(Context);
+}
 export function NotificationSettings() {
   const state = useContext(Context);
   const tasks = useWorkspaceAccess().includes("tasks");

@@ -25,21 +25,42 @@ vi.mock("react-native", () => ({
     ) : (
       <span>{children}</span>
     ),
+  Pressable: ({ children, onPress }: PropsWithChildren<{ onPress?: () => void }>) => (
+    <button type="button" onClick={onPress}>
+      {typeof children === "function" ? null : children}
+    </button>
+  ),
+  Platform: { OS: "ios" },
   Linking: { openURL: open },
 }));
 vi.mock("sonner-native", () => ({ toast: { error: vi.fn() } }));
-vi.mock("../../theme", () => ({ useTheme: () => ({}) }));
+vi.mock("../../theme", () => ({
+  useTheme: () => ({}),
+  textStyle: {},
+  tabular: {},
+  withAlpha: () => "",
+}));
 
 it("renders headings, tables and code in native messages and opens only safe links", () => {
   const text =
     "# Friday\n\n| Task | Time |\n| --- | --- |\n| **Review** | 3:30 |\n\n`ready` [Calendar](https://example.test/calendar) [Unsafe](javascript:alert)";
   render(<MessageBody text={text} mine={false} color="black" />);
   expect(screen.getByRole("heading").textContent).toBe("Friday");
-  expect(screen.getByText("Time:").parentElement?.textContent).toBe("Time: 3:30");
+  // A name and its answer sit on one line.
+  expect(screen.getByText("Review").closest("div")?.textContent).toBe("Review3:30");
   expect(screen.getByText("ready")).toBeTruthy();
   expect(screen.getAllByRole("button")).toHaveLength(1);
   fireEvent.click(screen.getByRole("button"));
   expect(open).toHaveBeenCalledWith("https://example.test/calendar");
+});
+it("folds a long earlier reply and opens it in place", () => {
+  const text = [1, 2, 3].map((n) => `Part ${n} ${"word ".repeat(60)}`).join("\n\n");
+  const view = render(<MessageBody text={text} mine={false} color="black" brief />);
+  expect(screen.queryByText(/Part 3/)).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Show more" }));
+  expect(screen.getByText(/Part 3/)).toBeVisible();
+  view.rerender(<MessageBody key="whole" text={text} mine={false} color="black" />);
+  expect(screen.queryByRole("button")).toBeNull();
 });
 it("keeps authored user text literal", () => {
   render(<MessageBody text="**My words**" mine color="black" />);
@@ -92,8 +113,8 @@ it("keeps hard breaks, inline images and header-only tables while dropping raw H
     "| Owner | Status | Notes |",
     "| --- | --- | --- |",
     "",
-    "| Step | Done |",
-    "| --- | --- |",
+    "| Step | Done | Notes |",
+    "| --- | --- | --- |",
     "| Draft | yes | extra |",
     "",
     "[^1]: Footnote body",

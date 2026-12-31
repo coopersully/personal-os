@@ -450,7 +450,7 @@ export function FinanceTransactionDetail({ id }: { id: string }) {
             <Card rows>
               <RefundSuggestion record={item} />
               <FinanceRow
-                title="Message nohmi"
+                title="Message Finances"
                 subtitle="Discuss this transaction"
                 icon="mail"
                 onPress={() =>

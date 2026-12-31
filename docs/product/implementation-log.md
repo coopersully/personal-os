@@ -1,5 +1,14 @@
 # nohmi — Implementation Log
 
+## 2026-12-31 — Settings open on your day
+
+- Settings on iPhone starts with the day as a picture. Drag the sun for the morning briefing, the ends of Work
+  for work hours and the moon for when quiet starts. Rows under it show the times and open each page.
+- Mail, Finances and Tasks alerts switch with one tap, and workspaces are colored tiles. Notes is no longer
+  listed there: it has no settings, and its row led nowhere.
+- “All texts” is now “Texts and alerts”. Those rules always held alerts too. Web and Mac keep their layout. See
+  the [checklist](../issues/visual-settings.md).
+
 ## 2026-12-31 — One design for every chat
 
 - nohmi, Mail, Tasks, Calendar and Finances share one chat: the same bubbles in the workspace's color, one mark

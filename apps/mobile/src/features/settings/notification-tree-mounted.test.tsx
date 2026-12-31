@@ -164,7 +164,7 @@ afterEach(cleanup);
 it("places device controls first and links compact summaries to dedicated native policy pages", async () => {
   render(wrap(<NotificationsSettingsScreen />));
   await screen.findByText("On · Quiet hours");
-  const global = screen.getByRole("button", { name: /^All texts/ });
+  const global = screen.getByRole("button", { name: /^Texts and alerts/ });
   expect(screen.queryByText("Save policy")).toBeNull();
   expect(screen.queryByLabelText("After (days)")).toBeNull();
   expect(
@@ -180,12 +180,12 @@ it("places device controls first and links compact summaries to dedicated native
       Node.DOCUMENT_POSITION_FOLLOWING,
   ).toBeTruthy();
   expect(briefing.compareDocumentPosition(global) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  expect(screen.getByRole("button", { name: /Finances texts/ })).toHaveTextContent(
-    "Same as all texts",
+  expect(screen.getByRole("button", { name: /Only Finances/ })).toHaveTextContent(
+    "Same as the rest",
   );
   fireEvent.click(global);
   expect(h.push).toHaveBeenLastCalledWith("/settings/notifications/global");
-  fireEvent.click(screen.getByRole("button", { name: /Finances texts/ }));
+  fireEvent.click(screen.getByRole("button", { name: /Only Finances/ }));
   expect(h.push).toHaveBeenLastCalledWith("/settings/notifications/finances");
   fireEvent.click(screen.getByRole("button", { name: /Texting/ }));
   expect(h.push).toHaveBeenLastCalledWith("/settings/texting");
@@ -196,7 +196,7 @@ it("keeps the device root usable after a failed policy read and retries authorit
   expect(screen.getByText("iPhone device notifications")).toBeVisible();
   fireEvent.click(await screen.findByText("Retry loading"));
   await waitFor(() =>
-    expect(screen.getByRole("button", { name: /^All texts/ })).toHaveTextContent(
+    expect(screen.getByRole("button", { name: /^Texts and alerts/ })).toHaveTextContent(
       "On · Quiet hours",
     ),
   );
@@ -228,7 +228,7 @@ it("retains invalid correction on child page and keeps revision recovery explici
 });
 it("Finance child inherits global values and saves an explicit override only for Finance", async () => {
   render(wrap(<FinanceNotificationPolicyScreen />));
-  await screen.findByText("Same as all texts until you change something.");
+  await screen.findByText("Same as the rest until you change something.");
   fireEvent.change(screen.getByLabelText("After (days)"), { target: { value: "10" } });
   fireEvent.click(screen.getByText("Save policy"));
   await waitFor(() =>
@@ -429,6 +429,6 @@ it("gives a Finances-only account its iPhone alerts and reads no cross-workspace
   h.workspaces = ["finances"];
   render(wrap(<NotificationsSettingsScreen />));
   expect(screen.getByText("iPhone device notifications")).toBeVisible();
-  expect(screen.queryByRole("button", { name: /texts|Texting/ })).toBeNull();
+  expect(screen.queryByRole("button", { name: /texts|Finances|Texting/ })).toBeNull();
   expect(h.api.getNotificationStatus).not.toHaveBeenCalled();
 });

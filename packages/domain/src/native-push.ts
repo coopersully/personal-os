@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { ConnectionProblem } from "./connection-problem.js";
+import { type WorkspaceAppId, workspaceAppSchema } from "./workspace-apps.js";
 
 export const nativePushDeviceInputSchema = z
   .object({
@@ -8,14 +9,30 @@ export const nativePushDeviceInputSchema = z
     environment: z.enum(["sandbox", "production"]),
     financeEnabled: z.boolean(),
     mailEnabled: z.boolean().optional(),
+    tasksEnabled: z.boolean().optional(),
+    /** Which workspace's own app this is; left out by nohmi itself. */
+    app: workspaceAppSchema.optional(),
+    /** nohmi's installation on the same iPhone, so an alert reaches one of the two, not both. */
+    phoneId: z.uuid().optional(),
     /** A 256-bit key made on the iPhone, so an alert can carry who wrote without Apple reading it. */
     alertKey: z
       .string()
       .regex(/^[a-f0-9]{64}$/)
       .optional(),
   })
-  .strict();
+  .strict()
+  .refine(({ app, phoneId }) => !app === !phoneId, {
+    message: "A workspace's own app says which iPhone it is on.",
+    path: ["phoneId"],
+  });
 export type NativePushDeviceInput = z.infer<typeof nativePushDeviceInputSchema>;
+/** nohmi reports which of its workspace apps iOS says are on this iPhone. */
+export const nativePushPhoneInputSchema = z
+  .object({ installed: z.array(workspaceAppSchema).max(workspaceAppSchema.options.length) })
+  .strict();
+export type NativePushPhoneInput = z.infer<typeof nativePushPhoneInputSchema>;
+/** The apps on that iPhone that show their own alerts now, so nohmi leaves those to them. */
+export type NativePushPhone = { apps: WorkspaceAppId[] };
 export type NativePushDeviceRegistration = {
   installationId: string;
   financeEnabled: boolean;
@@ -45,7 +62,11 @@ export type NativePushEventDestination = {
     | "finance_chat"
     | "finance_attention"
     | "finance_activity"
+    | "task"
+    | "tasks"
     | "today";
+  /** The record a due alert was about. */
+  task?: { id: string; kind: "task" | "reminder" };
   detail?: NativePushEventDetail;
   /** The one broken connection an alert was about, for the page that repairs it. */
   connection?: NativePushConnection;

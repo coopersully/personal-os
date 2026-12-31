@@ -237,6 +237,7 @@ import { registerXBookmarkRoutes } from "./routes/x-bookmarks.js";
 import { secretMatches } from "./security.js";
 import { createActiveReminderService } from "./tasks/active-reminder-service.js";
 import { createTasksAgentHostService, createTasksAgentService } from "./tasks/agent-service.js";
+import { createDueTasks } from "./tasks/due-tasks.js";
 import { createHabitService } from "./tasks/habit-service.js";
 import { createTaskListService } from "./tasks/list-service.js";
 import { createTaskProjectService } from "./tasks/project-service.js";
@@ -1017,6 +1018,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     enabled: () => pushConfig.enabled,
     dispatch: nativePush.dispatch,
     closingChoices,
+    dueTasks: createDueTasks(taskWorkspace),
     now,
     ...(dependencies.log ? { log: dependencies.log } : {}),
   });

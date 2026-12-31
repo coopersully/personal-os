@@ -1,4 +1,4 @@
-import { nativePushDeviceInputSchema } from "@personal-os/domain";
+import { nativePushDeviceInputSchema, nativePushPhoneInputSchema } from "@personal-os/domain";
 import type { Hono } from "hono";
 import { z } from "zod";
 import { AppError } from "../errors.js";
@@ -23,6 +23,12 @@ export function registerNativePushRoutes(
     const installationId = z.uuid().parse(context.req.param("installationId"));
     context.header("cache-control", "no-store");
     return context.json(await service.disable(context.get("principal"), installationId));
+  });
+  app.put("/v1/native-push/phones/:phoneId", async (context) => {
+    const phoneId = z.uuid().parse(context.req.param("phoneId"));
+    const input = nativePushPhoneInputSchema.parse(await context.req.json());
+    context.header("cache-control", "no-store");
+    return context.json(await service.phone(context.get("principal"), phoneId, input));
   });
   app.get("/v1/native-push/events/:eventId", async (context) => {
     const eventId = z.uuid().parse(context.req.param("eventId"));

@@ -5,6 +5,8 @@ export const shortcutGroups: readonly { title: string; rows: readonly Shortcut[]
     title: "Anywhere in Notes",
     rows: [
       { keys: "⌘K", does: "Go to a page, or do something" },
+      { keys: "⌥↩", does: "In Go to, open the page beside this one" },
+      { keys: "⌘click", does: "Open a page beside this one" },
       { keys: "⌘N", does: "New page" },
       { keys: "⌘D", does: "Today’s page" },
       { keys: "⌘/", does: "These shortcuts" },
@@ -26,12 +28,29 @@ export const shortcutGroups: readonly { title: string; rows: readonly Shortcut[]
     rows: [
       { keys: "⌘B", does: "Bold" },
       { keys: "⌘I", does: "Italic" },
+      { keys: "⌘U", does: "Underline" },
+      { keys: "⇧⌘S", does: "Strike through" },
+      { keys: "⇧⌘H", does: "Highlight" },
       { keys: "⌘E", does: "Code" },
       { keys: "⌘K", does: "Link the selected words" },
+      { keys: "⌥↩", does: "Open the link the caret is in" },
       { keys: "⌘↩", does: "Check a to-do, or start a line under this one" },
-      { keys: "⌥↑ ⌥↓", does: "Move the line" },
-      { keys: "⇥ ⇧⇥", does: "Move the line in or out" },
       { keys: "⌘Z ⇧⌘Z", does: "Undo and redo" },
+    ],
+  },
+  {
+    title: "Lines",
+    rows: [
+      { keys: "esc", does: "Select the line, then ⇧↑ or ⇧↓ for more" },
+      { keys: "⌥↑ ⌥↓", does: "Move lines" },
+      { keys: "⇥ ⇧⇥", does: "Move lines in or out" },
+      { keys: "⇧⌘D", does: "Duplicate" },
+      { keys: "⌥⌘0", does: "Plain text" },
+      { keys: "⌥⌘1 to 3", does: "Headings" },
+      { keys: "⌥⌘4", does: "To-do" },
+      { keys: "⌥⌘5 to 7", does: "Bullets, numbers and folding sections" },
+      { keys: "⌥⌘8", does: "Code" },
+      { keys: "⌥⌘9", does: "Quote" },
     ],
   },
 ];
@@ -64,6 +83,10 @@ export const drawnKeys = (keys: string, apple: boolean) =>
     ? keys
     : keys
         .replaceAll("⇧⌘", "Ctrl+Shift+")
+        .replaceAll("⌥⌘", "Ctrl+Alt+")
+        .replaceAll("⇧↑", "Shift+↑")
+        .replaceAll("⇧↓", "Shift+↓")
+        .replaceAll("esc", "Esc")
         .replaceAll("⌘", "Ctrl+")
         .replaceAll("⌥", "Alt+")
         .replaceAll("⇧⇥", "Shift+Tab")

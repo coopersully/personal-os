@@ -7,9 +7,10 @@ import { Dropdown } from "../../components/dropdown";
 import { Icon, type IconName } from "../../components/icons";
 import { touchTarget, useTheme, withAlpha } from "../../theme";
 import { desktopServerOrigin, isDesktopHost } from "../shell/desktop-host";
+import { codeColors } from "./code-colors";
 import { copyText } from "./copy-text";
 import { buildExample, type ExampleMessage } from "./example";
-import { type CodeTone, codeLanguages, highlight, languageName } from "./highlight";
+import { codeLanguages, highlight, languageName } from "./highlight";
 import { monospace } from "./inline-text";
 import { Runner } from "./runner";
 
@@ -18,13 +19,7 @@ type CodeBlock = Extract<NoteBlock, { type: "code" }>;
 
 export function HighlightedCode({ text, language }: { text: string; language: string }) {
   const t = useTheme();
-  const colors: Record<CodeTone, string> = {
-    comment: t.secondary,
-    string: t.success,
-    keyword: t.dark ? "#c4a5ff" : "#7928ff",
-    number: t.warning,
-    name: t.information,
-  };
+  const colors = codeColors(t);
   const spans = useMemo(() => highlight(text, language), [text, language]);
   return (
     <Text style={[codeText, { color: t.ink }]}>

@@ -9,7 +9,7 @@ import { confirm } from "../tasks/ui";
 import { useNoteChanges } from "./data";
 import { NoteIcon } from "./look";
 import { MoveSheet } from "./move-sheet";
-import { newNote, openNote } from "./open";
+import { newNote, openNote, wantsBeside } from "./open";
 import { noteTitle } from "./queries";
 import { useStartFrom } from "./templates";
 
@@ -94,9 +94,9 @@ export function NoteRow({
         value={value}
         detail={<Preview line={line} hidden={page.private} />}
         leading={<NoteIcon page={page} size={value ? 32 : 36} />}
-        onPress={() => {
+        onPress={(event) => {
           onOpen?.();
-          openNote(page.id);
+          openNote(page.id, wantsBeside(event));
         }}
         hold={actions}
       />

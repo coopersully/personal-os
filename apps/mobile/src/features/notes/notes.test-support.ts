@@ -5,6 +5,7 @@ import type {
   NoteBlock,
   NoteDay,
   NoteListQuery,
+  NotePlace,
   NoteRecord,
   NoteRecordKind,
   NoteRecordRef,
@@ -13,7 +14,7 @@ import type {
   SaveNoteInput,
   UpdateNoteInput,
 } from "@personal-os/domain";
-import { noteText } from "@personal-os/domain";
+import { noteLinkPlaces, noteMentionPlaces, noteRecords, noteText } from "@personal-os/domain";
 import { vi } from "vitest";
 
 const now = "2026-12-24T12:00:00.000Z";
@@ -137,8 +138,28 @@ export function notesServer() {
       return put(id, { title: old.title, blocks: old.blocks, revision: get(id).revision + 1 });
     }),
     listNotesAbout: vi.fn(async ({ kind, id }: NoteRecordRef) =>
-      (about.get(`${kind}:${id}`) ?? []).map(get),
+      (about.get(`${kind}:${id}`) ?? []).map((page) => ({ ...get(page), places: [] })),
     ),
+    getNoteConnections: vi.fn(async (id: string) => {
+      // The real functions the server uses, over the pages this test has.
+      const others = [...pages.values()].filter((page) => page.id !== id && !page.trashedAt);
+      const near = (find: (page: Note) => NotePlace[]) =>
+        others.flatMap((page) => {
+          const places = find(page);
+          return places.length ? [{ ...page, places }] : [];
+        });
+      const linked = near((page) => noteLinkPlaces(page.blocks, { kind: "page", id }));
+      const leads = noteRecords(get(id).blocks).flatMap((ref) =>
+        ref.kind === "page" && ref.id !== id && pages.has(ref.id) ? [get(ref.id)] : [],
+      );
+      return {
+        linked,
+        mentioned: near((page) => noteMentionPlaces(page.blocks, get(id).title)).filter(
+          (page) => !linked.some((one) => one.id === page.id),
+        ),
+        leads,
+      };
+    }),
     resolveNoteRecords: vi.fn(async (refs: readonly NoteRecordRef[]) =>
       refs.map(
         (ref) =>

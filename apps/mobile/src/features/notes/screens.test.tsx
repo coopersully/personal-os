@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MobileDataProvider } from "../tasks/data";
 import { NotesAbout } from "./about";
 import { CollectionsPage, PagesPage, RecentPage, TrashPage } from "./list-pages";
+import { mapLimit, neighbors, placesAround } from "./map";
 import { MarkdownSheet } from "./markdown-sheet";
 import { line, notePage, notesServer, record, refused, uuid } from "./notes.test-support";
 import { newNote } from "./open";
@@ -529,15 +530,107 @@ describe("a page", () => {
       }),
       notePage(2, { title: "Named", parentId: uuid(1) }),
       notePage(3, { title: "Loose", parentId: uuid(1) }),
-      notePage(4, { title: "Elsewhere" }),
+      notePage(4, {
+        title: "Elsewhere",
+        blocks: [line("a", `Back at [the house](nohmi:page/${uuid(1)}) by six.`)],
+      }),
     );
-    h.server.about.set(`page:${uuid(1)}`, [uuid(4)]);
     open(uuid(1));
     expect(await screen.findByText("Pages inside")).toBeVisible();
     expect(button("Open Loose")).toBeVisible();
     expect(screen.queryByRole("button", { name: "Open Named" })).toBeNull();
     expect(await screen.findByText("Linked here")).toBeVisible();
+    expect(screen.getByText("the house")).toBeVisible();
+    expect(screen.queryByText("Mentioned, not linked")).toBeNull();
+    // Two pages around it are said by the lists. A third makes a map worth drawing.
+    expect(screen.queryByText("Map")).toBeNull();
     expect(screen.getByText(/Edited by your agent/)).toBeVisible();
+  });
+});
+
+describe("a page that is named without a link", () => {
+  const at = `nohmi:page/${uuid(1)}`;
+  const shelf = () => page(2).blocks.map((block) => "text" in block && block.text);
+  beforeEach(() => {
+    h.server.add(
+      notePage(1, { title: "Lisbon trip" }),
+      notePage(2, {
+        title: "Packing",
+        blocks: [line("a", "Two bags for the Lisbon trip."), line("b", "One coat.")],
+      }),
+    );
+    open(uuid(1));
+  });
+  const link = async () => {
+    fireEvent.click(await screen.findByRole("button", { name: "Link this page in Packing" }));
+    await waitFor(() => expect(h.success).toHaveBeenCalled());
+  };
+
+  it("becomes a link in one press, and Undo puts the words back", async () => {
+    expect(await screen.findByText("Mentioned, not linked")).toBeVisible();
+    await link();
+    expect(shelf()).toEqual([`Two bags for the [Lisbon trip](${at}).`, "One coat."]);
+    expect(await screen.findByText("Linked here")).toBeVisible();
+    expect(screen.queryByText("Mentioned, not linked")).toBeNull();
+    const [said, { action }] = h.success.mock.lastCall as [string, { action: { onClick(): void } }];
+    expect(said).toBe("Linked in Packing");
+    await act(async () => action.onClick());
+    await waitFor(() => expect(shelf()).toEqual(["Two bags for the Lisbon trip.", "One coat."]));
+  });
+
+  it("keeps what someone else wrote in between", async () => {
+    await screen.findByText("Mentioned, not linked");
+    h.server.api.saveNote.mockImplementationOnce(async () => {
+      const { blocks, revision } = page(2);
+      h.server.pages.set(uuid(2), {
+        ...page(2),
+        blocks: [...blocks, line("c", "Hat")],
+        revision: revision + 1,
+      });
+      throw refused(409);
+    });
+    await link();
+    expect(shelf()).toEqual([`Two bags for the [Lisbon trip](${at}).`, "One coat.", "Hat"]);
+  });
+
+  it("says so when the page could not be linked", async () => {
+    await screen.findByText("Mentioned, not linked");
+    h.server.api.saveNote.mockRejectedValueOnce(refused(500));
+    fireEvent.click(button("Link this page in Packing"));
+    await waitFor(() => expect(h.error.mock.lastCall?.[0]).toBe("Couldn’t link this page"));
+    expect(shelf()[0]).toBe("Two bags for the Lisbon trip.");
+  });
+
+  it("changes nothing when the words are gone", async () => {
+    await screen.findByText("Mentioned, not linked");
+    h.server.pages.set(uuid(2), { ...page(2), blocks: [line("a", "Two bags.")] });
+    fireEvent.click(button("Link this page in Packing"));
+    await waitFor(() => expect(screen.queryByText("Mentioned, not linked")).toBeNull());
+    expect(h.success).not.toHaveBeenCalled();
+    expect(h.server.api.saveNote).not.toHaveBeenCalled();
+  });
+});
+
+describe("the map", () => {
+  it("has each page once, those that link here first, and never this one", () => {
+    const page = (n: number) => notePage(n);
+    expect(
+      neighbors(uuid(1), [page(2), page(3)], [page(3), page(1), page(4)]).map(({ id }) => id),
+    ).toEqual([uuid(2), uuid(3), uuid(4)]);
+    const many = Array.from({ length: 20 }, (_, n) => page(n + 2));
+    expect(neighbors(uuid(1), many, [], 720)).toHaveLength(mapLimit);
+    // Names lie side by side on a phone too.
+    const few = placesAround(neighbors(uuid(1), many, [], 340).length, 340);
+    for (const [at, { x, y }] of few.entries())
+      for (const other of few.slice(at + 1))
+        expect(Math.abs(x - other.x) >= 112 || Math.abs(y - other.y) >= 40).toBe(true);
+  });
+  it("keeps every name inside it, on a phone too", () => {
+    for (const width of [340, 720])
+      for (const { x } of placesAround(mapLimit, width)) {
+        expect(x).toBeGreaterThanOrEqual(56);
+        expect(x).toBeLessThanOrEqual(width - 56);
+      }
   });
 });
 

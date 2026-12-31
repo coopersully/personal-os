@@ -2,13 +2,14 @@ import {
   type CreateNoteInput,
   type EditNoteInput,
   type Note,
+  type NoteAbout,
+  type NoteConnections,
   type NoteDay,
   type NoteList,
   type NoteListQuery,
   type NoteRecord,
   type NoteRecordKind,
   type NoteRecordRef,
-  type NoteSummary,
   type NoteVersion,
   type NoteVersionPage,
   noteLimits,
@@ -58,9 +59,12 @@ export function createNotesApiClient(request: NotesApiRequest) {
       (await request<{ version: NoteVersionPage }>(`${pages}/${id}/versions/${versionId}`)).version,
     restoreNoteVersion: (id: string, versionId: string) =>
       page(`${pages}/${id}/versions/${versionId}/restore`, send("POST")),
-    /** The pages that point at a record. */
-    listNotesAbout: async ({ kind, id }: NoteRecordRef): Promise<NoteSummary[]> =>
-      (await request<{ pages: NoteSummary[] }>(`/v1/notes/about/${kind}/${id}`)).pages,
+    /** What links to a page, what it links to, and the pages that only name it. */
+    getNoteConnections: async (id: string): Promise<NoteConnections> =>
+      (await request<{ connections: NoteConnections }>(`${pages}/${id}/connections`)).connections,
+    /** The pages that point at a record, with the sentences where they do. */
+    listNotesAbout: async ({ kind, id }: NoteRecordRef): Promise<NoteAbout[]> =>
+      (await request<{ pages: NoteAbout[] }>(`/v1/notes/about/${kind}/${id}`)).pages,
     resolveNoteRecords: async (records: readonly NoteRecordRef[]): Promise<NoteRecord[]> => {
       const found: NoteRecord[] = [];
       // A page can point at more records than one request may ask about.

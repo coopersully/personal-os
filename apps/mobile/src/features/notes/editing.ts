@@ -87,6 +87,15 @@ const shortcuts: readonly [RegExp, BlockShape][] = [
   [/^> /, "quote"],
 ];
 
+/** The kind of line the words before the caret ask for, once the space after its mark is typed. */
+export function shapeTyped(before: string, kind: NoteBlock["type"]) {
+  const shortcut = shortcuts.find(([mark]) => mark.exec(before)?.[0] === before);
+  const own = kind === "bullet" && /^\[ ?\] $/.test(before);
+  return shortcut && (kind === "text" || own)
+    ? { block: shaped(textBlock(), shortcut[1], "") }
+    : null;
+}
+
 /** New words for a block. Typing a Markdown mark at its start turns it into that kind of block. */
 export function typeText(blocks: readonly NoteBlock[], id: string, text: string): Change {
   const index = find(blocks, id);
@@ -209,24 +218,6 @@ export function joinBack(blocks: readonly NoteBlock[], id: string): Change | nul
   next[index - 1] = { ...above, text: above.text + block.text };
   next.splice(index, 1);
   return done(next, { id: above.id, at: above.text.length });
-}
-
-/** Delete at the end of a block pulls the next one's words up. */
-export function joinNext(blocks: readonly NoteBlock[], id: string): Change | null {
-  const index = find(blocks, id);
-  const block = blocks[index];
-  const below = blocks[index + 1];
-  if (!block || !below || !hasBlockText(block) || block.type === "code") return null;
-  const next = [...blocks];
-  const caret = { id, at: block.text.length };
-  if (below.type === "divider") {
-    next.splice(index + 1, 1);
-    return done(next, caret);
-  }
-  if (!hasBlockText(below) || below.type === "code") return null;
-  next[index] = { ...block, text: block.text + below.text };
-  next.splice(index + 1, 1);
-  return done(next, caret);
 }
 
 /** Moves a block, and what it holds, one level in or out. */
@@ -384,6 +375,50 @@ export function withHeld(blocks: readonly NoteBlock[], ids: ReadonlySet<string>)
   return all;
 }
 
+/** The blocks of a set that no other one in it holds. */
+export function topmost(blocks: readonly NoteBlock[], ids: ReadonlySet<string>): string[] {
+  const found: string[] = [];
+  for (let index = 0; index < blocks.length; ) {
+    const { id } = blocks[index] as NoteBlock;
+    if (ids.has(id)) {
+      found.push(id);
+      index = blockEnd(blocks, index);
+    } else index += 1;
+  }
+  return found;
+}
+
+/** A copy of these blocks, and of what each holds, right under them. */
+export function duplicateBlocks(
+  blocks: readonly NoteBlock[],
+  ids: ReadonlySet<string>,
+): { blocks: NoteBlock[]; made: string[] } {
+  const all = withHeld(blocks, ids);
+  const copies = blocks
+    .filter(({ id }) => all.has(id))
+    .map((block) => ({ ...block, id: newBlockId() }));
+  const next = [...blocks];
+  next.splice(blocks.findLastIndex(({ id }) => all.has(id)) + 1, 0, ...copies);
+  return { blocks: normalizeBlocks(next), made: copies.map(({ id }) => id) };
+}
+
+/** Puts blocks, and what they hold, in front of another one, or at the end of the page. */
+export function placeBlocks(
+  blocks: readonly NoteBlock[],
+  ids: ReadonlySet<string>,
+  before: string | null,
+): NoteBlock[] {
+  const moving = withHeld(blocks, ids);
+  if (before && moving.has(before)) return [...blocks];
+  const moved = blocks.filter(({ id }) => moving.has(id));
+  const next = blocks.filter(({ id }) => !moving.has(id));
+  const at = before ? find(next, before) : next.length;
+  const level = next[at]?.indent ?? 0;
+  const top = Math.min(...moved.map(({ indent }) => indent));
+  next.splice(at, 0, ...moved.map((one) => ({ ...one, indent: one.indent - top + level })));
+  return normalizeBlocks(next);
+}
+
 /** Moves a run of blocks past its neighbor, up or down, with everything each of them holds. */
 export function moveBlocks(
   blocks: readonly NoteBlock[],
@@ -495,21 +530,6 @@ export function foldedBlocks(
       for (const held of blocks.slice(index + 1, blockEnd(blocks, index))) hidden.add(held.id);
   });
   return hidden;
-}
-
-/** The nearest block with words above or below, for the arrow keys. */
-export function neighbor(
-  blocks: readonly NoteBlock[],
-  id: string,
-  by: 1 | -1,
-  hidden: ReadonlySet<string> = new Set(),
-): Caret | null {
-  for (let at = find(blocks, id) + by; at >= 0 && at < blocks.length; at += by) {
-    const block = blocks[at] as NoteBlock;
-    if (hasBlockText(block) && !hidden.has(block.id))
-      return { id: block.id, at: by > 0 ? 0 : block.text.length };
-  }
-  return null;
 }
 
 /** What is typed after a `/` at the start of a line or after a space, or null. "and / or" is words. */

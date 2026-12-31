@@ -12,3 +12,5 @@ export {
 } from "./markdown.js";
 export * from "./merge.js";
 export * from "./pages.js";
+export * from "./places.js";
+export { writeInline } from "./write-inline.js";

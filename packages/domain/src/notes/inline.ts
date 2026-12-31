@@ -21,6 +21,8 @@ const marks = [
   ["*", "italic"],
   ["_", "italic"],
 ] as const;
+/** A written-out address, from its first letter. Points and marks at its end belong to the sentence. */
+export const inlineAddress = /^https?:\/\/[^\s<>()[\]]+[^\s<>()[\].,;:!?'"*_~]/i;
 const escapable = /[!-/:-@[-`{-~]/;
 const word = /[\p{L}\p{N}]/u;
 const deepest = 12;
@@ -162,9 +164,7 @@ export function parseInline(source: string, style: InlineStyle = {}, depth = 0):
         }
       }
       if ((char === "h" || char === "H") && !style.href && !word.test(source[at - 1] ?? " ")) {
-        const url = /^https?:\/\/[^\s<>()[\]]+[^\s<>()[\].,;:!?'"*_~]/i.exec(
-          source.slice(at, at + 2100),
-        )?.[0];
+        const url = inlineAddress.exec(source.slice(at, at + 2100))?.[0];
         if (url) {
           flush();
           spans.push({ ...style, href: url, text: url });

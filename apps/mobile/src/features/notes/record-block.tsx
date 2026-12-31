@@ -16,7 +16,7 @@ import { SheetHeader } from "../../components/sheet-header";
 import { spacing, touchTarget, useTheme, withAlpha, workspaceColor } from "../../theme";
 import { recordIcons } from "./add-menu";
 import { NoteIcon } from "./look";
-import { openRecord } from "./open";
+import { openNote, openRecord, wantsBeside } from "./open";
 import { useRecordSearch } from "./queries";
 
 const owners: Record<NoteRecordKind, string> = {
@@ -106,7 +106,11 @@ export function RecordCard({
       accessibilityLabel={opens ? `Open ${title}` : title}
       accessibilityValue={detail ? { text: detail } : undefined}
       disabled={!opens}
-      onPress={() => openRecord(reference)}
+      onPress={(event) =>
+        reference.kind === "page"
+          ? openNote(reference.id, wantsBeside(event))
+          : openRecord(reference)
+      }
       style={({ pressed }) => ({
         flex: 1,
         flexDirection: "row",

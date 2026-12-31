@@ -1,9 +1,21 @@
 import { ApiClientError } from "@personal-os/api-client";
-import type { Note, NoteBlock, UpdateNoteInput } from "@personal-os/domain";
+import {
+  type Note,
+  type NoteBlock,
+  noteRecordHref,
+  noteRecords,
+  sameBlocks,
+  type UpdateNoteInput,
+} from "@personal-os/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useSyncExternalStore } from "react";
 import { AppState, Platform } from "react-native";
-import { actionToast, confirmWithUndo, type ToastId } from "../../components/action-toast";
+import {
+  actionToast,
+  confirmWithUndo,
+  dismissToast,
+  type ToastId,
+} from "../../components/action-toast";
 import { plainReason } from "../../lib/plain-reason";
 import { useShownInterval } from "../../navigation/shown";
 import { useAuth } from "../auth/context";
@@ -53,6 +65,9 @@ function useSessions() {
           client.setQueryData(pageKey(id), note);
           // Lists beside the page show a new page and a new title while it is still open.
           if (before?.title !== note.title) void refreshLists(client);
+          // The page beside this one says what links to it.
+          else if (links(before) !== links(note))
+            void client.invalidateQueries({ queryKey: ["notes", "connections"] });
         },
         ...(draft ? { draft } : (opening as Opening)),
       });
@@ -63,6 +78,10 @@ function useSessions() {
   );
   return { get, client, user };
 }
+const links = (note: Note | undefined) =>
+  noteRecords(note?.blocks ?? [])
+    .map(noteRecordHref)
+    .join();
 const missing = (error: unknown) => error instanceof ApiClientError && error.status === 404;
 /**
  * A page begun here and left without a title or a word goes to Trash as it is closed, so Untitled
@@ -216,9 +235,72 @@ export function useNoteChanges() {
       return failed("Couldn’t put this page back", error);
     }
   };
+  /** Writes on a page that need not be open, on top of what it says now. */
+  const write = async (id: string, change: (blocks: NoteBlock[]) => NoteBlock[] | null) => {
+    await sessions.get(id)?.session.save();
+    for (let tries = 0; ; tries += 1) {
+      const note = await api.getNote(id);
+      const blocks = change(note.blocks);
+      if (!blocks) return null;
+      try {
+        const saved = await api.saveNote(id, {
+          title: note.title,
+          blocks,
+          baseRevision: note.revision,
+        });
+        return { before: note.blocks, note: applied(saved) };
+      } catch (error) {
+        // Someone wrote on it in between.
+        if (tries || !(error instanceof ApiClientError) || error.status !== 409) throw error;
+      }
+    }
+  };
+  /** Changes some lines of another page, with Undo, because it happens out of sight. */
+  const rewrite = async (
+    id: string,
+    change: (blocks: NoteBlock[]) => NoteBlock[] | null,
+    doing: string,
+    done: string,
+    couldNot: string,
+  ) => {
+    const work = actionToast(doing).loading();
+    try {
+      const made = await write(id, change);
+      // What was to be changed is gone. The lists say what is there now.
+      if (!made) {
+        dismissToast(work);
+        return void refreshLists(client);
+      }
+      const old = new Map(made.before.map((block) => [block.id, block]));
+      const now = made.note.blocks.filter((block) => {
+        const was = old.get(block.id);
+        return was && !sameBlocks([was], [block]);
+      });
+      confirmWithUndo(
+        done,
+        { id: work },
+        {
+          revert: async () => {
+            const back = await write(id, (blocks) =>
+              now.every((one) => blocks.some((block) => sameBlocks([one], [block])))
+                ? blocks.map((block) =>
+                    now.some((one) => one.id === block.id) ? (old.get(block.id) ?? block) : block,
+                  )
+                : null,
+            );
+            return back ? "undone" : "changed";
+          },
+          current: () => true,
+        },
+      );
+    } catch (error) {
+      failed(couldNot, error, work);
+    }
+  };
   return {
     applied,
     update,
+    rewrite,
     restore,
     trash: async (id: string) => {
       try {

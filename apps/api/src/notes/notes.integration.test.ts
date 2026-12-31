@@ -713,6 +713,46 @@ describe.sequential("notes", () => {
     expect(await about()).toEqual([]);
   });
 
+  it("shows what is one link away, with the sentences, and hides private pages from agents", async () => {
+    const spot = await create({ title: "The shortlist", markdown: "Three places." });
+    const link = `nohmi:page/${spot.id}`;
+    later(1);
+    const trip = await create({
+      title: "Lisbon trip",
+      markdown: `Alfama is pretty. [The shortlist](${link}) has prices.`,
+    });
+    later(1);
+    await create({
+      title: "Friday",
+      private: true,
+      markdown: `Sent [](${link}) to [](nohmi:page/${trip.id}).`,
+    });
+    later(1);
+    await create({ title: "Places to eat", markdown: "Pick once the shortlist is settled." });
+    await create({ title: "Lists", markdown: "Not these shortlists." });
+    const around = async (id: string, context = as()) => {
+      const { linked, mentioned, leads } = await service().connections(context.principal, id);
+      const line = (page: (typeof linked)[number]) =>
+        `${page.title}: ${page.places.map((at) => `${at.before}[${at.words}]${at.after}`)}`;
+      return [linked.map(line), mentioned.map(line), leads.map(({ title }) => title)];
+    };
+    expect(await around(spot.id)).toEqual([
+      ["Friday: Sent [The shortlist] to Lisbon trip.", "Lisbon trip: [The shortlist] has prices."],
+      ["Places to eat: Pick once [the shortlist] is settled."],
+      [],
+    ]);
+    expect((await around(spot.id, as("agent")))[0]).toEqual([
+      "Lisbon trip: [The shortlist] has prices.",
+    ]);
+    expect((await around(trip.id))[2]).toEqual(["The shortlist"]);
+    await expect(around(spot.id, as("user", 1))).rejects.toMatchObject({ code: "not_found" });
+    // Whole words only, also when the title has marks a pattern would read.
+    const art = await create({ title: "Art (old)" });
+    await create({ title: "Older", markdown: `Hang the art (old) by [](nohmi:page/${spot.id}).` });
+    await create({ title: "Newer", markdown: "A cart (old) and art (older)." });
+    expect((await around(art.id))[1]).toEqual(["Older: Hang the [art (old)] by The shortlist."]);
+  });
+
   it("serves the routes with their permissions", async () => {
     let context = as();
     const app = new Hono<AppEnv>();
@@ -779,6 +819,11 @@ describe.sequential("notes", () => {
     expect((await call("POST", "records", { records: [ref] })).body.records[0].state).toBe("ok");
     expect((await call("GET", "records?q=A&kind=page")).body.records).toHaveLength(1);
     expect((await call("GET", `about/page/${id}`)).body.pages).toEqual([]);
+    expect((await call("GET", `pages/${id}/connections`)).body.connections).toEqual({
+      linked: [],
+      mentioned: [],
+      leads: [],
+    });
     expect((await call("GET", "pages/nope")).status).toBe(400);
     expect((await call("POST", `pages/${id}/trash`)).body.page.trashedAt).toBeTruthy();
     expect((await call("POST", `pages/${id}/restore`)).body.page.trashedAt).toBeNull();

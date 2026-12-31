@@ -9,11 +9,11 @@ The order was chosen on December 31, 2026: each step merges as it is ready. The 
 - [x] **1. Polish.** The page's look, the tree of pages, and Notes opening on the last page.
 - [x] **2. Speed.** ⌘K for pages and commands, linking with `[[` and `@`, today's page, templates, find in
       page, and one sheet of shortcuts.
-- [ ] **3. A new editor on the Mac and in a browser.** Formatting shows as it is typed, selection crosses
+- [x] **3. A new editor on the Mac and in a browser.** Formatting shows as it is typed, selection crosses
       lines, and lines have a handle to drag and turn into something else. It starts with a trial: open, edit
       and save a page of 2,000 lines without changing a word nobody touched. If the trial fails, the present
       editor is improved instead. iPhone keeps its own editor and shows formatting as it is typed.
-- [ ] **4. Connections.** What links here with the sentence around it, mentions without a link, previews, an
+- [x] **4. Connections.** What links here with the sentence around it, mentions without a link, previews, an
       outline, two pages side by side, and a small map one link away.
 - [ ] **5. Collections.** Search, filters, saved views, editing in the table, dragging on the board, a shelf
       and a calendar, and a view inside a page. On iPhone the table's first column stays in place too.
@@ -57,7 +57,45 @@ The order was chosen on December 31, 2026: each step merges as it is ready. The 
   title or a folded section.
 - Migration `0302` adds `day` and `template` to `note_pages`.
 
+## Step 3: what changed
+
+- On the Mac and in a browser a page is one text. Formatting shows as it is typed, a selection crosses lines,
+  and pasting keeps bold, links, lists and headings. The trial passed on December 31, 2026: on a page of
+  2,000 lines only the edited line changed in what was saved.
+- Every line has a grip. Dragging moves it with what it holds, and a press opens its menu with **Turn into**.
+- Escape selects the line, and Shift with an arrow selects more. ⌥↑ and ⌥↓ move lines, ⌘⇧D duplicates,
+  ⌘⌥0 to 9 turn a line into something else, and ⌘U, ⌘⇧S and ⌘⇧H underline, strike and highlight.
+- `writeInline` in `packages/domain/src/notes/` writes styled words as Markdown and reads them back.
+- The iPhone editor lost what only a browser used.
+- An independent review found seventeen things, the worst that an edit from another device was undone when it
+  came while a word was being composed, that selected lines could not be deleted, and that an address before a
+  bracket gained a character. All are fixed but one, which is kept: a line past 20,000 characters is not cut,
+  the page says why it can't be saved and keeps the words.
+- [ ] iPhone shows formatting as it is typed. It has to be watched on an iPhone, so it comes by itself.
+
+## Step 4: what changed
+
+- Under a page, **Linked here** gives each page that links to it with the sentence around the link.
+  **Mentioned, not linked** gives the pages that write its title in plain words, and one press makes the words
+  a link, with Undo. A title of one or two letters is too common to look for.
+- **Map** draws the page and at most eight pages one link away, or six on a phone. It shows from three pages up; with fewer, the
+  lists already say it.
+- `GET /v1/notes/pages/:id/connections` gives all three. `list_notes_about` tells agents the same.
+- On the Mac and in a browser:
+  - Two pages stand side by side in a window at least 1,100 wide. ⌘ and a click on a link or a page opens it
+    beside, and so does ⌥↩ in ⌘K. The second page is in the address, as `beside`, so a reload keeps it. What
+    is opened from a page opens in its half, and what is opened from the sidebar in the first.
+  - The headings stand in the margin where a page leaves room for them, from three headings up.
+  - Resting the pointer on a link to a page shows how that page begins.
+- An independent review found fifteen things, the worst that a deleted page could not be closed when it stood
+  beside another, and that Move to Trash there left both. Fourteen are fixed. One is kept: Back leaves both
+  pages and does not step through what was open in the second half.
+- [ ] iPhone has no room for a margin. Its outline comes with the formatting there.
+
 ## Decisions
+
+- ProseMirror directly, not Tiptap. Tiptap adds its own extension system on top, and everything here needs
+  the layer below it.
 
 - Left out: plugins and themes, a map of every page, tags, formulas, a canvas without edges, and fonts for
   each page. They add upkeep without helping someone find or finish a thought.
@@ -82,4 +120,9 @@ The order was chosen on December 31, 2026: each step merges as it is ready. The 
   the device, and pages left empty.
 - `apps/mobile/src/features/notes/speed.test.tsx` and `speed-logic.test.ts`: ⌘K, the keys, find, days,
   templates and links. The integration test covers copies, templates and days, and what agents may not do.
+- `apps/mobile/src/features/notes/rich/*.test.ts` and `packages/domain/src/notes/write-inline.test.ts`: lines
+  nobody touched stay the same, and typing, keys, whole lines, copying and links.
+- `packages/domain/src/notes/places.test.ts`: the sentence around a link, and mentions. The screens tests cover
+  linking one, with Undo and with an edit in between, and `speed.test.tsx` two pages side by side.
+- `e2e/notes.spec.ts`: the same in a real browser, saved and opened again.
 - Looked at in a browser on December 31, 2026, at 1280 and 390 wide, light and dark, with made-up pages.

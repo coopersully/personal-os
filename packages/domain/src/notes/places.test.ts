@@ -29,7 +29,10 @@ describe("where a page links", () => {
         line(`See [it](${href.toUpperCase().replace("NOHMI:PAGE", "nohmi:page")}).`),
       ],
       page,
-      ({ id: one }) => names.push(one) && "x",
+      ({ id: one }) => {
+        names.push(one);
+        return "x";
+      },
     );
     expect(places).toEqual([{ block: "a", before: "See ", words: "it", after: "." }]);
     expect(names).toEqual([]);

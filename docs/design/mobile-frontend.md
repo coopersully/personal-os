@@ -174,7 +174,7 @@ counts toward the limit.
 
 Browse, Lists, Projects and Archive show how many items each destination lists. A count is the
 `total` of the same query the destination opens, read with a one-item page, so it equals the
-"N items" line on the opened list while no search is active, including the Show completed tasks preference and the
+"N items" line on the opened list while no search is active, including the Show finished tasks preference and the
 every-status view of an archived container or finished project. The Archive row on Browse
 counts its containers, from the loaded lists and projects, and announces them as containers. Browse rows and the Upcoming and History cards show the
 bare number; list and project rows and pinned cards say "3 items" beside the name. The count is
@@ -209,7 +209,7 @@ the same lines in reading order.
 
 ### Archived items in task search
 
-"Include archived in search" (on by default) widens a task search to completed and cancelled
+"Include finished and archived" (on by default) widens a task search to completed and cancelled
 items and to items in archived Lists and archived or finished Projects, the same intent as the
 web search toggle. Those container matches are read separately and listed last under "In
 archived or finished lists and projects", after

@@ -101,6 +101,22 @@ describe("applyAnswers", () => {
     expect(result.groups).toEqual([{ eventId: "a", copies: [plain, copy] }]);
   });
 
+  it("keeps the record with a call and people over one that only says busy", () => {
+    const busy = event("a", "Busy", "19:00", "21:00", { calendarId: "work" });
+    const call = event("b", "Planning", "19:00", "21:00", {
+      conferenceUrl: "https://meet.example.test/plan",
+      attendees: [{ email: "maya@example.test" }],
+    });
+    for (const events of [
+      [busy, call],
+      [call, busy],
+    ])
+      expect(applyAnswers(events, [], { [pairKey(busy, call)]: "same" })).toEqual({
+        events: [call],
+        groups: [{ eventId: "b", copies: [busy] }],
+      });
+  });
+
   it("shows apart what the person split, and leaves other folds alone", () => {
     const copy = event("c", "Busy", "19:00", "21:00", { calendarId: "work" });
     const other = event("d", "Busy", "19:00", "21:00", { calendarId: "other" });

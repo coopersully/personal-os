@@ -1,8 +1,12 @@
 // @vitest-environment jsdom
 import { act, cleanup, render, screen } from "@testing-library/react";
+import type { CSSProperties } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { scrollerOf, swipe } from "../../../test/scroll";
 import { Pager } from "./pager";
+
+type Layout = (event: { nativeEvent: { layout: { width: number } } }) => void;
+const h = vi.hoisted(() => ({ layout: undefined as Layout | undefined }));
 
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
@@ -11,6 +15,22 @@ vi.mock("react", async () => {
 vi.mock("react-native", async () => ({
   ...(await import("../../../test/native")),
   ScrollView: (await import("../../../test/scroll")).ScrollView,
+  View: ({
+    testID,
+    onLayout,
+    accessibilityElementsHidden: _,
+    importantForAccessibility: __,
+    ...props
+  }: {
+    testID?: string;
+    onLayout?: Layout;
+    accessibilityElementsHidden?: boolean;
+    importantForAccessibility?: string;
+    style?: CSSProperties;
+  }) => {
+    if (onLayout) h.layout = onLayout;
+    return <div data-testid={testID} {...props} />;
+  },
 }));
 vi.mock("../../components/motion", () => ({ motionIsStill: () => false }));
 
@@ -78,5 +98,16 @@ it("ignores the last scroll of a row that was replaced", () => {
     old.onScrollBeginDrag?.();
     old.onScroll?.({ nativeEvent: { contentOffset: { x: 0, y: 0 } } });
   });
+  expect(onIndex).not.toHaveBeenCalled();
+});
+
+it("lays its pages out again at the width it is given, on the same page", () => {
+  render(pager(12));
+  const laidOut = (size: number) =>
+    act(() => h.layout?.({ nativeEvent: { layout: { width: size } } }));
+  laidOut(0);
+  expect(screen.getByText("page 12").parentElement?.style.width).toBe("390px");
+  laidOut(700);
+  expect(screen.getByText("page 12").parentElement?.style.width).toBe("700px");
   expect(onIndex).not.toHaveBeenCalled();
 });

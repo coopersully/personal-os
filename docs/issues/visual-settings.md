@@ -26,3 +26,9 @@ preferences” should make sense, and blocks of text should be shorter, a pictur
 
 Not built: “only what needs me” per workspace, which needs the server to sort alerts first. Alerts for due
 tasks are made on the iPhone and do not wait for quiet hours to end; neither does the morning briefing.
+
+## After the merge
+
+- [x] The browser test for an unconfirmed save used the old name “Show tags”. Fixed with PR 896.
+- [x] The Tasks review of changed preferences names settings the way the page does.
+- [x] Tests for the new settings code, after main's branch coverage fell to 93.99% (the floor is 94%).

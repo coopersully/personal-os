@@ -5,6 +5,7 @@ import { guidanceConfirmation, guidanceInput, validateGuidancePreferences } from
 vi.mock("sonner-native", () => ({ toast: { error: vi.fn() } }));
 vi.mock("./preferences-hook", () => ({ useWorkspacePreferenceQueue: vi.fn() }));
 vi.mock("../calendar/calendars-page", () => ({ CalendarsPage: () => null }));
+vi.mock("./previews", () => ({}));
 vi.mock("../../components/picture-chrome", () => ({ hasPictures: false }));
 vi.mock("./finance-settings", () => ({ FinanceConfigurationSettings: () => null }));
 vi.mock("../tasks/preferences", () => ({ TaskPreferencesScreen: () => null }));
@@ -100,7 +101,7 @@ it("names consequential Mail disposition and automatic Calendar event policy in 
       { ...profile, domain: "calendar", preferences: { automaticEventCreation: false } },
       { automaticEventCreation: true },
     ),
-  ).toContain("Automatic event creation will be enabled");
+  ).toContain("add events without asking");
 });
 
 vi.mock("../../components/forms/form-save", () => ({
@@ -137,12 +138,12 @@ it("explains archival, return to review-only and disabling calendar automation u
     noiseDisposition: "review_only",
     noiseRetentionDays: null,
   });
-  expect(review).toContain("review only");
+  expect(review).toContain("ask you about newsletters and ads");
   expect(review).not.toContain("after null days");
   expect(
     guidanceConfirmation(
       { ...profile, domain: "calendar", preferences: { automaticEventCreation: true } },
       { automaticEventCreation: false },
     ),
-  ).toContain("Automatic event creation will be disabled");
+  ).toContain("stop adding events without asking");
 });

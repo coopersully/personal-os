@@ -166,6 +166,8 @@ vi.mock("../../components/screen", () => ({
   ),
 }));
 vi.mock("../../theme", () => ({
+  mixed: (color: string) => color,
+  withAlpha: (color: string) => color,
   useTheme: () => ({
     ink: "#202024",
     secondary: "#626268",
@@ -471,11 +473,11 @@ it("saves notification policy with the observed revision and rejects invalid qui
   const view = render(<NotificationsSettingsScreen />);
   expect(screen.getByText("Native notification controls")).toBeTruthy();
   view.rerender(<GlobalNotificationPolicyScreen />);
-  fireEvent.change(screen.getAllByLabelText("Quiet hours start")[0], { target: { value: "480" } });
+  fireEvent.change(screen.getAllByLabelText("From")[0], { target: { value: "480" } });
   fireEvent.click(screen.getByText("Save policy"));
   expect(h.error).toHaveBeenCalledWith("Quiet hours must have distinct start and end times.");
   expect(h.api.saveNotificationPreferences).not.toHaveBeenCalled();
-  fireEvent.change(screen.getAllByLabelText("Quiet hours start")[0], { target: { value: "1300" } });
+  fireEvent.change(screen.getAllByLabelText("From")[0], { target: { value: "1300" } });
   fireEvent.click(screen.getByText("Save policy"));
   await waitFor(() =>
     expect(h.api.saveNotificationPreferences).toHaveBeenCalledWith("global", {
@@ -483,7 +485,7 @@ it("saves notification policy with the observed revision and rejects invalid qui
       preferences: { ...preferences, quietStartMinute: 1300 },
     }),
   );
-  expect((screen.getAllByLabelText("Quiet hours start")[0] as HTMLInputElement).value).toBe("1300");
+  expect((screen.getAllByLabelText("From")[0] as HTMLInputElement).value).toBe("1300");
 });
 
 it("guards native iCloud dismissal with the same dirty confirmation and pending lock as header close", () => {
@@ -522,24 +524,22 @@ it("reloads and reviews a conflicted text policy without losing edits or silentl
     ],
   });
   render(<GlobalNotificationPolicyScreen />);
-  fireEvent.change(screen.getAllByLabelText("Quiet hours start")[0], { target: { value: "1300" } });
+  fireEvent.change(screen.getAllByLabelText("From")[0], { target: { value: "1300" } });
   fireEvent.click(screen.getByText("Save policy"));
-  await waitFor(() =>
-    expect(screen.getByText("Load latest global policy for review")).toBeTruthy(),
-  );
+  await waitFor(() => expect(screen.getByText("Load the latest settings")).toBeTruthy());
   expect((screen.getByText("Save policy").closest("button") as HTMLButtonElement).disabled).toBe(
     true,
   );
-  fireEvent.click(screen.getByText("Load latest global policy for review"));
+  fireEvent.click(screen.getByText("Load the latest settings"));
   await waitFor(() =>
     expect(h.confirm).toHaveBeenCalledWith(
-      "Review latest policy",
-      expect.stringContaining("Your retained edits"),
+      "These settings changed elsewhere",
+      expect.stringContaining("Yours:"),
     ),
   );
   expect(h.api.saveNotificationPreferences).toHaveBeenCalledTimes(1);
   act(() => h.confirmation?.());
-  expect((screen.getAllByLabelText("Quiet hours start")[0] as HTMLInputElement).value).toBe("1300");
+  expect((screen.getAllByLabelText("From")[0] as HTMLInputElement).value).toBe("1300");
   fireEvent.click(screen.getByText("Save policy"));
   await waitFor(() =>
     expect(h.api.saveNotificationPreferences).toHaveBeenLastCalledWith("global", {
@@ -556,12 +556,10 @@ it("reconciles an uncertain policy response already committed without duplicatin
     ],
   });
   render(<GlobalNotificationPolicyScreen />);
-  fireEvent.change(screen.getAllByLabelText("Quiet hours start")[0], { target: { value: "1300" } });
+  fireEvent.change(screen.getAllByLabelText("From")[0], { target: { value: "1300" } });
   fireEvent.click(screen.getByText("Save policy"));
-  await waitFor(() =>
-    expect(screen.getByText("Load latest global policy for review")).toBeTruthy(),
-  );
-  fireEvent.click(screen.getByText("Load latest global policy for review"));
+  await waitFor(() => expect(screen.getByText("Load the latest settings")).toBeTruthy());
+  fireEvent.click(screen.getByText("Load the latest settings"));
   await waitFor(() => expect(h.confirmation).toBeTruthy());
   act(() => h.confirmation?.());
   expect((screen.getByText("Save policy").closest("button") as HTMLButtonElement).disabled).toBe(

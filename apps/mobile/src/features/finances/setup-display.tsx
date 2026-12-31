@@ -3,9 +3,13 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useDirtyDismiss } from "../../components/forms/use-dirty-dismiss";
 import { byDisplayName } from "../../lib/display-order";
-import { storedLabel } from "../../product/labels";
 import { useSettingsAction } from "../settings/data";
-import { choices, labels } from "../settings/workspace-preference-options";
+import {
+  choiceLabel,
+  choices,
+  chosenOption,
+  labels,
+} from "../settings/workspace-preference-options";
 import { Action, Choice, confirm, Group, ToggleRow } from "../tasks/ui";
 import { useFinance, useFinanceRead } from "./data";
 import { leaveFinanceSetup } from "./setup-navigation";
@@ -135,9 +139,12 @@ function DisplayForm({ kind, step, back, next, initial }: Props & { initial: Set
               key={key}
               stacked
               label={labels[key] ?? key}
-              value={value}
+              value={chosenOption(key, String(value))}
               disabled={disabled}
-              options={(choices[key] ?? []).map((value) => ({ value, label: storedLabel(value) }))}
+              options={(choices[key] ?? []).map((value) => ({
+                value,
+                label: choiceLabel(key, value),
+              }))}
               onChange={(v) => change(key, v)}
             />
           );

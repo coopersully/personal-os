@@ -15,7 +15,7 @@ its top edge behind a short fade. No other workspace has two skies.
 - [x] The same drawing in the tour, event pages, setup and Your day
 - [x] Your day: its work block was cut off below the card and is visible again
 - [x] Compare before and after, by day and at night, in a browser with the real components
-- [ ] Full checks and merge
+- [x] Lint, types and every app test (7,019), then merge
 - [ ] Seen on an iPhone build
 
 ## Left

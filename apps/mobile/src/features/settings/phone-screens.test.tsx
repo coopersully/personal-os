@@ -414,6 +414,29 @@ describe("Settings home", () => {
     h.due = null;
   });
 
+  it.each([
+    [0, [], "Add one", "Add one"],
+    [2, [], "2 computers", "2 accounts"],
+    [1, [{}], "1 question", "1 question"],
+  ])(
+    "counts linked computers and storage, or says one needs a look (%#)",
+    async (count, asks, devices, storage) => {
+      const linked = (length: number) =>
+        Array.from({ length }, () => ({ actions: [], status: "active" }));
+      Object.assign(h.api, {
+        listComputers: vi.fn(async () => ({ computers: linked(count), question: asks[0] ?? null })),
+        getCloudStorage: vi.fn(async () => ({
+          accounts: linked(count),
+          questions: asks,
+          changes: [],
+        })),
+      });
+      show(<PhoneSettingsHome />);
+      await within(await row("Devices")).findByText(devices);
+      await within(await row("Cloud storage")).findByText(storage);
+    },
+  );
+
   it("closes to where the person was, or to Today from a cold link", async () => {
     show(<PhoneSettingsHome />);
     fireEvent.click(await row("Close"));

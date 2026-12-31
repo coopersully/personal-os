@@ -196,9 +196,9 @@ function Preferences({
                     taskSort: "Sort",
                     taskGroup: "Group",
                     taskContainerSort: "Projects and lists",
-                    showCompletedTasks: "Show completed tasks",
-                    taskRowDetails: "Row details",
-                    includeArchivedInSearch: "Include archived in search",
+                    showCompletedTasks: "Show finished tasks",
+                    taskRowDetails: "Under each task",
+                    includeArchivedInSearch: "Include finished and archived",
                   };
                   const display = (key: string, value: unknown): string => {
                     if (key === "defaultCaptureListId")

@@ -151,7 +151,7 @@ export function TaskListScreen({
   });
   const preferences = resources.settings.data?.preferences;
   const lifecycleView = scope.view === "history" || scope.view === "trash";
-  // "Include archived in search" widens a search to finished items, and to items in archived
+  // "Include finished and archived" widens a search to finished items, and to items in archived
   // Lists and archived or finished Projects, unless the destination or the person has already chosen a status.
   const widenSearch =
     !!debounced &&

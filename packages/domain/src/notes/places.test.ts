@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { NoteBlock } from "./blocks.js";
-import { linkNoteMention, namedInline, noteLinkPlaces, noteMentionPlaces } from "./places.js";
+import {
+  linkNoteMention,
+  namedInline,
+  noteLinkPlaces,
+  noteMentionPlaces,
+  unlinkNoteMention,
+} from "./places.js";
 
 const id = "11111111-1111-4111-8111-111111111111";
 const page = { kind: "page" as const, id };
@@ -86,6 +92,22 @@ describe("where a page names another without a link", () => {
       { ...table, rows: [[`[Lisbon](${href})`], ["Lisbon"]] },
     ]);
     expect(linkNoteMention([line("nothing")], "Lisbon", page)).toBeNull();
+  });
+  it("takes away one link it made, and leaves the ones that were there", () => {
+    const own = line(`[Lisbon](${href}), Lisbon`);
+    const linked = line(`[Lisbon](${href}), **[Lisbon](${href})**`);
+    expect(unlinkNoteMention([own], [own], page)).toBeNull();
+    expect(unlinkNoteMention([line("x"), linked], [line("Lisbon, **Lisbon**")], page)).toEqual([
+      line("x"),
+      line(`Lisbon, [**Lisbon**](${href})`),
+    ]);
+    const table = (...rows: string[][]) =>
+      ({ id: "t", indent: 0, type: "table", rows }) as NoteBlock;
+    const cell = `[Lisbon](${href})`;
+    expect(unlinkNoteMention([table([cell, cell])], [table(["Lisbon", cell])], page)).toEqual([
+      table(["Lisbon", cell]),
+    ]);
+    expect(unlinkNoteMention([table([cell])], [table([cell])], page)).toBeNull();
   });
 });
 

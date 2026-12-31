@@ -125,6 +125,9 @@ The order was chosen on December 31, 2026: each step merges as it is ready. The 
   - The iPhone app still declares the camera, although only the photo library is used: the picture library
     it uses refers to the camera, and Apple can refuse an upload without that sentence.
   - A page over the size limit comes in with its title alone, and the import says so.
+- A second independent review, of those fixes and the iPhone part, found eleven smaller things, most of them
+  rare cases in Import and Undo. All are fixed. Undoing one of two links made in a page leaves the other, and
+  deleting a page for good also deletes what the agent kept of its words.
 - [ ] Turned on once in a real Claude, which only the person's own account can show.
 
 ## iPhone: formatting as you type

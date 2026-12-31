@@ -29,6 +29,11 @@ const read = (files: ImportFile[]) => {
     if (!found) throw new Error(`No page ${title}`);
     return { ...found, in: names.get(found.parentId ?? "") };
   };
+  // A field's id ends with one that is only its table's.
+  for (const one of pages)
+    one.properties = Object.fromEntries(
+      Object.entries(one.properties).map(([key, value]) => [key.split("-")[0], value]),
+    );
   return { pages, leftOut, page, titles: pages.map(({ title }) => title) };
 };
 
@@ -179,7 +184,8 @@ it("gives each page its own row, and takes away only what the row says", () => {
     "Later",
   ]);
   expect(emmas.map(({ markdown }) => markdown)).toEqual(["", "Notes: these are my words"]);
-  expect(page("Dune").markdown).toBe("Status of it: good");
+  // A table's names are plain words, so the stars are part of this one.
+  expect(page("**Dune**").markdown).toBe("Status of it: good");
   // No row is named after it, so nothing holds its value but its words.
   expect(page("Other").markdown).toBe("Status: Read");
 });
@@ -226,4 +232,58 @@ it("reads one made to be slow as fast as any other", () => {
     },
   ]);
   expect(Date.now() - started).toBeLessThan(3000);
+});
+
+it("keeps what a table says that a field has no place for", () => {
+  const long = `Long ${"title ".repeat(80)}`.trim();
+  const table = (name: string) => ({
+    path: name,
+    text: `Name,Notes,Trip\nDune,Read this (https://example.com/a),Lisbon (Trips/Lisbon.md)\n${long},,`,
+  });
+  const { pages, leftOut } = read([
+    table("One/Books.csv"),
+    table("Two/Books.csv"),
+    { path: "Two/Books/cover.png" },
+  ]);
+  const dunes = pages.filter(({ title }) => title === "Dune");
+  expect(dunes).toHaveLength(2);
+  expect(dunes[0]?.properties).toMatchObject({
+    f0: "Read this (https://example.com/a)",
+    f1: "Lisbon",
+  });
+  const cut = pages.find(({ title }) => title.startsWith("Long"));
+  expect(cut?.title).toHaveLength(300);
+  expect(cut?.markdown).toBe(long);
+  expect(leftOut).toEqual(["cover.png"]);
+  // Two tables with one name are two collections, each with fields of its own.
+  const { pages: raw } = readImport([table("One/Books.csv"), table("Two/Books.csv")], newId, top);
+  const ids = raw.flatMap(({ fields }) => fields.map(({ id }) => id));
+  expect(new Set(ids).size).toBe(4);
+});
+
+it("finds pictures from the top of a vault, written as HTML, and in folders with a dot", () => {
+  const { page, leftOut } = read([
+    {
+      path: "Vault/Days/Monday.md",
+      text: 'Here ![Sea](files/sea.png) <img src="files/sun.png" width="200"> [Lamp](.ideas/Lamp.md)',
+    },
+    { path: "Vault/.ideas/Lamp.md", text: "Bright" },
+    { path: "Vault/.obsidian/x.md", text: "no" },
+    { path: "Vault/files/sea.png" },
+    { path: "Vault/files/sun.png" },
+  ]);
+  expect(page("Monday").pictures.map(({ path }) => path)).toEqual([
+    "Vault/files/sea.png",
+    "Vault/files/sun.png",
+  ]);
+  expect(page("Monday").markdown).toContain(`[Lamp](nohmi:page/${page("Lamp").id})`);
+  expect(leftOut).toEqual([]);
+});
+
+it("keeps a line that only looks like what the row says", () => {
+  const { page } = read([
+    { path: "Books.csv", text: "Name,Status\nDune,Read" },
+    { path: `Books/Dune ${hex(4)}.md`, text: "# Dune\n\nStatus: Reread it in May\nMore" },
+  ]);
+  expect(page("Dune").markdown).toBe("Status: Reread it in May\nMore");
 });

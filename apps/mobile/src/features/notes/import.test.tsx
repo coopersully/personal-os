@@ -154,6 +154,20 @@ it("says so on the page when there is nothing in a file, or it can’t be opened
   expect(screen.getByRole("button", { name: "Choose file" })).toBeEnabled();
 });
 
+it("keeps the pictures of two exports apart when they have one name", async () => {
+  const zip = (name: string, page: string, bytes: Uint8Array) =>
+    new File([zipSync({ [`${page}.md`]: strToU8("![](image.png)"), "image.png": bytes })], name);
+  const { files, picture } = await openImport([
+    zip("One.zip", "Lisbon", new Uint8Array([1])),
+    zip("Two.zip", "Porto", new Uint8Array([2, 2])),
+  ]);
+  const pictures = files.map(({ path }) => path).filter((path) => path.endsWith(".png"));
+  expect(new Set(pictures).size).toBe(2);
+  for (const path of pictures) await picture(path);
+  expect(h.picturesFrom.mock.calls.map(([[file]]) => file.size)).toEqual([1, 2]);
+  expect(files.some(({ path }) => /^Two .*Porto\.md$/.test(path))).toBe(true);
+});
+
 it("stops when nohmi can’t be reached, and goes on from there", async () => {
   h.api.createNote.mockResolvedValueOnce({}).mockRejectedValueOnce(refusal(401));
   choosing(new File(["One"], "One.md"), new File(["Two"], "Two.md"));

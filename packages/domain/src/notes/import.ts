@@ -43,7 +43,11 @@ const deepest = 20;
 /** Folders a whole export comes in. They are nobody's page. */
 const wrapper = /^(?:Export-|ExportBlock-|Private & Shared$|Teamspace Home$)/i;
 const hidden = (path: string) =>
-  path.split("/").some((part) => part.startsWith(".") || part === "__MACOSX");
+  path
+    .split("/")
+    .some((part) =>
+      /^(?:__MACOSX|\._.*|\.(?:DS_Store|obsidian|trash|git|vscode|logseq|stfolder))$/.test(part),
+    );
 
 /** Reads CSV with quotes, commas and line breaks inside them. */
 export function readCsv(source: string): string[][] {
@@ -102,7 +106,12 @@ const readNumber = (value: string) => {
 };
 /** A relation is written as a name and an address in brackets. The name is what is meant. */
 const withoutAddresses = (value: string) =>
-  value.replace(/ \((?:https?:\/\/|\.{0,2}\/?[^()]*\.md)[^()]*\)/g, "").trim();
+  value
+    .replace(
+      / \((?:https?:\/\/(?:[\w-]+\.)*notion\.(?:so|site)\/|\.{0,2}\/?[^()]*\.md)[^()]*\)/g,
+      "",
+    )
+    .trim();
 const pieces = (value: string) =>
   value
     .split(", ")
@@ -225,17 +234,23 @@ export function readImport(
   const byName = new Map<string, ImportedPage>();
   /** The page whose pages are in a folder. */
   const owners = new Map<string, ImportedPage>();
-  const make = (title: string, more: Partial<ImportedPage> = {}): ImportedPage => ({
-    id: newId(),
-    parentId: top.id,
-    title: title.slice(0, noteLimits.title),
-    kind: "page",
-    fields: [],
-    properties: {},
-    markdown: "",
-    pictures: [],
-    ...more,
-  });
+  /** Titles that are too long. The whole of one goes at the top of its page. */
+  const cut = new Map<ImportedPage, string>();
+  const make = (title: string, more: Partial<ImportedPage> = {}): ImportedPage => {
+    const page: ImportedPage = {
+      id: newId(),
+      parentId: top.id,
+      title: title.slice(0, noteLimits.title),
+      kind: "page",
+      fields: [],
+      properties: {},
+      markdown: "",
+      pictures: [],
+      ...more,
+    };
+    if (title.length > noteLimits.title) cut.set(page, title);
+    return page;
+  };
   const own = (path: string, page: ImportedPage) => {
     const stem = stemOf(path).replace(/_all$/, "");
     const folder = parentOf(stem);
@@ -257,9 +272,11 @@ export function readImport(
   const rows = new Map<ImportedPage, Row[]>();
   for (const { path, text = "" } of tables) {
     const [head = [], ...body] = readCsv(text);
+    // A field's id is its own, so a page moved to another table doesn't fill a field there.
+    const mark = newId().replaceAll("-", "").slice(-12);
     const read = head.slice(1, noteLimits.fields + 1).map((name, at) =>
       readColumn(
-        `f${at}`,
+        `f${at}-${mark}`,
         name,
         body.map((row) => row[at + 1] ?? ""),
       ),
@@ -292,7 +309,7 @@ export function readImport(
           if (!fits || column.whole?.(cell) === false)
             rest.push(escapeInline(`${name.trim()}: ${cell}`));
         });
-        return { title: plainTitle(row[0] ?? ""), properties, cells, rest: rest.join("\n\n") };
+        return { title: (row[0] ?? "").trim(), properties, cells, rest: rest.join("\n\n") };
       }),
     );
   }
@@ -331,27 +348,37 @@ export function readImport(
     let body = words;
     if (table) {
       const lines = body.replace(/^\n+/, "").split("\n");
-      /** Under its title a page repeats what its row says. How many lines of that there are. */
-      const repeated = ({ cells }: Row) => {
-        const left = new Set(cells.keys());
-        const named = (line: string) => [...left].find((name) => line.startsWith(`${name}: `));
-        let at = 0;
-        for (let name = named(lines[0] ?? ""); name; name = named(lines[at] ?? "")) {
-          left.delete(name);
-          at += 1;
-        }
-        return at;
+      const says = (line: string, name: string, cell: string) =>
+        line.startsWith(`${name}: `) &&
+        [line, plainInline(line)].some(
+          (one) => withoutAddresses(one.slice(name.length + 2)) === cell,
+        );
+      /** Under its title a page repeats what its row says. Its words without those lines. */
+      const unrepeated = ({ cells }: Row) => {
+        const end = lines.findIndex(
+          (line) => ![...cells.keys()].some((name) => line.startsWith(`${name}: `)),
+        );
+        const head = end < 0 ? lines : lines.slice(0, end);
+        const own = head.filter(
+          (line) => ![...cells].some(([name, cell]) => says(line, name, cell)),
+        );
+        return [...own, ...lines.slice(head.length)].join("\n");
       };
       const same = ({ cells }: Row) =>
-        [...cells].filter(([name, cell]) => lines.includes(`${name}: ${cell}`)).length;
+        [...cells].filter(([name, cell]) => lines.some((line) => says(line, name, cell))).length;
+      const called = (one: Row) =>
+        [one.title, plainTitle(one.title)].some(
+          (title) => title.slice(0, noteLimits.title) === page.title,
+        );
       // Two rows can have one name. The page says which of them it is.
       const [row] = table[1]
-        .filter((one) => !one.page && one.title.slice(0, noteLimits.title) === page.title)
+        .filter((one) => !one.page && called(one))
         .sort((a, b) => same(b) - same(a));
       if (row) {
         row.page = page;
         page.properties = row.properties;
-        body = [row.rest, lines.slice(repeated(row)).join("\n")].filter(Boolean).join("\n\n");
+        page.title = row.title.slice(0, noteLimits.title);
+        body = [row.rest, unrepeated(row)].filter(Boolean).join("\n\n");
       }
     }
     const here = parentOf(path);
@@ -360,12 +387,21 @@ export function readImport(
       page.pictures.push({ path: at, address, caption });
       return `\n\n![${caption}](${address})\n\n`;
     };
+    /** Where an address leads: from this page's folder, or from one above it, as Obsidian writes. */
+    const find = (address: string) => {
+      for (let from = here; ; from = parentOf(from)) {
+        const at = resolve(from, address);
+        if (byPath.has(at) || byPath.has(`${at}.md`) || known.has(at)) return at;
+        if (!from) return resolve(here, address);
+      }
+    };
     page.markdown = outsideCode(callouts(body), (part) =>
       part
+        .replace(/<img\b[^<>]{0,500}?\bsrc="([^"<>]{1,500})"[^<>]{0,500}>/gi, "![](<$1>)")
         .replace(linked, (all, shows: string, label: string, address: string) => {
           if (/^(?:[a-z][\w+.-]*:|#|\/\/)/i.test(address))
             return shows && isSafeNoteHref(address) ? all.slice(1) : all;
-          const at = resolve(here, address);
+          const at = find(address);
           if (isImportPicture(at) && known.has(at))
             return picture(at, label === nameOf(at) ? "" : label);
           const to = byPath.get(at) ?? byPath.get(`${at}.md`);
@@ -402,7 +438,7 @@ export function readImport(
     inside.set(parent, [...(inside.get(parent) ?? []), page]);
   };
   for (const all of rows.values()) for (const { page } of all) if (page) place(page);
-  for (const page of [...owners.values(), ...sources.keys()]) place(page);
+  for (const page of [...owners.values(), ...rows.keys(), ...sources.keys()]) place(page);
   const add = (id: string) => {
     for (const page of inside.get(id) ?? []) {
       pages.push(page);
@@ -411,5 +447,11 @@ export function readImport(
   };
   pages.push({ ...make(top.title), id: top.id, parentId: null });
   add(top.id);
+  for (const [page, title] of cut)
+    page.markdown = [escapeInline(title), page.markdown].filter(Boolean).join("\n\n");
+  // One no page shows, such as a file in a table's column, has no place either.
+  const shown = new Set(pages.flatMap(({ pictures }) => pictures.map(({ path }) => path)));
+  for (const { path } of files)
+    if (isImportPicture(path) && !shown.has(path)) leftOut.push(nameOf(path));
   return { pages, leftOut };
 }

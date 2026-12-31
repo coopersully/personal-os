@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { type BlockHost, BlockRow } from "./block-row";
@@ -24,10 +24,23 @@ vi.mock("react-native", async () => {
       <span style={{ ...style }}>{children}</span>
     ),
     // The iPhone's field takes its words as children, so they can have a look.
-    TextInput: ({ children, value }: { children?: ReactNode; value?: string }) => (
-      <div data-testid="field" data-value={value}>
+    TextInput: ({
+      children,
+      value,
+      onChangeText,
+    }: {
+      children?: ReactNode;
+      value?: string;
+      onChangeText: (words: string) => void;
+    }) => (
+      <button
+        type="button"
+        data-testid="field"
+        data-value={value}
+        onClick={({ currentTarget }) => onChangeText(currentTarget.title)}
+      >
         {children}
-      </div>
+      </button>
     ),
   };
 });
@@ -50,7 +63,7 @@ vi.mock("../../components/icons", () => ({ Icon: () => null }));
 afterEach(cleanup);
 
 const tops = { current: new Map<string, number>() };
-const row = (block: ReturnType<typeof line>) => (
+const row = (block: ReturnType<typeof line>, type?: BlockHost["type"]) => (
   <BlockRow
     block={block}
     pageId="p"
@@ -63,7 +76,7 @@ const row = (block: ReturnType<typeof line>) => (
     example={undefined}
     records={undefined}
     readOnly={false}
-    host={{ menu: () => [] } as unknown as BlockHost}
+    host={{ menu: () => [], type } as unknown as BlockHost}
     tops={tops}
   />
 );
@@ -77,6 +90,23 @@ it("shows how words will look while they are written", () => {
   // Code is written as it is.
   view.rerender(row(line("a", "a ** b", { type: "code", language: "js" })));
   expect(screen.getByTestId("field")).toHaveAttribute("data-value", "a ** b");
+});
+
+it("shows a full line as it was when more is typed", () => {
+  const type = vi.fn();
+  render(row(line("a", "x"), type));
+  const field = screen.getByTestId("field");
+  const write = (words: string) => {
+    screen.getByTestId("field").title = words;
+    fireEvent.click(screen.getByTestId("field"));
+  };
+  write("xy");
+  expect(screen.getByTestId("field")).toBe(field);
+  // More than a line holds. The field is made again, with the words that were kept.
+  write("x".repeat(20_001));
+  expect(type).toHaveBeenCalledTimes(2);
+  expect(screen.getByTestId("field")).not.toBe(field);
+  expect(screen.getByTestId("field").textContent).toBe("x");
 });
 
 it("goes to a heading where it is now", () => {

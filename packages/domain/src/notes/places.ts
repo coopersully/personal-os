@@ -175,3 +175,52 @@ export function linkNoteMention(
   }
   return null;
 }
+
+/**
+ * Takes one link away again and leaves its words, wherever `before` did not have it yet. Null when
+ * there is no such link any more.
+ */
+export function unlinkNoteMention(
+  blocks: readonly NoteBlock[],
+  before: readonly NoteBlock[],
+  target: NoteRecordRef,
+): NoteBlock[] | null {
+  const href = noteRecordHref(target);
+  const old = new Map(before.map((block) => [block.id, block]));
+  const leads = (source: string) => parseInline(source).filter((span) => span.href === href).length;
+  const plain = (source: string) => {
+    let done = false;
+    return writeInline(
+      parseInline(source).map((span) => {
+        if (done || span.href !== href) return span;
+        done = true;
+        const { href: _, ...words } = span;
+        return words;
+      }),
+    );
+  };
+  for (const [index, block] of blocks.entries()) {
+    const was = old.get(block.id);
+    let next: NoteBlock | null = null;
+    if (block.type === "table") {
+      const cells = was?.type === "table" ? was.rows.flat().map(leads) : [];
+      const total = (all: readonly number[]) => all.reduce((sum, one) => sum + one, 0);
+      if (total(block.rows.flat().map(leads)) > total(cells)) {
+        let done = false;
+        const rows = block.rows.map((row) =>
+          row.map((cell) => {
+            if (done || !leads(cell)) return cell;
+            done = true;
+            return plain(cell);
+          }),
+        );
+        next = { ...block, rows };
+      }
+    } else if (hasBlockText(block) && block.type !== "code") {
+      const had = was && hasBlockText(was) ? leads(was.text) : 0;
+      if (leads(block.text) > had) next = { ...block, text: plain(block.text) };
+    }
+    if (next) return blocks.map((one, at) => (at === index ? (next as NoteBlock) : one));
+  }
+  return null;
+}

@@ -4,6 +4,7 @@ import {
   type Database,
   noteLinks,
   notePages,
+  noteUpkeep,
   noteVersions,
 } from "@personal-os/database";
 import {
@@ -59,6 +60,30 @@ type MutationContext = { principal: Principal; requestId: string };
 type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
 type Reader = Database | Transaction;
 type Row = typeof notePages.$inferSelect;
+
+/** What the Notes agent kept, to undo with, of pages that are gone for good. Their words go too. */
+async function forget(tx: Transaction, userId: string, gone: readonly string[]) {
+  const named = gone.map(
+    (id) =>
+      sql`(${noteUpkeep.change}::text like ${`%${id}%`} or ${noteUpkeep.before}->'pages' @> ${JSON.stringify([{ id }])}::jsonb)`,
+  );
+  const rows = await tx
+    .select()
+    .from(noteUpkeep)
+    .where(and(eq(noteUpkeep.userId, userId), or(...named)));
+  for (const { id, change, before } of rows) {
+    const mine = eq(noteUpkeep.id, id);
+    const about = JSON.stringify(change);
+    if (gone.some((page) => about.includes(page))) await tx.delete(noteUpkeep).where(mine);
+    else {
+      const pages = (before.pages as { id: string }[]).filter((page) => !gone.includes(page.id));
+      await tx
+        .update(noteUpkeep)
+        .set({ before: { ...before, pages } })
+        .where(mine);
+    }
+  }
+}
 
 const hash = (words: string) => createHash("sha256").update(words).digest("hex");
 /** The same on every device, so a day begun on two of them is one page. */
@@ -965,6 +990,11 @@ export function createNotesService({ db, now }: { db: Database; now: () => Date 
           below.map((item) => item.id),
         );
         await tx.delete(notePages).where(eq(notePages.id, id));
+        await forget(
+          tx,
+          principal.userId,
+          below.map((item) => item.id),
+        );
         if (files.length) await dropUnused(tx, principal.userId, theseFiles(files));
         await audit(tx, context, "deleted", page);
       });

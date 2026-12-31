@@ -361,6 +361,7 @@ describe.sequential("deleting an account", () => {
                 WHEN typname IN ('int4', 'int8', 'int2', 'numeric', 'float8') THEN '1'
                 WHEN typname = 'bool' THEN 'true'
                 WHEN typname = 'jsonb' THEN '''{}''::jsonb'
+                WHEN typname = 'bytea' THEN '''x''::bytea'
                 WHEN typname LIKE 'timestamp%' THEN 'now()'
                 WHEN typname = 'date' THEN 'current_date'
                 WHEN typname LIKE '\\_%' THEN '''{}''::' || typname

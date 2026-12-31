@@ -14,6 +14,7 @@ import {
   noteBlocksSchema,
   noteMentionPlaces,
   noteUpkeepQuestionsPerDay,
+  unlinkNoteMention,
 } from "@personal-os/domain";
 import { and, desc, eq, gte, inArray, isNull, ne, type SQL, sql } from "drizzle-orm";
 import { AppError } from "../errors.js";
@@ -315,9 +316,28 @@ function toolsOf(db: Database, notes: NotesService) {
         await notes.update(page.id, { title: "" }, context);
         return keepTime(page);
       }
-      case "link":
-        if (!(await back(before.pages as Kept[], context))) throw wrote();
-        return;
+      case "link": {
+        const [kept] = before.pages as [Kept];
+        const page = found.get(change.pageId);
+        if (!page || page.trashedAt) throw wrote();
+        if (await back([kept], context)) return;
+        // Something else was written since, often another link that same night. Only this one goes.
+        const blocks = unlinkNoteMention(page.blocks, kept.blocks, {
+          kind: "page",
+          id: change.toPageId,
+        });
+        if (!blocks) throw wrote();
+        await notes.save(
+          page.id,
+          {
+            baseRevision: page.revision,
+            title: page.title,
+            blocks: noteBlocksSchema.parse(blocks),
+          },
+          context,
+        );
+        return keepTime(page);
+      }
       case "fill": {
         const page = found.get(change.pageId);
         if (JSON.stringify(page?.properties[change.fieldId]) !== JSON.stringify(change.value))
@@ -358,7 +378,7 @@ function toolsOf(db: Database, notes: NotesService) {
         if (from.trashedAt) await notes.restore(from.id, context);
         const below = await pages(context.principal, before.below as string[]);
         for (const page of below.values())
-          if (page.parentId === change.keepId)
+          if (page.parentId === change.keepId && !page.trashedAt)
             await notes.update(page.id, { parentId: from.id }, context);
         await back(others, context);
         return;

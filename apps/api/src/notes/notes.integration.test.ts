@@ -12,6 +12,7 @@ import {
   migrateDatabase,
   noteFiles,
   notePages,
+  noteUpkeep,
   noteVersions,
   reminders,
   taskLists,
@@ -931,6 +932,70 @@ describe.sequential("notes", () => {
       expect(JSON.stringify(linked)).toContain("harbor walk");
       await upkeep().undo(item?.id as string, as());
       expect(JSON.stringify(await words(page.id))).not.toContain(to.id);
+    });
+
+    it("undoes one of two links in a page, and leaves the other and what was written since", async () => {
+      const [pier, mill] = (await Promise.all(
+        ["Old pier", "Paper mill"].map((title) => create({ title })),
+      )) as [Note, Note];
+      const page = await create({ title: "Sunday", blocks: [text("a", "Old pier, paper mill")] });
+      const link = async (toPageId: string) =>
+        (await upkeep().tidy({ kind: "link", pageId: page.id, toPageId }, agent())).item
+          ?.id as string;
+      const first = await link(pier.id);
+      const second = await link(mill.id);
+      await upkeep().undo(first, as());
+      const now = await read(page.id);
+      expect(now.blocks).toEqual([text("a", `Old pier, [paper mill](nohmi:page/${mill.id})`)]);
+      await save(page.id, {
+        baseRevision: now.revision,
+        title: "Sunday",
+        blocks: [...now.blocks, text("b", "Bring a coat")],
+      });
+      await upkeep().undo(second, as());
+      expect((await read(page.id)).blocks).toEqual([
+        text("a", "Old pier, paper mill"),
+        text("b", "Bring a coat"),
+      ]);
+      // The person took the link away already.
+      const again = await create({ title: "Monday", blocks: [text("a", "Old pier")] });
+      const { item } = await upkeep().tidy(
+        { kind: "link", pageId: again.id, toPageId: pier.id },
+        agent(),
+      );
+      await save(again.id, { baseRevision: 2, title: "Monday", blocks: [text("a", "Old pie")] });
+      await expect(upkeep().undo(item?.id as string, as())).rejects.toMatchObject({
+        code: "conflict",
+      });
+    });
+
+    it("keeps nothing of a page that is deleted for good, and still undoes the rest", async () => {
+      const keep = await create({ title: "Faro", markdown: "Beach first" });
+      const from = await create({ title: "Faro trip", markdown: "Clams for lunch" });
+      const inside = await create({ title: "Buses", parentId: from.id });
+      const leading = await create({
+        title: "Summer",
+        markdown: `Plans by the sea: [Faro](nohmi:page/${from.id})`,
+      });
+      const { item } = await upkeep().tidy(
+        { kind: "merge", keepId: keep.id, fromId: from.id, reason: "Both plan Faro." },
+        agent(),
+      );
+      const id = item?.id as string;
+      await upkeep().answer(id, true, as());
+      const kept = async () => JSON.stringify(await database.db.select().from(noteUpkeep));
+      expect(await kept()).toContain("Plans by the sea");
+      await service().trash(leading.id, as());
+      await service().remove(leading.id, as());
+      expect(await kept()).not.toContain("Plans by the sea");
+      // A page that moved along is in Trash. It stays there, and the two come apart.
+      await service().trash(inside.id, as());
+      await upkeep().undo(id, as());
+      expect((await read(from.id)).trashedAt).toBeNull();
+      expect((await read(inside.id)).trashedAt).not.toBeNull();
+      await service().trash(from.id, as());
+      await service().remove(from.id, as());
+      expect(await kept()).not.toContain("Clams");
     });
 
     it("fills only an empty field, and only with a value the field takes", async () => {

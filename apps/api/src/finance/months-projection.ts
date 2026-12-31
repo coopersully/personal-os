@@ -31,13 +31,20 @@ export type MonthFacts = {
   bills: readonly { merchant: string; merchantId: string | null }[];
   streams: readonly PayStream[];
 };
-type Charge = { transactionId: string; name: string; cents: number; categoryId: string };
+type Charge = {
+  transactionId: string;
+  name: string;
+  cents: number;
+  categoryId: string;
+  /** Expected, so it shows what is usual but never explains a month. */
+  bill?: boolean;
+};
 export type ProjectedMonth = Pick<
   FinanceMonth,
   "categories" | "notIncome" | "paychecks" | "pendingCents" | "sources"
 > & {
   totals: NonNullable<FinanceMonth["totals"]>;
-  /** Purchases that are not bills, the largest first. */
+  /** Purchases and bills, the largest first. */
   charges: Charge[];
 };
 
@@ -163,7 +170,8 @@ export function projectFinanceMonth(
     if (bill) {
       category.billCents += part.netCents;
       billsCents += part.netCents;
-    } else if (part.netCents > 0) {
+    }
+    if (part.netCents > 0) {
       // Each part of a split is its own purchase: a deposit paid with the rent is not rent.
       const key = `${row.id}:${id}`;
       const charge = charges.get(key) ?? {
@@ -171,6 +179,7 @@ export function projectFinanceMonth(
         name: shop,
         cents: 0,
         categoryId: id,
+        ...(bill && { bill }),
       };
       charge.cents += part.netCents;
       charges.set(key, charge);
@@ -372,9 +381,10 @@ export function monthNotes(
       ),
     );
   // A purchase this size most months, at one place or in one category, is a habit: rent stays rent
-  // when the landlord changes.
+  // when the landlord changes, and when only the later landlord is listed as a bill.
   const oneOff = projected.charges.find(
     (charge) =>
+      !charge.bill &&
       charge.cents >= Math.max(oneOffCents, average.outCents * oneOffShare) &&
       others.filter(({ projected: other }) =>
         other.charges.some(

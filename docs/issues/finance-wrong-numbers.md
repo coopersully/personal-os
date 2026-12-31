@@ -45,11 +45,13 @@ three times its real housing cost, categories were wrong, and the pages were har
   charge in another. Relinking the same two entries as a reversal now replaces the link.
 - [x] **Cut-off shop names ran into the city** ("Corner Piznew") and kept "AplPay". Both go, everywhere.
 - [x] **Rent was called a one-off when the landlord changed.** A purchase that size most months in the
-  same category is a habit. Each part of a split is judged by itself.
+  same category is a habit, whether or not it is listed as a bill. Each part of a split is judged by itself.
 - [x] **Moves between a person's own accounts looked flagged** in Transactions, and filled the first page
   of "Needs your input", which then said nothing was waiting.
 - [x] **Hundreds of settled questions buried the Finances chat.** A question whose review closed is left
   out, and out of the unread count, unless the person replied to it.
+- [x] A group of transfers that was matched some other way leaves the chat too: approving it did nothing.
+- [x] Budget said "No category limits set" above a list of planned amounts.
 - [x] Accounts nohmi no longer follows sit under "Not tracked", so an old copy of a card isn't listed as
   a second card.
 - [x] Interest from several savings accounts names the account on each row.

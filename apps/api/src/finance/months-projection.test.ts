@@ -155,6 +155,14 @@ describe("what made a month different", () => {
       projected: { ...item.projected, charges: [{ ...rent, name: "Old Landlord" }] },
     }));
     expect(notesFor(finished("2026-11", { charges: [rent] }), others)).toEqual([]);
+    // The new landlord is a listed bill, the old one never was.
+    const listed = others.map((item) => ({
+      ...item,
+      projected: { ...item.projected, charges: [{ ...rent, bill: true }] },
+    }));
+    expect(notesFor(finished("2026-11", { charges: [rent] }), listed)).toEqual([]);
+    // A bill is expected, so it is never the surprise.
+    expect(notesFor(finished("2026-11", { charges: [{ ...laptop, bill: true }] }))).toEqual([]);
   });
   it.each([
     [300_000, "Markets had a good month | $3,000 of the change wasn’t from saving."],

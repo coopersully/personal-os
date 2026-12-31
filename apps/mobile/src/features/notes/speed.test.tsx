@@ -137,8 +137,22 @@ describe("⌘K", () => {
     fireEvent.change(field, { target: { value: "boo" } });
     await waitFor(() => expect(screen.queryByRole("button", { name: "Lisbon trip" })).toBeNull());
     fireEvent.keyDown(field, { key: "Enter" });
-    expect(opened(h.push)).toEqual({ pathname: "/notes/page", params: { id: uuid(2) } });
+    await waitFor(() =>
+      expect(opened(h.push)).toEqual({ pathname: "/notes/page", params: { id: uuid(2) } }),
+    );
     expect(screen.queryByLabelText("Go to a page or do something")).toBeNull();
+  });
+  it("waits for the page that was named when Return comes at once", async () => {
+    h.server.add(notePage(1, { title: "Lisbon trip" }), notePage(2, { title: "Books" }));
+    show({}, false);
+    await press("k");
+    const field = await box();
+    await screen.findByRole("button", { name: "Lisbon trip" });
+    fireEvent.change(field, { target: { value: "books" } });
+    fireEvent.keyDown(field, { key: "Enter" });
+    expect(h.push).not.toHaveBeenCalled();
+    await waitFor(() => expect(h.push).toHaveBeenCalled());
+    expect(opened(h.push)).toEqual({ pathname: "/notes/page", params: { id: uuid(2) } });
   });
   it("begins a page with a name that is not there yet", async () => {
     show({}, false);
@@ -317,6 +331,11 @@ describe("a day's page", () => {
     expect(await screen.findByDisplayValue("Monday")).toBeTruthy();
     expect(h.header.menu?.some(({ id }) => id === "template")).toBe(false);
   });
+  it("says that agents can't see it before it is made", async () => {
+    show({ day: "2026-01-06" });
+    expect(await screen.findByText("Hidden from agents")).toBeTruthy();
+    expect(h.header.menu?.find(({ id }) => id === "private")?.label).toBe("Show to agents");
+  });
 });
 
 describe("templates", () => {
@@ -394,6 +413,21 @@ describe("links in a line", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Link New page “Porto”" }));
     await screen.findByDisplayValue(/Go to \[Porto\]/);
     expect(h.server.api.createNote.mock.lastCall?.[0]).toEqual({ title: "Porto", private: true });
+  });
+  it("make it hidden when the page it is named on is not saved yet and sits inside a hidden one", async () => {
+    h.server.api.createNote.mockImplementationOnce(async (input) => {
+      const made = notePage(60, { id: input.id as string, private: true });
+      h.server.add(made);
+      return made;
+    });
+    show({ id: uuid(60), new: "1", parent: uuid(1) });
+    fireEvent.click(await screen.findByLabelText("Write at the end of the page"));
+    const field = screen.getAllByRole("textbox").at(-1) as HTMLElement;
+    fireEvent.change(field, { target: { value: "[[Porto" } });
+    fireEvent.click(await screen.findByRole("button", { name: "Link New page “Porto”" }));
+    await waitFor(() =>
+      expect(h.server.api.createNote).toHaveBeenLastCalledWith({ title: "Porto", private: true }),
+    );
   });
   it("reach other workspaces with @", async () => {
     h.server.records.push(

@@ -52,6 +52,9 @@ The order was chosen on December 31, 2026: each step merges as it is ready. The 
 - ⌘F finds words on the page, ⌘/ lists every shortcut, ⌘N and ⌘D open a new page and today’s. A browser
   keeps ⌘N and ⌘T to itself, so there both run from ⌘K or a menu. The Mac app gets them all.
 - An address pasted over selected words links them.
+- An independent review found seventeen things, the worst that two devices beginning one day kept only the
+  second one’s words. All are fixed. One part is kept: find looks through what the page shows, so not the
+  title or a folded section.
 - Migration `0302` adds `day` and `template` to `note_pages`.
 
 ## Decisions

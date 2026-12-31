@@ -1,5 +1,5 @@
 import type { NoteSummary } from "@personal-os/domain";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Pressable,
   ScrollView,
@@ -23,6 +23,8 @@ import { drawnKeys, isApple } from "./shortcuts";
 import { useSettled } from "./use-settled";
 
 const shown = 8;
+const listId = "notes-go-to";
+const rowId = (at: number) => `${listId}-${at}`;
 const nameOf = (row: GoToRow) =>
   "page" in row
     ? noteTitle(row.page)
@@ -37,9 +39,15 @@ export function GoTo({ commands, onClose }: { commands: readonly Command[]; onCl
   const [typed, setTyped] = useState("");
   const [at, setAt] = useState(0);
   const field = useRef<TextInputInstance>(null);
-  const q = useSettled(typed.replace(/^\s*>.*/, ""));
+  const asked = typed.replace(/^\s*>.*/, "").trim();
+  const q = useSettled(asked);
   const here = usePageCommands();
-  const { data } = useNotes({ view: "recent", limit: shown + 1, ...(q && { q }) });
+  const { data, isPlaceholderData, error } = useNotes({
+    view: "recent",
+    limit: shown + 1,
+    ...(q && { q }),
+  });
+  const ready = q === asked && (!!error || (!!data && !isPlaceholderData));
   const groups = useMemo(() => {
     const pages = (data?.pages ?? [])
       .filter(({ id }) => id !== here?.id)
@@ -55,17 +63,32 @@ export function GoTo({ commands, onClose }: { commands: readonly Command[]; onCl
         run: onPress,
       }),
     );
-    return goToGroups(typed, pages, [...commands, ...own]);
-  }, [typed, data, commands, here]);
+    return goToGroups(typed, pages, [...commands, ...own], ready);
+  }, [typed, data, commands, here, ready]);
   const rows = groups.flatMap((group) => group.rows);
   const chosen = Math.min(at, Math.max(0, rows.length - 1));
+  const waiting = useRef(false);
   const run = (row: GoToRow | undefined) => {
+    if (!row && ready) return;
+    // Return right after typing waits for the pages with that name.
+    if (!ready) {
+      waiting.current = true;
+      return;
+    }
     if (!row) return;
     onClose();
     if ("page" in row) leavePage(() => openNote(row.page.id));
     else if ("command" in row) row.command.run();
     else leavePage(() => newNote({ title: row.title }));
   };
+  const latest = useRef(run);
+  latest.current = run;
+  const [first] = rows;
+  useEffect(() => {
+    if (!ready || !waiting.current) return;
+    waiting.current = false;
+    latest.current(first);
+  }, [ready, first]);
   const onKeyPress = (event: { preventDefault?: () => void; nativeEvent: { key: string } }) => {
     const { key, isComposing } = event.nativeEvent as KeyboardEvent;
     if (isComposing) return;
@@ -99,12 +122,19 @@ export function GoTo({ commands, onClose }: { commands: readonly Command[]; onCl
             <TextInput
               ref={field}
               autoFocus
+              {...({
+                role: "combobox",
+                "aria-expanded": rows.length > 0,
+                "aria-controls": listId,
+                "aria-activedescendant": rows.length ? rowId(chosen) : undefined,
+              } as object)}
               accessibilityLabel="Go to a page or do something"
               placeholder="Go to a page or do something"
               placeholderTextColor={withAlpha(t.ink, 0.4)}
               value={typed}
               onChangeText={(text) => {
                 setTyped(text);
+                waiting.current = false;
                 setAt(0);
               }}
               onKeyPress={onKeyPress}
@@ -122,6 +152,7 @@ export function GoTo({ commands, onClose }: { commands: readonly Command[]; onCl
           </View>
           <View style={{ height: 1, backgroundColor: withAlpha(t.ink, 0.1) }} />
           <ScrollView
+            {...({ role: "listbox", id: listId, "aria-label": "Pages and commands" } as object)}
             keyboardShouldPersistTaps="handled"
             style={{ maxHeight: height * 0.52 }}
             contentContainerStyle={{ padding: 8 }}
@@ -144,6 +175,7 @@ export function GoTo({ commands, onClose }: { commands: readonly Command[]; onCl
                   <Row
                     key={row.id}
                     row={row}
+                    id={rowId(rows.indexOf(row))}
                     lit={rows[chosen] === row}
                     onPoint={() => setAt(rows.indexOf(row))}
                     onPress={() => run(row)}
@@ -165,11 +197,13 @@ export function GoTo({ commands, onClose }: { commands: readonly Command[]; onCl
 
 function Row({
   row,
+  id,
   lit,
   onPoint,
   onPress,
 }: {
   row: GoToRow;
+  id: string;
   lit: boolean;
   onPoint: () => void;
   onPress: () => void;
@@ -181,7 +215,7 @@ function Row({
   const end = command?.keys && drawnKeys(command.keys, isApple());
   return (
     <Pressable
-      accessibilityRole="button"
+      {...({ role: "option", id, "aria-selected": lit } as object)}
       accessibilityLabel={nameOf(row)}
       accessibilityState={{ selected: lit }}
       focusable={false}

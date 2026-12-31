@@ -55,7 +55,7 @@ test("a page is linked, found and searched without leaving the keyboard", async 
   await page.keyboard.press("ControlOrMeta+k");
   await expect(box).toBeFocused();
   await page.keyboard.type("Lisbon plan");
-  await page.getByRole("button", { name: "New page “Lisbon plan”" }).click();
+  await page.getByRole("option", { name: "New page “Lisbon plan”" }).click();
   await expect(page.getByLabel("Title", { exact: true })).toHaveValue("Lisbon plan");
   await page.getByRole("button", { name: "Write at the end of the page" }).click();
   await page.keyboard.type("Ask about [[Alfama walk");
@@ -65,14 +65,18 @@ test("a page is linked, found and searched without leaving the keyboard", async 
   await page.keyboard.press("Escape");
   await expect(page.getByRole("link", { name: "Alfama walk" })).toBeVisible();
 
-  await page.keyboard.press("ControlOrMeta+f");
+  // Chosen from the box, the find field gets the keyboard the box had.
+  await page.keyboard.press("ControlOrMeta+k");
+  await page.keyboard.type("find on");
+  await page.keyboard.press("Enter");
+  await expect(page.getByLabel("Find on this page")).toBeFocused();
   await page.keyboard.type("alfama");
   await expect(page.getByText("1 of 1", { exact: true })).toBeVisible();
   await page.keyboard.press("Escape");
 
   await page.keyboard.press("ControlOrMeta+k");
   await page.keyboard.type("alfama");
-  await expect(page.getByRole("button", { name: "Alfama walk", exact: true })).toBeVisible();
+  await expect(page.getByRole("option", { name: "Alfama walk", exact: true })).toBeVisible();
   await page.keyboard.press("Enter");
   await expect(page.getByLabel("Title", { exact: true })).toHaveValue("Alfama walk");
 });

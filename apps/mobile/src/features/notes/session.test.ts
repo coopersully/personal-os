@@ -307,3 +307,48 @@ describe("undo", () => {
     session.close();
   });
 });
+
+describe("a day's page, which has one id on every device", () => {
+  const event = {
+    id: "e1",
+    type: "record",
+    indent: 0,
+    record: { kind: "event", id: "22222222-2222-4222-8222-222222222222" },
+  } as NoteBlock;
+  const start = { day: "2026-12-31", private: true };
+  const begin = () => ({ start, title: "Thursday", blocks: [event] });
+  const phone = page({ title: "Thursday", blocks: [event, text("p", "Buy milk")] });
+
+  it("is not made by looking at it", async () => {
+    const { api, open } = server(null);
+    const session = open(begin());
+    session.change({ blocks: [text("m", ""), event] });
+    await pause();
+    session.close();
+    expect(session.dirty).toBe(false);
+    expect(api.createNote).not.toHaveBeenCalled();
+  });
+  it("keeps the words of both devices that begin it, and its events once", async () => {
+    const { state, open } = server(null);
+    const session = open(begin());
+    state.page = phone;
+    session.change({ blocks: [text("m", "Call mom"), event] });
+    await pause();
+    await pause();
+    expect(words({ read: () => state.page } as never).sort()).toEqual([
+      "Buy milk",
+      "Call mom",
+      "record",
+    ]);
+    expect(session.dirty).toBe(false);
+  });
+  it("takes the other device's page when nothing was written here", async () => {
+    const { state, open } = server(phone);
+    const session = open(begin());
+    session.change({ blocks: [text("m", ""), event] });
+    session.receive(phone);
+    expect(words(session)).toEqual(["record", "Buy milk"]);
+    await pause();
+    expect(state.saves).toBe(0);
+  });
+});

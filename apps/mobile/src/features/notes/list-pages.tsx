@@ -13,11 +13,10 @@ import { Screen } from "../../components/screen";
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { useShellSidebar, useShellTitle } from "../../components/shell-title";
 import { useTheme } from "../../theme";
-import { leavePage } from "../shell/leave-page";
 import { PageTitle, RowGroup, SectionTitle } from "../tasks/page-parts";
 import { Action } from "../tasks/ui";
 import { useKeptDrafts } from "./data";
-import { openDay, useToday } from "./days";
+import { useOpenToday } from "./days";
 import { byDay, changedLabel, columns, sortByChange } from "./home-logic";
 import { type LastPage, LastPageBanner, lastPagePicture, useLastPage } from "./home-picture";
 import { NoteRow, TrashedRow } from "./note-rows";
@@ -140,13 +139,13 @@ function SearchPage({ q }: { q: string }) {
 }
 /** A phone has no sidebar, so what the sidebar leads to is here. */
 function useHomeMenu(): RowAction[] {
-  const today = useToday();
+  const openToday = useOpenToday();
   return [
     {
       id: "today",
       label: "Today’s page",
       icon: "calendar",
-      onPress: () => leavePage(() => openDay(today)),
+      onPress: openToday,
     },
     collectionAction,
     templatesAction,

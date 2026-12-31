@@ -84,9 +84,13 @@ async function clearBlank(
       note.private ||
       note.icon ||
       note.color ||
+      note.template ||
       note.kind === "collection" ||
       note.childCount;
     if (!empty(note) || chosen || note.parentId || note.trashedAt || reopened()) return;
+    // Templates are not counted among the pages inside.
+    const { pages } = await api.listNotes({ view: "templates", parentId: note.id, limit: 1 });
+    if (pages.length || reopened()) return;
     forgetBegun(note.id);
     await api.trashNote(note.id);
     if (reopened()) await api.restoreNote(note.id);

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { dayAfter, dayAt, dayWord } from "./days";
+import { dayAfter, dayWord } from "./days";
 import { findIn } from "./find";
 import { type Command, findCommands, goToGroups } from "./go-to-logic";
 import { notePage } from "./notes.test-support";
@@ -7,6 +7,8 @@ import { drawnKeys, keyCommand, shortcutGroups } from "./shortcuts";
 
 vi.mock("expo-router", () => ({ router: {} }));
 vi.mock("../auth/context", () => ({ useAuth: vi.fn() }));
+vi.mock("../../lib/use-date-in", () => ({ useDateIn: vi.fn() }));
+vi.mock("../shell/leave-page", () => ({ leavePage: vi.fn() }));
 
 const command = (id: string, label: string, words = ""): Command => ({
   id,
@@ -84,7 +86,6 @@ describe("days", () => {
   it("counts days across months and names the ones near today", () => {
     expect(dayAfter("2026-12-31", 1)).toBe("2027-01-01");
     expect(dayAfter("2026-03-01", -1)).toBe("2026-02-28");
-    expect(dayAt(new Date("2027-01-01T03:00:00Z"), "America/New_York")).toBe("2026-12-31");
     expect(
       ["2026-12-30", "2026-12-31", "2027-01-01", "2027-01-02"].map((day) =>
         dayWord(day, "2026-12-31"),

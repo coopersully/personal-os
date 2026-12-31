@@ -43,6 +43,8 @@ export function goToGroups(
   typed: string,
   pages: readonly NoteSummary[],
   commands: readonly Command[],
+  /** Whether `pages` were found with these words, not with the ones before them. */
+  ready = true,
 ): GoToGroup[] {
   const only = typed.trimStart().startsWith(">");
   const words = (only ? typed.trimStart().slice(1) : typed).trim();
@@ -51,17 +53,24 @@ export function goToGroups(
     command,
   }));
   const named = pages.some(({ title }) => title.toLowerCase() === words.toLowerCase());
+  const holds = ({ title }: NoteSummary) =>
+    words
+      .toLowerCase()
+      .split(/\s+/)
+      .every((word) => title.toLowerCase().includes(word));
   const groups: GoToGroup[] = [
     {
       id: "pages",
       title: words ? "Pages" : "Recent",
-      rows: only ? [] : pages.map((page) => ({ id: page.id, page })),
+      rows: only
+        ? []
+        : (ready ? pages : pages.filter(holds)).map((page) => ({ id: page.id, page })),
     },
     { id: "commands", title: "Do", rows: found },
     {
       id: "new",
       title: "Not here yet",
-      rows: words && !only && !named ? [{ id: "new", title: words }] : [],
+      rows: words && ready && !only && !named ? [{ id: "new", title: words }] : [],
     },
   ];
   return groups.filter(({ rows }) => rows.length);

@@ -2,7 +2,7 @@ import { usePathname } from "expo-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { leavePage } from "../shell/leave-page";
 import { pageCommands, usePageCommands } from "./commands";
-import { openDay, useToday } from "./days";
+import { useOpenToday } from "./days";
 import { FindBar, findLabel } from "./find-bar";
 import { GoTo } from "./go-to";
 import type { Command } from "./go-to-logic";
@@ -28,7 +28,7 @@ export function NotesKeys() {
 
 function ActiveKeys() {
   const [shown, setShown] = useState<Shown>(null);
-  const today = useToday();
+  const openToday = useOpenToday();
   const page = usePageCommands();
   const startFrom = useStartFrom();
   const templates = useNotes({ view: "templates", limit: 50 });
@@ -49,7 +49,7 @@ function ActiveKeys() {
       case "new":
         return leavePage(() => newNote());
       case "today":
-        return leavePage(() => openDay(today));
+        return openToday();
       case "move":
         return onPage?.actions.find(({ id }) => id === "move")?.onPress();
       case "task":
@@ -71,7 +71,11 @@ function ActiveKeys() {
       if (!command) return;
       // Over selected words ⌘K makes a link, which is the line’s to do.
       const { target } = event;
-      if (command === "goTo" && target instanceof HTMLTextAreaElement)
+      if (
+        command === "goTo" &&
+        target instanceof HTMLTextAreaElement &&
+        target.ariaLabel !== "Title"
+      )
         if (target.selectionStart !== target.selectionEnd) return;
       // Away from a page these keys belong to the browser.
       if ((command === "find" || command === "move" || command === "task") && !pageCommands())

@@ -24,7 +24,6 @@ import {
   type NoteValue,
   type NoteVersion,
   type NoteVersionPage,
-  newBlockId,
   noteBlocksSchema,
   type noteListQuerySchema,
   noteRecords,
@@ -51,9 +50,10 @@ type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
 type Reader = Database | Transaction;
 type Row = typeof notePages.$inferSelect;
 
+const hash = (words: string) => createHash("sha256").update(words).digest("hex");
 /** The same on every device, so a day begun on two of them is one page. */
 const dayPageId = (userId: string, day: string) => {
-  const hex = createHash("sha256").update(`nohmi:note-day:${userId}:${day}`).digest("hex");
+  const hex = hash(`nohmi:note-day:${userId}:${day}`);
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-8${hex.slice(13, 16)}-a${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
 };
 const dayTitle = (day: string) =>
@@ -362,6 +362,8 @@ export function createNotesService({ db, now }: { db: Database; now: () => Date 
         ...(parent && parent.id === from.parentId ? from.properties : {}),
         ...input.properties,
       };
+      // A copy that leaves a private page stays hidden until the person shows it.
+      const hidden = input.private || from.hidden || (from.private && !parent?.private);
       const [created] = await tx
         .insert(notePages)
         .values({
@@ -372,8 +374,8 @@ export function createNotesService({ db, now }: { db: Database; now: () => Date 
           title: input.title || from.title,
           icon: input.icon ?? from.icon,
           color: input.color ?? from.color,
-          private: input.private || from.hidden || (parent?.private ?? false),
-          hidden: input.private || from.hidden,
+          private: hidden || (parent?.private ?? false),
+          hidden,
           blocks: from.blocks,
           fields: from.fields,
           view: from.view,
@@ -405,7 +407,7 @@ export function createNotesService({ db, now }: { db: Database; now: () => Date 
       );
       const parentIsTrashed = sql`exists (select 1 from ${notePages} p where p.user_id = ${outer("user_id")} and p.id = ${outer("parent_id")} and p.trashed_at = ${outer("trashed_at")})`;
       const folded = query.view === "folded" && !terms.length && !query.parentId;
-      const inCollection = sql`exists (select 1 from ${notePages} p where p.user_id = ${outer("user_id")} and p.id = ${outer("parent_id")} and p.kind = 'collection')`;
+      const inCollection = sql`exists (select 1 from ${notePages} p where p.user_id = ${outer("user_id")} and p.id = ${outer("parent_id")} and p.kind = 'collection' and not p.template)`;
       const changedInside = sql`(select max(c.updated_at) from ${notePages} c where c.user_id = ${outer("user_id")} and c.parent_id = ${outer("id")} and c.trashed_at is null and c.kind = 'page' and not c.template and ${outer("kind")} = 'collection'${principal.actorType === "user" ? sql`` : sql` and not c.private`})`;
       const order: SQL[] =
         query.view === "all"
@@ -523,7 +525,13 @@ export function createNotesService({ db, now }: { db: Database; now: () => Date 
         start: {
           title: dayTitle(day),
           private: last?.hidden ?? true,
-          blocks: refs.map((record) => ({ id: newBlockId(), indent: 0, type: "record", record })),
+          // The same on every device, so two that begin one day hold each event once.
+          blocks: refs.map((record) => ({
+            id: hash(`${id}:${record.kind}:${record.id}`).slice(0, 12),
+            indent: 0,
+            type: "record",
+            record,
+          })),
         },
       };
     },
@@ -541,6 +549,7 @@ export function createNotesService({ db, now }: { db: Database; now: () => Date 
           and(
             visiblePages(principal),
             isNull(notePages.trashedAt),
+            eq(notePages.template, false),
             eq(noteLinks.targetKind, ref.kind),
             eq(noteLinks.targetId, ref.id),
           ),
@@ -662,6 +671,8 @@ export function createNotesService({ db, now }: { db: Database; now: () => Date 
         if (input.parentId !== undefined || input.private !== undefined)
           await lockTree(tx, principal.userId);
         let page = await editable(tx, principal, id);
+        if (input.template && page.day)
+          throw new AppError("conflict", "The page for a day can’t be a template. Copy it first.");
         const parent = await parentOf(
           tx,
           principal,

@@ -479,10 +479,16 @@ describe.sequential("notes", () => {
     const loose = await create({ copyOf: plan.id });
     expect(loose).toMatchObject({ title: "Review", parentId: null, properties: {} });
     expect(createNoteInputSchema.safeParse({ copyOf: plan.id, markdown: "x" }).success).toBe(false);
+    expect(createNoteInputSchema.safeParse({ copyOf: plan.id, kind: "collection" }).success).toBe(
+      false,
+    );
 
     // What is hidden stays hidden in its copy, and an agent can't copy what it can't see.
     const diary = await create({ title: "Diary", private: true });
     expect((await create({ copyOf: diary.id })).private).toBe(true);
+    // So does a copy of one that is hidden only by the page above it.
+    const kid = await create({ title: "Kid", parentId: diary.id });
+    expect((await create({ copyOf: kid.id })).private).toBe(true);
     await expect(create({ copyOf: diary.id }, as("agent"))).rejects.toThrow("not found");
     await expect(create({ copyOf: plan.id }, as("user", 1))).rejects.toThrow("not found");
     // A template in Trash is listed there.
@@ -519,6 +525,7 @@ describe.sequential("notes", () => {
     await create({ day: next.day, ...next.start });
     expect(await list({ view: "days" })).toEqual(["Saturday, December 26", "Friday, December 25"]);
 
+    await expect(update(made.id, { template: true })).rejects.toThrow("can’t be a template");
     await expect(create({ day }, as("agent"))).rejects.toThrow("Only the person");
     await expect(service().day(as("agent").principal, day)).rejects.toThrow("Only the person");
     await expect(create({ day, parentId: made.id })).rejects.toThrow("at the top");

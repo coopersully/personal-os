@@ -267,10 +267,11 @@ function PageView({
     },
     onLinkedPage: async (named) => {
       try {
-        // A page begun from a hidden one is hidden too. Its title was written there.
+        // A page named on a hidden one is hidden too, and only the saved page says whether it is.
+        if (!(await session.ensure())) throw new Error("This page is not saved yet.");
         const made = await api.createNote({
           title: named,
-          private: note?.private ?? start.private ?? false,
+          private: session.read().note?.private ?? true,
         });
         void refreshLists(client);
         return { kind: "page", id: made.id };
@@ -304,6 +305,13 @@ function PageView({
     if (writes.current) write();
     writes.current = false;
   }, [write]);
+  const hidden = note ? note.private : !!start.private;
+  /** Begins a page as a copy of this one, as it reads now. */
+  const copy = async (template: boolean) => {
+    const saved = (await session.save()) && session.read().note;
+    if (saved) return startFrom({ ...saved, template });
+    actionToast("Couldn’t copy this page").error("nohmi can’t save right now. Try again soon.");
+  };
   const active = blocks.find((block) => block.id === editor.active);
   const lineActions = active ? editor.menu(active) : [];
   const lineRow = ({ id: key, label, icon, onPress, destructive }: RowAction) => ({
@@ -345,9 +353,9 @@ function PageView({
         { id: "move", label: "Move", icon: "project", onPress: () => setSheet("move") },
         {
           id: "private",
-          label: note?.private ? "Show to agents" : "Hide from agents",
-          icon: note?.private ? "showPassword" : "lock",
-          onPress: () => void change({ private: !note?.private }),
+          label: hidden ? "Show to agents" : "Hide from agents",
+          icon: hidden ? "showPassword" : "lock",
+          onPress: () => void change({ private: !hidden }),
         },
         ...(note
           ? [
@@ -355,8 +363,7 @@ function PageView({
                 id: "duplicate",
                 label: "Duplicate",
                 icon: "copy" as const,
-                onPress: () =>
-                  void session.save().then(() => startFrom({ ...note, title, template: false })),
+                onPress: () => void copy(false),
               },
             ]
           : []),
@@ -465,7 +472,7 @@ function PageView({
           {!trashed && note?.template && (
             <Notice
               text="This is a template. New pages start as a copy of it."
-              action={{ label: "Start a page", onPress: () => void startFrom(note) }}
+              action={{ label: "Start a page", onPress: () => void copy(true) }}
             />
           )}
           {trashed && (
@@ -508,11 +515,11 @@ function PageView({
             onChange={(next) => session.change({ title: next }, "title")}
             onReturn={() => (kind === "page" ? editor.start() : undefined)}
           />
-          {(note?.editedBy === "agent" || note?.private) && (
+          {(note?.editedBy === "agent" || hidden) && (
             <Text style={{ color: t.secondary, fontSize: 13, marginTop: 8 }}>
               {[
-                note.private ? "Hidden from agents" : null,
-                note.editedBy === "agent"
+                hidden ? "Hidden from agents" : null,
+                note?.editedBy === "agent"
                   ? `Edited by your agent ${relativeTime(note.updatedAt)}`
                   : null,
               ]

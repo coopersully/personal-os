@@ -50,15 +50,22 @@ export function FindBar({ onClose }: { onClose: () => void }) {
     setFound({ count: ranges.current.length, at });
     range?.startContainer.parentElement?.scrollIntoView({ block: "center" });
   };
-  const look = (next: string) => {
-    setWords(next);
+  const read = (next: string) => {
     const root = document.getElementById(findRoot);
     ranges.current = root ? findRanges(root, next) : [];
+    return ranges.current.length;
+  };
+  const look = (next: string) => {
+    setWords(next);
+    read(next);
     show(0);
   };
   const step = (by: number) => {
-    const { count, at } = found;
-    if (count) show((at + by + count) % count);
+    // The page may have changed since the words were typed.
+    const count = read(words);
+    const at = Math.min(found.at, count - 1);
+    if (!count) show(0);
+    else show((at + by + count) % count);
   };
   useEffect(() => clear, []);
   const button = (label: string, icon: IconName, onPress: () => void, disabled = false) => (

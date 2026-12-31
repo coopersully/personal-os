@@ -500,6 +500,24 @@ describe("linking", () => {
     await act(async () => page.result.current.linkTo(choice));
     expect(page.words()).toEqual(["text:[[Porto"]);
   });
+  it("keeps the caret where writing went on while the page was being made", async () => {
+    const page = open2("[[Alfama");
+    let made: (page: NoteRecordRef) => void = () => {};
+    page.needs.onLinkedPage.mockImplementationOnce(
+      () =>
+        new Promise((done) => {
+          made = done;
+        }),
+    );
+    const choice = { id: "new", label: "New page", icon: "add" as const };
+    act(() => void page.result.current.linkTo(choice));
+    page.type("a", "[[Alfama and then");
+    expect(page.result.current.linking).toBeNull();
+    await act(async () => made({ kind: "page", id: uuid(8) }));
+    const link = `[Alfama](nohmi:page/${uuid(8)}) and then`.replace(") and", ") and");
+    expect(page.words()).toEqual([`text:${link}`]);
+    expect(page.result.current.caret?.at).toBe(link.length);
+  });
   it("stays closed after Escape until another link is begun", () => {
     const page = open2("See @mee");
     expect(page.result.current.linking).toMatchObject({ by: "@", query: "mee" });

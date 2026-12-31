@@ -261,8 +261,12 @@ export const createNoteInputSchema = z
     "Send blocks, Markdown or HTML, not more than one.",
   )
   .refine(
-    ({ copyOf, blocks, markdown, html }) => !copyOf || (blocks ?? markdown ?? html) === undefined,
-    "A copy brings its own words.",
+    ({ copyOf, blocks, markdown, html, day, view, kind, fields }) =>
+      !copyOf ||
+      ((blocks ?? markdown ?? html ?? day ?? view) === undefined &&
+        kind === "page" &&
+        !fields.length),
+    "A copy brings its own words, kind, fields and view.",
   );
 export type CreateNoteInput = z.input<typeof createNoteInputSchema>;
 

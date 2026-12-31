@@ -360,6 +360,8 @@ export function useEditor(session: NoteSession, needs: EditorNeeds) {
       const block = find(id);
       if (!block || !hasBlockText(block)) return;
       const typed = block.text.slice(open.from, open.to);
+      // Writing goes on while a page is being made, without asking for another.
+      dismissed.current = `${id}:${open.from}`;
       const title = choice.record ? choice.label : open.query.trim();
       const record = choice.record ?? (await latest.current.onLinkedPage(title));
       const now = find(id);
@@ -373,12 +375,15 @@ export function useEditor(session: NoteSession, needs: EditorNeeds) {
       const link = `[${escapeInline(title)}](${noteRecordHref(record)})${/^\s/.test(after) ? "" : " "}`;
       const text = now.text.slice(0, from) + link + after;
       const back = place.current.id === id && state.current.active === id;
+      const written = Math.max(0, place.current.start - to);
       session.change(
         { blocks: blocks().map((one) => (one.id === id ? ({ ...one, text } as NoteBlock) : one)) },
         null,
         here(),
       );
-      if (back) goTo({ id, at: from + link.length });
+      dismissed.current = null;
+      // The caret stays where the person got to meanwhile.
+      if (back) goTo({ id, at: from + link.length + written });
     };
     /** Keys while the list of links is open. */
     const linkKey = (open: LinkQuery, id: string, { key }: PressedKey) => {

@@ -75,10 +75,11 @@ export class NoteSession {
   private words: Words;
   private base: Base | null;
   private start: NewPage | null;
-  /** What a new page opened with, such as the event it is about. Alone it is not worth making. */
-  private readonly given: readonly NoteBlock[];
-  /** A day’s page is called its date, which nobody wrote. */
-  private readonly givenTitle: string;
+  /**
+   * What a new page opened with, such as the event it is about or a day’s date. Alone it is not
+   * worth making, and it is what both sides started from when another device made the page first.
+   */
+  private readonly given: Base;
   private note: Note | null = null;
   private state: SaveState = "saved";
   private problem: string | null = null;
@@ -107,8 +108,12 @@ export class NoteSession {
     ),
   ) {
     this.id = options.id;
-    this.given = "start" in options ? (options.blocks ?? []) : [];
-    this.givenTitle = "start" in options && options.start.day ? (options.title ?? "") : "";
+    const begun = "start" in options ? options : null;
+    this.given = {
+      title: begun?.start.day ? (begun.title ?? "") : "",
+      blocks: begun?.blocks ?? [],
+      revision: 0,
+    };
     if ("note" in options) {
       const { title, blocks, revision } = options.note;
       this.note = options.note;
@@ -141,8 +146,8 @@ export class NoteSession {
   private hasWords() {
     const { title, blocks } = this.words;
     return (
-      (!!title.trim() && title !== this.givenTitle) ||
-      !isBlank(blocks.filter((block) => !this.given.includes(block)))
+      (!!title.trim() && title !== this.given.title) ||
+      !isBlank(blocks.filter((block) => !this.given.blocks.includes(block)))
     );
   }
   private look(): SessionSnapshot {
@@ -197,8 +202,10 @@ export class NoteSession {
   receive(note: Note) {
     this.note = note;
     if (!this.base) {
+      // Another device made it. What nobody wrote here gives way to what is there.
+      if (!this.hasWords()) this.words = { title: this.given.title, blocks: this.given.blocks };
       this.start = null;
-      this.base = { title: "", blocks: [], revision: 0 };
+      this.base = this.given;
     }
     if (note.revision > this.base.revision) this.join(note);
     if (this.state === "gone" && !note.trashedAt) {
@@ -211,7 +218,7 @@ export class NoteSession {
   }
   /** Joins what the server has into what is on screen. */
   private join(note: Note) {
-    const base = this.base ?? { title: "", blocks: [], revision: 0 };
+    const base = this.base ?? this.given;
     const theirs = { title: note.title, blocks: note.blocks, revision: note.revision };
     if (this.dirty)
       this.words = {
@@ -301,9 +308,10 @@ export class NoteSession {
   private settle(sent: Words, note: Note) {
     if (!this.base && !sameText(sent, note)) {
       // An earlier try already made this page, with fewer words or with an edit made since.
+      // A day’s page has the same id everywhere, so there it can be another device’s.
+      const own = note.revision === 1 && !this.start?.day;
       this.start = null;
-      if (note.revision === 1)
-        this.base = { title: note.title, blocks: note.blocks, revision: note.revision };
+      if (own) this.base = { title: note.title, blocks: note.blocks, revision: note.revision };
       this.receive(note);
       return;
     }

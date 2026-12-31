@@ -26,8 +26,9 @@ import type { RowAction } from "../../components/row-action-button";
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { useMounted } from "../../lib/use-mounted";
 import { useTheme } from "../../theme";
-import { DecisionCard, type WaitingCard } from "../decisions/decision-card";
+import type { WaitingCard } from "../decisions/decision-card";
 import { ThingPicture } from "../decisions/decision-pictures";
+import { SwipeCard } from "../decisions/swipe-card";
 import { useCurrentSession } from "./current-session";
 import { useFinance, useFinanceRead } from "./data";
 import { confirmedRejection, financeWriteFailure, revokedAccess } from "./mutations";
@@ -325,10 +326,10 @@ function ActionQuestion({ question, card }: { question: FinanceQuestion; card: C
   return (
     <View style={{ gap: 12 }}>
       {needsAccounts && <ReadState query={accounts}>{null}</ReadState>}
-      <DecisionCard
+      <SwipeCard
         {...card}
         disabled={pending}
-        onAnswer={() => void submit()}
+        onAnswer={submit}
         face={{
           workspace: "finances",
           question: question.prompt,
@@ -474,10 +475,10 @@ function ActionReviewCard({
   return (
     <View style={{ gap: 12 }}>
       {needed && <ReadState query={manifest}>{null}</ReadState>}
-      <DecisionCard
+      <SwipeCard
         {...card}
         disabled={pending || unconfirmed}
-        onAnswer={(side) => void decide(side === "yes" ? "approve" : "dismiss")}
+        onAnswer={(side) => decide(side === "yes" ? "approve" : "dismiss")}
         face={{
           workspace: "finances",
           helper: "From your agent",

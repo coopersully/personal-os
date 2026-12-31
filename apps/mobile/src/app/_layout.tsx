@@ -137,7 +137,10 @@ function AppRoutes() {
               name="finances/decisions"
               options={{ title: "Decisions", ...sideSwipes }}
             />
-            <Stack.Screen name="finances/months" options={pictureOptions({ title: "Months" })} />
+            <Stack.Screen
+              name="finances/months"
+              options={pictureOptions({ title: "Months", ...sideSwipes })}
+            />
             <Stack.Screen name="finances/payday" options={{ title: "Payday", ...sideSwipes }} />
             <Stack.Screen name="tasks/decisions" options={{ title: "Decisions", ...sideSwipes }} />
             <Stack.Screen
@@ -237,7 +240,7 @@ function AppRoutes() {
               name="project-share"
               options={{ title: "Share", presentation: "modal" }}
             />
-            <Stack.Screen name="project-invite" options={{ title: "Invite" }} />
+            <Stack.Screen name="project-invite" options={{ title: "Invite", ...sideSwipes }} />
             <Stack.Screen name="join" options={{ title: "Invite" }} />
             <Stack.Screen name="reminders" options={{ title: "Reminders" }} />
             <Stack.Screen

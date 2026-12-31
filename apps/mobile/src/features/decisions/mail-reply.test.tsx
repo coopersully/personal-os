@@ -329,8 +329,8 @@ it("asks for only the blanks, keeps each draft and sends the filled one", async 
   const send = await found("Send");
   expect(send).toBeDisabled();
   expect(screen.queryByLabelText("Reply text")).toBeNull();
-  // On the card and in the sheet.
-  expect(screen.getAllByText("I can do [Availability]")).toHaveLength(2);
+  // On the card, on the next one lying under it, and in the sheet.
+  expect(screen.getAllByText("I can do [Availability]")).toHaveLength(3);
   fireEvent.change(screen.getByLabelText("Availability"), { target: { value: "Friday." } });
   const offered = screen.getByRole("radio", { name: "Offer a time" });
   const custom = screen.getByRole("radio", { name: "Write my own" });

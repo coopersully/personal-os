@@ -325,6 +325,91 @@ describe.sequential("Payday", () => {
     expect(after.suggestedPaycheck).toBeUndefined();
   });
 
+  it("finds the payday again when a confirmed schedule had the wrong rhythm", async () => {
+    const { db } = database;
+    // Confirmed as every two weeks, but it comes twice a month, a few business days early.
+    const { userId, account, stream } = await person({ received: false });
+    await db
+      .update(financeIncomeStreams)
+      .set({ lastObservedDate: "2025-09-11", nextExpectedDate: "2025-09-22" })
+      .where(eq(financeIncomeStreams.id, stream.id));
+    const dates = ["2025-07-11", "2025-07-29", "2025-08-13", "2025-08-27", "2025-09-11"];
+    for (const transactionDate of [...dates, "2025-09-26"])
+      await paycheck(userId, account.id, { transactionDate });
+    const finance = createFinanceService({ db, now: () => new Date("2025-09-27T16:00:00Z") });
+    const refresh = async () => {
+      await finance.refreshCashflowInsights(userId);
+      return required(
+        (
+          await db
+            .select()
+            .from(financeIncomeStreams)
+            .where(eq(financeIncomeStreams.userId, userId))
+        )[0],
+      );
+    };
+    const saved = await refresh();
+    expect(saved).toMatchObject({
+      cadence: "semimonthly",
+      payCalendarDays: [11, 27],
+      nextExpectedDate: "2025-10-11",
+      lastObservedDate: "2025-09-26",
+      expectedAmount: 200_000,
+      // It is still the pay the person confirmed.
+      source: "user",
+      status: "active",
+      setupPayReviewedAt: stream.setupPayReviewedAt,
+    });
+    expect((await refresh()).revision).toBe(saved.revision);
+
+    // The person is told, and only they can put it back.
+    clock = new Date("2025-09-27T16:00:00Z");
+    expect((await service().read(userId)).correctedPayday).toEqual({
+      incomeStreamId: stream.id,
+      revision: saved.revision,
+      name: saved.displayName,
+      cadence: "semimonthly",
+      calendarDays: [11, 27],
+      previousCadence: "biweekly",
+      nextDate: "2025-10-11",
+    });
+    const input = { id: stream.id, expectedRevision: saved.revision };
+    const agent = context(userId);
+    await expect(
+      service().undoCorrection(
+        { ...agent, principal: { ...agent.principal, actorType: "agent" } },
+        input,
+      ),
+    ).rejects.toMatchObject({ code: "forbidden" });
+    await expect(
+      service().undoCorrection(context((await person()).userId), input),
+    ).rejects.toMatchObject({ code: "not_found" });
+    await expect(
+      service().undoCorrection(context(userId), { ...input, expectedRevision: 1 }),
+    ).rejects.toMatchObject({ code: "conflict" });
+    const undone = await service().undoCorrection(context(userId), input);
+    expect(undone.correctedPayday).toBeUndefined();
+    // Every two weeks from September 22, at its next date, and it stays that way.
+    expect(await refresh()).toMatchObject({
+      cadence: "biweekly",
+      nextExpectedDate: "2025-10-06",
+      revision: saved.revision + 1,
+    });
+    clock = new Date("2025-10-30T16:00:00Z");
+    for (const transactionDate of ["2025-10-13", "2025-10-29"])
+      await paycheck(userId, account.id, { transactionDate });
+    await finances().refreshCashflowInsights(userId);
+    expect((await service().read(userId)).correctedPayday).toBeUndefined();
+    const [kept] = await db
+      .select()
+      .from(financeIncomeStreams)
+      .where(eq(financeIncomeStreams.id, stream.id));
+    expect(kept?.cadence).toBe("biweekly");
+    await expect(service().undoCorrection(context(userId), input)).rejects.toMatchObject({
+      code: "conflict",
+    });
+  });
+
   it("asks nothing before the paycheck really arrives", async () => {
     const { userId, account, stream } = await person({ received: false });
     await budget(userId, [{ goalId: (await goal(userId)).id, amount: 40_000 }]);

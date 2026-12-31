@@ -23,7 +23,7 @@ import { openMonths, useFinanceMonths, useMonthFinished } from "./months-data";
 import { ownedBalance } from "./net-worth";
 import { OverviewDecisions } from "./overview-decisions";
 import { FogPicture, fogHeight, RunwayPicture } from "./overview-picture";
-import { PaydayRow, usePayday } from "./payday";
+import { PaydayCorrection, PaydayRow, usePayday } from "./payday";
 import { upcomingScope } from "./presentation";
 import { useRecurringHold } from "./recurring-item";
 import {
@@ -379,6 +379,7 @@ export function OverviewPicturePage() {
           />
         </SheetRows>
       )}
+      <PaydayCorrection />
       <PaydayRow />
       <UsualMonthCard view={months.data} />
       <Next today={today} tight={tight} />

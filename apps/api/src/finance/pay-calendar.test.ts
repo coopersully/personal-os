@@ -2,7 +2,7 @@ import { nextPayCalendarDate } from "@personal-os/domain";
 import { describe, expect, it } from "vitest";
 import { payCadenceFromDates } from "./cashflow.js";
 import { resolvePayrollLinks } from "./payroll-links.js";
-import { observedPayAdvance } from "./schedule-revision.js";
+import { observedPayAdvance, relearnedPaySchedule } from "./schedule-revision.js";
 
 const source = {
   id: "source",
@@ -142,6 +142,78 @@ describe("reviewed payroll calendar", () => {
     });
     expect(observedPayAdvance(monthly, [pay("2026-01-24")])).toBeNull();
     expect(observedPayAdvance(source, [pay("2026-01-22")])).toBeNull();
+  });
+  // Paid two business days before the 15th and the last day, with weekends moving most of them.
+  const early = [
+    "2025-07-11",
+    "2025-07-29",
+    "2025-08-13",
+    "2025-08-27",
+    "2025-09-11",
+    "2025-09-26",
+  ];
+  it("finds twice-a-month pay that comes a few business days early", () => {
+    expect(payCadenceFromDates(early)).toMatchObject({
+      cadence: "semimonthly",
+      regular: true,
+      days: [11, 27],
+      next: "2025-10-11",
+    });
+    // February 28 is a Sunday, so that pay comes on Wednesday the 24th.
+    const twice = {
+      ...source,
+      cadence: "semimonthly",
+      payCalendarDays: [13, 28],
+      lastObservedDate: "2027-02-10",
+      nextExpectedDate: "2027-02-28",
+    };
+    expect(observedPayAdvance(twice, [pay("2027-02-24")])).toMatchObject({
+      values: { nextExpectedDate: "2027-03-13" },
+    });
+  });
+  it("corrects a confirmed schedule once steady pay shows it was wrong", () => {
+    const confirmed = {
+      ...source,
+      lastObservedDate: "2025-09-11",
+      nextExpectedDate: "2025-09-22",
+    };
+    const history = early.map(pay);
+    expect(relearnedPaySchedule(confirmed, history, "2025-09-27")).toMatchObject({
+      receipt: { transactionDate: "2025-09-26" },
+      values: {
+        cadence: "semimonthly",
+        payCalendarDays: [11, 27],
+        nextExpectedDate: "2025-10-11",
+        lastObservedDate: "2025-09-26",
+        scheduleCarry: null,
+      },
+    });
+    // The deposit may still come, or the confirmed payday is still ahead.
+    expect(relearnedPaySchedule(confirmed, history, "2025-09-25")).toBeNull();
+    expect(
+      relearnedPaySchedule({ ...confirmed, nextExpectedDate: "2025-10-06" }, history, "2025-09-27"),
+    ).toBeNull();
+    // Nothing new came in, a deposit is another size, or the pay is paused.
+    expect(relearnedPaySchedule(confirmed, history.slice(0, 5), "2025-09-27")).toBeNull();
+    expect(
+      relearnedPaySchedule(
+        confirmed,
+        [...history.slice(0, 5), { ...pay("2025-09-26"), amount: 90000 }],
+        "2025-09-27",
+      ),
+    ).toBeNull();
+    expect(
+      relearnedPaySchedule({ ...confirmed, status: "paused" }, history, "2025-09-27"),
+    ).toBeNull();
+    // Dates with no rhythm stay with the person, and so does pay that stopped long ago.
+    expect(
+      relearnedPaySchedule(
+        confirmed,
+        ["2025-07-02", "2025-07-17", "2025-08-07", "2025-08-20", "2025-09-20"].map(pay),
+        "2025-09-27",
+      ),
+    ).toBeNull();
+    expect(relearnedPaySchedule(confirmed, history, "2025-11-20")).toBeNull();
   });
   it("checks split pay against the corrected frequency", () => {
     const leg = (id: string, payrollTransition: object | null) => ({

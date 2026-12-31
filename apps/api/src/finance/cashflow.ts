@@ -112,7 +112,52 @@ function semimonthlyPaydays(dates: readonly string[]) {
       const match = followSemimonthly(dates, [first, second]);
       if (match && explainsBetter(match, best)) best = { days: [first, second], ...match };
     }
+  return best ?? driftingPaydays(dates);
+}
+
+/** How far a deposit can sit from its payday when pay comes a few business days early. */
+const driftDays = 2;
+
+/**
+ * Early direct deposit counts back business days from the payday, so weekends and holidays move
+ * most deposits by a day or two. Each deposit still belongs to its own payday, in order. Finds the
+ * pair of days closest to all of them, and needs five deposits because no date has to be exact.
+ */
+function driftingPaydays(dates: readonly string[]) {
+  if (dates.length < 5) return null;
+  let best: { days: [number, number]; last: string; worst: number; total: number } | null = null;
+  for (let first = 1; first <= 27; first++)
+    // Paydays closer together than this are not twice a month.
+    for (let second = first + 11; second <= Math.min(31, first + 19); second++) {
+      const days: [number, number] = [first, second];
+      let payday: string | null = nearestPayday(dates[0] as string, days);
+      let last = payday;
+      let worst = 0;
+      let total = 0;
+      for (const date of dates) {
+        if (!payday) {
+          worst = Number.POSITIVE_INFINITY;
+          break;
+        }
+        const off = Math.abs(dayNumber(payday) - dayNumber(date));
+        worst = Math.max(worst, off);
+        total += off;
+        last = payday;
+        payday = nextPayCalendarDate(payday, "semimonthly", days);
+      }
+      if (
+        worst <= driftDays &&
+        (!best || worst < best.worst || (worst === best.worst && total < best.total))
+      )
+        best = { days, last, worst, total };
+    }
   return best;
+}
+
+function nearestPayday(date: string, days: readonly [number, number]) {
+  const paydays = days.map((day) => monthlyPaydayOf(date, day));
+  const off = (value: string) => Math.abs(dayNumber(value) - dayNumber(date));
+  return paydays.reduce((near, value) => (off(value) < off(near) ? value : near));
 }
 
 /** The payday on `day` nearest a monthly deposit. A weekend can move the deposit itself. */

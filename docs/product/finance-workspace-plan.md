@@ -410,6 +410,12 @@ Rules:
   leaves the paycheck out and says it is waiting ("$600 left until your paycheck arrives"). It is
   withheld once a deposit of at least half the paycheck reaches that account unmatched, because the
   balance may already hold it. A longer wait is can't tell.
+- Confirming pay says whose it is, not that its schedule was read correctly. When a confirmed payday
+  passes unmatched and at least four deposits of the usual size show a steady schedule, nohmi corrects
+  the schedule by itself and records the change. Overview and Payday say what changed, with Undo, until
+  the next paycheck. Undo restores the earlier schedule, and nohmi never sets that one again by itself. Uneven dates, another amount or pay linked to a
+  second source stay with the person. Pay twice a month can arrive five days early or late, because
+  early direct deposit skips weekends and holidays.
 - A confirmed bill past its date stays reserved, with its original date, until a charge matches it.
   One a whole cycle late withholds the amount.
 - An unreviewed regular deposit still withholds the amount when it could be a new job. Bank interest

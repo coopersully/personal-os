@@ -1,4 +1,5 @@
-import { financeSetupNextDateAfter, nextPayCalendarDate } from "@personal-os/domain";
+import { addDays, financeSetupNextDateAfter, nextPayCalendarDate } from "@personal-os/domain";
+import { payCadenceFromDates } from "./cashflow.js";
 
 type RecurringSource = {
   revision: number;
@@ -79,8 +80,12 @@ export function payTolerance(amount: number) {
   return Math.max(500, Math.round(amount * payDrift));
 }
 
-/** Monthly pay has a whole month around it, so a late or early deposit is still that month's. */
-export const payWindowDays = (cadence: string) => (cadence === "monthly" ? 7 : 3);
+/**
+ * Monthly pay has a whole month around it, so a late or early deposit is still that month's. Pay
+ * twice a month can come early by two business days with a weekend and a holiday in between.
+ */
+export const payWindowDays = (cadence: string) =>
+  cadence === "monthly" ? 7 : cadence === "semimonthly" ? 5 : 3;
 
 /** Advance only a contiguous chain of unambiguous posted deposits. Preserve the
  * revision of the original schedule even when a single refresh spans several dates. */
@@ -120,6 +125,57 @@ export function observedPayAdvance<
       nextExpectedDate: expected,
       lastObservedDate: last,
       scheduleCarry: { from: scheduleTermsRevision(source), through: source.revision + 1 },
+    },
+  };
+}
+
+/**
+ * Confirming pay says whose it is, not that its rhythm was read correctly. When a payday passed
+ * unmatched and pay of the usual size kept coming in a steady rhythm, that rhythm is the schedule.
+ * Anything less steady leaves the confirmed schedule for the person.
+ */
+export function relearnedPaySchedule<
+  T extends { transactionDate: string; amount: number; currencyCode: string | null },
+>(source: RecurringSource & { sourceCurrencyCode: string | null }, history: T[], today: string) {
+  const { nextExpectedDate: due, lastObservedDate } = source;
+  if (!due || source.status !== "active" || source.sourceCurrencyCode !== "USD") return null;
+  if (addDays(due, payWindowDays(source.cadence)) >= today) return null;
+  const recent = history.slice(-6);
+  const receipt = recent.at(-1);
+  const dates = [...new Set(recent.map((row) => row.transactionDate))];
+  if (
+    !receipt ||
+    dates.length < 4 ||
+    dates.length !== recent.length ||
+    (lastObservedDate && receipt.transactionDate <= lastObservedDate) ||
+    recent.some(
+      (row) =>
+        row.currencyCode !== source.sourceCurrencyCode ||
+        Math.abs(row.amount - source.expectedAmount) > Math.round(source.expectedAmount * payDrift),
+    )
+  )
+    return null;
+  const learned = payCadenceFromDates(dates);
+  const cadence = learned?.cadence;
+  if (
+    !learned?.regular ||
+    (cadence !== "weekly" &&
+      cadence !== "biweekly" &&
+      cadence !== "semimonthly" &&
+      cadence !== "monthly")
+  )
+    return null;
+  const next = "next" in learned ? learned.next : null;
+  if (!next || next <= today) return null;
+  return {
+    receipt,
+    values: {
+      cadence,
+      payCalendarDays: learned.days,
+      nextExpectedDate: next,
+      lastObservedDate: receipt.transactionDate,
+      // The dates changed, so anything confirmed against the old ones is reviewed again.
+      scheduleCarry: null,
     },
   };
 }

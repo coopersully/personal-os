@@ -26,9 +26,10 @@ import type { Principal } from "../types.js";
 import { selectApplicableBudgetVersion } from "./applicable-budget.js";
 import { readChangedPaycheck } from "./changed-pay.js";
 import { isPayrollDeposit } from "./merchant-identity.js";
+import { readPayCorrection, undoPayCorrection } from "./pay-correction.js";
 import { postedPaycheck, readPaydayHolds } from "./payday-holds.js";
 import { readPaydayBasis } from "./payday-read.js";
-import { ownerPostingDay } from "./posting-day.js";
+import { ownerPostingDay, readFinancePlanningDate } from "./posting-day.js";
 
 type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
 type Context = { principal: Principal; requestId: string };
@@ -251,8 +252,10 @@ export function createFinancePaydayService({
       };
       break;
     }
+    const correction = await readPayCorrection(tx, streams);
     const view = {
       asOf: basis.today,
+      ...(correction ? { correctedPayday: correction } : {}),
       ...(changed ? { changedPaycheck: changed } : {}),
       ...(suggested?.nextDate && suggested.amountCents > 0
         ? {
@@ -520,6 +523,15 @@ export function createFinancePaydayService({
         if (!row) throw new AppError("not_found", "Payday choice not found.");
         if (row.revision !== input.expectedRevision || row.status !== "held") throw changed();
         await save(tx, context, row, { ...row, status: "moved" });
+      }, userId);
+    },
+    /** Puts back the schedule nohmi corrected by itself, and never sets that rhythm again. */
+    async undoCorrection(context: Context, input: ChangeFinancePaydayInput) {
+      const userId = context.principal.userId;
+      return write(async (tx) => {
+        const at = now();
+        const today = await readFinancePlanningDate(tx, userId, at);
+        await undoPayCorrection(tx, context, input, { today, now: at });
       }, userId);
     },
     /** Takes back the last answer: a moved hold is held again, anything else is asked again. */

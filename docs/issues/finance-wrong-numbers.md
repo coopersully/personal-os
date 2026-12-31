@@ -26,6 +26,16 @@ three times its real housing cost, categories were wrong, and the pages were har
 - [x] Plan lines show names and not keys, and an empty ring and limits notice are gone.
 - [x] Overview leaves out "What changed" when nothing has. Overview and Plan drop "Detailed view".
 
+## Payday
+
+- [x] **nohmi stopped knowing the next payday.** Pay confirmed as every two weeks really came twice a
+  month. One deposit fell outside the three-day window, and a confirmed schedule was never read again.
+  It now corrects itself from steady deposits.
+- [x] The correction is said on Overview and Payday, with Undo. Undoing it stops nohmi from making the
+  same correction again.
+- [x] Pay that comes a few business days early is recognized as twice a month, though no date repeats.
+- [ ] After deployment: see the next paycheck move the payday on in production.
+
 ## Second pass, after the first release
 
 - [x] **Someone's share came off the wrong part of a split.** Rent and a deposit paid together, with a
@@ -63,6 +73,8 @@ three times its real housing cost, categories were wrong, and the pages were har
 
 ## Evidence
 
+- `pay-calendar.test.ts` and `payday-service.integration.test.ts`: early pay, the wider window, a wrong
+  confirmed schedule corrected once, and the cases that stay with the person.
 - `plain-finance-categories-migration.integration.test.ts`: the move, against PostgreSQL.
 - `recognition`, `returned-payment`, `internal-transfer`, `spending-contributions` and `months` tests.
 - `spending-contributions`, `account-ledger-service`, `shops`, `merchant-identity`, `months-projection`,

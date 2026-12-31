@@ -867,6 +867,14 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           "ChangeFinancePayday",
         ),
       },
+      "/v1/finances/payday/schedule/undo": {
+        post: workspaceOperation(
+          "Put back a confirmed pay schedule that nohmi corrected by itself. Only the person can; id is the income stream",
+          "FinancePayday",
+          ["finances:read", "finances:write"],
+          "ChangeFinancePayday",
+        ),
+      },
       "/v1/finances/budget-start": {
         get: workspaceOperation("Approved first maintained month or null", "FinanceBudgetStart", [
           "finances:read",

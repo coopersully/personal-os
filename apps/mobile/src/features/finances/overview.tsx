@@ -13,7 +13,7 @@ import { useFinanceMonths } from "./months-data";
 import { OverviewDecisions } from "./overview-decisions";
 import { OverviewMetric } from "./overview-metric";
 import { OverviewPicturePage } from "./overview-phone";
-import { PaydayRow } from "./payday";
+import { PaydayCorrection, PaydayRow } from "./payday";
 import { expectedAmount, financeLabel, formatLocalDate, formatMoney } from "./presentation";
 import { FinishFinanceSetup } from "./setup";
 import { monthNavigation } from "./spending-data";
@@ -255,6 +255,7 @@ function OverviewList() {
       <ConnectionAlert workspace="finances" />
       <FinishFinanceSetup />
       <OverviewDecisions />
+      <PaydayCorrection />
       <PaydayRow />
       {metrics}
       <UsualMonthCard view={months.data} />

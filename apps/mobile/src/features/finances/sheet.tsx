@@ -304,3 +304,45 @@ export function NamedTile({ name, fallback }: { name: string; fallback: IconName
   const icon = namedIcon(name, fallback);
   return <IconTile icon={icon} tone={iconTone(icon)} />;
 }
+
+/** A row's own action, under it. */
+export function Pill({
+  label,
+  accessibilityLabel,
+  main = false,
+  disabled,
+  onPress,
+}: {
+  label: string;
+  accessibilityLabel: string;
+  main?: boolean;
+  disabled: boolean;
+  onPress: () => void;
+}) {
+  const t = useTheme();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel}
+      accessibilityState={{ disabled }}
+      disabled={disabled}
+      onPress={onPress}
+      style={{
+        flex: 1,
+        minHeight: 44,
+        alignItems: "center",
+        justifyContent: "center",
+        borderRadius: 22,
+        backgroundColor: main ? t.finances : t.canvas,
+        opacity: disabled ? 0.5 : 1,
+      }}
+    >
+      <Text
+        maxFontSizeMultiplier={1.6}
+        style={{ color: main ? t.white : t.ink, fontSize: 15, fontWeight: "600" }}
+      >
+        {label}
+      </Text>
+    </Pressable>
+  );
+}

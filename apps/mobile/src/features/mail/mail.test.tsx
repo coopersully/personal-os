@@ -178,7 +178,13 @@ vi.mock("expo-router", () => ({
   usePathname: () => "/mail",
   useUnstableGlobalHref: () => h.href,
   Stack: { Screen: () => null },
-  router: { canGoBack: () => false, setParams: h.setParams, push: h.push, replace: h.replace },
+  router: {
+    canGoBack: () => false,
+    setParams: h.setParams,
+    push: h.push,
+    replace: h.replace,
+    dismissTo: h.replace,
+  },
   useLocalSearchParams: () => h.params,
   useFocusEffect: (effect: () => (() => void) | undefined) => {
     h.focus = effect;
@@ -3516,7 +3522,7 @@ it("detects the agent itself, checks its calls on real mail and asks one questio
   expect(screen.queryByText("Review profile")).toBeNull();
   fireEvent.click(screen.getByRole("radio", { name: "Once a day" }));
   fireEvent.click(screen.getByRole("button", { name: "Finish" }));
-  await waitFor(() => expect(h.replace).toHaveBeenCalledWith("/mail/decisions"));
+  await waitFor(() => expect(h.replace).toHaveBeenCalledWith("/mail/overview"));
   expect(h.saveProfile).toHaveBeenCalledWith({
     interrupt: "daily",
     setupComplete: true,

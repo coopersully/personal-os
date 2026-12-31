@@ -74,3 +74,16 @@ it.each(["?compose=new", "?thread=11111111-1111-4111-8111-111111111111&compose=r
     expect(h.navigate).not.toHaveBeenCalled();
   },
 );
+
+it("opens the inbox with a search from another Mail page, so Back returns there", () => {
+  h.href = "/mail/overview";
+  h.leave.mockImplementation((proceed: () => void) => proceed());
+  const { result } = renderHook(() => useBrowserMailSearch());
+  expect(result.current?.route).toBe("");
+  result.current?.change(() => "rent");
+  expect(h.navigate).toHaveBeenCalledExactlyOnceWith("/mail?q=rent", { replace: false });
+  // The next key can come before the inbox is on screen.
+  result.current?.change(() => "rents");
+  expect(h.navigate).toHaveBeenLastCalledWith("/mail?q=rents", { replace: true });
+  expect(h.setParams).not.toHaveBeenCalled();
+});

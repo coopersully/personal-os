@@ -14,7 +14,7 @@ test("Expo Finances opens the detailed view and comes back to the same page", as
   await expect(workspace.getByRole("link", { name: "Detailed view" })).toBeVisible();
   // The chat page is the chat, so the side chat must not open beside it.
   await page.goto("/finances/chat");
-  await expect(workspace.getByPlaceholder(/How much did I spend/)).toBeVisible();
+  await expect(workspace.getByPlaceholder("Ask about your money")).toBeVisible();
   await expect(page.getByRole("complementary", { name: "Agent chat" })).toHaveCount(0);
 });
 
@@ -42,11 +42,11 @@ test("Expo workstation keeps a chat draft and a deferred decision across indepen
       const draft = "Review my schedule after lunch";
       await page
         .getByRole("complementary", { name: "Agent chat" })
-        .getByLabel("Reply to your agent")
+        .getByLabel("Message nohmi")
         .fill(draft);
       await page.getByRole("link", { name: "Calendar", exact: true }).first().click();
       await page.getByRole("link", { name: "Messages", exact: true }).first().click();
-      await expect(workspace.getByLabel("Reply to your agent")).toHaveValue(draft);
+      await expect(workspace.getByLabel("Message nohmi")).toHaveValue(draft);
     }
     // Both personas own an independent proposed Mail rule. Finance review eligibility varies
     // with the demo clock, so use the seeded rule for this persistence check.

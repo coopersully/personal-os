@@ -52,7 +52,7 @@ export function usePageSearch(path: string, workspace: Workspace | undefined, is
   // Planning the week, the agent's page and Decisions show no list to narrow.
   const isTasks =
     workspace?.id === "tasks" &&
-    !["/tasks/plan", "/tasks/agent", "/tasks/decisions"].includes(path);
+    !["/tasks/plan", "/tasks/agent", "/tasks/chat", "/tasks/decisions"].includes(path);
   const change = (value: string) => {
     const type = () => {
       if (address !== undefined) setTyped(value === address ? undefined : value);

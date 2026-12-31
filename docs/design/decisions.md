@@ -81,6 +81,12 @@ saved still says what happened. While the next question loads, its place on the 
 - Keep the stack mounted while it is empty, or the last answer loses its Undo.
 - A picture is never the only place something is said. `detail` says it to VoiceOver.
 
+## On a widget
+
+The Decisions widget counts what every stack asks (`GET /v1/decisions/open`) and shows the card in
+front. A new kind of decision belongs in `apps/api/src/today/open-decisions-service.ts` too, or the
+widget says "All decided" while one waits.
+
 ## Left as they are
 
 - Finances chat keeps “Needs your input”: those answers are typed.

@@ -10,7 +10,11 @@ import {
   migrateDatabase,
   workspaceScheduleProposals,
 } from "@personal-os/database";
-import { type TodayGlance, upsertManagedMailDecisionSchema } from "@personal-os/domain";
+import {
+  type OpenDecisions,
+  type TodayGlance,
+  upsertManagedMailDecisionSchema,
+} from "@personal-os/domain";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { createApp, type PersonalOsApp } from "../app.js";
 import { createMailService } from "../mail/service.js";
@@ -261,6 +265,72 @@ describe.sequential("Today glance", () => {
       });
       expect(deferred.ok).toBe(true);
       expect([date, await waiting("Asia/Tokyo"), await waiting()]).toEqual(["2026-12-24", [], []]);
+    });
+  });
+
+  describe("GET /v1/decisions/open", () => {
+    const read = async (headers: Record<string, string>) => {
+      const response = await app.request("/v1/decisions/open", { headers });
+      const { decisions } = (await response.json()) as { decisions?: OpenDecisions };
+      return { status: response.status, workspaces: decisions?.workspaces ?? [] };
+    };
+
+    it("asks what each workspace asks, until it is put off, and only the person", async () => {
+      const owner = await register("open-decisions");
+      const quiet = await read(owner.session);
+      expect(quiet.status).toBe(200);
+      expect(quiet.workspaces).toEqual(
+        ["mail", "finances", "calendar", "tasks"].map((workspace) => ({
+          workspace,
+          coverage: "covered",
+          count: 0,
+          front: null,
+        })),
+      );
+      const taskId = await owner.createTask("Draft talk", "2026-12-10T18:00:00.000Z");
+      const id = randomUUID();
+      await client.db.insert(workspaceScheduleProposals).values({
+        id,
+        userId: owner.userId,
+        sourceId: taskId,
+        workspace: "tasks",
+        proposal: {
+          id,
+          sourceId: taskId,
+          workspace: "tasks",
+          expectedSourceRevision: "1",
+          scheduledAt: "2026-12-08T18:00:00.000Z",
+          previousAt: null,
+          endsAt: null,
+          timezone: "America/New_York",
+          title: "Draft talk",
+          reason: "Open slot",
+          status: "pending",
+        },
+      });
+      const asked = (await read(owner.session)).workspaces.find((row) => row.count > 0);
+      expect(asked).toEqual({
+        workspace: "tasks",
+        coverage: "covered",
+        count: 1,
+        front: {
+          id: `time:${id}`,
+          question: "Do “Draft talk” on Tuesday at 1:00?",
+          detail: "Open slot",
+          path: "/tasks/decisions",
+        },
+      });
+      const other = await register("open-decisions-other");
+      expect((await read(other.session)).workspaces.every((row) => row.count === 0)).toBe(true);
+      expect((await read(await owner.token(["today:read", "tasks:read"]))).status).toBe(403);
+
+      const put = await app.request("/v1/decisions/deferred", {
+        method: "PUT",
+        headers: { ...owner.session, "content-type": "application/json" },
+        body: JSON.stringify({ workspace: "tasks", id, revision: "1", date: "2026-12-07" }),
+      });
+      expect(put.ok).toBe(true);
+      expect((await read(owner.session)).workspaces.every((row) => row.count === 0)).toBe(true);
     });
   });
 

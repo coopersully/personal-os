@@ -161,7 +161,7 @@ describe("App Shortcuts", () => {
         ].map((found) => found[1]),
       );
     const workspaces = {
-      Today: ["TodayWidget", "WorkspacesWidget"],
+      Today: ["TodayWidget", "WorkspacesWidget", "DecisionsWidget"],
       Tasks: ["TodayChecklistWidget", "HabitsWidget"],
       Calendar: ["CalendarNextWidget", "CalendarNowWidget"],
       Mail: ["MailNeedsYouWidget", "MailWaitingOnWidget"],

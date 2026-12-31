@@ -272,6 +272,7 @@ export async function answerFinanceDecisionReply(
   if (!current || captured.id !== current.id) return "stale";
   return current.run(match);
 }
+export { FINANCE_BATCH_LIMIT, groupFinanceDecisions } from "@personal-os/domain";
 export { applyMailDecision, readMailDecisions } from "./mail-decision.js";
 export {
   answerChangedPaycheck,
@@ -281,8 +282,6 @@ export {
 } from "./payday-decision.js";
 export {
   composeWorkspaceDecisions,
-  FINANCE_BATCH_LIMIT,
-  groupFinanceDecisions,
   type WorkspaceDecision,
   type WorkspaceDecisionSources,
   workspaceDecisionKey,

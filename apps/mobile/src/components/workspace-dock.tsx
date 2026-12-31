@@ -37,9 +37,14 @@ export function WorkspaceDock() {
   if (owner === "finances") return <FinanceDock />;
   return <Dock />;
 }
+/** Only a real ask earns a badge; an unread count is not one (brand kit, No hooks). */
+export const mailBadges = (asked: number) =>
+  asked > 0
+    ? { overview: { value: asked > 99 ? "99+" : String(asked), label: `${asked} pending` } }
+    : undefined;
 function MailDock() {
   const { agent, count } = useMailDecisionCount();
-  return <Dock agentPages={agent.active} asking={agent.active || count > 0} />;
+  return <Dock agentPages={agent.active} badges={mailBadges(count)} />;
 }
 function FinanceDock() {
   const unread = useAssistantBadge();
@@ -71,13 +76,10 @@ export function DockInsets({ children, enabled = true }: PropsWithChildren<{ ena
 
 export function Dock({
   agentPages = true,
-  asking = agentPages,
   badges,
   ask,
 }: {
   agentPages?: boolean;
-  /** Something waits for a yes or no, which needs no agent. */
-  asking?: boolean;
   /** The round chat button at the end of the row. */
   ask?: { label: string; badge: string | undefined; onPress: () => void };
   badges?: Partial<Record<string, DockBadge>>;
@@ -87,20 +89,14 @@ export function Dock({
   const path = usePathname();
   const owner = path.split("/")[1] as keyof typeof workspacePages;
   const selected = selectedPage(path);
-  // Mail's Chat needs an agent, so it arrives with one. So does Decisions, or with a new sender.
-  // Decisions stays while it is open, so answering the last one leaves a way back to the Inbox.
-  const destinations = agentPages
-    ? workspacePages[owner]
-    : workspacePages[owner]?.filter(
-        (p) => p.name !== "chat" && (asking || p.name !== "review" || selected === "review"),
-      );
-  const pages = (destinations as readonly WorkspacePageDefinition[] | undefined)?.filter(
-    (page) => (Platform.OS !== "ios" || !page.apart) && (Platform.OS !== "web" || !page.phone),
+  // Mail's Chat needs an agent, so it arrives with one.
+  const pages = (workspacePages[owner] as readonly WorkspacePageDefinition[] | undefined)?.filter(
+    (page) => (agentPages || page.name !== "chat") && (Platform.OS !== "ios" || !page.apart),
   );
   const open = (page: string) =>
     leavePage(() => {
       const href = page === "index" ? `/${owner}` : `/${owner}/${page}`;
-      // A page's browser address can differ, as Decisions' does.
+      // A page's browser address can differ.
       router.navigate((Platform.OS === "web" ? dispatch(href).href : href) as Href);
     });
   const row = useRef<ComponentRef<typeof View>>(null);

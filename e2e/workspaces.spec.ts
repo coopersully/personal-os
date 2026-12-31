@@ -7,6 +7,7 @@ const pages = [
   ["/today", "Today"],
   ["/calendar", "Calendar"],
   ["/tasks", "To-do"],
+  ["/mail/overview", "Overview"],
   ["/mail", "Inbox"],
   ["/notes", "Recent"],
   ["/finances", "Overview"],
@@ -48,7 +49,7 @@ test("every workspace opens from navigation, and Back and reload keep the place"
   await signInAs(page, "demo-full");
   for (const [name, heading, path] of [
     ["Tasks", "To-do", /\/tasks$/],
-    ["Mail", "Inbox", /\/mail$/],
+    ["Mail", "Overview", /\/mail\/overview$/],
     ["Notes", "Recent", /\/notes$/],
     ["Finances", "Overview", /\/finances$/],
     ["Calendar", "Calendar", /\/calendar$/],
@@ -141,6 +142,29 @@ test("a failed task write says so once in the form and keeps the draft", async (
   await page.getByRole("main").getByRole("button", { name: "Add task", exact: true }).click();
   await saysInForm(page, /^Couldn’t confirm the result\./);
   await expect(field).toHaveValue("Kept after a failure");
+});
+
+test("Mail's Overview starts folded, keeps what was opened, and hands a search to the inbox", async ({
+  page,
+}) => {
+  await signInAs(page, "demo-full");
+  await page.goto("/mail/overview");
+  const main = page.getByRole("main");
+  await expect(main.getByRole("heading", { name: "Decisions", exact: true })).toBeVisible();
+  const waiting = main.getByRole("button", { name: /^Waiting on, \d+$/ });
+  await expect(waiting).toHaveAttribute("aria-expanded", "false");
+  await waiting.click();
+  await expect(main.getByRole("button", { name: /^Maya Chen/ })).toBeVisible();
+  await page.reload();
+  await expect(waiting).toHaveAttribute("aria-expanded", "true", { timeout: 30_000 });
+  await page.getByRole("banner").getByRole("button", { name: "Search Mail" }).click();
+  const field = page.getByRole("banner").getByRole("textbox", { name: "Search Mail" });
+  await field.pressSequentially("board");
+  await expect(page).toHaveURL(/\/mail\?q=/);
+  await expect(field).toHaveValue("board");
+  await expect(main.getByText("Results for “board”")).toBeVisible();
+  await page.goBack();
+  await expect(title(page, "Overview")).toBeVisible();
 });
 
 test("a conversation opens and closes back to the inbox, and a refused star goes back", async ({

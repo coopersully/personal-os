@@ -713,7 +713,7 @@ it("draws the rail and the workspace's page sidebar on a wide window", async () 
   // One page title above the content, named plainly outside the Mac app.
   expect(screen.getByRole("heading", { name: "To-do" })).toBeInTheDocument();
   fireEvent.click(screen.getByRole("link", { name: "Mail" }));
-  expect(h.push).toHaveBeenCalledWith("/mail");
+  expect(h.push).toHaveBeenCalledWith("/mail/overview");
   fireEvent.click(screen.getByRole("link", { name: "Today" }));
   expect(h.push).toHaveBeenLastCalledWith("/today");
   fireEvent.click(screen.getByRole("link", { name: "All lists" }));
@@ -723,7 +723,7 @@ it("draws the rail and the workspace's page sidebar on a wide window", async () 
   expect(h.push).toHaveBeenLastCalledWith("/settings");
 });
 
-it("shows Finance counts and Mail decisions in the sidebar like the iPhone dock", async () => {
+it("shows Finance counts and Mail’s Overview in the sidebar like the iPhone dock", async () => {
   h.me = () => json(200, { user: account() });
   h.path = "/finances/spending";
   h.financeBadge = { value: "3", label: "3 unread messages" };
@@ -742,11 +742,14 @@ it("shows Finance counts and Mail decisions in the sidebar like the iPhone dock"
   expect(
     screen.getByRole("link", { name: "Inbox, 2" }).querySelector("[data-icon]"),
   ).toHaveAttribute("data-filled", "true");
-  expect(screen.queryByRole("link", { name: "Decisions" })).toBeNull();
+  // Overview is there with or without an agent, and comes first.
+  const pages = screen.getByRole("navigation", { name: "Mail pages" });
+  expect(pages.querySelector('[role="link"]')).toHaveAttribute("aria-label", "Overview");
   mail.unmount();
   h.mailAgent = true;
   shell();
-  expect(await screen.findByRole("link", { name: "Decisions" })).toBeInTheDocument();
+  fireEvent.click(await screen.findByRole("link", { name: "Overview" }));
+  expect(h.push).toHaveBeenLastCalledWith("/mail/overview");
   fireEvent.click(screen.getByRole("link", { name: "Chat" }));
   expect(h.push).toHaveBeenCalledWith("/mail/chat");
 });
@@ -1096,7 +1099,7 @@ it("drives the Mac title bar and menus, and reports which panes are open", async
       }),
     );
     expect(send("mail")).toBe(true);
-    expect(h.push).toHaveBeenLastCalledWith("/mail");
+    expect(h.push).toHaveBeenLastCalledWith("/mail/overview");
     expect(send("reminder")).toBe(true);
     expect(h.push).toHaveBeenLastCalledWith({
       pathname: "/task-editor",

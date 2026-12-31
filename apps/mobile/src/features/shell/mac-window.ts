@@ -140,7 +140,7 @@ export const macDestinations = {
   today: "/today",
   calendar: "/calendar",
   tasks: "/tasks",
-  mail: "/mail",
+  mail: "/mail/overview",
   finances: "/finances",
 } as const;
 

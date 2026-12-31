@@ -184,9 +184,8 @@ it("composes from the first inbox and keeps the tabs in order", () => {
   view.rerender(<MailNavigation />);
   expect(screen.getByText("Compose from a")).toBeTruthy();
   expect(screen.getAllByRole("tab").map((t) => t.getAttribute("aria-label"))).toEqual([
-    "Decisions",
+    "Overview",
     "Inbox",
-    "Sorted",
     "Chat",
   ]);
 });
@@ -194,10 +193,10 @@ it("composes from the first inbox and keeps the tabs in order", () => {
 it("announces the pending count and removes the badge when the queue clears", () => {
   queue.rows = [{}, {}];
   const view = render(<MailNavigation />);
-  expect(screen.getByRole("tab", { name: "Decisions, 2 pending" })).toHaveTextContent("2");
+  expect(screen.getByRole("tab", { name: "Overview, 2 pending" })).toHaveTextContent("2");
   queue.rows = [];
   view.rerender(<MailNavigation />);
-  expect(screen.getByRole("tab", { name: "Decisions" })).not.toHaveTextContent("2");
+  expect(screen.getByRole("tab", { name: "Overview" })).not.toHaveTextContent("2");
 });
 
 it("never badges the inbox with an unread count, which is not an ask", () => {
@@ -210,13 +209,13 @@ it("never badges the inbox with an unread count, which is not an ask", () => {
   }
 });
 
-it("has only Inbox and Sorted until a Mail agent brings Decisions and Chat", () => {
+it("has only Overview and Inbox until a Mail agent brings Chat", () => {
   host.active = false;
   try {
     render(<MailNavigation />);
     expect(screen.getAllByRole("tab").map((t) => t.getAttribute("aria-label"))).toEqual([
+      "Overview",
       "Inbox",
-      "Sorted",
     ]);
     expect(screen.getByRole("button", { name: "New message" })).toBeTruthy();
     expect(screen.getByLabelText("Page clearance")).not.toHaveTextContent(/^0$/);
@@ -225,21 +224,13 @@ it("has only Inbox and Sorted until a Mail agent brings Decisions and Chat", () 
   }
 });
 
-it("brings Decisions without an agent only while a new sender waits", () => {
+it("counts a new sender who waits on Overview, with no agent", () => {
   host.active = false;
   queue.rows = [{}];
-  nav.path = "/mail/review";
   try {
-    const view = render(<MailNavigation />);
-    expect(screen.getByRole("tab", { name: "Decisions, 1 pending" })).toBeVisible();
+    render(<MailNavigation />);
+    expect(screen.getByRole("tab", { name: "Overview, 1 pending" })).toBeVisible();
     expect(screen.queryByRole("tab", { name: "Chat" })).toBeNull();
-    nav.path = "/mail";
-    queue.rows = [];
-    view.rerender(<MailNavigation />);
-    expect(screen.getAllByRole("tab").map((tab) => tab.getAttribute("aria-label"))).toEqual([
-      "Inbox",
-      "Sorted",
-    ]);
   } finally {
     host.active = true;
     queue.rows = [];
@@ -247,16 +238,16 @@ it("brings Decisions without an agent only while a new sender waits", () => {
 });
 
 it("returns to the originating conversation tab when compose closes or loses its sending account", () => {
-  nav.path = "/mail/review";
+  nav.path = "/mail/overview";
   const view = render(<MailNavigation />);
   fireEvent.click(screen.getByRole("button", { name: "New message" }));
   nav.path = "/mail/compose";
   view.rerender(<MailNavigation />);
   fireEvent.click(screen.getByRole("button", { name: "Compose from a" }));
-  expect(nav.navigate).toHaveBeenCalledWith("/mail/review");
+  expect(nav.navigate).toHaveBeenCalledWith("/mail/overview");
   nav.empty = true;
   view.rerender(<MailNavigation />);
-  expect(nav.replace).toHaveBeenCalledWith("/mail/review");
+  expect(nav.replace).toHaveBeenCalledWith("/mail/overview");
   expect(screen.queryByText("Compose from a")).toBeNull();
 });
 it("caps the decision badge at 99+ while announcing the exact count", () => {
@@ -265,7 +256,7 @@ it("caps the decision badge at 99+ while announcing the exact count", () => {
   try {
     render(<MailNavigation />);
     expect(screen.getByRole("tab", { name: "Inbox" })).not.toHaveTextContent("99+");
-    expect(screen.getByRole("tab", { name: "Decisions, 101 pending" })).toHaveTextContent("99+");
+    expect(screen.getByRole("tab", { name: "Overview, 101 pending" })).toHaveTextContent("99+");
   } finally {
     unread.count = 0;
     queue.rows = [];

@@ -103,12 +103,12 @@ const noRows: MailThreadSummary[] = [];
 const holdOrder = ["keep", "star", "unread", "replyLater", "snooze", "unsnooze", "archive"];
 
 /**
- * What the Sorted page asks the Inbox page to open: everything, for a search, or one kind of
+ * What the Overview page asks the Inbox page to open: everything, for a search, or one kind of
  * filed mail.
  */
 const inboxViews = ["all", ...filings] as const;
 /** The other pages in Mail's bar. Writing a message is not leaving the Inbox. */
-const barPages = ["/mail/sorted", "/mail/review", "/mail/chat"];
+const barPages = ["/mail/overview", "/mail/chat"];
 
 /**
  * A mailbox's conversations with server search, paging and the reader. A long press on a row
@@ -120,10 +120,22 @@ export function MailThreadList({
   browser,
   localDrafts,
   grouped = false,
+  above,
+  below,
+  outside,
 }: {
   scope: MailScope;
-  /** The iPhone's Sorted page: the groups, with no list of its own. */
+  /** The Overview page: the groups, with no list of its own. */
   grouped?: boolean;
+  /** What the Overview page shows over and under its groups. */
+  above?: React.ReactNode;
+  below?: React.ReactNode;
+  /** The browser's Overview opens conversations and lists at their own address. */
+  outside?: {
+    open: (threadId: string) => void;
+    inbox: (view: (typeof inboxViews)[number], text: string) => void;
+    composeAction?: React.ReactNode;
+  };
   localDrafts?: React.ReactNode;
   onBack?: () => void;
   browser?: {
@@ -160,7 +172,7 @@ export function MailThreadList({
     summary,
   } = useLocalSearchParams<{
     mailSearch?: string;
-    /** One of `inboxViews`, from the Sorted page. */
+    /** One of `inboxViews`, from the Overview page. */
     mailView?: string;
     mailThread?: string;
     /** A saved draft on `mailThread` to open for review (Siri's "Draft a reply to…"). */
@@ -230,8 +242,8 @@ export function MailThreadList({
   const wholeInbox = ruled && inbox && !pinned;
   const glance = useMailGlance(wholeInbox);
   const unseen = glance.isError && !glance.data;
-  // The iPhone has the Sorted page for these counts.
-  const ruleSummary = useMailRuleSummary(ruled && !phone);
+  // The Overview page has these counts, and the iPhone has only that one.
+  const ruleSummary = useMailRuleSummary(ruled && !phone && !grouped);
   const keepInInbox = useKeepInInbox();
   const [recapOpen, setRecapOpen] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -432,7 +444,7 @@ export function MailThreadList({
     !unseen &&
     glance.data?.accounts.length !== 0;
   /** The list's own controls scroll with it. Without a drawing the browser keeps them above it. */
-  const flowing = phone || pictured;
+  const flowing = phone || pictured || grouped;
   const [pane, setPane] = useState(0);
   const connections = useConnectionProblems("mail");
   // Without an agent the drawing and the counts are the summary, once a day while someone waits.
@@ -580,6 +592,7 @@ export function MailThreadList({
   const firstPage = new Set(threads.data?.pages[0]?.map(({ id }) => id));
   const newest = rows.filter((row) => firstPage.has(row.id));
   const openThread = (id: string, { orClose = false, reply = false } = {}) => {
+    if (outside) return outside.open(id);
     const start = (thread: MailThreadSummary | null) => {
       setOpen(thread);
       if (thread && reply) setNativeReplying({});
@@ -599,7 +612,7 @@ export function MailThreadList({
       ),
       accountNotices(newest).map((notice) => notice.id),
     ];
-    // The Sorted page has no rows of its own to move on to.
+    // The Overview page has no rows of its own to move on to.
     const ids = grouped ? (groups.find((group) => group.includes(id)) ?? []) : around(id);
     const next = ids[ids.indexOf(id) + 1];
     if (!next || !ids.includes(id)) return setOpen(null);
@@ -625,12 +638,13 @@ export function MailThreadList({
   );
   /** Everything that belongs in a list opens on the Inbox page, across every inbox. */
   const openInbox = (view: (typeof inboxViews)[number], reference = "") => {
+    if (outside) return outside.inbox(view, privateSearch.read(reference) ?? "");
     router.navigate({
       pathname: "/mail",
       params: { mailView: view, ...(reference ? { mailSearch: reference } : {}) },
     });
   };
-  // Typing in the header's search on the Sorted page carries on in the list.
+  // Typing in the header's search on the Overview page carries on in the list.
   const strayed = grouped ? mailSearch : "";
   // biome-ignore lint/correctness/useExhaustiveDependencies: only a new search moves the person.
   useEffect(() => {
@@ -646,7 +660,7 @@ export function MailThreadList({
     visiting.current = asked !== "all";
     router.setParams({ mailView: "" });
   }, [asked]);
-  // The kind of update opened from Sorted is for one visit; a list picked here is kept.
+  // The kind of update opened from Overview is for one visit; a list picked here is kept.
   const elsewhere = barPages.includes(usePathname());
   // biome-ignore lint/correctness/useExhaustiveDependencies: only leaving the page ends a visit.
   useEffect(() => {
@@ -784,7 +798,7 @@ export function MailThreadList({
       )}
     </View>
   );
-  const counts = ruled && !list && !filedView && !query && ruleSummary.data && (
+  const counts = ruled && !grouped && !list && !filedView && !query && ruleSummary.data && (
     <InboxCounts summary={ruleSummary.data} search={runSearch} recap={() => setRecapOpen(true)} />
   );
   const filters = (
@@ -806,39 +820,40 @@ export function MailThreadList({
       ? mailFilingLabel[filing]
       : "Updates"
     : (list?.title ?? (rules === "sorted" ? "Main" : title));
-  /** The phone page above the rows: this list's own controls, or the groups. */
-  const phoneHead =
-    phone &&
-    (grouped ? (
-      <View style={{ gap: spacing.lg }}>
-        <PageTitle title="Sorted" />
-        {glance.isPending ? (
-          <MailLoading kind="inbox" label="Sorting your mail" />
-        ) : unseen || unconnected || !glance.data.accounts.length ? (
-          <SortedNotice connect={!unseen} retry={() => glance.refetch()} />
-        ) : (
-          <>
-            {!glance.data.counts.needReply && (
-              <Text style={{ color: t.secondary, fontSize: 15 }}>{inboxSentence(glance.data)}</Text>
-            )}
-            <InboxSections
-              glance={glance.data}
-              newest={newest}
-              open={openThread}
-              hold={hold}
-              search={(next) => openInbox("all", privateSearch.save(next))}
-              filed={openInbox}
-              recap={() => setRecapOpen(true)}
-            />
-          </>
-        )}
-      </View>
-    ) : (
-      <View>
-        {!pictured && <PageTitle title={phoneTitle} />}
-        {filters}
-      </View>
-    ));
+  /** Above the rows: the phone's own controls for this list, or the Overview page. */
+  const head = grouped ? (
+    <View style={{ gap: spacing.xl }}>
+      {/* The browser's own header already says it. */}
+      {phone && <PageTitle title="Overview" />}
+      {above}
+      {glance.isPending ? (
+        <MailLoading kind="inbox" label="Checking your mail" />
+      ) : unseen || unconnected || !glance.data.accounts.length ? (
+        <OverviewNotice connect={!unseen} retry={() => glance.refetch()} />
+      ) : (
+        <>
+          {!glance.data.counts.needReply && (
+            <Text style={{ color: t.secondary, fontSize: 15 }}>{inboxSentence(glance.data)}</Text>
+          )}
+          <InboxSections
+            glance={glance.data}
+            newest={newest}
+            open={openThread}
+            hold={hold}
+            search={(next) => openInbox("all", privateSearch.save(next))}
+            filed={openInbox}
+            recap={() => setRecapOpen(true)}
+          />
+        </>
+      )}
+      {below}
+    </View>
+  ) : phone ? (
+    <View>
+      {!pictured && <PageTitle title={phoneTitle} />}
+      {filters}
+    </View>
+  ) : null;
   /** The browser's and the Mac's "…" and X, in one place on the drawing. */
   const corner = { position: "absolute", top: 12, right: spacing.sm, zIndex: 3 } as const;
   return (
@@ -944,6 +959,7 @@ export function MailThreadList({
               paddingTop: pictured ? 0 : topInset + (phone ? 0 : spacing.sm),
               paddingBottom: bottom,
               flexGrow: 1,
+              ...(grouped && { width: "100%", maxWidth: 620, alignSelf: "center" }),
             }}
             keyboardDismissMode={dragDismissMode()}
             keyboardShouldPersistTaps="handled"
@@ -978,7 +994,7 @@ export function MailThreadList({
                 )}
                 {/* Mail that isn't arriving matters more than anything that did. */}
                 <ConnectionAlert workspace="mail" after={spacing.md} />
-                {phoneHead}
+                {head}
                 {!phone && pictured && filters}
                 {onBack && (
                   <BackLink
@@ -1295,7 +1311,7 @@ export function MailThreadList({
           </View>
         )}
         {/* Compose occupies its own row outside the scrolling message list. */}
-        {sender && !writing && (!open || split) && browser?.composeAction}
+        {sender && !writing && (!open || split) && (browser ?? outside)?.composeAction}
       </View>
       {historyOpen && written && (
         <StatusHistory latest={written} close={() => setHistoryOpen(false)} />
@@ -1349,6 +1365,7 @@ export function MailThreadList({
           close={() => setRecapOpen(false)}
           open={(threadId) => {
             setRecapOpen(false);
+            if (outside) return outside.open(threadId);
             void reader.current(threadId).then((thread) => thread && setOpen(thread));
           }}
         />
@@ -1384,8 +1401,8 @@ function PageTitle({ title }: { title: string }) {
   );
 }
 
-/** Why the Sorted page has no groups: nothing is connected, or the read failed. */
-function SortedNotice({
+/** Why the Overview page has no groups: nothing is connected, or the read failed. */
+function OverviewNotice({
   connect,
   retry,
 }: {

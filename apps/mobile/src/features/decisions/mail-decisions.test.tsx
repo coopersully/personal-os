@@ -508,3 +508,17 @@ it("asks about mail with no subject, and about mail it can no longer show", asyn
   await waitFor(() => expect(screen.queryByText("No subject")).toBeNull());
   expect(await heading("Archive?")).toBeVisible();
 });
+
+it("is one section of the Overview page, and nothing at all once nothing is asked", async () => {
+  h.active = false;
+  h.getMailSenderScreening.mockResolvedValue({ next: pat, pending: 1 });
+  h.screenMailSender.mockImplementation(async () =>
+    h.getMailSenderScreening.mockResolvedValue({ next: null, pending: 0 }),
+  );
+  client(<MailDecisions section />);
+  expect(await heading("Decisions")).toBeVisible();
+  expect(screen.queryByRole("heading", { name: "1 decision" })).toBeNull();
+  await press("Let in: Let Pat Rivera in?");
+  await waitFor(() => expect(screen.queryByRole("heading", { name: "Decisions" })).toBeNull());
+  expect(screen.queryByText("All decided")).toBeNull();
+});

@@ -240,8 +240,9 @@ function Conversation({
     if (workspace === "mail" && tag?.[1]) setTaggedThread(tag[1]);
   }, [workspace, draft.decision?.key]);
   // Beside a page the decision waits as one line until it is opened; full screen it leads.
-  // On iPhone it always waits: the page opens on the conversation.
-  const [opened, setOpened] = useState(!embedded && !phone);
+  // On a phone it always waits: there the page opens on the conversation.
+  const wide = useWindowDimensions().width >= 700;
+  const [opened, setOpened] = useState(!embedded && !phone && wide);
   const linked =
     !!decision &&
     !draft.detached &&

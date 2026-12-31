@@ -20,6 +20,7 @@ message field or waiting state of your own. Notes has no agent, so it uses nohmi
 - **How to start.** An empty chat shows its mark and “Ask about your …”. Three starter questions sit over the
   message field while the chat is quiet. A tap writes one there and never sends it. They only ask; none
   changes a record. A waiting decision comes first and hides them.
+- **What waits.** Decisions wait as one line over the message field on a phone, so the page opens on the talk.
 
 ## Where chats open
 

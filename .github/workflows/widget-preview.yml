@@ -11,7 +11,7 @@ concurrency:
 jobs:
   render:
     runs-on: macos-15-intel
-    timeout-minutes: 20
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
       - run: bash preview/run.sh

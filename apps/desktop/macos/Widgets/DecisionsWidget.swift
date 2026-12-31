@@ -114,6 +114,8 @@ struct WidgetDecisionCard: View {
   var body: some View {
     let width = frame.size.width - frame(place.left + place.margin)
     let height = frame(place.height)
+    // Smaller iPhones draw smaller widgets, and the question still has to fit.
+    let type = place.type * min(1, frame(1))
     let quiet = frame.plain ? Color.white : WidgetSheet.quiet
     ZStack(alignment: .top) {
       ForEach(Array(behind.enumerated().reversed()), id: \.offset) { index, color in
@@ -132,14 +134,14 @@ struct WidgetDecisionCard: View {
       VStack(alignment: .leading, spacing: frame(4)) {
         HStack(spacing: 6) {
           WidgetDot(color: Color(art: WorkspaceLine.color(workspace.workspace)), plain: frame.plain)
-          Text(workspace.name).font(.system(size: max(12, place.type * 0.62) * unit, weight: .semibold))
+          Text(workspace.name).font(.system(size: max(11, type * 0.62) * unit, weight: .semibold))
             .foregroundStyle(quiet)
         }
         Text(question.question)
-          .font(.system(size: place.type * unit, weight: .bold)).tracking(-0.2)
+          .font(.system(size: type * unit, weight: .bold)).tracking(-0.2)
           .lineLimit(3).minimumScaleFactor(0.8).layoutPriority(1)
         if let detail = question.detail, !detail.isEmpty {
-          Text(detail).font(.system(size: max(12.5, place.type * 0.68) * unit, weight: .medium))
+          Text(detail).font(.system(size: max(11.5, type * 0.68) * unit, weight: .medium))
             .foregroundStyle(quiet).lineLimit(2).minimumScaleFactor(0.9)
         }
       }

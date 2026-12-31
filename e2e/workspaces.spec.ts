@@ -246,7 +246,7 @@ test("an unconfirmed settings save says so above Save, keeps the edit and recove
 }) => {
   await signInAs(page, "demo-full");
   await page.goto("/settings?page=tasks");
-  const tags = page.getByRole("switch", { name: "Show tags", exact: true });
+  const tags = page.getByRole("switch", { name: "Tags", exact: true });
   await expect(tags).toBeVisible();
   const before = await tags.isChecked();
   const save = page.getByRole("button", { name: "Save changes", exact: true });

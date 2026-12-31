@@ -295,6 +295,33 @@ struct FinanceLeftToSpendLock: View {
   }
 }
 
+// MARK: Decisions
+
+/// How many decisions wait, and in which workspaces. The questions themselves are never here.
+struct DecisionsLock: View {
+  let entry: DecisionsEntry
+  let family: WidgetFamily
+  var body: some View {
+    switch entry.current {
+    case .failed(let failure):
+      LockAnswer(
+        family: family, title: "Decisions", line: lockMessage(failure),
+        detail: lockMessage(failure), round: WidgetArt.Lock.unknown, dim: true)
+    case .ready(let decisions, let stale):
+      let story = DecisionsStory(decisions: decisions, stale: stale)
+      let total = story.total
+      LockAnswer(
+        family: family, title: story.title,
+        note: stale ? outdated : nil,
+        wide: total == 0 ? [] : WidgetArt.Lock.workspaces(story.discs),
+        round: total > 0
+          ? WidgetArt.Lock.number("\(min(99, total))", "open")
+          : story.isClear ? WidgetArt.Lock.check : WidgetArt.Lock.unknown,
+        dim: total == 0 && !story.isClear)
+    }
+  }
+}
+
 // MARK: All of nohmi
 
 struct WorkspacesLock: View {

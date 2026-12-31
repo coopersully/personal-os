@@ -5,6 +5,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BrowserCalendarLayout } from "./browser-route";
 import { BrowserCalendarGrid } from "./grid.web";
+import { forgetGesture } from "./grid-gestures.web";
 import { LaneLabel } from "./lane-label.web";
 import { CalendarEventNavigation } from "./ui";
 
@@ -60,6 +61,8 @@ const h = vi.hoisted(() => ({
   timeZone: "America/Chicago" as string | undefined,
   epoch: 0,
   ready: true,
+  /** New events are named in place, which waits for the usual length to be read. */
+  quick: false,
 }));
 
 vi.mock("../../components/feedback-places", () => ({ PageProblems: () => null }));
@@ -109,6 +112,36 @@ vi.mock("./month-picker", () => ({
     </button>
   ),
 }));
+vi.mock("./quick-add.web", () => ({
+  QuickAdd: ({
+    span,
+    onBusy,
+    onClose,
+  }: {
+    span: object;
+    onBusy: (busy: boolean) => void;
+    onClose: () => void;
+  }) => (
+    <div role="dialog" aria-label="New event box">
+      <output>{JSON.stringify(span)}</output>
+      <button type="button" onClick={() => onBusy(true)}>
+        Send
+      </button>
+      <button type="button" onClick={onClose}>
+        Put away
+      </button>
+    </div>
+  ),
+}));
+vi.mock("./day-aside.web", () => ({
+  DayAside: ({ onPick }: { onPick: (day: object) => void }) => (
+    <aside aria-label="Day beside">
+      <button type="button" onClick={() => onPick({ year: 2026, month: 11, day: 20 })}>
+        Pick the 20th
+      </button>
+    </aside>
+  ),
+}));
 vi.mock("./ui", async () => {
   const { createContext } = await import("react");
   return {
@@ -144,6 +177,7 @@ vi.mock("./data", () => ({
   useCalendarRefresh: () => async () => {},
   useCalendarTaskItems: () => ({ data: h.items }),
   useTasksInCalendar: () => ({ shown: true, ready: true, toggle: () => {} }),
+  useEventDefaults: () => ({ ready: h.quick, durationMinutes: 45 }),
   useEventWrites: () => ({ move: h.move, isBusy: () => false }),
 }));
 
@@ -166,9 +200,11 @@ function grid(view: BrowserCalendarLayout, search: string, includeWeekends = tru
 // jsdom has no PointerEvent, so pointer events would lose their coordinates and pointer id.
 class TestPointerEvent extends MouseEvent {
   pointerId: number;
+  pointerType: string;
   constructor(type: string, init: PointerEventInit = {}) {
     super(type, init);
     this.pointerId = init.pointerId ?? 0;
+    this.pointerType = init.pointerType ?? "mouse";
   }
 }
 if (!("PointerEvent" in window)) Object.assign(window, { PointerEvent: TestPointerEvent });
@@ -181,6 +217,8 @@ beforeEach(() => {
   h.autoFollowToday = true;
   h.timeZone = "America/Chicago";
   h.ready = true;
+  h.quick = false;
+  forgetGesture();
   h.calendars = [calendar(work, "Work", true), calendar(shared, "Shared", false)];
   h.events = [
     event(meeting, { title: "Planning" }),
@@ -793,7 +831,7 @@ describe("month grid", () => {
     expect(h.eventsFrom).toEqual({ year: 2026, month: 11, day: 1 });
     expect(h.eventsDays).toBe(35);
     const tuesday = screen.getByLabelText("Tuesday, November 17");
-    expect(within(tuesday).getAllByRole("button")).toHaveLength(5);
+    expect(within(tuesday).getAllByRole("button")).toHaveLength(6);
     fireEvent.click(within(tuesday).getByLabelText("1 more on Tuesday, November 17, 2026"));
     expect(navigate).toHaveBeenLastCalledWith("/calendar?view=day&date=2026-11-17");
     fireEvent.click(within(screen.getByLabelText("Thursday, November 19")).getByText("Holiday"));
@@ -851,7 +889,7 @@ it("keeps one toolbar in one place across all five views", () => {
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(title);
     expect(document.querySelector("[data-calendar-today-line]")?.textContent).toBe(line);
     expect(pressed()).toEqual(
-      ["Day", "Agenda", "Next", "Week", "Month"].map((name) => (name === view ? `${name}*` : name)),
+      ["Next", "Agenda", "Day", "Week", "Month"].map((name) => (name === view ? `${name}*` : name)),
     );
     expect(screen.getByRole("button", { name: "New event" })).toBeVisible();
     // Next always answers for today, so it has nowhere to page to.
@@ -1228,8 +1266,11 @@ it("refuses duration keys on recurring and read-only events with Sonner only", (
       shiftKey: true,
     });
   expect(h.move).not.toHaveBeenCalled();
-  expect(h.resizeError).toHaveBeenCalledWith("Resize in the editor.", expect.any(String));
-  expect(screen.queryByText("Resize in the editor.")).toBeNull();
+  expect(h.resizeError).toHaveBeenCalledWith(
+    "Change the length in the editor.",
+    expect.any(String),
+  );
+  expect(screen.queryByText("Change the length in the editor.")).toBeNull();
 });
 
 it("keeps continuation-day focus by requiring duration changes from the start-day segment", () => {
@@ -1327,4 +1368,228 @@ it("ignores a second resize before replacing the first pending preview", async (
   // A failed reread retains the same older source snapshot and its confirmed preview.
   expect(target.getAttribute("aria-label")).toContain("10:15 AM");
   expect(document.activeElement).toBe(target);
+});
+
+/** Gives the drawn day columns a place, which jsdom has none of. */
+function placeColumns(container: HTMLElement) {
+  container.querySelectorAll("section[aria-label$='timeline']").forEach((column, index) => {
+    column.getBoundingClientRect = () =>
+      ({ left: 100 + index * 100, right: 200 + index * 100, top: 0 }) as DOMRect;
+  });
+}
+const box = () => screen.queryByRole("dialog", { name: "New event box" });
+const boxSpan = () => JSON.parse(screen.getByRole("status").textContent ?? "null");
+
+describe("drawing on the grid", () => {
+  beforeEach(() => {
+    h.quick = true;
+  });
+
+  it("draws a new event with a drag, and names it in place", async () => {
+    vi.useFakeTimers();
+    try {
+      const view = grid("Week", "view=week&date=2026-11-17");
+      placeColumns(view.container);
+      const slot = screen.getByLabelText("New event Wednesday, November 18 at 2 PM");
+      // 2 PM is 672 pixels down. A pixel or two is still a click.
+      fireEvent.pointerDown(slot, { button: 0, pointerId: 1, clientY: 674 });
+      fireEvent.pointerMove(slot, { pointerId: 1, clientY: 676 });
+      expect(view.container.querySelector("[data-calendar-drawn]")).toBeNull();
+      fireEvent.pointerMove(slot, { pointerId: 1, clientY: 744 });
+      expect(view.container.querySelector("[data-calendar-drawn]")?.textContent).toBe(
+        "2:00 – 3:30 PM",
+      );
+      expect(box()).toBeNull();
+      fireEvent.pointerUp(slot, { pointerId: 1, clientY: 744 });
+      fireEvent.click(slot);
+      expect(boxSpan()).toEqual({
+        day: { year: 2026, month: 11, day: 18 },
+        start: 840,
+        end: 930,
+      });
+      expect(h.push).not.toHaveBeenCalled();
+      act(() => void vi.advanceTimersByTime(1));
+      // A click draws one of the usual length, and closing it goes back to its slot.
+      fireEvent.click(slot);
+      expect(boxSpan()).toMatchObject({ start: 840, end: 885 });
+      fireEvent.click(screen.getByRole("button", { name: "Put away" }));
+      expect(box()).toBeNull();
+      expect(slot).toHaveFocus();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("leaves scrolling to a finger, other buttons and a pointer that was taken away", () => {
+    const view = grid("Week", "view=week&date=2026-11-17");
+    placeColumns(view.container);
+    const slot = screen.getByLabelText("New event Wednesday, November 18 at 2 PM");
+    const drag = (init: object, end: "pointerUp" | "pointerCancel" = "pointerUp") => {
+      fireEvent.pointerDown(slot, { pointerId: 3, clientY: 674, ...init });
+      fireEvent.pointerMove(slot, { pointerId: 3, clientY: 800 });
+      fireEvent[end](slot, { pointerId: 3, clientY: 800 });
+    };
+    drag({ button: 0, pointerType: "touch" });
+    drag({ button: 2 });
+    drag({ button: 0 }, "pointerCancel");
+    expect(box()).toBeNull();
+    // A press on an event is not a press on the hour under it.
+    fireEvent.pointerDown(screen.getByLabelText(/^Standup/), { button: 2, pointerId: 4 });
+    fireEvent.pointerMove(slot, { pointerId: 4, clientY: 800 });
+    expect(view.container.querySelector("[data-calendar-drawn]")).toBeNull();
+  });
+
+  it("holds the box where it is while its event is being sent", () => {
+    grid("Week", "view=week&date=2026-11-17");
+    fireEvent.click(screen.getByLabelText("New event Wednesday, November 18 at 2 PM"));
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    fireEvent.click(screen.getByLabelText("New event Thursday, November 19 at 9 AM"));
+    expect(boxSpan()).toMatchObject({ day: { day: 18 } });
+  });
+
+  it("changes how long an event lasts by its bottom edge", async () => {
+    const view = grid("Week", "view=week&date=2026-11-17");
+    placeColumns(view.container);
+    const planning = screen.getByLabelText(/^Planning/);
+    const edge = planning.querySelector("[data-calendar-edge]") as HTMLElement;
+    // Neither a repeating event nor someone else's calendar has an edge to pull.
+    for (const name of [/^Standup/, /^Shared review/])
+      expect(screen.getByLabelText(name).querySelector("[data-calendar-edge]")).toBeNull();
+    // Planning is from 9 to 10, so its edge is 480 pixels down.
+    const pull = async (to: number) => {
+      fireEvent.pointerDown(edge, { button: 0, pointerId: 5, clientX: 350, clientY: 478 });
+      fireEvent.pointerMove(edge, { pointerId: 5, clientX: 350, clientY: to });
+      const drawn = view.container.querySelector<HTMLElement>("[data-calendar-drop]");
+      await act(async () => {
+        fireEvent.pointerUp(edge, { pointerId: 5, clientX: 350, clientY: to });
+      });
+      fireEvent.click(edge);
+      return drawn?.style.height;
+    };
+    expect(await pull(526)).toBe("96px");
+    expect(h.move).toHaveBeenLastCalledWith(
+      expect.objectContaining({ id: meeting }),
+      { startsAt: "2026-11-17T15:00:00.000Z", endsAt: "2026-11-17T17:00:00.000Z" },
+      expect.any(Function),
+    );
+    expect(open).not.toHaveBeenCalled();
+  });
+
+  it("never pulls an event shorter than a quarter hour", async () => {
+    const view = grid("Week", "view=week&date=2026-11-17");
+    placeColumns(view.container);
+    const edge = screen
+      .getByLabelText(/^Planning/)
+      .querySelector("[data-calendar-edge]") as HTMLElement;
+    fireEvent.pointerDown(edge, { button: 0, pointerId: 5, clientX: 350, clientY: 478 });
+    fireEvent.pointerMove(edge, { pointerId: 5, clientX: 350, clientY: 100 });
+    await act(async () => {
+      fireEvent.pointerUp(edge, { pointerId: 5, clientX: 350, clientY: 100 });
+    });
+    expect(h.move).toHaveBeenLastCalledWith(
+      expect.anything(),
+      { startsAt: "2026-11-17T15:00:00.000Z", endsAt: "2026-11-17T15:15:00.000Z" },
+      expect.any(Function),
+    );
+  });
+
+  it("adds an event from the room left in a month's cell", () => {
+    const month = grid("Month", "view=month&date=2026-11-17");
+    fireEvent.click(screen.getByLabelText("New event Friday, November 13"));
+    expect(boxSpan()).toEqual({ day: { year: 2026, month: 11, day: 13 } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    fireEvent.click(screen.getByLabelText("New event Monday, November 16"));
+    expect(boxSpan()).toMatchObject({ day: { day: 13 } });
+    fireEvent.click(screen.getByRole("button", { name: "Put away" }));
+    expect(box()).toBeNull();
+    month.unmount();
+    // Until the box is ready, the full editor opens instead.
+    h.quick = false;
+    grid("Month", "view=month&date=2026-11-17");
+    fireEvent.click(screen.getByLabelText("New event Friday, November 13"));
+    expect(h.push).toHaveBeenLastCalledWith({
+      pathname: "/calendar-event-edit",
+      params: { day: "2026-11-13" },
+    });
+  });
+});
+
+it("puts the month and the agenda beside a wide Day, in place of the strip and the due count", () => {
+  const width = vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(1100);
+  h.items = [{ kind: "task", record: { id: "t", dueAt: "2026-11-17T20:00:00.000Z" } }];
+  try {
+    const day = grid("Day", "view=day&date=2026-11-17");
+    expect(screen.queryByRole("button", { name: /due, show/ })).toBeNull();
+    expect(screen.getAllByRole("button", { name: /^View / })).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "Pick the 20th" }));
+    expect(navigate).toHaveBeenLastCalledWith("/calendar?view=day&date=2026-11-20");
+    day.unmount();
+    grid("Week", "view=week&date=2026-11-17");
+    expect(screen.queryByRole("complementary", { name: "Day beside" })).toBeNull();
+  } finally {
+    width.mockRestore();
+  }
+});
+
+describe("the trackpad", () => {
+  /** A wheel turn at a time of its own; the next one 10 ms later belongs to the same swipe. */
+  const wheel = (target: Element, at: number, init: WheelEventInit) => {
+    const event = new WheelEvent("wheel", { bubbles: true, cancelable: true, ...init });
+    // jsdom leaves the modifier out of the wheel's own constructor.
+    Object.defineProperty(event, "timeStamp", { value: at });
+    fireEvent(target, event);
+    return event;
+  };
+  const slot = () => screen.getByLabelText("New event Wednesday, November 18 at 2 PM");
+
+  it("turns one page for one swipe, however long it glides", () => {
+    grid("Week", "view=week&date=2026-11-17");
+    for (let turn = 0; turn < 20; turn++) wheel(slot(), 1000 + turn * 10, { deltaX: 30 });
+    expect(navigate.mock.calls).toEqual([["/calendar?view=week&date=2026-11-24"]]);
+    // Up and down still scrolls the hours.
+    expect(wheel(slot(), 3000, { deltaX: 5, deltaY: 60 }).defaultPrevented).toBe(false);
+    for (let turn = 0; turn < 4; turn++) wheel(slot(), 5000 + turn * 10, { deltaX: -30 });
+    expect(navigate).toHaveBeenLastCalledWith("/calendar?view=week&date=2026-11-10");
+    expect(navigate).toHaveBeenCalledTimes(2);
+  });
+
+  it("scrolls sideways instead where the days don't fit", () => {
+    grid("Week", "view=week&date=2026-11-17");
+    const scroller = document.querySelector("[data-workspace-scroll]") as HTMLElement;
+    Object.defineProperty(scroller, "scrollWidth", { value: 900 });
+    for (let turn = 0; turn < 9; turn++) wheel(slot(), 1000 + turn * 10, { deltaX: 30 });
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it("pinches between Day, Week and Month, closer at the day under the pointer", () => {
+    const week = grid("Week", "view=week&date=2026-11-17");
+    wheel(slot(), 1000, { deltaY: -20, ctrlKey: true });
+    expect(navigate).not.toHaveBeenCalled();
+    wheel(slot(), 1010, { deltaY: -20, ctrlKey: true });
+    expect(navigate).toHaveBeenLastCalledWith("/calendar?view=day&date=2026-11-18");
+    wheel(slot(), 2000, { deltaY: 40, ctrlKey: true });
+    expect(navigate).toHaveBeenLastCalledWith("/calendar?view=month&date=2026-11-17");
+    week.unmount();
+    navigate.mockReset();
+    // The widest view has nothing wider, and a list has nothing to zoom.
+    grid("Month", "view=month&date=2026-11-17").unmount();
+    grid("Agenda", "view=agenda");
+    wheel(screen.getByText("agenda"), 9000, { deltaY: 90, ctrlKey: true });
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it("understands the pinch WebKit names itself", () => {
+    grid("Month", "view=month&date=2026-11-17");
+    const cell = screen.getByLabelText("Friday, November 13");
+    const pinch = (type: string, scale?: number) => {
+      const event = Object.assign(new Event(type, { bubbles: true, cancelable: true }), { scale });
+      fireEvent(cell, event);
+      return event;
+    };
+    expect(pinch("gesturestart").defaultPrevented).toBe(true);
+    pinch("gestureend", 0.4);
+    expect(navigate).not.toHaveBeenCalled();
+    pinch("gestureend", 1.8);
+    expect(navigate).toHaveBeenLastCalledWith("/calendar?view=week&date=2026-11-13");
+  });
 });

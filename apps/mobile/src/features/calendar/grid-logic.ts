@@ -86,7 +86,6 @@ export function canMoveOnGrid(event: CalendarEvent, calendar: Calendar | undefin
 /** No known outbound or mirrored effects; absent relationship metadata fails closed. */
 export function isStandaloneResizeEvent(event: CalendarEvent) {
   return (
-    event.provider === "local" &&
     !event.allDay &&
     Array.isArray(event.recurrence) &&
     event.recurrence.length === 0 &&
@@ -120,7 +119,7 @@ export function resizedEventTimes(
   zone: string,
   delta: number,
 ) {
-  if (!canResizeOnGrid(event, calendar) || ![-15, 15].includes(delta)) return null;
+  if (!canResizeOnGrid(event, calendar) || !Number.isInteger(delta) || !delta) return null;
   const start = Date.parse(event.startsAt),
     oldEnd = Date.parse(event.endsAt),
     end = oldEnd + delta * 60000;

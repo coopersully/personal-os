@@ -200,6 +200,7 @@ import { registerNotesRoutes } from "./routes/notes.js";
 import { registerNotificationRoutes } from "./routes/notifications.js";
 import { registerOAuthApprovalRoutes, registerOAuthRoutes } from "./routes/oauth.js";
 import { registerObservationRoutes } from "./routes/observations.js";
+import { registerOpenDecisions } from "./routes/open-decisions.js";
 import { registerPinterestRoutes } from "./routes/pinterest.js";
 import { registerPlaidWebhookRoutes } from "./routes/plaid-webhooks.js";
 import { registerReminderRoutes } from "./routes/reminders.js";
@@ -256,6 +257,7 @@ import {
 import { createDashboardNotices } from "./today/dashboard-notices.js";
 import { createTodayGlanceWiring } from "./today/glance-wiring.js";
 import { createTodayBriefingBody } from "./today/morning-briefing.js";
+import { createOpenDecisionsService } from "./today/open-decisions-service.js";
 import { createRitualService } from "./today/ritual-service.js";
 import { createWeatherService } from "./today/weather-service.js";
 import { createWeekPlanService } from "./today/week-plan-service.js";
@@ -1516,11 +1518,29 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     mutationContext,
   });
   registerObservationRoutes(app, dependencies.db);
+  const habits = createHabitService({ db: dependencies.db, now, tasks });
   registerHabitRoutes({
     app,
-    habits: createHabitService({ db: dependencies.db, now, tasks }),
+    habits,
     mutationContext,
   });
+  registerOpenDecisions(
+    app,
+    createOpenDecisionsService({
+      db: dependencies.db,
+      financeActions,
+      finances,
+      habits,
+      log: dependencies.log,
+      mail,
+      mailHosts: managedMailHosts,
+      mailQuestions: mailStewardship,
+      now,
+      payday: financePayday,
+      sharing,
+      tasksAgent,
+    }),
+  );
   registerCloudStorageRoutes({
     app,
     changesWaiting: () => kickCloudStorage(cloudFiles.runChanges),

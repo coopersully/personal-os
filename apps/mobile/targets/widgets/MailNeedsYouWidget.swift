@@ -215,6 +215,7 @@ struct NohmiWidgets: WidgetBundle {
 struct WorkspaceWidgetGroup: WidgetBundle {
   var body: some Widget {
     WorkspacesWidget()
+    DecisionsWidget()
     HabitsWidget()
     RecentNotesWidget()
     OneNoteWidget()

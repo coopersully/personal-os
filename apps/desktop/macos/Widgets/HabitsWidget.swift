@@ -161,7 +161,7 @@ struct HabitsView: View {
 }
 
 /// Where a widget that reads its own page opens.
-enum WidgetPlace { case habits, habit(String), notes, note(String) }
+enum WidgetPlace { case page(String), habits, habit(String), notes, note(String) }
 
 extension WidgetStory {
   static func failed(_ failure: WidgetReadFailure, page: String, workspace: String) -> WidgetStory {

@@ -11,7 +11,7 @@ Lock Screen's line, rectangle and circle.
 
 | Workspace | In every size | Fewer sizes, on purpose |
 | --- | --- | --- |
-| Today | Today, All of nohmi | |
+| Today | Today, All of nohmi, [Decisions](open-decisions-widget.md) | |
 | Tasks | Checklist, Habits | |
 | Calendar | Calendar next, Calendar now | |
 | Mail | Needs you, Waiting on | New sender: medium, one question with two buttons |
@@ -43,5 +43,5 @@ Lock Screen's line, rectangle and circle.
 
 - [x] Swift tests: `WidgetPagesTests` and `WidgetStoryTests`.
 - [x] Each widget rendered on macOS and in an iPhone simulator in each size and looked at: light, tinted, locked, out of date and empty.
-- [ ] [PR 850](https://github.com/coopersully/personal-os/pull/850) merged with the Mac and iPhone widget checks green (`ci:full`).
-- [ ] Both apps built with these widgets.
+- [x] [PR 850](https://github.com/coopersully/personal-os/pull/850) merged with the Mac and iPhone widget checks green (`ci:full`).
+- [x] Both apps built with these widgets, December 28.

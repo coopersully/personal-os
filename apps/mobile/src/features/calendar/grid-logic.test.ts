@@ -173,7 +173,14 @@ it("bounds duration resize and refuses clock-gap or repeated ends", () => {
       15,
     ),
   ).toBeNull();
-  expect(resizedEventTimes({ ...base, provider: "google" }, calendar, "UTC", 15)).toBeNull();
+  // A connected calendar's own event is only an end time too. One with guests is not.
+  expect(resizedEventTimes({ ...base, provider: "google" }, calendar, "UTC", 75)).toEqual({
+    startsAt: base.startsAt,
+    endsAt: "2026-03-08T08:00:00.000Z",
+  });
+  const guests = [{ email: "guest@example.test" }] as unknown as CalendarEvent["attendees"];
+  expect(resizedEventTimes({ ...base, attendees: guests }, calendar, "UTC", 15)).toBeNull();
+  expect(resizedEventTimes(base, calendar, "UTC", 0)).toBeNull();
   expect(resizedEventTimes({ ...base, endsAt: base.startsAt }, calendar, "UTC", -15)).toBeNull();
   expect(
     resizedEventTimes({ ...base, endsAt: "2026-03-09T06:00:00Z" }, calendar, "UTC", 15),

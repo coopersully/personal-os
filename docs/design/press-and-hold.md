@@ -31,6 +31,8 @@ Ask them in order about one action on one row. The first yes decides.
   row stays pressed in while it is open.
 - A right-click opens the same menu on the Mac and the web. VoiceOver offers the same actions on the
   row itself.
+- An event drawn on the hours of the iPhone's Day and Week lifts when it is held. Dragging moves it, and letting go
+  where it was picked up opens this same menu.
 - A row with no action to offer does nothing when it is held. It does not tap back.
 - On a list where several rows can be picked, Select is in the menu. Holding a row no longer starts a
   selection by itself. During a selection rows have no menu and no swipes.

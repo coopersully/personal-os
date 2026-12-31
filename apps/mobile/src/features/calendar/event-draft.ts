@@ -139,6 +139,18 @@ export function newEventDraft(
   };
 }
 
+/** The approved default first; otherwise a calendar the agenda shows, primary first. */
+export function startingCalendar(writable: readonly Calendar[], preferred: string | undefined) {
+  const shown = writable.filter((candidate) => candidate.isSelected);
+  return (
+    writable.find((candidate) => candidate.id === preferred) ??
+    shown.find((candidate) => candidate.isPrimary) ??
+    shown[0] ??
+    writable.find((candidate) => candidate.isPrimary) ??
+    writable[0]
+  );
+}
+
 /** An event found elsewhere, such as in an email, for the person to check before it is saved. */
 export type FoundEvent = {
   title: string;

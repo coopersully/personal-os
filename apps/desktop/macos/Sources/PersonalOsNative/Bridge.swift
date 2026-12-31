@@ -299,6 +299,7 @@ final class NativeCompanion {
       } else if let previous = SharedSnapshotStore.read(),
         previous.financesVisible == true && !s.ambientWorkspaces.contains("finances")
           || previous.tasksVisible == true && !s.ambientWorkspaces.contains("tasks")
+          || !Set(previous.visibleWorkspaces ?? []).isSubset(of: s.ambientWorkspaces)
       {
         // Settings can change before the first refresh after launch.
         do {

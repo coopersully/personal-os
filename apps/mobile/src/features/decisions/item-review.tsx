@@ -10,9 +10,10 @@ import { dispatch } from "../../navigation/dispatch";
 import { useTheme } from "../../theme";
 import { useFinance } from "../finances/data";
 import { offerLink } from "../links/pending";
-import { DecisionCard, type DecisionFace } from "./decision-card";
+import type { DecisionFace } from "./decision-card";
 import { MailQuestionStack } from "./mail-question-stack";
 import { useReadFailure } from "./read-failure";
+import { SwipeCard } from "./swipe-card";
 
 /** The workspaces whose review links open their decisions screen (inventory A-T7, A-C5, A-M5). */
 export type ReviewWorkspace = "calendar" | "mail" | "tasks";
@@ -348,7 +349,7 @@ function AttentionCard({
   }
   const disabled = !entry || pending || !freshlyRead(current);
   return (
-    <DecisionCard
+    <SwipeCard
       face={{
         ...itemFace(item, workspace),
         yesLabel: "Mark done",
@@ -357,7 +358,7 @@ function AttentionCard({
         actions: [{ id: "later", label: "Later", icon: "clock", onPress: onDone }],
       }}
       disabled={disabled}
-      onAnswer={(side) => void answer(side === "yes" ? "resolved" : "dismissed")}
+      onAnswer={(side) => answer(side === "yes" ? "resolved" : "dismissed")}
     />
   );
 }
@@ -394,7 +395,7 @@ function ActionCard({
     normalizedPath(new URL(dispatch(action.to).href, "https://nohmi.invalid").pathname) ===
       `/${workspace}/decisions`;
   return (
-    <DecisionCard
+    <SwipeCard
       face={{
         ...itemFace(item, workspace),
         ...(here

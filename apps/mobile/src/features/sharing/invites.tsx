@@ -9,8 +9,8 @@ import { DetailsBody } from "../../components/forms/details-body";
 import { Icon } from "../../components/icons";
 import { SettingDetail, SettingLabel } from "../../components/settings-row-content";
 import { spacing, useTheme } from "../../theme";
-import { DecisionCard } from "../decisions/decision-card";
 import type { OwnDecision } from "../decisions/decision-stack";
+import { SwipeCard } from "../decisions/swipe-card";
 import { refreshTaskReads, useTaskAction, useTaskApi } from "../tasks/data";
 import { Group, State, styles } from "../tasks/ui";
 import { AvatarStack } from "./avatars";
@@ -90,13 +90,13 @@ function InviteFromLink({ token }: { token: string }) {
     <DetailsBody refreshScope={["sharing"]}>
       <Stack.Screen options={{ title: "Invite" }} />
       {invite && !joined ? (
-        <DecisionCard
+        <SwipeCard
           face={inviteFace(invite)}
           disabled={action.pending}
           onAnswer={(side) =>
             side === "no"
               ? close()
-              : void action.run(
+              : action.run(
                   "Joining…",
                   () => api.acceptProjectInvite({ token }),
                   (project) => {

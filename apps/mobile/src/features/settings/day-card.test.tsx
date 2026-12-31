@@ -17,6 +17,7 @@ type Pan = {
 };
 const h = vi.hoisted(() => ({
   pans: [] as unknown[],
+  epoch: 1,
   briefing: { enabled: true, minute: 450 },
   change: vi.fn(),
   save: vi.fn(),
@@ -65,7 +66,7 @@ vi.mock("../briefing/setup-data", () => ({
 }));
 vi.mock("../auth/context", () => {
   const session = {
-    epoch: () => 1,
+    epoch: () => h.epoch,
     api: () => ({ getNotificationStatus: h.status, saveNotificationPreferences: h.savePolicy }),
   };
   return { useAuth: () => ({ state: { user: h.user }, session }) };
@@ -86,18 +87,19 @@ const policy = (quietStartMinute: number, revision: number) => ({
 beforeEach(() => {
   vi.clearAllMocks();
   h.pans.length = 0;
+  h.epoch = 1;
   h.briefing = { enabled: true, minute: 450 };
   h.status.mockResolvedValue({ preferences: [policy(1320, 4)] });
   h.save.mockResolvedValue({ ok: true });
 });
 afterEach(cleanup);
-const show = async () => {
+const show = async (quiet = "Quiet 10:00 PM to 8:00 AM") => {
   render(
     <QueryClientProvider client={new QueryClient()}>
       <DayCard />
     </QueryClientProvider>,
   );
-  await screen.findByRole("button", { name: "Quiet 10:00 PM to 8:00 AM" });
+  await screen.findByRole("button", { name: quiet });
 };
 // Handles mount in this order: the sun and the work edges first, the moon once quiet hours are known.
 const order = { briefing: 0, start: 1, end: 2, quiet: 3 };
@@ -165,4 +167,48 @@ it("draws no sun without a briefing", async () => {
   await show();
   expect(screen.queryByTestId("day-briefing")).toBeNull();
   expect(screen.getByRole("button", { name: "Morning briefing Off" })).toBeVisible();
+});
+it("keeps the new work hours once they are saved", async () => {
+  await show();
+  await drag("start", -17.25)();
+  expect(h.save).toHaveBeenCalledWith({ workdayStartMinute: 480, workdayEndMinute: 1020 });
+  expect(screen.getByRole("button", { name: "Work 8:00 AM to 5:00 PM" })).toBeVisible();
+});
+it("draws no moon while quiet hours are off", async () => {
+  const rules = { ...defaultNotificationPreferences, quietMode: "any_time" };
+  h.status.mockResolvedValue({
+    preferences: [{ scope: "global", revision: 1, preferences: rules }],
+  });
+  await show("Quiet Off");
+  expect(screen.queryByTestId("day-quiet")).toBeNull();
+});
+it("saves the first quiet hours of an account, also ones that end the same evening", async () => {
+  h.status.mockResolvedValue({ preferences: [] });
+  h.savePolicy.mockResolvedValue({
+    scope: "global",
+    revision: 1,
+    preferences: {
+      ...defaultNotificationPreferences,
+      quietStartMinute: 1260,
+      quietEndMinute: 1380,
+    },
+  });
+  await show();
+  h.status.mockReturnValue(new Promise(() => {}));
+  await drag("quiet", -17.25)();
+  expect(h.savePolicy).toHaveBeenCalledWith(
+    "global",
+    expect.objectContaining({ expectedRevision: null }),
+  );
+  await screen.findByRole("button", { name: "Quiet 9:00 PM to 11:00 PM" });
+});
+it("says nothing about a failed save after another account signed in", async () => {
+  await show();
+  h.savePolicy.mockImplementation(async () => {
+    h.epoch = 2;
+    throw new Error("signed out");
+  });
+  await drag("quiet", -17.25)();
+  expect(h.savePolicy).toHaveBeenCalledOnce();
+  expect(h.error).not.toHaveBeenCalled();
 });

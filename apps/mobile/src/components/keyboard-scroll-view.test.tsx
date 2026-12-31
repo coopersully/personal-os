@@ -198,3 +198,18 @@ it.each([
     expect(h.props.keyboardDismissMode).toBe(mode);
   },
 );
+
+it("starts a new page at its top, and goes there while something lies over it", () => {
+  const { rerender } = render(<KeyboardScrollView page="name" />);
+  rerender(<KeyboardScrollView page="email" />);
+  // Already there, so nothing moves.
+  expect(h.scrollTo).not.toHaveBeenCalled();
+  dispatch("onScroll", { nativeEvent: { contentOffset: { y: 90 } } });
+  rerender(<KeyboardScrollView page="email" />);
+  expect(h.scrollTo).not.toHaveBeenCalled();
+  rerender(<KeyboardScrollView page="phone" />);
+  expect(h.scrollTo).toHaveBeenCalledExactlyOnceWith({ y: 0, animated: false });
+  rerender(<KeyboardScrollView page="phone" held />);
+  expect(h.scrollTo).toHaveBeenCalledTimes(2);
+  expect(h.props.scrollEnabled).toBe(false);
+});

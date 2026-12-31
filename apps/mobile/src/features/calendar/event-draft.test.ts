@@ -794,3 +794,15 @@ describe("an event found in an email", () => {
     vi.useRealTimers();
   });
 });
+
+it("leaves a draft alone for an instant its clock time can’t mean", () => {
+  const draft = newEventDraft("2026-06-10", new Date(), "America/New_York", 30, "09:00");
+  expect(withOccurrence(draft, "start", "2026-06-10T09:00:00.000Z", "America/New_York")).toBe(
+    draft,
+  );
+  // The end of the hour that repeats is picked by itself.
+  const repeated = { ...draft, endDate: "2026-11-01", endTime: "01:30" };
+  expect(
+    withOccurrence(repeated, "end", "2026-11-01T06:30:00.000Z", "America/New_York").endInstant,
+  ).toBe("2026-11-01T06:30:00.000Z");
+});

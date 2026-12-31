@@ -126,6 +126,52 @@ describe.sequential("verification email delivery", () => {
     failing = false;
   });
 
+  it("confirms an email with its code, once, for the person it was sent to", async () => {
+    const account = { displayName: "Sam Rivera", password, planningTimezone: "UTC" };
+    const ownerSession = (await (await send("/v1/auth/login", { email: owner, password })).json())
+      .sessionToken;
+    const join = async (email: string) => {
+      const { invitation } = await (await send("/v1/invitations", {}, ownerSession)).json();
+      const created = await send("/v1/auth/register", {
+        ...account,
+        email,
+        inviteCode: invitation.code,
+      });
+      return (await created.json()).sessionToken as string;
+    };
+    const codeSent = () => sent.at(-1)?.text.match(/^\d{6}$/m)?.[0] ?? "";
+    const confirm = (code: string, session: string) =>
+      send("/v1/auth/email-verification/code", { code }, session);
+
+    const other = await join("other@example.test");
+    const otherCode = codeSent();
+    const first = await join("code@example.test");
+    const code = codeSent();
+    expect(code).toMatch(/^\d{6}$/);
+    expect((await confirm("12", first)).status).toBe(400);
+    if (otherCode !== code) expect((await confirm(otherCode, first)).status).toBe(400);
+    const confirmed = await confirm(` ${code.slice(0, 3)} ${code.slice(3)} `, first);
+    expect(confirmed.status).toBe(200);
+    expect((await confirmed.json()).user.emailVerified).toBe(true);
+    expect((await confirm(code, first)).status).toBe(400);
+
+    // The code stops after 30 minutes; the link in the same email still works.
+    const link = sent.at(-2)?.text.match(/verifyEmail=(\S+)/)?.[1] ?? "";
+    const began = clock;
+    clock = new Date(began.getTime() + 31 * 60_000);
+    expect((await confirm(otherCode, other)).status).toBe(400);
+    // Four more tries use up the allowance, whatever they say.
+    for (let tries = 0; tries < 4; tries += 1) await confirm(otherCode, other);
+    const limited = await confirm(otherCode, other);
+    expect(limited.status).toBe(429);
+    expect(Number(limited.headers.get("retry-after"))).toBeGreaterThan(0);
+    expect(
+      (await send("/v1/auth/email-verification/confirm", { token: decodeURIComponent(link) }))
+        .status,
+    ).toBe(200);
+    clock = began;
+  });
+
   const signIn = (network: number, typed = password, email = owner) =>
     app.request("/v1/auth/login", {
       body: JSON.stringify({ email, password: typed }),

@@ -1,39 +1,6 @@
-import type { PropsWithChildren } from "react";
 import { Pressable, Text } from "react-native";
 import { usePressFeedback } from "../../components/feedback-places";
 import { useTheme } from "../../theme";
-
-export function PressableFade({
-  label,
-  height,
-  disabled = false,
-  onPress,
-  children,
-}: PropsWithChildren<{
-  label: string;
-  height: number;
-  disabled?: boolean;
-  onPress: () => void;
-}>) {
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      accessibilityState={{ disabled }}
-      disabled={disabled}
-      onPress={onPress}
-      style={({ pressed }) => ({
-        minHeight: height,
-        paddingHorizontal: 12,
-        alignItems: "center",
-        justifyContent: "center",
-        opacity: disabled ? 0.5 : pressed ? 0.6 : 1,
-      })}
-    >
-      {children}
-    </Pressable>
-  );
-}
 
 /** A button at the foot of a setup page: ink for the way on, the page's surface for the other. */
 export function FootButton({

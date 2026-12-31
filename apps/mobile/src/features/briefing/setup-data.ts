@@ -139,23 +139,14 @@ export const defaultRitualSteps: Record<"morning" | "night", readonly Omit<Ritua
   ],
 };
 
-/**
- * Turns a morning or evening check-in on or off through the ritual settings API, keeping any
- * existing title, time and steps. Turning off a ritual that does not exist writes nothing.
- */
-export async function setRitualEnabled(
-  api: Api,
-  kind: "morning" | "night",
-  enabled: boolean,
-  timeZone: string,
-) {
+/** Turns on a morning or evening check-in, keeping the title, time and steps it already has. */
+export async function turnOnRitual(api: Api, kind: "morning" | "night", timeZone: string) {
   const { rituals } = await api.listRituals();
   const template = kind === "morning" ? "morning" : "evening";
   const existing: RitualDefinition | undefined = rituals.find(
     (ritual) => ritual.template === template,
   );
-  if (!existing && !enabled) return;
-  if (existing && existing.enabled === enabled) return;
+  if (existing?.enabled) return;
   const steps: RitualStep[] =
     existing?.steps ?? defaultRitualSteps[kind].map((step) => ({ id: randomUUID(), ...step }));
   await api.saveRitual(
@@ -168,27 +159,12 @@ export async function setRitualEnabled(
       owner: existing?.owner ?? "today",
       template,
       title: existing?.title ?? (kind === "morning" ? "Morning" : "Evening"),
-      enabled,
+      enabled: true,
       time: existing?.time ?? (kind === "morning" ? "08:00" : "20:00"),
       ...(existing?.reminderTime ? { reminderTime: existing.reminderTime } : {}),
       timeZone: existing?.timeZone ?? timeZone,
       steps,
     }),
-  );
-}
-
-/**
- * Setup appears once any one workspace is set up (the account's own signal, not the glance verdict:
- * Tasks is always readable, so the verdict is never "not set up") and the account has never seen
- * it. An unknown signal waits.
- */
-export function shouldOfferSetup(setup: TodaySetup | undefined, glance: TodayGlance | null) {
-  return (
-    todaySetupAvailable() &&
-    !!setup &&
-    !!glance &&
-    setup.status === "not_started" &&
-    setup.workspaceSetUp === true
   );
 }
 
@@ -206,7 +182,6 @@ export function shouldAskAgentOrder(setup: TodaySetup | undefined, glance: Today
     !!setup &&
     !!glance &&
     glance.agentConnected &&
-    setup.status !== "not_started" &&
     setup.agentOrderAskedAt === null &&
     glance.needsYou.length >= 2 &&
     !orderQuestionAskedElsewhere(setup)

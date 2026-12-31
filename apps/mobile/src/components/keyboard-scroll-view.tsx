@@ -30,10 +30,13 @@ export function KeyboardScrollView({
   onFocus,
   onBlur,
   held = false,
+  page,
   ...props
 }: ScrollViewProps & {
   /** Something lies over the page: it goes to its top and stays there. */
   held?: boolean;
+  /** Names what the view holds. A new page starts at its top. */
+  page?: string;
 }) {
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const focused = useRef<ReturnType<typeof TextInput.State.currentlyFocusedInput>>(null);
@@ -43,6 +46,10 @@ export function KeyboardScrollView({
   useEffect(() => {
     if (held && offset.current > 0) scroll.current?.scrollTo({ y: 0, animated: false });
   }, [held]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new page is what this waits for.
+  useEffect(() => {
+    if (offset.current > 0) scroll.current?.scrollTo({ y: 0, animated: false });
+  }, [page]);
 
   // A header lying over the top of the page hides a field there as the keyboard does below.
   const covered = props.scrollIndicatorInsets?.top ?? 0;

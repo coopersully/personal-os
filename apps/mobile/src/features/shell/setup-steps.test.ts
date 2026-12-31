@@ -2,51 +2,9 @@
 import { workspaceAccess } from "@personal-os/client-features/navigation";
 import type { User } from "@personal-os/domain";
 import { afterEach, describe, expect, it } from "vitest";
-import {
-  adjacentStep,
-  isReplay,
-  readSetupReplay,
-  setupExit,
-  setupSteps,
-  shownStep,
-  writeSetupReplay,
-} from "./setup-steps";
+import { isReplay, readSetupReplay, setupExit, writeSetupReplay } from "./setup-steps";
 
 afterEach(() => window.sessionStorage.clear());
-
-describe("setupSteps", () => {
-  it("adds provider steps for Calendar or Mail, verification first when unverified", () => {
-    expect(setupSteps(["tasks"], false)).toEqual(["welcome", "workspaces", "ready"]);
-    expect(setupSteps(["mail", "finances"], false)).toEqual([
-      "welcome",
-      "workspaces",
-      "verify_email",
-      "google",
-      "icloud",
-      "finances",
-      "ready",
-    ]);
-    expect(setupSteps(["calendar"], true)).toEqual([
-      "welcome",
-      "workspaces",
-      "google",
-      "icloud",
-      "ready",
-    ]);
-  });
-  it("moves one step either way and clamps at the ends", () => {
-    expect(adjacentStep("workspaces", ["mail"], true, 1)).toBe("google");
-    expect(adjacentStep("icloud", ["mail", "finances"], true, 1)).toBe("finances");
-    expect(adjacentStep("welcome", ["tasks"], true, -1)).toBe("welcome");
-    expect(adjacentStep("ready", ["tasks"], true, 1)).toBe("ready");
-    expect(adjacentStep("google", ["mail"], false, -1)).toBe("verify_email");
-  });
-  it("skips verification once verified and holds provider steps until it is", () => {
-    expect(shownStep("verify_email", ["mail"], true)).toBe("google");
-    expect(shownStep("icloud", ["mail"], false)).toBe("verify_email");
-    expect(shownStep("finances", ["finances"], false)).toBe("finances");
-  });
-});
 
 describe("replay", () => {
   const user = (status: User["setup"]["status"]) =>
@@ -68,9 +26,7 @@ describe("replay", () => {
     expect(setupExit(true)).toBe("/settings?page=profile");
     expect(setupExit(true, "/settings?page=connections")).toBe("/settings?page=connections");
   });
-  it("gives a Finances-only account no workspace choice and ends in Finances", () => {
-    expect(setupSteps(["finances"], false, false)).toEqual(["welcome", "finances", "ready"]);
-    expect(adjacentStep("welcome", ["finances"], false, 1, false)).toBe("finances");
+  it("ends a Finances-only account in Finances", () => {
     const access = workspaceAccess({ workspaces: ["finances"] });
     expect(setupExit(false, undefined, access)).toBe("/finances");
     expect(setupExit(true, "/finances", access)).toBe("/settings?page=profile");

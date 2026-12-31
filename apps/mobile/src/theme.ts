@@ -101,6 +101,8 @@ export const motion = {
   step: 30,
   /** The sky changing behind a drawing. */
   sky: 450,
+  /** Setup going from one question to the next: the sheet, the headers and the n. */
+  scene: 560,
   /** A progress bar filling. */
   fill: 600,
   /** A drawing drawing itself. */

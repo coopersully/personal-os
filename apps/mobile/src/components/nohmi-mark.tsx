@@ -13,13 +13,24 @@ const GLYPH_PLACEMENT = "translate(130.16 137) scale(0.50638) translate(-12 456)
  * The nohmi mark at any size. It stands in for a person's picture wherever the app shows "you",
  * and draws the launch screen. `inverted` swaps the tile and the n for the opposite theme.
  */
-export function NohmiMark({ size, inverted = false }: { size: number; inverted?: boolean }) {
+export function NohmiMark({
+  size,
+  inverted = false,
+  tile,
+  ink,
+}: {
+  size: number;
+  inverted?: boolean;
+  /** Fixed colors, on a ground that is the same in the light and the dark theme. */
+  tile?: string;
+  ink?: string;
+}) {
   const t = useTheme();
   return (
     <Svg width={size} height={size} viewBox="0 0 512 512">
-      <Rect width={512} height={512} rx={116} fill={inverted ? t.canvas : t.ink} />
+      <Rect width={512} height={512} rx={116} fill={tile ?? (inverted ? t.canvas : t.ink)} />
       <G transform={GLYPH_PLACEMENT}>
-        <Path d={GLYPH} fill={inverted ? t.ink : t.canvas} />
+        <Path d={GLYPH} fill={ink ?? (inverted ? t.ink : t.canvas)} />
       </G>
     </Svg>
   );

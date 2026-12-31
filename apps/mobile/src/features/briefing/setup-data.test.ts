@@ -1,6 +1,6 @@
 import { type RitualDefinition, ritualStepWay } from "@personal-os/domain";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { setRitualEnabled } from "./setup-data";
+import { turnOnRitual } from "./setup-data";
 
 vi.mock("react-native", () => ({ Platform: { OS: "ios" } }));
 vi.mock("expo-crypto", () => {
@@ -13,7 +13,7 @@ vi.mock("../../components/action-toast", () => ({ actionToast: vi.fn() }));
 vi.mock("../auth/context", () => ({ useAuth: vi.fn() }));
 vi.mock("../rituals/device", () => ({ ritualDeviceId: async () => "device" }));
 
-type Api = Parameters<typeof setRitualEnabled>[0];
+type Api = Parameters<typeof turnOnRitual>[0];
 
 function ritual(overrides: Partial<RitualDefinition> = {}): RitualDefinition {
   return {
@@ -47,21 +47,35 @@ beforeEach(() => {
   };
 });
 
-describe("setRitualEnabled", () => {
-  it("writes nothing when the ritual already has the answer", async () => {
-    rituals = [ritual({ enabled: true })];
-    await setRitualEnabled(api as unknown as Api, "morning", true, "UTC");
-    expect(api.saveRitual).not.toHaveBeenCalled();
+describe("turnOnRitual", () => {
+  it.each([
+    ["morning", "Morning", "08:00"],
+    ["night", "Evening", "20:00"],
+  ] as const)("makes a %s check-in when there is none", async (kind, title, time) => {
+    rituals = [];
+    await turnOnRitual(api as unknown as Api, kind, "America/Chicago");
+    expect(api.saveRitual).toHaveBeenCalledExactlyOnceWith(
+      expect.any(String),
+      expect.objectContaining({
+        title,
+        time,
+        enabled: true,
+        expectedRevision: 0,
+        owner: "today",
+        timeZone: "America/Chicago",
+      }),
+    );
   });
 
-  it("writes nothing when turning off a ritual that does not exist", async () => {
-    await setRitualEnabled(api as unknown as Api, "night", false, "UTC");
+  it("writes nothing when the ritual already has the answer", async () => {
+    rituals = [ritual({ enabled: true })];
+    await turnOnRitual(api as unknown as Api, "morning", "UTC");
     expect(api.saveRitual).not.toHaveBeenCalled();
   });
 
   it("keeps an existing ritual's title, times, zone and steps when turning it on", async () => {
     rituals = [ritual({ reminderTime: "09:15" })];
-    await setRitualEnabled(api as unknown as Api, "morning", true, "UTC");
+    await turnOnRitual(api as unknown as Api, "morning", "UTC");
     expect(api.saveRitual).toHaveBeenCalledExactlyOnceWith(
       "morning",
       expect.objectContaining({
@@ -82,7 +96,7 @@ describe("setRitualEnabled", () => {
   });
 
   it("starts a new evening check-in with its default title, time and steps that do their work", async () => {
-    await setRitualEnabled(api as unknown as Api, "night", true, "Europe/London");
+    await turnOnRitual(api as unknown as Api, "night", "Europe/London");
     const saved = api.saveRitual.mock.calls[0]?.[1];
     expect(saved).toMatchObject({
       enabled: true,

@@ -27,7 +27,7 @@ async function signIn(page: Page) {
 
 test("opens signup on the candidate without submitting an invitation", async ({ page }) => {
   await page.goto("/signup");
-  await expect(page.getByRole("button", { name: "Create account", exact: true })).toBeVisible({
+  await expect(page.getByLabel("Invitation code", { exact: true })).toBeVisible({
     timeout: 60_000,
   });
 });

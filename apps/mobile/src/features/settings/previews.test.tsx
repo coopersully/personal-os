@@ -18,6 +18,7 @@ import {
   WeekPreview,
 } from "./previews";
 
+const theme = vi.hoisted(() => ({ dark: false }));
 vi.mock("react-native", () => {
   type Props = PropsWithChildren<{ testID?: string; style?: unknown; "aria-hidden"?: boolean }>;
   const box = ({ children, testID, style, "aria-hidden": hidden }: Props) => (
@@ -36,13 +37,22 @@ vi.mock("react-native", () => {
 vi.mock("../../components/settings-accent", () => ({ useSettingsAccentColor: () => "#cc0055" }));
 vi.mock("../../theme", () => ({
   mixed: (under: string) => under,
-  withAlpha: (color: string) => color,
-  useTheme: () => ({ surface: "#eeeeee", canvas: "#ffffff", ink: "#202024", secondary: "#626268" }),
+  withAlpha: (color: string, alpha: number) => `${color}/${alpha}`,
+  useTheme: () => ({
+    dark: theme.dark,
+    surface: "#eeeeee",
+    canvas: "#ffffff",
+    ink: "#202024",
+    secondary: "#626268",
+  }),
 }));
 vi.mock("../../components/icons", () => ({
   Icon: ({ name }: { name: string }) => <i data-icon={name} />,
 }));
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  theme.dark = false;
+});
 const drawn = (view: ReactElement) => {
   cleanup();
   render(view);
@@ -128,4 +138,18 @@ it("shows on the drawn Lock Screen only what a locked phone may show", () => {
 it("writes a text the way nohmi does, with and without its subject", () => {
   expect(drawn(<TextPreview detail="minimal" />)).toHaveTextContent("Finance item");
   expect(drawn(<TextPreview detail="context" />)).toHaveTextContent("Dinner");
+});
+it("draws on dark paper in the dark, and slides nothing for a swipe that does nothing", () => {
+  const html = (view: ReactElement) => drawn(view).innerHTML;
+  const row = <SwipePreview left="archive" right="trash" />;
+  const light = html(row);
+  theme.dark = true;
+  expect(html(row)).not.toBe(light);
+  const still = drawn(<SwipePreview left="none" right="archive" />);
+  expect(within(still).getAllByText("Archive")).toHaveLength(1);
+  expect(html(<SwipePreview left="none" right="none" />)).not.toContain("Archive");
+  // A refund lowers the total only when refunds count.
+  expect(
+    html(<SpendingCountsPreview whole pending={false} uncategorized refunds={false} />),
+  ).not.toBe(html(<SpendingCountsPreview whole pending={false} uncategorized refunds />));
 });

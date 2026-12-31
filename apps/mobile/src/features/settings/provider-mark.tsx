@@ -55,10 +55,13 @@ export function ProviderMark({
   brand,
   size = 24,
   decorative = false,
+  onLight = false,
 }: {
   brand: string;
   size?: number;
   decorative?: boolean;
+  /** The ground under it is light in the dark theme too. */
+  onLight?: boolean;
 }) {
   const t = useTheme();
   const key = brand.trim().toLowerCase();
@@ -66,7 +69,7 @@ export function ProviderMark({
   if (mark)
     return (
       <Image
-        source={t.dark ? mark.dark : mark.light}
+        source={t.dark && !onLight ? mark.dark : mark.light}
         resizeMode="contain"
         accessible={!decorative}
         accessibilityLabel={decorative ? undefined : mark.title}

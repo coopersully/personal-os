@@ -1109,6 +1109,39 @@ it("retains the opened draft and reviewed revision when background preferences c
   );
 });
 
+it("names every changed preference in the review the way the page does", async () => {
+  render(
+    <MobileDataProvider>
+      <TaskPreferencesScreen />
+    </MobileDataProvider>,
+  );
+  await screen.findByRole("button", { name: "Go to, Inbox" });
+  for (const [label, value] of [
+    ["Sort, Recommended", "Priority"],
+    ["Projects and lists, Name (A–Z)", "Target date"],
+  ] as const) {
+    fireEvent.click(screen.getByRole("button", { name: label }));
+    fireEvent.click(screen.getByRole("radio", { name: value }));
+  }
+  for (const name of ["Show finished tasks", "Include finished and archived"])
+    fireEvent.click(screen.getByRole("switch", { name }));
+  h.updateWorkspaceSettings.mockRejectedValueOnce(new Error("Conflict"));
+  fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+  const reload = await screen.findByRole("button", { name: "Load latest preferences" });
+  await waitFor(() => expect(reload).toBeEnabled());
+  h.getWorkspaceSettings.mockResolvedValue({
+    revision: 19,
+    preferences: { ...h.preferences, defaultCaptureListId: null },
+  });
+  fireEvent.click(reload);
+  await waitFor(() => expect(globalThis.confirm).toHaveBeenCalled());
+  const review = String(vi.mocked(globalThis.confirm).mock.lastCall?.[0]);
+  expect(review).toContain("Sort: saved Recommended; your draft Priority");
+  expect(review).toContain("Projects and lists: saved Name; your draft Target");
+  expect(review).toContain("Show finished tasks: saved Off; your draft On");
+  expect(review).toContain("Include finished and archived: saved On; your draft Off");
+});
+
 it("blocks stale retries until latest preferences are explicitly reviewed, preserving the local draft and unrelated remote fields", async () => {
   render(
     <MobileDataProvider>

@@ -1,1 +1,1 @@
-export { FirstSetupScreen as default } from "../features/auth/first-setup";
+export { FirstSetupScreen as default } from "../features/onboarding/first-setup";

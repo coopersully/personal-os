@@ -287,10 +287,10 @@ test("sign-up is directly addressable and browser history restores the auth page
   page,
 }) => {
   await page.goto("/signup");
-  await expect(page.getByLabel("Confirm password", { exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Create account", exact: true })).toBeVisible();
+  await expect(page.getByLabel("Invitation code", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Continue", exact: true })).toBeVisible();
   await page
-    .getByRole("link", {
+    .getByRole("button", {
       name: "Already have an account? Sign in",
     })
     .click();
@@ -298,9 +298,9 @@ test("sign-up is directly addressable and browser history restores the auth page
   await expect(page.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
   await page.goBack();
   await expect(page).toHaveURL(/\/signup$/);
-  await expect(page.getByLabel("Confirm password", { exact: true })).toBeVisible();
+  await expect(page.getByLabel("Invitation code", { exact: true })).toBeVisible();
   await page.reload();
-  await expect(page.getByLabel("Confirm password", { exact: true })).toBeVisible();
+  await expect(page.getByLabel("Invitation code", { exact: true })).toBeVisible();
 });
 
 test("login restores a protected destination and the app opens at its own root", async ({

@@ -49,6 +49,7 @@ are in [loading and motion](../design/loading-and-motion.md#motion-in-the-expo-a
   1 pixel, both ways in Finances, Tasks and Mail; ten bursts of three quick taps; scrolling and rows after
   16 switches; Habits and back; Reduce Motion; the workspace fade. The next page's header blur lay over the
   page that was leaving, fixed since.
+- iPhone simulator, commit `5a3b8a61`: no color of one page over the other in 31 switches, one or three taps.
 
 - `components/workspace-bar.test.tsx`, `components/workspace-tabs.test.tsx`, `components/motion.test.tsx`.
 
@@ -56,5 +57,5 @@ are in [loading and motion](../design/loading-and-motion.md#motion-in-the-expo-a
 
 - Nothing blocks this. The clock and battery can turn white up to 0.1 s before a dark page arrives. The
   likely cause is that the page sets its own status bar color in `picture-chrome.tsx`.
-- Known and left: between a dark and a light page, a scrolled page loses its header blur as it starts to
-  leave. Keeping it would lay a strip of its color over the page coming in.
+- Known and left: between a dark and a light page, a scrolled page has no header blur while it moves.
+  Keeping it would lay a strip of its color over the other page.

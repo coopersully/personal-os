@@ -195,7 +195,7 @@ describe("Tasks agent", () => {
     expect(loaded.instructions).toContain(
       JSON.stringify({ scheduleId: schedule.id, expectedVersion: schedule.version }),
     );
-    expect(loaded.instructions).toContain("Mail never creates tasks; you find them");
+    expect(loaded.instructions).toContain("those are Mail’s to ask");
     expect(loaded.instructions).toContain("close_out_task");
 
     // Another connection never loads this schedule, whatever else it holds.

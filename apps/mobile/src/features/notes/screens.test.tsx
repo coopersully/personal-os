@@ -22,6 +22,9 @@ const h = vi.hoisted(() => ({
   href: "/notes",
   header: {} as { menu?: { id: string; onPress: () => void }[]; detail?: { onBack: () => void } },
   color: "#007f3d" as string | null,
+  // How wide what is drawn is told to be, and the system's theme.
+  width: 0,
+  theme: "light",
   push: vi.fn(),
   replace: vi.fn(),
   setParams: vi.fn(),
@@ -42,7 +45,25 @@ vi.mock("@tanstack/react-query", async () => {
   const { createRequire } = await import("node:module");
   return createRequire(`${process.cwd()}/apps/web/package.json`)("@tanstack/react-query");
 });
-vi.mock("react-native", () => import("../../../test/native"));
+vi.mock("react-native", async () => {
+  const [native, { useEffect }] = await Promise.all([
+    import("../../../test/native"),
+    import("react"),
+  ]);
+  return {
+    ...native,
+    useColorScheme: () => h.theme,
+    View: ({
+      onLayout,
+      ...props
+    }: Parameters<typeof native.View>[0] & { onLayout?: (event: object) => void }) => {
+      useEffect(() => {
+        if (h.width) onLayout?.({ nativeEvent: { layout: { width: h.width, y: 0 } } });
+      }, []);
+      return <native.View {...props} />;
+    },
+  };
+});
 vi.mock("react-native-svg", () => import("../../../test/svg"));
 vi.mock("react-native-safe-area-context", () => ({
   SafeAreaView: ({ children }: PropsWithChildren) => <div>{children}</div>,
@@ -176,6 +197,8 @@ beforeEach(() => {
   h.params = {};
   h.href = "/notes";
   h.color = "#007f3d";
+  h.width = 0;
+  h.theme = "light";
   setNoteSearch("");
   vi.stubGlobal(
     "confirm",
@@ -1213,6 +1236,88 @@ describe("a collection", () => {
     expect(page(1).view.dateBy).toBe("created");
     await choose("Change the view Calendar", "Shelf", "radio");
     expect(page(1).view.layout).toBe("shelf");
+  });
+
+  it("fits every view on a phone in the dark, and shows what is pressed", async () => {
+    h.width = 360;
+    h.theme = "dark";
+    const read: NoteField = { id: "d", name: "Read on", type: "date" };
+    h.server.pages.set(uuid(1), { ...page(1), fields: [...fields, read] });
+    h.server.pages.set(uuid(2), { ...page(2), properties: { s: "todo", d: "2026-12-25" } });
+    const hold = () => {
+      // Each control answers a finger before it is let go.
+      for (const one of screen.getAllByRole("button")) {
+        fireEvent.mouseDown(one);
+        fireEvent.mouseUp(one);
+      }
+    };
+    open(uuid(1));
+    await screen.findByText("Dune");
+    // There is room for the picture of what sorts, not for its name.
+    expect(button("Sort by, Last edited")).toBeVisible();
+    expect(screen.queryByText("Last edited")).toBeNull();
+    expect(screen.queryByText("Fields")).toBeNull();
+    await choose("Add a filter", "Status");
+    hold();
+    await press(/^Remove filter/);
+    await choose("Add a filter", "Name");
+    fireEvent.change(await screen.findByLabelText("Name has"), { target: { value: "un" } });
+    await act(async () => void fireEvent.blur(screen.getByLabelText("Name has")));
+    expect(page(1).view.filters).toEqual([{ field: "title", op: "contains", value: "un" }]);
+    // What was typed is there to go on from.
+    await choose("Filter, Name has un", "has", "radio");
+    expect(await screen.findByLabelText("Name has")).toHaveValue("un");
+    await act(async () => void fireEvent.blur(screen.getByLabelText("Name has")));
+    await press(/^Remove filter/);
+
+    await choose("Change the view List", "Calendar", "radio");
+    hold();
+    // The day's pages are under the month, and a day stays open when it is pressed again.
+    await press("December 25, 1 page");
+    await press("December 25, 1 page");
+    expect(screen.getByText("Dune")).toBeVisible();
+    hold();
+    await press("December 24, 0 pages");
+    expect(screen.getByText("Nothing on this day.")).toBeVisible();
+    await press("Month before");
+    hold();
+    await press("Today");
+    for (const [from, to] of [
+      ["Calendar", "Shelf"],
+      ["Shelf", "Table"],
+      ["Table", "Board"],
+    ] as const) {
+      await choose(`Change the view ${from}`, to, "radio");
+      expect(screen.getByText("Emma")).toBeVisible();
+      hold();
+    }
+  });
+
+  it("shows a month's pages in its days where there is room, and says how many more there are", async () => {
+    h.width = 900;
+    const read: NoteField = { id: "d", name: "Read on", type: "date" };
+    h.server.pages.set(uuid(1), {
+      ...page(1),
+      fields: [read],
+      view: { ...page(1).view, layout: "calendar", dateBy: "d" },
+    });
+    h.server.add(
+      ...Array.from({ length: 6 }, (_, n) =>
+        notePage(20 + n, {
+          title: `Part ${n}`,
+          parentId: uuid(1),
+          properties: { d: "2026-12-10" },
+        }),
+      ),
+    );
+    open(uuid(1));
+    expect(await screen.findByText(/^\d more$/)).toBeVisible();
+    expect(screen.getByText("2 pages have nothing under Read on.")).toBeVisible();
+    // Pressing the day again closes its list.
+    await press("December 10, 6 pages");
+    expect(button("New page on this day")).toBeVisible();
+    await press("December 10, 6 pages");
+    expect(screen.queryByRole("button", { name: "New page on this day" })).toBeNull();
   });
 
   it("draws a hundred at a time", async () => {

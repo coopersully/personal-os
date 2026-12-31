@@ -1199,6 +1199,107 @@ describe.sequential("notes", () => {
       expect((await read(pages[0]?.id as string)).parentId).toBeNull();
     });
 
+    it("says why it leaves a page alone", async () => {
+      const shelf = await create({
+        title: "Films",
+        kind: "collection",
+        fields: [
+          { id: "seen", name: "Seen", type: "checkbox" },
+          { id: "kind", name: "Kind", type: "text" },
+        ],
+      });
+      const film = await create({
+        title: "Alien",
+        parentId: shelf.id,
+        properties: { kind: "Space" },
+      });
+      const other = await create({ title: "Heat", parentId: shelf.id });
+      const named = await create({ title: "Errands", markdown: "Buy stamps" });
+      const why = async (change: Parameters<ReturnType<typeof upkeep>["tidy"]>[0]) =>
+        (await upkeep().tidy(change, agent())).why;
+      expect(await why({ kind: "title", pageId: named.id, title: "Stamps" })).toMatch(
+        /has a title/,
+      );
+      expect(await why({ kind: "link", pageId: named.id, toPageId: named.id })).toMatch(/itself/);
+      expect(await why({ kind: "link", pageId: named.id, toPageId: film.id })).toMatch(
+        /doesn’t write/,
+      );
+      const fill = { kind: "fill", pageId: film.id } as const;
+      expect(await why({ ...fill, fieldId: "kind", value: "Horror" })).toBeTruthy();
+      await expect(why({ ...fill, fieldId: "gone", value: "x" })).rejects.toThrow("no field");
+      const pageIds = [film.id, other.id];
+      expect(
+        await why({ kind: "group", pageIds, intoId: shelf.id, reason: "Both films." }),
+      ).toBeTruthy();
+      // What it does fill says so in words, also when the value is yes or no.
+      const done = await upkeep().tidy({ ...fill, fieldId: "seen", value: true }, agent());
+      expect(done.item?.text).toBe("Set Seen to on");
+      await update(film.id, { properties: { seen: false } });
+      await expect(upkeep().undo(done.item?.id as string, as())).rejects.toMatchObject({
+        code: "conflict",
+      });
+    });
+
+    it("puts pages in one that is there, and leaves what the person has moved since", async () => {
+      const home = await create({ title: "Garden" });
+      const pages = [await create({ title: "Seeds" }), await create({ title: "Compost" })];
+      const [seeds, compost] = pages as [Note, Note];
+      const { item } = await upkeep().tidy(
+        {
+          kind: "group",
+          pageIds: [seeds.id, compost.id],
+          title: "Garden",
+          intoId: home.id,
+          reason: "Both are about the garden.",
+        },
+        agent(),
+      );
+      const id = item?.id as string;
+      expect(item?.text).toBe("Put these 2 pages in “Garden”?");
+      await expect(upkeep().undo(id, as())).rejects.toMatchObject({ code: "conflict" });
+      await upkeep().answer(id, true, as());
+      expect((await read(seeds.id)).parentId).toBe(home.id);
+      const elsewhere = await create({ title: "Shed" });
+      await update(compost.id, { parentId: elsewhere.id });
+      later(5);
+      // Later than a moment ago, putting it back is a no for good. The page that was there stays.
+      expect((await upkeep().undo(id, as()))?.state).toBe("undone");
+      expect((await upkeep().undo(id, as()))?.state).toBe("undone");
+      expect((await read(seeds.id)).parentId).toBeNull();
+      expect((await read(compost.id)).parentId).toBe(elsewhere.id);
+      expect((await read(home.id)).trashedAt).toBeNull();
+    });
+
+    it("keeps a no, and does not take back a merge written on since", async () => {
+      const make = async (title: string) => {
+        const [keep, from] = [
+          await create({ title, markdown: `${title} one` }),
+          await create({ title: `${title} again`, markdown: `${title} two` }),
+        ];
+        const { item } = await upkeep().tidy(
+          { kind: "merge", keepId: keep.id, fromId: from.id, reason: "The same thing." },
+          agent(),
+        );
+        return { keep, from, id: item?.id as string };
+      };
+      const no = await make("Boiler");
+      await upkeep().answer(no.id, false, as());
+      later(5);
+      expect((await upkeep().undo(no.id, as()))?.state).toBe("kept");
+
+      const yes = await make("Bike");
+      await upkeep().answer(yes.id, true, as());
+      const now = await read(yes.keep.id);
+      await save(now.id, {
+        baseRevision: now.revision,
+        title: now.title,
+        blocks: [...now.blocks, text("mine", "New tyres")],
+      });
+      await expect(upkeep().undo(yes.id, as())).rejects.toMatchObject({ code: "conflict" });
+      expect((await read(yes.from.id)).trashedAt).not.toBeNull();
+      expect(JSON.stringify(await words(now.id))).toContain("New tyres");
+    });
+
     it("never sees or touches a private page, a template or another person’s", async () => {
       const own = await create({
         title: "",

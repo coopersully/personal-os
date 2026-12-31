@@ -225,17 +225,15 @@ async function buildWorkspaces(config, revision) {
  */
 async function signArchive(config, waiting, archive, name) {
   const mobile = join(config.worktree, "apps/mobile");
-  // Release testing keeps production push notifications, which a development export would break. The
-  // workspace apps have no push, so the team's wildcard development profile covers all of them and
-  // nothing is registered at Apple.
-  const main = archive === "nohmi";
+  // Release testing keeps production push notifications, which a development export would break.
+  // Each workspace app has its own ID at Apple, which the first export registers.
   const options = join(mobile, "build/DeviceExport.plist");
   writeFileSync(
     options,
     readFileSync(join(mobile, "ExportOptions.plist"), "utf8")
       .replace(
         "<string>app-store-connect</string>",
-        `<string>${main ? "release-testing" : "debugging"}</string>`,
+        "<string>release-testing</string>",
       )
       .replace(/\s*<key>testFlightInternalTestingOnly<\/key><true\/>/, ""),
   );
@@ -252,7 +250,7 @@ async function signArchive(config, waiting, archive, name) {
         options,
         "-exportPath",
         output,
-        ...(main ? ["-allowProvisioningUpdates"] : []),
+        "-allowProvisioningUpdates",
       ],
       { cwd: mobile },
     );
@@ -268,7 +266,7 @@ async function signArchive(config, waiting, archive, name) {
   mkdirSync(join(home, "waiting"), { recursive: true });
   const [exported] = readdirSync(output).filter((file) => file.endsWith(".ipa"));
   read("/bin/cp", [join(output, exported ?? "nohmi.ipa"), staged]);
-  if (!main) rmSync(join(mobile, `build/${archive}.xcarchive`), { recursive: true, force: true });
+  if (archive !== "nohmi") rmSync(join(mobile, `build/${archive}.xcarchive`), { recursive: true, force: true });
   return staged;
 }
 

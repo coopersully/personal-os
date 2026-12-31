@@ -53,8 +53,11 @@ vi.mock("../../components/picture-chrome", () => ({ hasPictures: false }));
 vi.mock("react-native", () => ({
   Platform: { OS: "ios" },
   Text: ({ children }: PropsWithChildren) => <span>{children}</span>,
-  View: ({ children }: PropsWithChildren) => <div>{children}</div>,
+  View: ({ children, testID }: PropsWithChildren<{ testID?: string }>) => (
+    <div data-testid={testID}>{children}</div>
+  ),
 }));
+vi.mock("../../components/icons", () => ({ Icon: () => null }));
 vi.mock("expo-router", () => ({
   Redirect: ({ href }: { href: string }) => <a href={href}>Continue to Settings</a>,
   router: { push: h.push, back: h.back },
@@ -96,6 +99,8 @@ vi.mock("@tanstack/react-query", () => ({
   }),
 }));
 vi.mock("../../theme", () => ({
+  mixed: (color: string) => color,
+  withAlpha: (color: string) => color,
   spacing: { xs: 4, sm: 8, md: 12, lg: 16, page: 20 },
   useTheme: () => ({}),
 }));
@@ -331,70 +336,50 @@ beforeEach(() => {
     return h.resources[name];
   });
 });
-it("groups shared presentation choices and disables snap sensitivity when following snap is off", async () => {
+it("shows what each choice does above it and drops the choices that did nothing", async () => {
   const { rerender } = render(<MailSettingsScreen />);
-  const search = within(screen.getByRole("region", { name: "Search" }));
-  const layout = within(screen.getByRole("region", { name: "Mail layout on web and desktop" }));
-  expect(search.getByLabelText("Include archived in search")).toBeVisible();
-  expect(search.queryByLabelText("List density")).not.toBeInTheDocument();
-  expect(layout.getByLabelText("List density")).toBeVisible();
-  expect(layout.getByText(/iPhone keeps its native Mail layout/)).toBeVisible();
+  const list = within(screen.getByRole("region", { name: "Your list" }));
+  const layout = within(screen.getByRole("region", { name: "Mac and web" }));
+  expect(list.getByTestId("settings-preview")).toBeInTheDocument();
+  expect(layout.getByTestId("settings-preview")).toBeInTheDocument();
+  expect(list.getByLabelText("Row size")).toBeVisible();
+  expect(layout.getByLabelText("List width")).toBeVisible();
+  // One email at a time has no list beside it to size.
+  await act(async () =>
+    fireEvent.change(layout.getByLabelText("Open mail"), { target: { value: "single" } }),
+  );
+  expect(h.write).toHaveBeenLastCalledWith({ mailConversationLayout: "single" });
+  expect(screen.queryByLabelText("List width")).not.toBeInTheDocument();
   h.domain = "calendar";
   rerender(<CalendarSettingsScreen />);
-  const following = within(
-    screen.getByRole("region", { name: "Following today on web and desktop" }),
-  );
-  expect(following.getByLabelText("Snap sensitivity")).toBeEnabled();
-  await act(async () => fireEvent.click(following.getByLabelText("Snap to today")));
-  expect(following.getByLabelText("Snap sensitivity")).toBeDisabled();
-  expect(h.write).toHaveBeenLastCalledWith({ snapToFollow: false });
-});
-it("presents the Spending defaults as applying on iPhone too", () => {
+  expect(screen.queryByLabelText(/snap/i)).not.toBeInTheDocument();
   h.domain = "finances";
-  render(<FinanceSettingsScreen />);
-  const defaults = within(screen.getByRole("region", { name: "Spending defaults" }));
-  expect(defaults.getByText("These apply to Spending on iPhone, web and desktop.")).toBeVisible();
-  expect(
-    screen.queryByRole("region", { name: "Spending defaults on web and desktop" }),
-  ).not.toBeInTheDocument();
-  // The layout group says which of its choices the iPhone follows.
-  const layout = within(screen.getByRole("region", { name: "Finance layout" }));
-  expect(
-    layout.getByText(
-      "Spending view applies on iPhone, where bubbles opens as the list. Grouping and transaction layout apply on web and desktop.",
-    ),
-  ).toBeVisible();
-  expect(
-    screen.queryByRole("region", { name: "Finance layout on web and desktop" }),
-  ).not.toBeInTheDocument();
+  rerender(<FinanceSettingsScreen />);
+  expect(screen.queryByLabelText(/transaction/i)).not.toBeInTheDocument();
 });
 it("offers no week for Spending on iPhone, where a saved week shows the month", () => {
   h.domain = "finances";
   render(<FinanceSettingsScreen />);
-  const period = screen.getByLabelText("Spending period");
+  const period = screen.getByLabelText("Opens on");
   expect(period).toHaveValue("month");
   expect(within(period).queryByRole("option", { name: /week/i })).toBeNull();
 });
-it("autosaves budget rollover choices and the weekly check-in day", async () => {
+it("autosaves what happens when a month ends and the day the week starts", async () => {
   h.domain = "finances";
   render(<FinanceSettingsScreen />);
-  const rollover = within(screen.getByRole("region", { name: "Budget rollover" }));
-  expect(rollover.getByText(/never borrows from next month/)).toBeVisible();
-  expect(rollover.getByLabelText("Flexible spending left over")).toHaveValue("reset");
-  expect(rollover.getByLabelText("Goal money left over")).toHaveValue("carry_over");
-  expect(rollover.getByLabelText("Set-asides left over")).toHaveValue("carry_over");
-  expect(rollover.getByLabelText("Everything else left over")).toHaveValue("savings");
-  expect(rollover.getByLabelText("When a month runs over")).toHaveValue("lowest_priority_first");
+  const rollover = within(screen.getByRole("region", { name: "When a month ends" }));
+  expect(rollover.getByLabelText("Flexible")).toHaveValue("reset");
+  expect(rollover.getByLabelText("Goals")).toHaveValue("carry_over");
+  expect(rollover.getByLabelText("Set-asides")).toHaveValue("carry_over");
+  expect(rollover.getByLabelText("The rest goes to")).toHaveValue("savings");
+  expect(rollover.getByLabelText("Over budget")).toHaveValue("lowest_priority_first");
   await act(async () =>
-    fireEvent.change(rollover.getByLabelText("Flexible spending left over"), {
-      target: { value: "carry_over" },
-    }),
+    fireEvent.change(rollover.getByLabelText("Flexible"), { target: { value: "carry_over" } }),
   );
   expect(h.write).toHaveBeenLastCalledWith({ financeRolloverFlexible: "carry_over" });
-  const checkIn = within(screen.getByRole("region", { name: "Weekly check-in" }));
-  expect(checkIn.getByText("Your weekly budget pace starts on this day.")).toBeVisible();
+  const pace = within(screen.getByRole("region", { name: "Weekly pace" }));
   await act(async () =>
-    fireEvent.change(checkIn.getByLabelText("Weekly check-in"), { target: { value: "monday" } }),
+    fireEvent.change(pace.getByLabelText("Week starts"), { target: { value: "monday" } }),
   );
   expect(h.write).toHaveBeenLastCalledWith({ financeCheckInDay: "monday" });
   expect(h.error).not.toHaveBeenCalled();
@@ -408,7 +393,7 @@ it("sends leftover to a chosen goal and shows a goal that's gone as savings for 
     { id: gone, name: "Old car", status: "removed" },
   ];
   render(<FinanceSettingsScreen />);
-  const leftover = screen.getByLabelText("Everything else left over");
+  const leftover = screen.getByLabelText("The rest goes to");
   expect(within(leftover).queryByText("Old car")).not.toBeInTheDocument();
   await act(async () => fireEvent.change(leftover, { target: { value: trip } }));
   expect(h.write).toHaveBeenLastCalledWith({
@@ -426,10 +411,10 @@ it("sends leftover to a chosen goal and shows a goal that's gone as savings for 
     }),
   };
   render(<FinanceSettingsScreen />);
-  expect(screen.getByLabelText("Everything else left over")).toHaveValue(gone);
+  expect(screen.getByLabelText("The rest goes to")).toHaveValue(gone);
   expect(screen.getByText("A goal that’s gone · savings for now")).toBeInTheDocument();
   await act(async () =>
-    fireEvent.change(screen.getByLabelText("Everything else left over"), {
+    fireEvent.change(screen.getByLabelText("The rest goes to"), {
       target: { value: "savings" },
     }),
   );
@@ -443,7 +428,7 @@ it("reports a failed rollover save with Sonner only", async () => {
   h.write.mockRejectedValue(new Error("Choose one of your active goals for leftover."));
   render(<FinanceSettingsScreen />);
   await act(async () =>
-    fireEvent.change(screen.getByLabelText("When a month runs over"), {
+    fireEvent.change(screen.getByLabelText("Over budget"), {
       target: { value: "protect_goals" },
     }),
   );
@@ -452,67 +437,58 @@ it("reports a failed rollover save with Sonner only", async () => {
   expect(screen.queryByRole("status")).not.toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Reload and review preferences" })).toBeVisible();
 });
-it("says the week start applies on iPhone while the rest of the calendar layout does not", () => {
+it("keeps the choices only a wide calendar has apart from the week every device shares", () => {
   h.domain = "calendar";
   render(<CalendarSettingsScreen />);
-  const layout = within(screen.getByRole("region", { name: "Calendar layout" }));
-  expect(
-    layout.getByText(
-      "Calendar view and weekends apply to the web and desktop calendar, not the iPhone agenda. Week start applies on iPhone too: it sets the Calendar week and where This week begins in Spending.",
-    ),
-  ).toBeVisible();
-  expect(layout.getByLabelText("Week starts on")).toBeVisible();
-  expect(
-    screen.queryByRole("region", { name: "Calendar layout on web and desktop" }),
-  ).not.toBeInTheDocument();
+  const week = within(screen.getByRole("region", { name: "Your week" }));
+  expect(week.getByLabelText("Week starts")).toBeVisible();
+  const wide = within(screen.getByRole("region", { name: "Mac and web" }));
+  expect(wide.getByLabelText("Weekends")).toBeVisible();
 });
 it("resets rejected numeric text only after reviewed reload and does not replay it on blur", async () => {
+  h.domain = "calendar";
   h.reload.mockResolvedValue({
-    workspace: "mail",
+    workspace: "calendar",
     revision: 2,
-    preferences: {
-      includeArchivedInSearch: true,
-      mailConversationLayout: "split",
-      mailListDensity: "comfortable",
-      mailListWidth: 34,
-    },
+    preferences: workspacePreferenceSchemas.calendar.parse({ defaultEventDurationMinutes: 45 }),
   });
   h.write.mockRejectedValueOnce(new Error("Denied"));
-  render(<MailSettingsScreen />);
-  fireEvent.change(screen.getByLabelText("List width (%)"), { target: { value: "50" } });
-  await act(async () => fireEvent.blur(screen.getByLabelText("List width (%)")));
-  expect(screen.getByLabelText("List width (%)")).toHaveValue("50");
+  render(<CalendarSettingsScreen />);
+  fireEvent.change(screen.getByLabelText("New events last (minutes)"), { target: { value: "50" } });
+  await act(async () => fireEvent.blur(screen.getByLabelText("New events last (minutes)")));
+  expect(screen.getByLabelText("New events last (minutes)")).toHaveValue("50");
   expect(h.error).toHaveBeenCalledOnce();
   expect(h.write).toHaveBeenCalledOnce();
   fireEvent.click(screen.getByRole("button", { name: "Reload and review preferences" }));
   await act(async () => h.confirm.mock.calls.at(-1)?.[2]());
-  expect(screen.getByLabelText("List width (%)")).toHaveValue("34");
-  expect(screen.getByLabelText("List width (%)")).toBeEnabled();
-  await act(async () => fireEvent.blur(screen.getByLabelText("List width (%)")));
+  expect(screen.getByLabelText("New events last (minutes)")).toHaveValue("45");
+  expect(screen.getByLabelText("New events last (minutes)")).toBeEnabled();
+  await act(async () => fireEvent.blur(screen.getByLabelText("New events last (minutes)")));
   expect(h.error).toHaveBeenCalledOnce();
   expect(h.write).toHaveBeenCalledOnce();
 });
 it("says which numbers fit and leaves the page usable after a mistyped one", async () => {
-  render(<MailSettingsScreen />);
-  const width = screen.getByLabelText("List width (%)");
+  h.domain = "calendar";
+  render(<CalendarSettingsScreen />);
+  const width = screen.getByLabelText("New events last (minutes)");
   const type = async (value: string) => {
     fireEvent.change(width, { target: { value } });
     await act(async () => fireEvent.blur(width));
   };
-  await type("150");
-  expect(h.error).toHaveBeenLastCalledWith("List width (%) must be 95 or less.");
+  await type("9000");
+  expect(h.error).toHaveBeenLastCalledWith("New events last (minutes) must be 1440 or less.");
   await type("");
-  expect(h.error).toHaveBeenLastCalledWith("List width (%) must be 5 or more.");
+  expect(h.error).toHaveBeenLastCalledWith("New events last (minutes) must be 5 or more.");
   await type("4o");
-  expect(h.error).toHaveBeenLastCalledWith("Enter a whole number for List width (%).");
+  expect(h.error).toHaveBeenLastCalledWith("Enter a whole number for New events last (minutes).");
   expect(h.write).not.toHaveBeenCalled();
   expect(width).toBeEnabled();
-  expect(screen.getByLabelText("List density")).toBeEnabled();
+  expect(screen.getByLabelText("Week starts")).toBeEnabled();
   expect(
     screen.queryByRole("button", { name: "Reload and review preferences" }),
   ).not.toBeInTheDocument();
   await type("40");
-  expect(h.write).toHaveBeenLastCalledWith({ mailListWidth: 40 });
+  expect(h.write).toHaveBeenLastCalledWith({ defaultEventDurationMinutes: 40 });
   expect(h.error).toHaveBeenCalledTimes(3);
 });
 it("keeps guidance Save floating outside the scroll body and retains a rejected draft", async () => {
@@ -533,14 +509,16 @@ it("keeps guidance Save floating outside the scroll body and retains a rejected 
   const save = screen.getByRole("button", { name: "Save changes" });
   expect(save.closest("[data-scroll]")).toBeNull();
   expect(save).toBeDisabled();
-  fireEvent.change(screen.getByLabelText("Objective"), { target: { value: "Updated objective" } });
+  fireEvent.change(screen.getByLabelText("What matters most"), {
+    target: { value: "Updated objective" },
+  });
   expect(save).toBeEnabled();
   fireEvent.click(save);
   await act(async () => h.confirm.mock.calls.at(-1)?.[2]());
   expect(h.saveGuidance).toHaveBeenCalledWith(
     expect.objectContaining({ expectedVersion: 4, objective: "Updated objective" }),
   );
-  expect(screen.getByLabelText("Objective")).toHaveValue("Updated objective");
+  expect(screen.getByLabelText("What matters most")).toHaveValue("Updated objective");
   expect(h.error).toHaveBeenCalledOnce();
   expect(screen.queryByText("Conflict")).not.toBeInTheDocument();
 });
@@ -548,7 +526,7 @@ it("keeps guidance Save floating outside the scroll body and retains a rejected 
 it("surfaces a reopened blocked queue before allowing another edit", () => {
   h.blocked = true;
   render(<MailSettingsScreen />);
-  expect(screen.getByLabelText("List width (%)")).toBeDisabled();
+  expect(screen.getByLabelText("List width")).toBeDisabled();
   expect(screen.getByRole("button", { name: "Reload and review preferences" })).toBeEnabled();
   expect(h.write).not.toHaveBeenCalled();
 });
@@ -581,12 +559,12 @@ const approve = async () => {
 };
 it("autosaves independent workspace choices as partial writes and retains a rejected toggle until reviewed reload", async () => {
   render(<MailSettingsScreen />);
-  await act(async () => edit("List density", "compact"));
+  await act(async () => edit("Row size", "compact"));
   expect(h.write).toHaveBeenLastCalledWith({ mailListDensity: "compact" });
   h.write.mockRejectedValueOnce(new Error("Denied"));
-  await act(async () => fireEvent.click(screen.getByLabelText("Include archived in search")));
-  expect(screen.getByLabelText("Include archived in search")).not.toBeChecked();
-  expect(screen.getByLabelText("List density")).toBeDisabled();
+  await act(async () => fireEvent.click(screen.getByLabelText("Include archived")));
+  expect(screen.getByLabelText("Include archived")).not.toBeChecked();
+  expect(screen.getByLabelText("Row size")).toBeDisabled();
   expect(h.error).toHaveBeenCalledWith(expect.objectContaining({ message: "Denied" }));
   h.reload.mockResolvedValue({
     revision: 3,
@@ -594,23 +572,23 @@ it("autosaves independent workspace choices as partial writes and retains a reje
   });
   fireEvent.click(screen.getByRole("button", { name: "Reload and review preferences" }));
   await approve();
-  expect(screen.getByLabelText("List density")).toHaveValue("expanded");
-  expect(screen.getByLabelText("Include archived in search")).toBeChecked();
+  expect(screen.getByLabelText("Row size")).toHaveValue("expanded");
+  expect(screen.getByLabelText("Include archived")).toBeChecked();
   expect(h.recover).toHaveBeenCalledWith(expect.objectContaining({ revision: 3 }));
 });
 it("saves Mail policy with explicit destructive consequences and preserves hidden guidance", async () => {
   h.guidance = mailGuidance();
   h.saveGuidance.mockImplementation(async (input) => ({ ...input, id: identifier(1), version: 6 }));
   render(<GuidanceSettingsScreen />);
-  edit("Inbox style", "balanced");
+  edit("Keep in the inbox", "balanced");
   edit("Important email", "inbox_only");
-  edit("Noise handling", "archive_after_days");
-  edit("Noise retention (days)", "14");
-  edit("Objective", "New objective");
-  edit("Instructions (one per line)", "One\nTwo");
+  edit("Newsletters and ads", "archive_after_days");
+  edit("Days to wait", "14");
+  edit("What matters most", "New objective");
+  edit("Notes, one per line", "One\nTwo");
   fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
   expect(h.confirm).toHaveBeenLastCalledWith(
-    "Save workspace guidance?",
+    "Save for your agent?",
     expect.stringContaining("archive after 14 days"),
     expect.any(Function),
   );
@@ -631,7 +609,7 @@ it("saves Mail policy with explicit destructive consequences and preserves hidde
     }),
   );
   expect(screen.getByRole("button", { name: "Save changes" })).toBeDisabled();
-  expect(h.success).toHaveBeenCalledWith("Guidance saved");
+  expect(h.success).toHaveBeenCalledWith("Saved for your agent");
 });
 it("says what to correct in guidance before asking to save it", () => {
   h.guidance = { ...mailGuidance(), preferences: { noiseDisposition: "archive_after_days" } };
@@ -641,19 +619,15 @@ it("says what to correct in guidance before asking to save it", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     return h.error.mock.calls.at(-1)?.[0];
   };
-  expect(problem("Objective", " ")).toBe("Add an objective before saving.");
-  edit("Objective", "Protect attention");
-  expect(problem("Noise retention (days)", "")).toBe("Noise retention (days) must be 1 or more.");
-  expect(problem("Noise retention (days)", "900")).toBe(
-    "Noise retention (days) must be 365 or less.",
-  );
+  expect(problem("What matters most", " ")).toBe("Say what matters most before saving.");
+  edit("What matters most", "Protect attention");
+  expect(problem("Days to wait", "")).toBe("Days to wait must be 1 or more.");
+  expect(problem("Days to wait", "900")).toBe("Days to wait must be 365 or less.");
   view.unmount();
   h.domain = "calendar";
   h.guidance = calendarGuidance();
   render(<GuidanceSettingsScreen />);
-  expect(problem("Before-event buffer (minutes)", "2000")).toBe(
-    "Before-event buffer (minutes) must be 1440 or less.",
-  );
+  expect(problem("Minutes before", "2000")).toBe("Minutes before must be 1440 or less.");
   expect(h.confirm).not.toHaveBeenCalled();
   expect(h.saveGuidance).not.toHaveBeenCalled();
 });
@@ -662,11 +636,11 @@ it("reloads conflicting guidance explicitly, retains failed reload drafts and gu
   render(<GuidanceSettingsScreen />);
   act(() => h.dismiss?.());
   expect(h.back).toHaveBeenCalledOnce();
-  edit("Objective", "Local objective");
+  edit("What matters most", "Local objective");
   act(() => h.dismiss?.());
   expect(h.back).toHaveBeenCalledOnce();
   expect(h.confirm).toHaveBeenLastCalledWith(
-    "Discard guidance changes?",
+    "Discard changes?",
     expect.any(String),
     expect.any(Function),
     true,
@@ -684,13 +658,13 @@ it("reloads conflicting guidance explicitly, retains failed reload drafts and gu
       preferences: { ...mailGuidance().preferences, hiddenPolicy: "remote" },
     });
   h.api = { getDomainProfile: read };
-  fireEvent.click(screen.getByRole("button", { name: "Reload guidance" }));
+  fireEvent.click(screen.getByRole("button", { name: "Reload saved notes" }));
   await approve();
-  expect(screen.getByLabelText("Objective")).toHaveValue("Local objective");
+  expect(screen.getByLabelText("What matters most")).toHaveValue("Local objective");
   expect(h.error).toHaveBeenCalledOnce();
-  fireEvent.click(screen.getByRole("button", { name: "Reload guidance" }));
+  fireEvent.click(screen.getByRole("button", { name: "Reload saved notes" }));
   await approve();
-  expect(screen.getByLabelText("Objective")).toHaveValue("Remote objective");
+  expect(screen.getByLabelText("What matters most")).toHaveValue("Remote objective");
   expect(screen.getByRole("button", { name: "Save changes" })).toBeDisabled();
 });
 function calendarGuidance() {
@@ -723,25 +697,25 @@ it("restricts Calendar default selection to writable configured sources and pers
   h.saveGuidance.mockImplementation(async (input) => ({ ...input, id: identifier(1), version: 6 }));
   render(<GuidanceSettingsScreen />);
   expect(
-    within(screen.getByLabelText("Default calendar")).queryByRole("option", {
+    within(screen.getByLabelText("Go to")).queryByRole("option", {
       name: "Read-only source",
     }),
   ).not.toBeInTheDocument();
   expect(
-    within(screen.getByLabelText("Default calendar")).queryByRole("option", {
+    within(screen.getByLabelText("Go to")).queryByRole("option", {
       name: "Unconfigured source",
     }),
   ).not.toBeInTheDocument();
-  edit("Default calendar", identifier(2));
-  fireEvent.click(screen.getByLabelText("Create events automatically"));
-  fireEvent.click(screen.getByLabelText("Allow evidence: Booking"));
-  edit("Before-event buffer (minutes)", "10");
-  edit("After-event buffer (minutes)", "20");
-  edit("Busy-block privacy", "details");
+  edit("Go to", identifier(2));
+  fireEvent.click(screen.getByLabelText("Add them for me"));
+  fireEvent.click(screen.getByLabelText("Bookings"));
+  edit("Minutes before", "10");
+  edit("Minutes after", "20");
+  edit("Others see", "details");
   fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
   expect(h.confirm).toHaveBeenLastCalledWith(
-    "Save workspace guidance?",
-    expect.stringContaining("Automatic event creation will be enabled"),
+    "Save for your agent?",
+    expect.stringContaining("add events without asking"),
     expect.any(Function),
   );
   await approve();
@@ -766,15 +740,13 @@ it("rejects a chosen Calendar source that disappears before Save and exposes a r
   h.guidance = calendarGuidance();
   h.resources["calendar-sources"] = [{ id: identifier(2), name: "Work", isWritable: true }];
   const { rerender } = render(<GuidanceSettingsScreen />);
-  edit("Default calendar", identifier(2));
+  edit("Go to", identifier(2));
   h.resources["calendar-sources"] = [];
   rerender(<GuidanceSettingsScreen />);
   fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
   await approve();
   expect(h.saveGuidance).not.toHaveBeenCalled();
-  expect(h.error).toHaveBeenCalledWith(
-    "Choose a writable calendar from the configured guidance sources.",
-  );
+  expect(h.error).toHaveBeenCalledWith("Pick a calendar you can add events to.");
   h.resources["calendar-sources"] = undefined;
   h.errors.add("calendar-sources");
   rerender(<GuidanceSettingsScreen />);
@@ -862,7 +834,7 @@ it("opens actual related native settings and disables a named Mail rule only aft
   });
   h.api = { updateMailRule: disable };
   const { rerender } = render(<MailSettingsScreen />);
-  fireEvent.click(screen.getByRole("button", { name: "Workspace guidance" }));
+  fireEvent.click(screen.getByRole("button", { name: "What it should know" }));
   expect(h.push).toHaveBeenCalledWith({
     pathname: "/settings/guidance",
     params: { domain: "mail" },
@@ -892,14 +864,14 @@ it("preserves honest unavailable reads and exposes retry/setup paths across work
   const { rerender } = render(<MailSettingsScreen />);
   fireEvent.click(screen.getByRole("button", { name: "Retry loading" }));
   expect(h.refetch).toHaveBeenCalledWith("workspace-mail");
-  fireEvent.click(screen.getByRole("button", { name: "Open agent setup" }));
+  fireEvent.click(screen.getByRole("button", { name: "Set up an agent" }));
   expect(h.push).toHaveBeenCalledWith("/settings/agents");
   h.domain = "tasks";
   h.guidance = mailGuidance();
   rerender(<TaskSettingsScreen />);
   expect(screen.getByRole("region", { name: "Task preferences editor" })).toBeVisible();
   expect(screen.queryByRole("button", { name: "Task preferences" })).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole("button", { name: "Workspace guidance" }));
+  fireEvent.click(screen.getByRole("button", { name: "What it should know" }));
   expect(h.push).toHaveBeenCalledWith({
     pathname: "/settings/guidance",
     params: { domain: "tasks" },
@@ -934,7 +906,7 @@ it.each([
 );
 it("Task workspace with no guidance offers the actual agent setup route without inventing a profile", () => {
   render(<TaskSettingsScreen />);
-  fireEvent.click(screen.getByRole("button", { name: "Set up workspace guidance" }));
+  fireEvent.click(screen.getByRole("button", { name: "Set up an agent" }));
   expect(h.push).toHaveBeenCalledWith("/settings/agents");
   expect(h.saveGuidance).not.toHaveBeenCalled();
 });
@@ -951,18 +923,21 @@ it("lets an older Calendar draft with absent preferences choose reviewed default
     },
   ];
   render(<GuidanceSettingsScreen />);
-  expect(screen.getByLabelText("Before-event buffer (minutes)")).toHaveValue("0");
-  expect(screen.getByLabelText("After-event buffer (minutes)")).toHaveValue("0");
-  expect(screen.getByLabelText("Busy-block privacy")).toHaveValue("busy");
+  expect(screen.getByLabelText("Minutes before")).toHaveValue("0");
+  expect(screen.getByLabelText("Minutes after")).toHaveValue("0");
+  expect(screen.getByLabelText("Others see")).toHaveValue("busy");
   expect(
-    within(screen.getByLabelText("Default calendar")).getByRole("option", {
+    within(screen.getByLabelText("Go to")).getByRole("option", {
       name: "Work · Fixture provider",
     }),
   ).toBeTruthy();
-  fireEvent.click(screen.getByLabelText("Allow evidence: Booking"));
-  expect(screen.getByLabelText("Allow evidence: Booking")).toBeChecked();
-  fireEvent.click(screen.getByLabelText("Allow evidence: Booking"));
-  expect(screen.getByLabelText("Allow evidence: Booking")).not.toBeChecked();
+  // Which emails count is asked only once events are added without asking.
+  expect(screen.queryByLabelText("Bookings")).not.toBeInTheDocument();
+  fireEvent.click(screen.getByLabelText("Add them for me"));
+  fireEvent.click(screen.getByLabelText("Bookings"));
+  expect(screen.getByLabelText("Bookings")).toBeChecked();
+  fireEvent.click(screen.getByLabelText("Bookings"));
+  expect(screen.getByLabelText("Bookings")).not.toBeChecked();
   expect(h.saveGuidance).not.toHaveBeenCalled();
 });
 

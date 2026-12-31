@@ -43,6 +43,7 @@ import { ManagedMailScreen } from "./managed-screen";
 import { clearInboxSearch, readMailSearch, usePrivateMailSearch } from "./private-search";
 import { MailReader } from "./reader";
 import { MailThreadList } from "./thread-list";
+import { ThreadRow } from "./thread-row";
 import { UNCONFIRMED_RECHECK_MS } from "./triage";
 
 vi.mock("react", async () => {
@@ -3922,8 +3923,7 @@ it("adopts and removes a learned preference and saves the interrupt setting", as
   });
   fireEvent.click(screen.getByRole("button", { name: "Inbox goal, Write my own" }));
   fireEvent.click(screen.getByRole("radio", { name: "Inbox zero" }));
-  fireEvent.click(screen.getByRole("button", { name: "What should the agent do?, Not set" }));
-  fireEvent.change(screen.getByLabelText("What should the agent do?"), {
+  fireEvent.change(screen.getByLabelText("What should your agent do?"), {
     target: { value: "Group receipts" },
   });
   fireEvent.click(screen.getByRole("button", { name: "Save settings" }));
@@ -4583,4 +4583,18 @@ it("shows the agent's read receipt only inside the conversation and supplies an 
   fireEvent.click(await screen.findByRole("button", { name: "Seen by agent" }));
   expect(h.toast.info).toHaveBeenCalledWith(expect.stringContaining("Seen by agent ·"));
   expect(await screen.findByText("Untitled attachment")).toBeVisible();
+});
+
+it("leaves the preview out of small rows but still says it, and keeps it in larger ones", () => {
+  const thread = summary("f1000000-0000-4000-8000-0000000000f7", { snippet: "See you at six" });
+  const row = (size?: "compact" | "comfortable" | "expanded") => (
+    <ThreadRow thread={thread} actions={[]} onOpen={() => {}} {...(size && { size })} />
+  );
+  const view = render(wrap(row()));
+  expect(screen.getByText("See you at six")).toBeVisible();
+  view.rerender(wrap(row("expanded")));
+  expect(screen.getByText("See you at six")).toBeVisible();
+  view.rerender(wrap(row("compact")));
+  expect(screen.queryByText("See you at six")).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /See you at six/ })).toBeVisible();
 });

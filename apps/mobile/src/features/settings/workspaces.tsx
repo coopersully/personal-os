@@ -13,7 +13,7 @@ import {
 } from "@personal-os/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { router, Stack, useLocalSearchParams } from "expo-router";
-import { useRef, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { View } from "react-native";
 import { actionToast } from "../../components/action-toast";
 import { editorDismissOptions } from "../../components/editor-header";
@@ -53,12 +53,24 @@ import {
 } from "./mail-rule-preview";
 import { canManageNotifications } from "./notification-support";
 import { useWorkspacePreferenceQueue } from "./preferences-hook";
+import {
+  CalendarWindowPreview,
+  EventGapPreview,
+  MailRowsPreview,
+  MailWindowPreview,
+  MonthEndPreview,
+  SpendingCountsPreview,
+  SpendingPagePreview,
+  SwipePreview,
+  WeekPreview,
+} from "./previews";
 import { SettingsActionRow, SettingsDetailRow, SettingsRow } from "./settings-row";
 import {
-  choiceLabels,
+  choiceLabel,
   choices,
   chosenOption,
   labels,
+  pairs,
   preferenceIcons,
 } from "./workspace-preference-options";
 
@@ -95,17 +107,39 @@ const numberProblem = (label: string, issue: Issue) =>
       ? `${label} must be ${issue.maximum} or less.`
       : `Enter a whole number for ${label}.`;
 const guidanceNumbers: Record<string, string> = {
-  noiseRetentionDays: "Noise retention (days)",
-  beforeBufferMinutes: "Before-event buffer (minutes)",
-  afterBufferMinutes: "After-event buffer (minutes)",
+  noiseRetentionDays: "Days to wait",
+  beforeBufferMinutes: "Minutes before",
+  afterBufferMinutes: "Minutes after",
 };
+/** Saved values in the words people use for them. */
+const guidanceWords: Record<string, string> = {
+  signal_only: "Only what matters",
+  balanced: "A bit of both",
+  conservative: "Keep almost everything",
+  custom: "Follow my notes",
+  inbox_only: "Leave it in the inbox",
+  inbox_and_attention: "Also show it in Today",
+  review_only: "Ask me",
+  archive_after_days: "Archive",
+  trash_after_days: "Trash",
+  busy: "Busy",
+  details: "Details",
+};
+const evidenceWords: Record<string, string> = {
+  ticket: "Tickets",
+  booking: "Bookings",
+  registration: "Sign-ups",
+  explicit_acceptance: "Plans I said yes to",
+};
+const guidanceOptions = (values: readonly string[]) =>
+  values.map((value) => ({ value, label: guidanceWords[value] ?? human(value) }));
 /** What to correct before guidance can be saved. Nothing has been sent yet, so nothing failed. */
 function guidanceProblem(
   profile: DomainProfile,
   objective: string,
   preferences: DomainProfile["preferences"],
 ) {
-  if (!objective.trim()) return "Add an objective before saving.";
+  if (!objective.trim()) return "Say what matters most before saving.";
   const schema =
     profile.domain === "mail"
       ? mailProfilePreferencesSchema
@@ -116,67 +150,106 @@ function guidanceProblem(
   }
   return null;
 }
-const preferenceGroups = [
-  { title: "Swipe actions", keys: ["swipeLeft", "swipeRight"] },
+type PreferenceDraft = Record<string, unknown>;
+type PreferenceGroup = {
+  title: string;
+  keys: readonly string[];
+  /** One short line, only for what the drawing and the labels can't say. */
+  note?: string;
+  /** Draws what the choices do. It stands above them and changes with them. */
+  preview?: (draft: PreferenceDraft) => ReactNode;
+};
+const preferenceGroups: readonly PreferenceGroup[] = [
   {
-    title: "Mail notifications",
-    keys: ["notifyNewMail", "notifyAgentReply", "notifySummary"],
-    help: "Choose which updates can notify your iPhone.",
+    title: "Swipes",
+    keys: ["swipeLeft", "swipeRight"],
+    preview: (draft) => (
+      <SwipePreview left={String(draft.swipeLeft)} right={String(draft.swipeRight)} />
+    ),
   },
+  {
+    title: "Your list",
+    keys: ["mailListDensity"],
+    preview: (draft) => <MailRowsPreview density={String(draft.mailListDensity)} />,
+  },
+  {
+    title: "Mac and web",
+    keys: ["mailConversationLayout", "mailListWidth"],
+    preview: (draft) => (
+      <MailWindowPreview
+        layout={String(draft.mailConversationLayout)}
+        density={String(draft.mailListDensity)}
+        listWidth={Number(draft.mailListWidth)}
+      />
+    ),
+  },
+  { title: "Notify me about", keys: ["notifyNewMail", "notifyAgentReply", "notifySummary"] },
   { title: "Text messages", keys: ["decisionTexts"] },
-  { title: "Search", keys: ["includeArchivedInSearch"] },
   {
-    title: "Mail layout on web and desktop",
-    keys: ["mailConversationLayout", "mailListDensity", "mailListWidth"],
-    help: "These layout choices apply on web and desktop. The iPhone keeps its native Mail layout.",
+    title: "Your week",
+    keys: ["weekStartsOn", "showTasksAndReminders", "defaultEventDurationMinutes"],
+    preview: (draft) => (
+      <WeekPreview
+        startsOn={String(draft.weekStartsOn)}
+        tasks={draft.showTasksAndReminders === true}
+      />
+    ),
   },
   {
-    title: "Calendar layout",
-    keys: ["calendarView", "showWeekends", "weekStartsOn", "showTasksAndReminders"],
-    help: "Calendar view and weekends apply to the web and desktop calendar, not the iPhone agenda. Week start applies on iPhone too: it sets the Calendar week and where This week begins in Spending.",
+    title: "Mac and web",
+    keys: ["calendarView", "showWeekends", "autoFollowToday"],
+    preview: (draft) => (
+      <CalendarWindowPreview
+        view={String(draft.calendarView)}
+        weekends={draft.showWeekends === true}
+        startsOn={String(draft.weekStartsOn)}
+        now={draft.autoFollowToday === true}
+      />
+    ),
   },
   {
-    title: "Following today on web and desktop",
-    keys: ["autoFollowToday", "snapToFollow", "followSnapSensitivity"],
-    help: "Following keeps today in view. Snapping returns the web timeline to following when you scroll close to today.",
-  },
-  { title: "Event defaults on web and desktop", keys: ["defaultEventDurationMinutes"] },
-  {
-    title: "Spending defaults",
+    title: "What counts as spending",
     keys: [
       "financeSpendingBasis",
-      "financeSpendingPeriod",
       "financeSpendingIncludePending",
       "financeSpendingIncludeUncategorized",
       "financeSpendingSubtractRefunds",
     ],
-    help: "These apply to Spending on iPhone, web and desktop.",
+    preview: (draft) => (
+      <SpendingCountsPreview
+        whole={draft.financeSpendingBasis === "full_outflow"}
+        pending={draft.financeSpendingIncludePending === true}
+        uncategorized={draft.financeSpendingIncludeUncategorized === true}
+        refunds={draft.financeSpendingSubtractRefunds === true}
+      />
+    ),
   },
   {
-    title: "Budget rollover",
+    title: "Spending page",
+    keys: ["financeSpendingView", "financeSpendingPeriod", "financeSpendingGrouping"],
+    preview: (draft) => <SpendingPagePreview view={String(draft.financeSpendingView)} />,
+  },
+  {
+    title: "When a month ends",
     keys: [
       "financeRolloverFlexible",
-      "financeRolloverGoals",
       "financeRolloverSetAsides",
+      "financeRolloverGoals",
       "financeRolloverLeftover",
       "financeRolloverOverrun",
     ],
-    help: "How each month closes. Carried money adds to that line next month. Anything else left over goes to savings or a goal you pick. When a month runs over, the buffer gives way first, then flexible lines, then goals from low to high priority unless you protect them. Bills and set-asides never give way, and nohmi never borrows from next month.",
+    note: "Your buffer pays first. Bills and set-asides are never cut.",
+    preview: (draft) => (
+      <MonthEndPreview
+        flexible={String(draft.financeRolloverFlexible)}
+        setAsides={String(draft.financeRolloverSetAsides)}
+        goals={String(draft.financeRolloverGoals)}
+        destination={draft.financeRolloverLeftover === "goal" ? "Your goal" : "Savings"}
+      />
+    ),
   },
-  {
-    title: "Weekly check-in",
-    keys: ["financeCheckInDay"],
-    help: "Your weekly budget pace starts on this day.",
-  },
-  {
-    title: "Transaction defaults on web and desktop",
-    keys: ["financeManualVisibility", "financeTransactionGroup"],
-  },
-  {
-    title: "Finance layout",
-    keys: ["financeSpendingView", "financeSpendingGrouping", "financeTransactionView"],
-    help: "Spending view applies on iPhone, where bubbles opens as the list. Grouping and transaction layout apply on web and desktop.",
-  },
+  { title: "Weekly pace", keys: ["financeCheckInDay"] },
+  { title: "Search", keys: ["includeArchivedInSearch"] },
 ];
 function WorkspacePreferencesEditor({ initial }: { initial: WorkspaceSettings }) {
   const action = useSettingsAction();
@@ -298,20 +371,14 @@ function WorkspacePreferencesEditor({ initial }: { initial: WorkspaceSettings })
           key={key}
           icon={preferenceIcons[key]}
           label={label}
+          pair={pairs.has(key)}
           value={chosenOption(key, String(value))}
-          disabled={disabled || (key === "followSnapSensitivity" && !draft.snapToFollow)}
+          disabled={disabled}
           options={choices[key].map((value) => ({
             value,
-            label:
-              key.startsWith("swipe") && value === "unread"
-                ? "Read / unread"
-                : key === "mailConversationLayout"
-                  ? value === "split"
-                    ? "Split view"
-                    : "Single column"
-                  : (choiceLabels[value] ?? human(value)),
+            label: choiceLabel(key, value),
           }))}
-          onChange={(next) => save(key, next)}
+          onChange={(next) => save(key, key === "mailListWidth" ? Number(next) : next)}
         />
       );
     return (
@@ -335,11 +402,16 @@ function WorkspacePreferencesEditor({ initial }: { initial: WorkspaceSettings })
   return (
     <>
       {preferenceGroups.map((group) => {
-        const keys = group.keys.filter((key) => key in draft);
+        const keys = group.keys.filter(
+          // The list has no width of its own unless the email opens beside it.
+          (key) =>
+            key in draft && !(key === "mailListWidth" && draft.mailConversationLayout !== "split"),
+        );
         return keys.length > 0 ? (
-          <Section key={group.title} title={group.title}>
-            {group.help && <SectionNote>{group.help}</SectionNote>}
+          <Section key={group.keys[0]} title={group.title}>
+            {group.preview?.(draft)}
             {keys.map(control)}
+            {group.note && <SectionNote>{group.note}</SectionNote>}
           </Section>
         ) : null;
       })}
@@ -457,8 +529,8 @@ function GuidanceEditor({ initial }: { initial: DomainProfile }) {
   const close = () =>
     dirty
       ? confirm(
-          "Discard guidance changes?",
-          "Your unsaved guidance will be lost.",
+          "Discard changes?",
+          "What you typed here will be lost.",
           () => {
             allowDismiss();
             router.back();
@@ -472,47 +544,43 @@ function GuidanceEditor({ initial }: { initial: DomainProfile }) {
       actionToast(problem).error();
       return;
     }
-    confirm(
-      inOwnApp(baseline.domain, "Save guidance?", "Save workspace guidance?"),
-      guidanceConfirmation(baseline, preferences),
-      () => {
-        if (
-          baseline.domain === "calendar" &&
-          preferences.defaultCalendarId !== baseline.preferences.defaultCalendarId &&
-          !calendarSources.data?.some(
-            (calendar) =>
-              calendar.id === preferences.defaultCalendarId &&
-              calendar.isWritable &&
-              baseline.sourceContexts.some((source) => source.sourceId === calendar.id),
-          )
-        ) {
-          actionToast("Choose a writable calendar from the configured guidance sources.").error();
-          return;
-        }
-        void action.run(async (api) => {
-          const next = await api.upsertDomainProfile(
-            guidanceInput(
-              baseline,
-              objective,
-              instructions,
-              validateGuidancePreferences(baseline, preferences),
-            ),
-          );
-          setBaseline(next);
-          setPreferences(next.preferences);
-          setObjective(next.objective);
-          setInstructions(next.instructions.join("\n"));
-          await cache.invalidateQueries({ queryKey: ["settings"] });
-          await cache.invalidateQueries({ queryKey: ["assistant-setup-status"] });
-          return next;
-        }, "Guidance saved");
-      },
-    );
+    confirm("Save for your agent?", guidanceConfirmation(baseline, preferences), () => {
+      if (
+        baseline.domain === "calendar" &&
+        preferences.defaultCalendarId !== baseline.preferences.defaultCalendarId &&
+        !calendarSources.data?.some(
+          (calendar) =>
+            calendar.id === preferences.defaultCalendarId &&
+            calendar.isWritable &&
+            baseline.sourceContexts.some((source) => source.sourceId === calendar.id),
+        )
+      ) {
+        actionToast("Pick a calendar you can add events to.").error();
+        return;
+      }
+      void action.run(async (api) => {
+        const next = await api.upsertDomainProfile(
+          guidanceInput(
+            baseline,
+            objective,
+            instructions,
+            validateGuidancePreferences(baseline, preferences),
+          ),
+        );
+        setBaseline(next);
+        setPreferences(next.preferences);
+        setObjective(next.objective);
+        setInstructions(next.instructions.join("\n"));
+        await cache.invalidateQueries({ queryKey: ["settings"] });
+        await cache.invalidateQueries({ queryKey: ["assistant-setup-status"] });
+        return next;
+      }, "Saved for your agent");
+    });
   };
   return (
     <View style={{ flex: 1 }}>
       <FormBody>
-        <Section title="Agent guidance">
+        <Section title="What your agent should know">
           <Stack.Screen
             options={{
               gestureEnabled: !dirty,
@@ -523,91 +591,85 @@ function GuidanceEditor({ initial }: { initial: DomainProfile }) {
               }),
             }}
           />
-          <SectionNote>
-            Version {baseline.version} · {baseline.status}
-          </SectionNote>
           <Field
-            label="Objective"
+            label="What matters most"
+            compact={false}
             value={objective}
             onChangeText={setObjective}
             multiline
             maxLength={1000}
             editable={!action.pending}
-            placeholder={`What should this ${inOwnApp(initial.domain, "app", "workspace")} help you achieve?`}
+            placeholder="Never miss a reply to a real person"
           />
           <Field
-            label="Instructions (one per line)"
+            label="Notes, one per line"
+            compact={false}
+            // A browser never grows a text box with its text.
+            style={{ minHeight: 176 }}
             value={instructions}
             onChangeText={setInstructions}
             multiline
             editable={!action.pending}
-            placeholder="Keep suggestions focused on my priorities"
+            placeholder="Receipts can go straight to the archive"
           />
-          {baseline.domain === "mail" && (
-            <>
-              <Choice
-                label="Inbox style"
-                icon="inbox"
-                value={String(preferences.inboxStyle ?? "conservative")}
-                options={["signal_only", "balanced", "conservative", "custom"].map((value) => ({
-                  value,
-                  label: human(value),
-                }))}
-                onChange={(inboxStyle) => setPreferences({ ...preferences, inboxStyle })}
-                disabled={action.pending}
-              />
-              <Choice
-                label="Important email"
-                icon="mail"
-                value={String(preferences.importantEmailHandling ?? "inbox_and_attention")}
-                options={["inbox_only", "inbox_and_attention"].map((value) => ({
-                  value,
-                  label: human(value),
-                }))}
-                onChange={(importantEmailHandling) =>
-                  setPreferences({ ...preferences, importantEmailHandling })
+        </Section>
+        {baseline.domain === "mail" && (
+          <Section title="How to sort it">
+            <Choice
+              label="Keep in the inbox"
+              icon="inbox"
+              value={String(preferences.inboxStyle ?? "conservative")}
+              options={guidanceOptions(["signal_only", "balanced", "conservative", "custom"])}
+              onChange={(inboxStyle) => setPreferences({ ...preferences, inboxStyle })}
+              disabled={action.pending}
+            />
+            <Choice
+              label="Important email"
+              icon="mail"
+              value={String(preferences.importantEmailHandling ?? "inbox_and_attention")}
+              options={guidanceOptions(["inbox_only", "inbox_and_attention"])}
+              onChange={(importantEmailHandling) =>
+                setPreferences({ ...preferences, importantEmailHandling })
+              }
+              disabled={action.pending}
+            />
+            <Choice
+              label="Newsletters and ads"
+              icon="archive"
+              value={String(preferences.noiseDisposition ?? "review_only")}
+              options={guidanceOptions(["review_only", "archive_after_days", "trash_after_days"])}
+              onChange={(noiseDisposition) =>
+                setPreferences({
+                  ...preferences,
+                  noiseDisposition,
+                  noiseRetentionDays:
+                    noiseDisposition === "review_only"
+                      ? null
+                      : (preferences.noiseRetentionDays ?? 30),
+                })
+              }
+              disabled={action.pending}
+            />
+            {(preferences.noiseDisposition ?? "review_only") !== "review_only" && (
+              <Field
+                label={guidanceNumbers.noiseRetentionDays ?? ""}
+                icon="clock"
+                value={String(preferences.noiseRetentionDays ?? 30)}
+                keyboardType="number-pad"
+                editable={!action.pending}
+                onChangeText={(value) =>
+                  setPreferences({ ...preferences, noiseRetentionDays: Number(value) })
                 }
-                disabled={action.pending}
               />
-              <Choice
-                label="Noise handling"
-                icon="mail"
-                value={String(preferences.noiseDisposition ?? "review_only")}
-                options={["review_only", "archive_after_days", "trash_after_days"].map((value) => ({
-                  value,
-                  label: human(value),
-                }))}
-                onChange={(noiseDisposition) =>
-                  setPreferences({
-                    ...preferences,
-                    noiseDisposition,
-                    noiseRetentionDays:
-                      noiseDisposition === "review_only"
-                        ? null
-                        : (preferences.noiseRetentionDays ?? 30),
-                  })
-                }
-                disabled={action.pending}
-              />
-              {preferences.noiseDisposition !== "review_only" && (
-                <Field
-                  label="Noise retention (days)"
-                  icon="clock"
-                  value={String(preferences.noiseRetentionDays ?? 30)}
-                  keyboardType="number-pad"
-                  editable={!action.pending}
-                  onChangeText={(value) =>
-                    setPreferences({ ...preferences, noiseRetentionDays: Number(value) })
-                  }
-                />
-              )}
-            </>
-          )}
-          {baseline.domain === "calendar" && (
-            <>
+            )}
+          </Section>
+        )}
+        {baseline.domain === "calendar" && (
+          <>
+            <Section title="New events">
               {calendarSources.data ? (
                 <Choice
-                  label="Default calendar"
+                  label="Go to"
                   icon="calendar"
                   value={String(preferences.defaultCalendarId ?? "")}
                   disabled={action.pending}
@@ -621,7 +683,7 @@ function GuidanceEditor({ initial }: { initial: DomainProfile }) {
                       ? [
                           {
                             value: String(preferences.defaultCalendarId),
-                            label: "Current calendar unavailable — choose a writable source",
+                            label: "Not available. Pick another",
                           },
                         ]
                       : []),
@@ -648,7 +710,7 @@ function GuidanceEditor({ initial }: { initial: DomainProfile }) {
                 />
               )}
               <ToggleRow
-                label="Create events automatically"
+                label="Add them for me"
                 icon="calendar"
                 value={preferences.automaticEventCreation === true}
                 disabled={action.pending}
@@ -656,31 +718,38 @@ function GuidanceEditor({ initial }: { initial: DomainProfile }) {
                   setPreferences({ ...preferences, automaticEventCreation })
                 }
               />
-              {calendarAutomaticEvidenceKindSchema.options.map((evidence) => (
-                <ToggleRow
-                  key={evidence}
-                  label={`Allow evidence: ${human(evidence)}`}
-                  value={
-                    Array.isArray(preferences.automaticEventEvidence) &&
-                    preferences.automaticEventEvidence.includes(evidence)
-                  }
-                  disabled={action.pending}
-                  onChange={(enabled) => {
-                    const current = Array.isArray(preferences.automaticEventEvidence)
-                      ? preferences.automaticEventEvidence
-                      : [];
-                    setPreferences({
-                      ...preferences,
-                      automaticEventEvidence: enabled
-                        ? [...current, evidence]
-                        : current.filter((value) => value !== evidence),
-                    });
-                  }}
-                />
-              ))}
-
+              {/* Which emails count matters only while events are added without asking. */}
+              {preferences.automaticEventCreation === true &&
+                calendarAutomaticEvidenceKindSchema.options.map((evidence) => (
+                  <ToggleRow
+                    key={evidence}
+                    label={evidenceWords[evidence] ?? human(evidence)}
+                    value={
+                      Array.isArray(preferences.automaticEventEvidence) &&
+                      preferences.automaticEventEvidence.includes(evidence)
+                    }
+                    disabled={action.pending}
+                    onChange={(enabled) => {
+                      const current = Array.isArray(preferences.automaticEventEvidence)
+                        ? preferences.automaticEventEvidence
+                        : [];
+                      setPreferences({
+                        ...preferences,
+                        automaticEventEvidence: enabled
+                          ? [...current, evidence]
+                          : current.filter((value) => value !== evidence),
+                      });
+                    }}
+                  />
+                ))}
+            </Section>
+            <Section title="Time around events">
+              <EventGapPreview
+                before={Number(preferences.beforeBufferMinutes ?? 0)}
+                after={Number(preferences.afterBufferMinutes ?? 0)}
+              />
               <Field
-                label="Before-event buffer (minutes)"
+                label={guidanceNumbers.beforeBufferMinutes ?? ""}
                 icon="clock"
                 value={String(preferences.beforeBufferMinutes ?? 0)}
                 keyboardType="number-pad"
@@ -690,7 +759,7 @@ function GuidanceEditor({ initial }: { initial: DomainProfile }) {
                 }
               />
               <Field
-                label="After-event buffer (minutes)"
+                label={guidanceNumbers.afterBufferMinutes ?? ""}
                 icon="clock"
                 value={String(preferences.afterBufferMinutes ?? 0)}
                 keyboardType="number-pad"
@@ -699,30 +768,34 @@ function GuidanceEditor({ initial }: { initial: DomainProfile }) {
                   setPreferences({ ...preferences, afterBufferMinutes: Number(value) })
                 }
               />
+            </Section>
+            <Section title="Shared calendars">
               <Choice
-                label="Busy-block privacy"
+                label="Others see"
                 pair
                 icon="calendar"
                 value={String(preferences.busyBlockPrivacy ?? "busy")}
-                options={["busy", "details"].map((value) => ({ value, label: human(value) }))}
+                options={guidanceOptions(["busy", "details"])}
                 onChange={(busyBlockPrivacy) =>
                   setPreferences({ ...preferences, busyBlockPrivacy })
                 }
                 disabled={action.pending}
               />
-            </>
-          )}
+            </Section>
+          </>
+        )}
+        <Section>
           <Action
-            label="Reload guidance"
+            label="Reload saved notes"
             disabled={action.pending}
             onPress={() =>
               confirm(
-                "Reload guidance?",
-                "Replace your draft with current server guidance, then review it before saving.",
+                "Reload saved notes?",
+                "What you typed here will be lost.",
                 () =>
                   void action.run(async (api) => {
                     const next = await api.getDomainProfile(baseline.domain);
-                    if (!next) throw new Error("Guidance is no longer available.");
+                    if (!next) throw new Error("These notes are gone.");
                     setBaseline(next);
                     setPreferences(next.preferences);
                     setObjective(next.objective);
@@ -763,15 +836,6 @@ function WorkspaceSettingsScreen({ workspace }: { workspace: Exclude<Workspace, 
         {workspace === "finances" && <FinanceConfigurationSettings />}
         {workspace === "mail" && (
           <>
-            <Section title={inOwnApp("mail", "Agent", "Mail agent")}>
-              <SettingsRow
-                icon="agent"
-                label="Triage preferences"
-                onPress={() =>
-                  router.push({ pathname: "/mail/managed", params: { view: "setup" } })
-                }
-              />
-            </Section>
             <MailRules />
             <ScreenedSenders />
           </>
@@ -782,37 +846,41 @@ function WorkspaceSettingsScreen({ workspace }: { workspace: Exclude<Workspace, 
             {!hasPictures && <CalendarSources />}
           </>
         )}
-        <Section title="Agent guidance">
+        <Section title="Your agent">
+          {workspace === "mail" && (
+            <NavigationRow
+              icon="inbox"
+              label="How it sorts mail"
+              onPress={() => router.push({ pathname: "/mail/managed", params: { view: "setup" } })}
+            />
+          )}
           {guidance.data ? (
             <NavigationRow
-              label={inOwnApp(workspace, "Guidance", "Workspace guidance")}
+              label="What it should know"
               icon="agent"
               onPress={() =>
                 router.push({ pathname: "/settings/guidance", params: { domain: workspace } })
               }
             />
           ) : (
-            <State
-              resource={inOwnApp(workspace, "guidance", `${workspace} guidance`)}
-              loading={guidance.isPending}
-              retry={guidance.isError ? () => void guidance.refetch() : undefined}
-              empty={inOwnApp(
-                workspace,
-                "No agent guidance has been configured yet.",
-                "No agent guidance has been configured for this workspace.",
-              )}
-            />
+            (guidance.isPending || guidance.isError) && (
+              <State
+                resource={inOwnApp(workspace, "guidance", `${workspace} guidance`)}
+                loading={guidance.isPending}
+                retry={guidance.isError ? () => void guidance.refetch() : undefined}
+              />
+            )
           )}
           {!guidance.isPending && !guidance.isError && !guidance.data && (
             <NavigationRow
-              label="Open agent setup"
+              label="Set up an agent"
               icon="agent"
               onPress={() => router.push("/settings/agents")}
             />
           )}
         </Section>
         {(notifies || workspace !== "finances") && (
-          <Section title="Related settings">
+          <Section title="More">
             {notifies && (
               <NavigationRow
                 label="Notifications"
@@ -888,6 +956,7 @@ function ScreenedSenders() {
     api.listScreenedMailSenders(),
   );
   const screen = useScreenSender();
+  if (senders.data?.length === 0) return null;
   return (
     <Section title="New senders">
       {senders.data?.map((sender) => (
@@ -911,22 +980,19 @@ function ScreenedSenders() {
           retry={senders.isError ? () => void senders.refetch() : undefined}
         />
       )}
-      {senders.data?.length === 0 && (
-        <State empty="Senders you let in or screen out from the inbox appear here." />
-      )}
     </Section>
   );
 }
 function MailRules() {
   const rules = useSettingsResource("mail-rules", (api) => api.listMailRules());
   return (
-    <Section title="Mail rules">
+    <Section title="Rules">
       {rules.data?.map((rule) => (
         <SettingsRow
           key={rule.id}
           icon="mail"
           label={rule.name}
-          value={`${rule.enabled ? "On" : "Off"} · ${human(rule.policy)}`}
+          value={rule.enabled ? "On" : "Off"}
           onPress={() => router.push({ pathname: "/settings/mail/rule", params: { id: rule.id } })}
         />
       ))}
@@ -1004,7 +1070,7 @@ function MailRuleDetails({ id }: { id: string | undefined }) {
 function CalendarSources() {
   const calendars = useSettingsResource("calendar-sources", (api) => api.listCalendars());
   return (
-    <Section title="Calendar sources">
+    <Section title="Calendars">
       {calendars.data?.map((calendar) => (
         <SettingsRow
           key={calendar.id}
@@ -1127,11 +1193,11 @@ function TaskSettings() {
   return (
     <TaskPreferencesScreen
       relatedSettings={
-        <Section title={inOwnApp("tasks", "Agent guidance", "Workspace guidance")}>
+        <Section title="Your agent">
           {guidance.data ? (
             <SettingsRow
               icon="agent"
-              label={inOwnApp("tasks", "Guidance", "Workspace guidance")}
+              label="What it should know"
               onPress={() =>
                 router.push({ pathname: "/settings/guidance", params: { domain: "tasks" } })
               }
@@ -1145,7 +1211,7 @@ function TaskSettings() {
           ) : (
             <SettingsRow
               icon="agent"
-              label={inOwnApp("tasks", "Set up guidance", "Set up workspace guidance")}
+              label="Set up an agent"
               onPress={() => router.push("/settings/agents")}
             />
           )}
@@ -1159,20 +1225,24 @@ export function guidanceConfirmation(
   profile: DomainProfile,
   preferences: DomainProfile["preferences"],
 ) {
-  let message = `Agents will use this ${inOwnApp(profile.domain, "guidance", "workspace guidance")}. Existing scopes and explicit approval boundaries still apply.`;
+  let message =
+    "Your agents follow this from now on. They still ask before anything you haven’t allowed.";
   if (
     profile.domain === "mail" &&
     (preferences.noiseDisposition !== profile.preferences.noiseDisposition ||
       preferences.noiseRetentionDays !== profile.preferences.noiseRetentionDays)
   )
-    message += ` Noise handling becomes ${preferences.noiseDisposition === "trash_after_days" ? "trash" : preferences.noiseDisposition === "archive_after_days" ? "archive" : "review only"}${preferences.noiseDisposition !== "review_only" ? ` after ${preferences.noiseRetentionDays} days` : ""}. This can change what happens to future Mail noise.`;
+    message +=
+      preferences.noiseDisposition === "review_only"
+        ? " They ask you about newsletters and ads."
+        : ` Newsletters and ads go to the ${preferences.noiseDisposition === "trash_after_days" ? "trash" : "archive"} after ${preferences.noiseRetentionDays} days.`;
   if (
     profile.domain === "calendar" &&
     preferences.automaticEventCreation !== profile.preferences.automaticEventCreation
   )
     message += preferences.automaticEventCreation
-      ? " Automatic event creation will be enabled for the selected evidence types."
-      : " Automatic event creation will be disabled.";
+      ? " They add events without asking, for the emails you picked."
+      : " They stop adding events without asking.";
   return message;
 }
 
@@ -1194,11 +1264,7 @@ function GuidanceLoader({ domain }: { domain: string }) {
         resource="guidance"
         loading={profile.isPending && valid}
         retry={profile.isError ? () => void profile.refetch() : undefined}
-        empty={
-          workspaceApp
-            ? "No guidance is configured yet."
-            : "No guidance is configured for this workspace."
-        }
+        empty="Nothing to tell your agent about yet."
       />
     );
   return <GuidanceEditor initial={profile.data} />;

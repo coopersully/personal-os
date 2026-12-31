@@ -618,7 +618,8 @@ function ProfileEditor({
           />
         )}
         <Field
-          label="What should the agent do?"
+          label="What should your agent do?"
+          compact={false}
           multiline
           value={p.instructions}
           maxLength={8000}

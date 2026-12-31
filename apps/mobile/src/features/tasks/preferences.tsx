@@ -3,11 +3,11 @@ import { router, Stack } from "expo-router";
 import { type ReactNode, useState } from "react";
 import { Platform, View } from "react-native";
 import { editorDismissOptions, editorOppositeActionsOptions } from "../../components/editor-header";
-import { SectionNote } from "../../components/forms/section-content";
 import { useKeepEdits } from "../../components/forms/use-keep-edits";
 import { wordLabel } from "../../presentation-words";
 import { useTheme } from "../../theme";
 import { useAuth } from "../auth/context";
+import { TaskRowPreview } from "../settings/previews";
 import { useContainerOption } from "./container-options";
 import { useTaskAction, useTaskApi, useTaskResources } from "./data";
 import { FormSave, FormSaveSpace } from "./form-save";
@@ -81,17 +81,17 @@ function Preferences({
         }}
       />
       <FormBody>
-        <Section title="Capture">
+        <Section title="New tasks">
           <SearchableChoice
             entity="list"
             disabled={action.pending}
-            label="Default list"
+            label="Go to"
             value={draft.defaultCaptureListId ?? ""}
             options={[{ value: "", label: "Inbox" }, ...lists]}
             onChange={(value) => update("defaultCaptureListId", value || null)}
           />
         </Section>
-        <Section title="Presentation">
+        <Section title="Order">
           <Choice
             label="Sort"
             disabled={action.pending}
@@ -126,27 +126,22 @@ function Preferences({
             }
           />
           <ToggleRow
-            label="Show completed tasks"
+            label="Show finished tasks"
             value={draft.showCompletedTasks}
             onChange={(value) => update("showCompletedTasks", value)}
             disabled={action.pending}
           />
         </Section>
-        <Section title="Task row details">
-          <SectionNote>
-            Shown under each task on iPhone and in the web app. Reserved time and the List or
-            Project always show.
-          </SectionNote>
+        <Section title="Under each task">
+          <TaskRowPreview
+            estimate={draft.taskRowDetails.includes("estimate")}
+            tags={draft.taskRowDetails.includes("tags")}
+            notes={draft.taskRowDetails.includes("notes")}
+          />
           {(["estimate", "tags", "notes"] as const).map((detail) => (
             <ToggleRow
               key={detail}
-              label={
-                detail === "estimate"
-                  ? "Show estimate"
-                  : detail === "tags"
-                    ? "Show tags"
-                    : "Show notes"
-              }
+              label={detail === "estimate" ? "Time it takes" : detail === "tags" ? "Tags" : "Notes"}
               value={draft.taskRowDetails.includes(detail)}
               disabled={action.pending}
               onChange={(enabled) =>
@@ -161,12 +156,8 @@ function Preferences({
           ))}
         </Section>
         <Section title="Search">
-          <SectionNote>
-            When on, a search also finds completed and cancelled items and items in archived or
-            finished Lists and Projects.
-          </SectionNote>
           <ToggleRow
-            label="Include archived in search"
+            label="Include finished and archived"
             value={draft.includeArchivedInSearch}
             disabled={action.pending}
             onChange={(value) => update("includeArchivedInSearch", value)}
@@ -174,9 +165,9 @@ function Preferences({
         </Section>
         {/* A browser has no notifications of its own to set. */}
         {Platform.OS !== "web" && (
-          <Section title="Related settings">
+          <Section title="More">
             <NavigationRow
-              label="iPhone notifications"
+              label="Notifications"
               icon="notification"
               onPress={() => router.push("/settings/notifications")}
             />

@@ -55,6 +55,7 @@ import {
   useMail,
   useMailAccounts,
   useMailGlance,
+  useMailListLook,
   useMailRevalidation,
   useMailThreadRead,
   useMailThreads,
@@ -375,6 +376,7 @@ export function MailThreadList({
       : placed.current.filter((other) => other === id || listing.includes(other));
   const title = scopeTitle(scope);
   const split = !!browser?.split;
+  const look = useMailListLook();
   // A new message takes the reader's place, beside the list or over it.
   const composing = !!browser && writing;
   // Opening a conversation or leaving Mail in the browser asks the new message first.
@@ -862,7 +864,7 @@ export function MailThreadList({
       <View
         style={
           split
-            ? { width: "42%", minWidth: 320, maxWidth: 460 }
+            ? { width: `${look.width}%`, minWidth: 320, maxWidth: "60%" }
             : covered
               ? { display: "none" }
               : { flex: 1 }
@@ -1116,6 +1118,7 @@ export function MailThreadList({
                   >
                     <ThreadRow
                       thread={item}
+                      size={look.size}
                       decision={decisionThreads.has(item.id)}
                       wake={
                         snoozed && item.snoozedUntil

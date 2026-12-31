@@ -11,13 +11,17 @@ import {
   type createNoteInputSchema,
   type editNoteInputSchema,
   htmlToBlocks,
+  isNoteNameable,
   markdownToBlocks,
   type Note,
+  type NoteAbout,
   type NoteBlock,
+  type NoteConnections,
   type NoteDay,
   NoteEditError,
   type NoteField,
   type NoteList,
+  type NotePlace,
   type NoteProperties,
   type NoteRecordRef,
   type NoteSummary,
@@ -25,7 +29,10 @@ import {
   type NoteVersion,
   type NoteVersionPage,
   noteBlocksSchema,
+  noteLinkPlaces,
   type noteListQuerySchema,
+  noteMentionPlaces,
+  noteRecordHref,
   noteRecords,
   noteSearchTerms,
   noteText,
@@ -43,7 +50,7 @@ import { auditValues } from "../audit.js";
 import { requireDatabaseRecord } from "../database.js";
 import { AppError } from "../errors.js";
 import type { Principal } from "../types.js";
-import { dayRecords, likePattern, visiblePages } from "./records.js";
+import { createNoteRecords, dayRecords, likePattern, visiblePages } from "./records.js";
 
 type MutationContext = { principal: Principal; requestId: string };
 type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
@@ -144,6 +151,31 @@ const opening = (blocks: readonly NoteBlock[]) => {
 };
 
 export function createNotesService({ db, now }: { db: Database; now: () => Date }) {
+  const records = createNoteRecords(db);
+  /** The sentences around each link to `ref`, with every record in them by its name today. */
+  async function withPlaces(
+    principal: Principal,
+    ref: NoteRecordRef,
+    rows: (SummaryRow & Pick<Row, "blocks">)[],
+  ): Promise<NoteAbout[]> {
+    const named = new Map<string, NoteRecordRef>();
+    const places = (titles: (one: NoteRecordRef) => string) =>
+      rows.map((row) => noteLinkPlaces(row.blocks, ref, titles));
+    let found = places((one) => {
+      named.set(noteRecordHref(one), one);
+      return "";
+    });
+    if (named.size) {
+      const known = new Map(
+        (await records.resolve(principal, [...named.values()].slice(0, 500))).map((record) => [
+          noteRecordHref(record),
+          record.state === "ok" ? record.title : null,
+        ]),
+      );
+      found = places((one) => known.get(noteRecordHref(one)) || "Untitled");
+    }
+    return rows.map((row, at) => ({ ...summary(row), places: found[at] as NotePlace[] }));
+  }
   /** One page the caller may see. A page they may not see does not exist. */
   async function find(tx: Reader, principal: Principal, id: string, lock = false): Promise<Row> {
     const query = tx
@@ -537,9 +569,9 @@ export function createNotesService({ db, now }: { db: Database; now: () => Date 
     },
 
     /** The pages that point at a record, newest first. */
-    async about(principal: Principal, ref: NoteRecordRef): Promise<NoteSummary[]> {
+    async about(principal: Principal, ref: NoteRecordRef): Promise<NoteAbout[]> {
       const rows = await db
-        .select({ ...summaryColumns, childCount: childCount(principal) })
+        .select({ ...summaryColumns, blocks: notePages.blocks, childCount: childCount(principal) })
         .from(notePages)
         .innerJoin(
           noteLinks,
@@ -556,7 +588,59 @@ export function createNotesService({ db, now }: { db: Database; now: () => Date 
         )
         .orderBy(desc(notePages.updatedAt))
         .limit(100);
-      return rows.map(summary);
+      return withPlaces(principal, ref, rows);
+    },
+
+    /** One link away from a page: what links here, what it links to, and who names it without a link. */
+    async connections(principal: Principal, id: string): Promise<NoteConnections> {
+      const page = await find(db, principal, id);
+      const linked = await this.about(principal, { kind: "page", id });
+      const to = noteRecords(page.blocks).flatMap((ref) =>
+        ref.kind === "page" && ref.id !== id ? [ref.id] : [],
+      );
+      const shown = and(
+        visiblePages(principal),
+        isNull(notePages.trashedAt),
+        eq(notePages.template, false),
+      );
+      const leads = to.length
+        ? await db
+            .select({ ...summaryColumns, childCount: childCount(principal) })
+            .from(notePages)
+            .where(and(shown, inArray(notePages.id, to)))
+            .orderBy(desc(notePages.updatedAt))
+            .limit(100)
+        : [];
+      const title = page.title.trim();
+      // A day's title, a template's and a very short one say nothing about this page.
+      const nameable = isNoteNameable(title) && !page.day && !page.template && !page.trashedAt;
+      const naming = nameable
+        ? await db
+            .select({
+              ...summaryColumns,
+              blocks: notePages.blocks,
+              childCount: childCount(principal),
+            })
+            .from(notePages)
+            .where(
+              and(
+                shown,
+                sql`${notePages.id} <> ${id}::uuid`,
+                sql`${notePages.searchText} ilike ${likePattern(title)}`,
+                sql`not exists (select 1 from ${noteLinks} l where l.page_id = ${outer("id")} and l.target_kind = 'page' and l.target_id = ${id}::uuid)`,
+              ),
+            )
+            .orderBy(desc(notePages.updatedAt))
+            .limit(50)
+        : [];
+      return {
+        linked: linked.filter((one) => one.id !== id),
+        leads: leads.map(summary),
+        mentioned: naming
+          .map((row) => ({ ...summary(row), places: noteMentionPlaces(row.blocks, title) }))
+          .filter(({ places }) => places.length)
+          .slice(0, 20),
+      };
     },
 
     async create(

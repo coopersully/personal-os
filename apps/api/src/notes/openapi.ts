@@ -122,6 +122,15 @@ export function notesOpenApiPaths(security: readonly object[]) {
         responses: { 200: { description: "The page at its new revision" } },
       },
     },
+    "/v1/notes/pages/{id}/connections": {
+      parameters: [id("id")],
+      get: {
+        security,
+        description:
+          "Pages one link away. linked point here, mentioned write this page's title without a link, both with the sentences where they do. leads are the pages this one links to.",
+        responses: { 200: { description: "The pages around this one" } },
+      },
+    },
     "/v1/notes/about/{kind}/{id}": {
       parameters: [
         {
@@ -132,7 +141,12 @@ export function notesOpenApiPaths(security: readonly object[]) {
         },
         id("id"),
       ],
-      get: { security, responses: { 200: { description: "Pages that point at a record" } } },
+      get: {
+        security,
+        responses: {
+          200: { description: "Pages that point at a record, with the sentences where they do" },
+        },
+      },
     },
     "/v1/notes/records": {
       get: {

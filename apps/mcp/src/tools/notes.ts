@@ -99,12 +99,20 @@ export function registerNoteTools(server: McpServer, api: PersonalOsApiClient): 
   server.registerTool(
     "list_notes_about",
     {
-      description: `The pages that point at a task, project, goal, event, email, account or page. ${reading}`,
+      description: `The pages that point at a task, project, goal, event, email, account or page, with the sentences where they do. For a page it also gives mentioned, the pages that write its title without a link, and leads, the pages it links to. ${reading}`,
       inputSchema: noteRecordRefSchema.strict(),
       title: "Notes about a record",
     },
     async (input) =>
-      apiResult(async () => ({ pages: (await api.listNotesAbout(input)).map(listed) })),
+      apiResult(async () => {
+        if (input.kind !== "page") return { pages: (await api.listNotesAbout(input)).map(listed) };
+        const { linked, mentioned, leads } = await api.getNoteConnections(input.id);
+        return {
+          pages: linked.map(listed),
+          mentioned: mentioned.map(listed),
+          leads: leads.map(listed),
+        };
+      }),
   );
 
   server.registerTool(

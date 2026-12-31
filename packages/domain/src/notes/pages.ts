@@ -9,6 +9,7 @@ import {
   noteRecordRefSchema,
   storable,
 } from "./blocks.js";
+import type { NotePlace } from "./places.js";
 
 export const noteColors = [
   "orange",
@@ -225,6 +226,15 @@ export const noteListQuerySchema = z.object({
 });
 export type NoteListQuery = z.input<typeof noteListQuerySchema>;
 export type NoteList = { pages: NoteSummary[]; nextOffset: number | null };
+
+/** A page that speaks of another record, and where it does. */
+export type NoteAbout = NoteSummary & { places: NotePlace[] };
+/** One link away from a page, in both directions, and the pages that name it without linking it. */
+export type NoteConnections = {
+  linked: NoteAbout[];
+  mentioned: NoteAbout[];
+  leads: NoteSummary[];
+};
 
 export const createNoteInputSchema = z
   .object({

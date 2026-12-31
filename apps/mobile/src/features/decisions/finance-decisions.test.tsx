@@ -164,6 +164,7 @@ vi.mock("../auth/context", () => {
   const session = { epoch: () => h.epoch, api: () => h };
   return { useAuth: () => ({ session, state: { user: { id: "demo" } } }) };
 });
+vi.mock("../calendar/event-editor", () => ({ FoundEventSheet: () => null }));
 vi.mock("../mail/reader", () => ({ MailReader: () => null }));
 vi.mock("../mail/data", () => ({
   managedMailKey: (owner: string) => ["mail", owner, "managed"],
@@ -684,6 +685,7 @@ const repairDecision = {
   state: "open",
   title: "Schedule the repair",
   summary: "The technician needs your availability.",
+  sourceSender: "office@example.test",
   recipients: ["office@example.test"],
   candidates: [],
 };

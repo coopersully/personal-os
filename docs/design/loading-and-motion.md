@@ -101,7 +101,7 @@ Anything else appears without motion.
 - **Come back to the same place.** Workspaces and the pages in the bar stay in place, with their
   scroll position. Don’t reset one on leaving it.
 - **Only what changed moves, and it moves the way the person went.** Pages in the bar slide sideways,
-  toward the side of the one that was tapped. Workspaces have no left or right, so they fade. The
+  toward the side of the one that was tapped, joined to the page they replace. Workspaces have no left or right, so they fade. The
   header, the bar and rows never slide. A record opened above them keeps the system's push.
 - **Nothing pops, bounces or overshoots into place.** The one exception is the small mark of something
   the person just checked off.
@@ -128,7 +128,7 @@ Anything else appears without motion.
 | Moment | Use | Time |
 | --- | --- | --- |
 | Another workspace opens | `WorkspaceStage` fades the upper of the two pages: iOS stacks them in menu order, so the new page fades in over the last one, or the last one fades out over it | 180 ms, and 50 ms solid first when the last one fades out |
-| Another page in the bar opens | `WorkspaceTabs`: the new page slides over the last one, which moves a third as far the same way | 320 ms |
+| Another page in the bar opens | `WorkspaceTabs`: the new page and the last one move together, edge to edge, like one wide page. Neither covers the other | 320 ms |
 | The page's answer arrives | `KeyElement`, a fade in place | 320 ms |
 | Content replaces a `Placeholder` | `Arrive` in place of the block’s outer `View`, a fade in place. Shared cards, sections and rows already do | 320 ms, 30 ms between blocks |
 | A placeholder waits | `Pulse`, inside `Placeholder` | After 150 ms, in over 200 ms, then a slow breath |

@@ -189,10 +189,10 @@ export function MailRuleEditorScreen() {
           ) : (
             <SectionNote>
               {guidance.data === null
-                ? "The rule is saved off. Set up Mail guidance first if you want to turn this rule on."
+                ? "Saved off. Set up an agent to turn it on."
                 : guidance.data.status === "active"
-                  ? "The rule is saved off. It can be turned on for Google accounts described in your Mail guidance."
-                  : "The rule is saved off. It can be turned on once Mail guidance is active."}
+                  ? "Saved off. You can turn it on for your Google accounts."
+                  : "Saved off. You can turn it on once your agent is set up."}
             </SectionNote>
           )}
         </Section>

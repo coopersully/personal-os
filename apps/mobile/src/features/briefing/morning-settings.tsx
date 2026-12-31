@@ -26,7 +26,6 @@ export function MorningBriefingSettings() {
       <ToggleRow
         label="Morning briefing"
         icon="today"
-        detail="One notification every morning, quiet days included"
         value={briefing.enabled}
         onChange={(enabled) => change.mutate({ enabled })}
       />
@@ -40,11 +39,9 @@ export function MorningBriefingSettings() {
           }}
         />
       )}
-      <SectionNote>
-        {unreachable
-          ? "Turn on Finance or Mail notifications above to get it on this iPhone."
-          : "Uses your planning time zone. The lock screen shows counts only, never titles."}
-      </SectionNote>
+      {unreachable && (
+        <SectionNote>Turn on Finances or Mail alerts to get it on this iPhone.</SectionNote>
+      )}
     </Section>
   );
 }
@@ -61,15 +58,11 @@ export function DecisionAlertSettings() {
   return (
     <Section title="Decisions">
       <ToggleRow
-        label="Before a decision closes"
+        label="Before one runs out"
         icon="today"
-        detail="One alert when a choice in Today is about to run out"
         value={change.isPending ? change.variables : setup.decisionAlerts.enabled}
         onChange={(enabled) => change.mutate(enabled)}
       />
-      <SectionNote>
-        Waits for quiet hours to end. Several at once share one alert, and it never repeats.
-      </SectionNote>
     </Section>
   );
 }

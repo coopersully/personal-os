@@ -80,6 +80,8 @@ vi.mock("expo-router", () => ({
   useLocalSearchParams: () => h.params,
 }));
 vi.mock("../../theme", () => ({
+  mixed: (color: string) => color,
+  withAlpha: (color: string) => color,
   spacing: { xs: 4, sm: 8, md: 12, lg: 16, page: 20 },
   useTheme: () => ({}),
 }));
@@ -394,7 +396,7 @@ it("describes a rule's condition and actions in plain words", async () => {
 
 it("opens the rule editor from Mail settings without writing", async () => {
   mount("mail");
-  await screen.findByRole("button", { name: /Newsletters Off · Preview/ });
+  await screen.findByRole("button", { name: /Newsletters Off/ });
   fireEvent.click(screen.getByRole("button", { name: "Add rule" }));
   expect(h.push).toHaveBeenLastCalledWith("/settings/mail/rule-new");
   expect(await screen.findByLabelText("Rule name")).toBeVisible();
@@ -434,7 +436,7 @@ it("creates a disabled rule from the form and lists it Off", async () => {
       ?.map((entry) => entry.id),
   ).toEqual([ruleId, createdId]);
   act(() => h.navigate?.("mail"));
-  expect(await screen.findByRole("button", { name: /Receipts Off · Preview/ })).toBeVisible();
+  expect(await screen.findByRole("button", { name: /Receipts Off/ })).toBeVisible();
 });
 
 it("keeps the draft and reports a rejected create with the server's reason", async () => {

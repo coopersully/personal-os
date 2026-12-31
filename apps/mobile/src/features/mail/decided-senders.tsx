@@ -3,6 +3,7 @@ import { Pressable, Text, View } from "react-native";
 import { separatorWidth } from "../../components/separator";
 import { spacing, touchTarget, useTheme } from "../../theme";
 import { useMail } from "./data";
+import { FoldedSection } from "./folded-section";
 import { useScreenSender } from "./rules";
 
 const SHOWN = 5;
@@ -24,10 +25,7 @@ export function DecidedSenders() {
     .slice(0, SHOWN);
   if (!decided.length) return null;
   return (
-    <View style={{ gap: spacing.sm, marginTop: spacing.lg }}>
-      <Text accessibilityRole="header" style={{ color: t.ink, fontSize: 20, fontWeight: "700" }}>
-        You decided
-      </Text>
+    <FoldedSection id="decided" title="You decided" count={decided.length}>
       <View style={{ backgroundColor: t.surface, borderRadius: 22, overflow: "hidden" }}>
         {decided.map(({ address, decision }, index) => (
           <View
@@ -63,6 +61,6 @@ export function DecidedSenders() {
           </View>
         ))}
       </View>
-    </View>
+    </FoldedSection>
   );
 }

@@ -91,3 +91,27 @@ index 1f5bdf53d6fec384cac47f6dca7c683e4b083ee9..2dc5a56c0dcfaf519aac304946533770
    // Container update is done after all mount operations are executed in
    // `- [RNSScreenStackView mountingTransactionDidMount: withSurfaceTelemetry:]`
  }
+diff --git a/ios/RNSScreenStackAnimator.mm b/ios/RNSScreenStackAnimator.mm
+index 65b2942bd9759c6d341c176bd11c5f2316a4a7df..1e91d3a325a21691733482148719f588601ccc7c 100644
+--- a/ios/RNSScreenStackAnimator.mm
++++ b/ios/RNSScreenStackAnimator.mm
+@@ -127,7 +127,8 @@ static constexpr float RNSShadowViewMaxAlpha = 0.1;
+                                     fromVC:(UIViewController *)fromViewController
+ {
+   float containerWidth = transitionContext.containerView.bounds.size.width;
+-  float belowViewWidth = containerWidth * 0.3;
++  // A page that is pushed moves together with the one it replaces, side by side. Neither covers the other.
++  float belowViewWidth = _operation == UINavigationControllerOperationPush ? containerWidth : containerWidth * 0.3;
+ 
+   CGAffineTransform rightTransform = CGAffineTransformMakeTranslation(containerWidth, 0);
+   CGAffineTransform leftTransform = CGAffineTransformMakeTranslation(-belowViewWidth, 0);
+@@ -227,7 +228,8 @@ static constexpr float RNSShadowViewMaxAlpha = 0.1;
+                                            fromVC:(UIViewController *)fromViewController
+ {
+   float containerWidth = transitionContext.containerView.bounds.size.width;
+-  float belowViewWidth = containerWidth * 0.3;
++  // A page that is pushed moves together with the one it replaces, side by side. Neither covers the other.
++  float belowViewWidth = _operation == UINavigationControllerOperationPush ? containerWidth : containerWidth * 0.3;
+ 
+   CGAffineTransform rightTransform = CGAffineTransformMakeTranslation(-containerWidth, 0);
+   CGAffineTransform leftTransform = CGAffineTransformMakeTranslation(belowViewWidth, 0);

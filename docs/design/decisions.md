@@ -36,8 +36,9 @@ A person who reads only the two buttons knows what each one does.
 
 - One stack, never a list, at the top of the workspace's main page. The section is called
   **Decisions** everywhere. With nothing to ask, there is no section and no title.
-- Mail asks on its own Decisions page, titled by the count (“3 decisions”), with **You decided** under
-  the stack. New senders are asked about there, not in the inbox.
+- Mail asks at the top of Overview, its first page, with the mail that needs something under the stack and
+  **You decided** last. New senders are asked about there, not in the inbox. A link to one decision
+  opens it on a page of its own.
 - Today shows every workspace's questions in one stack. Setup and other asks join that stack; nothing
   is asked above it.
 - On iPhone, Tasks and Calendar ask at the top of To-do and Today. In the browser and on the Mac, Tasks

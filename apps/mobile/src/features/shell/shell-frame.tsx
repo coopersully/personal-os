@@ -18,7 +18,11 @@ import { WorkspaceDock } from "../../components/workspace-dock";
 import { WorkspaceHeader } from "../../components/workspace-header";
 import { useWorkspaceAccess } from "../../navigation/access";
 import { workspaceOrder } from "../../navigation/workspace-order";
-import { type WorkspaceWithPages, workspacePages } from "../../navigation/workspace-pages";
+import {
+  type WorkspaceWithPages,
+  workspaceHome,
+  workspacePages,
+} from "../../navigation/workspace-pages";
 import { radius, useTheme, workspaceColor, workspaces } from "../../theme";
 import { type DesktopAction, receiveDesktopActions } from "./desktop-host";
 import { leavePage } from "./leave-page";
@@ -57,7 +61,7 @@ export function shellOwner(path: string): string | null {
 const accents = ["tasks", "mail", "calendar", "finances", "notes"] as const;
 const accentOf = (owner: string | null) => accents.find((id) => id === owner);
 
-const workspaceHref = (id: string) => (id === "index" ? "/today" : `/${id}`);
+const workspaceHref = (id: string) => (id === "index" ? "/today" : workspaceHome(id));
 /** The Go menu's Command-1 to Command-5 order. */
 const railOrder = ["index", "calendar", "tasks", "mail", "finances", "notes"];
 const railWorkspaces = railOrder.flatMap((id) => workspaces.filter((w) => w.id === id));

@@ -72,10 +72,19 @@ export function reselect(app, workspaces) {
 export function lostConnection(error) {
   return (
     error.code === "ETIMEDOUT" ||
-    /connection (invalid|interrupted|reset|was (invalidated|interrupted|lost))|timed out|IXRemoteErrorDomain error 6\b/i.test(
+    /connection (invalid|interrupted|reset|was (invalidated|interrupted|lost))|timed out|IXRemoteErrorDomain error 6\b|Failed to allocate RSD device/i.test(
       `${error.message} ${error.cause ?? ""}`,
     )
   );
+}
+
+/** Asks again for a while: the phone can name the old build for a moment after an install. */
+export async function eventually(check, { tries = 10, waitMs = 3000 } = {}) {
+  for (let asked = 1; ; asked += 1) {
+    if (check()) return true;
+    if (asked >= tries) return false;
+    await new Promise((done) => setTimeout(done, waitMs));
+  }
 }
 
 /** Keeps the finished build and tries again after 5, 10, 20, 40, then every 60 minutes. */

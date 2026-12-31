@@ -41,6 +41,7 @@ vi.mock("../auth/context", () => ({
     session: { epoch: () => 1, api: () => ({ updateWorkspaceSettings: h.update }) },
   }),
 }));
+vi.mock("./settings-row", () => ({ SettingsDetailRow: () => null }));
 vi.mock("./data", () => ({
   useSettingsResource: () => ({ data: h.resource }),
   useSettingsAction: () => ({ pending: false, run: h.run }),
@@ -50,6 +51,7 @@ vi.mock("../tasks/ui", () => ({
   Section: ({ children }: PropsWithChildren) => <div>{children}</div>,
   FormBody: ({ children }: PropsWithChildren) => <div>{children}</div>,
   State: () => null,
+  NavigationRow: () => null,
   Field: () => null,
   Choice: () => null,
   confirm: h.confirm,
@@ -219,7 +221,7 @@ it("keeps follow-all null distinct from an explicit empty selection and writes p
     preferences: { ...preferences, spendAccountIds: [] },
   });
   render(<FinanceConfigurationSettings />);
-  const followAll = screen.getAllByLabelText("Follow all eligible accounts")[0];
+  const followAll = screen.getAllByLabelText("Every account")[0];
   if (!followAll) throw new Error("Missing spending selection");
   await act(async () => fireEvent.click(followAll));
   expect(h.update).toHaveBeenCalledWith("finances", {

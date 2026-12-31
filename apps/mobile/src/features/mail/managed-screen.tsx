@@ -174,7 +174,7 @@ function ManagedWorkspace() {
           calibration: answers,
           setupComplete: true,
         });
-        router.replace("/mail/decisions");
+        router.dismissTo("/mail/overview");
       },
       inOwnApp("mail", "Agent ready", "Mail agent ready"),
     );
@@ -383,7 +383,7 @@ function ManagedWorkspace() {
                 <NavigationRow
                   label="Review decisions"
                   icon="mail"
-                  onPress={() => router.push("/mail/decisions")}
+                  onPress={() => router.dismissTo("/mail/overview")}
                 />
               )}
               <NavigationRow
@@ -618,7 +618,8 @@ function ProfileEditor({
           />
         )}
         <Field
-          label="What should the agent do?"
+          label="What should your agent do?"
+          compact={false}
           multiline
           value={p.instructions}
           maxLength={8000}

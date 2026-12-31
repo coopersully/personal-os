@@ -32,9 +32,16 @@ export function goTo(place: string | null, { place: last, sliding, until }: Trip
   return { place, from: last, sliding: place, until: last === null ? 0 : now + onScreen };
 }
 
-/** The moments of a trip. A page that waits its turn has `next`, the start of its own slide. */
-export function tripTimes({ place, sliding, until }: Trip) {
-  const covered = until - onScreen + covers;
-  if (sliding === place) return { covered, next: null, nextCovered: covered, end: until };
-  return { covered, next: until, nextCovered: until + covers, end: until + onScreen };
+/** The moments of one slide: when the new page is under most of the header, and when it has arrived. */
+const slideFrom = (start: number) => ({
+  start,
+  covered: start + covers,
+  arrived: start + motion.slide,
+  end: start + onScreen,
+});
+
+/** The slides of a trip. A page that waits its turn has one of its own after the first. */
+export function tripSlides({ place, sliding, until }: Trip) {
+  const first = slideFrom(until - onScreen);
+  return sliding === place ? [first] : [first, slideFrom(until)];
 }

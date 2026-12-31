@@ -14,6 +14,7 @@ import {
   showRitualStepsOnLockScreen,
   showTitlesOnLockScreen,
 } from "../widgets/today-widget-settings";
+import { LockScreenPreview } from "./previews";
 
 /**
  * iOS does not let an app create personal automations, so nohmi explains the two the briefing
@@ -21,14 +22,14 @@ import {
  */
 export const briefingAutomations = [
   {
-    title: "When your morning alarm stops",
+    title: "Play the briefing after your alarm",
     steps:
-      "Shortcuts › Automation › New Automation › Alarm › Is Stopped (choose your wake-up alarm) › Run Immediately › add Play my nohmi briefing.",
+      "Shortcuts › Automation › New Automation › Alarm › Is Stopped › Run Immediately › add Play my nohmi briefing.",
   },
   {
-    title: "When CarPlay connects on a weekday morning",
+    title: "Play the briefing in the car",
     steps:
-      "Shortcuts › Automation › New Automation › CarPlay › Connects › Run Immediately › add Play my nohmi briefing. Add Time of Day and Day of Week checks if you only want it on weekday mornings.",
+      "Shortcuts › Automation › New Automation › CarPlay › Connects › Run Immediately › add Play my nohmi briefing.",
   },
 ] as const;
 
@@ -43,11 +44,16 @@ export function WidgetsSettingsScreen() {
   const [showAmounts, setShowAmounts] = useState(showAmountsWhenLocked);
   return (
     <FormBody>
-      <Section title="Lock Screen">
+      <Section title="While locked, show">
+        <LockScreenPreview
+          titles={showTitles}
+          amounts={showAmounts}
+          steps={showSteps}
+          full={full}
+        />
         {full && (
           <ToggleRow
-            label="Show titles on lock screen"
-            detail="Off: widgets and Siri give counts only while your iPhone is locked."
+            label="Titles"
             value={showTitles}
             onChange={(value) => {
               if (setShowTitlesOnLockScreen(value)) setShowTitles(value);
@@ -59,8 +65,7 @@ export function WidgetsSettingsScreen() {
           />
         )}
         <ToggleRow
-          label="Show amounts when locked"
-          detail="Off: Finances widgets and Siri give only the verdict while your iPhone is locked."
+          label="Amounts"
           value={showAmounts}
           onChange={(value) => {
             if (setShowAmountsWhenLocked(value)) setShowAmounts(value);
@@ -72,8 +77,7 @@ export function WidgetsSettingsScreen() {
         />
         {full && (
           <ToggleRow
-            label="Show ritual steps on lock screen"
-            detail="Off: your ritual shows only how many steps are left."
+            label="Ritual steps"
             value={showSteps}
             onChange={(value) => {
               if (setShowRitualStepsOnLockScreen(value)) {
@@ -92,16 +96,15 @@ export function WidgetsSettingsScreen() {
           />
         )}
       </Section>
-      <Section title="Siri">
+      <Section title="Ask Siri">
         {full && (
           <SectionNote>
-            Say “What needs me today in nohmi?”, “Play my nohmi briefing” or “Add to nohmi”. Siri
-            reads only; answer yes or no in the app or the medium widget.
+            “What needs me today in nohmi?”{"\n"}“Play my nohmi briefing”{"\n"}“Add to nohmi”
           </SectionNote>
         )}
         <SectionNote>
-          For money, say “Am I okay in nohmi?”, “How much do I have left in nohmi?” or “Can I afford
-          this in nohmi?”. Siri never moves money or changes a budget.
+          “Am I okay in nohmi?”{"\n"}“How much do I have left in nohmi?”{"\n"}“Can I afford this in
+          nohmi?”
         </SectionNote>
       </Section>
       {(full ? briefingAutomations : []).map((automation) => (

@@ -43,14 +43,16 @@ export function OwnAppsProvider({ children }: PropsWithChildren) {
     let asked = 0;
     let answered = 0;
     async function refresh(id: string) {
-      const turn = ++asked;
       const installed = await installedApps();
       const saved = (await SecureStore.getItemAsync(key(id)).catch(() => null)) ?? "";
       const known = installed.filter((app) => saved.split(",").includes(app));
       if (!current()) return;
       show(known);
       // Also with none: one deleted before nohmi ever saw it may still be registered.
-      const answer = await session.api().updateNativePushPhone(await phoneId(), { installed });
+      const phone = await phoneId();
+      // Counted as it is sent: looking around the iPhone takes one refresh longer than another.
+      const turn = ++asked;
+      const answer = await session.api().updateNativePushPhone(phone, { installed });
       // An answer that was overtaken by a later one says nothing new.
       if (!current() || turn < answered) return;
       answered = turn;

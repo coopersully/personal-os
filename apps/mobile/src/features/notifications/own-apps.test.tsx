@@ -22,6 +22,7 @@ const h = vi.hoisted(() => ({
   workspaceApp: null as string | null,
   installed: [] as string[],
   store: new Map<string, string>(),
+  slow: null as Promise<void> | null,
   phone: vi.fn(),
   register: vi.fn(async (_device: object) => ({ audience: "audience" })),
   disable: vi.fn(async () => ({ disabled: true })),
@@ -50,6 +51,7 @@ vi.mock("react-native", async () => ({
   },
   Linking: {
     canOpenURL: async (url: string) => {
+      await h.slow;
       if (url.startsWith("personal-os-notes")) throw new Error("not declared");
       return h.installed.some((app) => url === `personal-os-${app}://`);
     },
@@ -124,6 +126,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   h.workspaceApp = null;
   h.installed = [];
+  h.slow = null;
   h.store.clear();
   h.foreground = [];
   h.phone.mockReset().mockResolvedValue({ apps: [] });
@@ -193,6 +196,25 @@ it("ignores an answer that a later one overtook", async () => {
   await screen.findByText("tasks");
   await act(async () => late({ apps: [] }));
   expect(screen.getByText("tasks")).toBeVisible();
+  expect(h.store.get(saved)).toBe("tasks");
+});
+
+it("keeps the answer to what was sent last, even by a refresh that began first", async () => {
+  h.installed = ["tasks"];
+  let look = () => {};
+  h.slow = new Promise((resolve) => {
+    look = resolve;
+  });
+  h.phone.mockResolvedValueOnce({ apps: [] }).mockResolvedValue({ apps: ["tasks"] });
+  render(nohmi());
+  h.slow = null;
+  act(() => {
+    for (const listener of h.foreground) listener("active");
+  });
+  await screen.findByText("none");
+  await act(async () => look());
+  await screen.findByText("tasks");
+  expect(h.phone).toHaveBeenCalledTimes(2);
   expect(h.store.get(saved)).toBe("tasks");
 });
 

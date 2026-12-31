@@ -1,14 +1,15 @@
 import { useId } from "react";
-import { Circle, Defs, G, LinearGradient, Mask, Path, Rect, Stop, Text } from "react-native-svg";
+import { Circle, Defs, Ellipse, G, Path, RadialGradient, Rect, Stop, Text } from "react-native-svg";
 import { useDrawing } from "../../components/drawing";
 import { step } from "../../components/drawing-steps";
 import { pictureWidth } from "../../components/picture";
-import { type DaySky, skyInk, skyStops } from "./day-sky";
+import { picturePalette } from "../../components/picture-palette";
+import { blockColor, type DaySky, freeLight } from "./day-sky";
 
-/** The day itself, and the room above it where the light fades into the page's own sky. */
+/** The day itself, and the room above it for the sun's light. */
 const day = 196;
-const above = 40;
-export const daySkyHeight = day + above;
+export const roomAbove = 40;
+export const daySkyHeight = day + roomAbove;
 const row = { top: 112, height: 34 };
 const horizon = 92;
 const climb = 54;
@@ -16,20 +17,41 @@ const climb = 54;
 const sun = { rise: 6.5 * 60, set: 19 * 60 };
 const night = 24 * 60 - (sun.set - sun.rise);
 const maximumLanes = 4;
-/** How the whole day fades into the page's sky above it, evenly from morning to night. */
-const fade = [
-  [0, 0],
-  [0.12, 0.12],
-  [0.3, 0.7],
-  [0.42, 1],
+const white = picturePalette.calendar.ink;
+/** The light around the sun, thinning so evenly that it has no edge. */
+const glow = [
+  [0, 0.42],
+  [0.25, 0.3],
+  [0.5, 0.14],
+  [0.75, 0.04],
+  [1, 0],
 ] as const;
 
 const arc = (share: number) => horizon - climb * Math.sin(share * Math.PI);
 const sunHeight = (minute: number) => arc((minute - sun.rise) / (sun.set - sun.rise));
 
-/** The whole day as one sky: the sun or moon is now, blocks are events, the pale gap is free. */
-export function DaySkyPicture({ sky }: { sky: DaySky }) {
+/** Soft light on the sky around the sun or moon. */
+export function SunLight({ x, y, strength = 1 }: { x: number; y: number; strength?: number }) {
   const id = useId().replace(/:/g, "");
+  return (
+    <>
+      <Defs>
+        <RadialGradient id={id} cx="0.5" cy="0.5" r="0.5">
+          {glow.map(([offset, opacity]) => (
+            <Stop key={offset} offset={offset} stopColor="#9cc9ff" stopOpacity={opacity} />
+          ))}
+        </RadialGradient>
+      </Defs>
+      <Ellipse cx={x} cy={y} rx={170} ry={78} fill={`url(#${id})`} opacity={strength} />
+    </>
+  );
+}
+
+/**
+ * The whole day on the page's own sky: the sun or moon is now, blocks are events, the pale gap is
+ * free. It has no background of its own, so nothing has to fade into the page.
+ */
+export function DaySkyPicture({ sky }: { sky: DaySky }) {
   const x = (minute: number) => ((minute - sky.from) / (sky.to - sky.from)) * pictureWidth;
   const progress = useDrawing("day sky");
   const light = sky.now >= sun.rise && sky.now < sun.set;
@@ -61,46 +83,18 @@ export function DaySkyPicture({ sky }: { sky: DaySky }) {
     return at >= 20 && at <= pictureWidth - 20;
   });
   return (
-    <G transform={`translate(0 ${above})`}>
-      <Defs>
-        <LinearGradient id={id} x1="0" y1="0" x2="1" y2="0">
-          {skyStops(sky.from, sky.to).map(({ offset, color }) => (
-            <Stop key={offset} offset={offset} stopColor={color} />
-          ))}
-        </LinearGradient>
-        <LinearGradient id={`${id}fade`} x1="0" y1="0" x2="0" y2="1">
-          {fade.map(([offset, opacity]) => (
-            <Stop key={offset} offset={offset} stopColor="#ffffff" stopOpacity={opacity} />
-          ))}
-        </LinearGradient>
-        <Mask
-          id={`${id}mask`}
-          maskUnits="userSpaceOnUse"
-          x={0}
-          y={-above}
-          width={pictureWidth}
-          height={daySkyHeight}
-        >
-          <Rect y={-above} width={pictureWidth} height={daySkyHeight} fill={`url(#${id}fade)`} />
-        </Mask>
-      </Defs>
-      <Rect
-        y={-above}
-        width={pictureWidth}
-        height={daySkyHeight}
-        fill={`url(#${id})`}
-        mask={`url(#${id}mask)`}
-      />
+    <G transform={`translate(0 ${roomAbove})`}>
+      <SunLight x={nowX} y={nowY} strength={light ? 1 : 0.5} />
       <Path
         d={path}
         fill="none"
-        stroke="#202024"
-        strokeOpacity={0.3}
+        stroke={white}
+        strokeOpacity={0.45}
         strokeWidth={2}
         strokeDasharray="1 7"
         strokeLinecap="round"
       />
-      <Circle cx={nowX} cy={nowY} r={26} fill="#ffffff" opacity={light ? 0.4 : 0.14} />
+      <Circle cx={nowX} cy={nowY} r={26} fill={white} opacity={light ? 0.2 : 0.1} />
       {widest && (
         <Rect
           x={x(widest.start) + 1}
@@ -108,8 +102,8 @@ export function DaySkyPicture({ sky }: { sky: DaySky }) {
           width={Math.max(x(widest.end) - x(widest.start) - 2, 2)}
           height={row.height}
           rx={9}
-          fill="#ffffff"
-          opacity={0.6 * opened(widest.start)}
+          fill={white}
+          opacity={freeLight * opened(widest.start)}
         />
       )}
       {sky.blocks.map((block) => {
@@ -118,6 +112,7 @@ export function DaySkyPicture({ sky }: { sky: DaySky }) {
         const height = (row.height - 2 * (lanes - 1)) / lanes;
         const width = Math.max(x(block.end) - x(block.start) - 2, 8);
         const open = opened(block.start);
+        const color = blockColor(block.color);
         return (
           <Rect
             key={`${block.start}-${block.end}-${block.lane}`}
@@ -126,16 +121,17 @@ export function DaySkyPicture({ sky }: { sky: DaySky }) {
             width={width}
             height={height * open}
             rx={Math.min(8, height / 2, width / 2)}
-            fill={block.color}
+            fill={color}
             // Someone else's event is an outline: on the day, but not taking the person's time.
-            {...(block.theirs && { fillOpacity: 0.2, stroke: block.color, strokeWidth: 1.5 })}
+            {...(block.theirs && { fillOpacity: 0.2, stroke: color, strokeWidth: 1.5 })}
             opacity={(block.finished ? 0.45 : 1) * open}
           />
         );
       })}
       <Path
         d={`M${nowX} ${nowY + 20} V152`}
-        stroke={skyInk(sky.now)}
+        stroke={white}
+        strokeOpacity={0.7}
         strokeWidth={2}
         strokeDasharray="2 4"
       />
@@ -153,7 +149,7 @@ export function DaySkyPicture({ sky }: { sky: DaySky }) {
           textAnchor="middle"
           fontSize={12.5}
           fontWeight="600"
-          fill="#202024"
+          fill={white}
           opacity={step(progress, 0.7, 1)}
         >
           {sky.offer ?? "Free"}
@@ -167,7 +163,7 @@ export function DaySkyPicture({ sky }: { sky: DaySky }) {
           textAnchor="middle"
           fontSize={12}
           fontWeight="500"
-          fill={skyInk(hour * 60)}
+          fill={white}
         >
           {hour === 12 ? "Noon" : `${hour % 12}`}
         </Text>

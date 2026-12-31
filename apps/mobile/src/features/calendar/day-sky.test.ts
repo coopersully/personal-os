@@ -5,14 +5,16 @@ import type {
   CalendarToday,
 } from "@personal-os/domain";
 import { describe, expect, it } from "vitest";
+import { picturePalette } from "../../components/picture-palette";
 import {
+  blockColor,
   contrast,
   daySky,
   daySkyLabel,
   finishedEvents,
+  freeLight,
+  mixed,
   shorten,
-  skyColor,
-  skyInk,
   skyStops,
   spokenDuration,
   todayHeadline,
@@ -214,10 +216,18 @@ describe("the sky", () => {
     ).toBe("Your day as a sky. Events: 1 finished, 1 happening now, 1 still to come.");
   });
 
-  it("keeps every hour label readable on the sky behind it", () => {
-    for (let hour = 3; hour <= 21; hour += 3)
-      expect(contrast(skyInk(hour * 60), skyColor(hour * 60))).toBeGreaterThanOrEqual(4.5);
-    expect(skyInk(0)).toBe("#ffffff");
+  it("keeps words and events readable on the page's own blue", () => {
+    const { bottom, ink } = picturePalette.calendar;
+    expect(contrast(ink, bottom)).toBeGreaterThanOrEqual(4.5);
+    // The free gap sits above the lightest part of the sky.
+    expect(contrast(ink, mixed("#235aa8", ink, freeLight))).toBeGreaterThanOrEqual(4.5);
+    for (const color of ["#0f3f8c", "#2c67b8", "#202024", "#0000ff", "#d50000", "#f6c48d"])
+      expect(contrast(blockColor(color), bottom)).toBeGreaterThanOrEqual(1.8);
+    expect(blockColor("#f6c48d")).toBe("#f6c48d");
+    expect(blockColor("tomato")).toBe("tomato");
+  });
+
+  it("orders the day's colors from morning to night", () => {
     expect(skyStops(420, 1380).map(({ offset }) => offset)).toEqual(
       [...skyStops(420, 1380).map(({ offset }) => offset)].sort((a, b) => a - b),
     );

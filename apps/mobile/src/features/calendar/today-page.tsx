@@ -287,7 +287,7 @@ export function TodayPage({
       detail,
       art: <DaySkyPicture sky={sky} />,
       artHeight: daySkyHeight,
-      // Only the part of the day that fades into the sky goes behind the title.
+      // Only the empty sky above the day goes behind the title.
       tuck: detail ? undefined : daySkyHeight - summaryArtHeight,
       artLabel: daySkyLabel(
         sky,

@@ -7,6 +7,7 @@ export {
   Shape as Circle,
   Shape as ClipPath,
   Shape as Defs,
+  Shape as Ellipse,
   Shape as G,
   Shape as Image,
   Shape as Line,

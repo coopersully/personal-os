@@ -1,5 +1,6 @@
 import type { CalendarEvent, CalendarOccurrence, CalendarToday } from "@personal-os/domain";
 import { localDateAt, marksWorkHours, parseLocalDate } from "@personal-os/domain";
+import { picturePalette } from "../../components/picture-palette";
 import {
   eventOccursOnDay,
   eventPlace,
@@ -93,10 +94,41 @@ export function contrast(left: string, right: string) {
   const [low, high] = [luminance(left), luminance(right)].sort((a, b) => a - b) as [number, number];
   return (high + 0.05) / (low + 0.05);
 }
-/** Dark or white words, whichever reads better on the sky at this time. */
-export function skyInk(minute: number) {
-  const sky = skyColor(minute);
-  return contrast("#202024", sky) >= contrast("#ffffff", sky) ? "#202024" : "#ffffff";
+/** `color` with some of `over` laid on it. */
+export function mixed(color: string, over: string, share: number) {
+  const top = channels(over);
+  return `#${channels(color)
+    .map((value, index) =>
+      Math.round(value + ((top[index] as number) - value) * share)
+        .toString(16)
+        .padStart(2, "0"),
+    )
+    .join("")}`;
+}
+
+/** How much white the free gap adds to the sky: pale enough to see, dark enough for its word. */
+export const freeLight = 0.16;
+
+/** The brightest pastel of a color's own hue; a gray turns white. */
+function brightest(color: string) {
+  const values = channels(color);
+  const [low, high] = [Math.min(...values), Math.max(...values)];
+  return `#${values
+    .map((value) => (high === low ? 255 : Math.round(140 + (115 * (value - low)) / (high - low))))
+    .map((value) => value.toString(16).padStart(2, "0"))
+    .join("")}`;
+}
+
+/** An event's color, brightened in its own hue until it stands out from the blue sky behind it. */
+export function blockColor(color: string) {
+  if (!/^#[0-9a-f]{6}$/i.test(color)) return color;
+  const sky = picturePalette.calendar.bottom;
+  const bright = brightest(color);
+  const shades = Array.from({ length: 11 }, (_, step) => mixed(color, bright, step / 10));
+  return (
+    shades.find((shade) => luminance(shade) > luminance(sky) && contrast(shade, sky) >= 1.8) ??
+    bright
+  );
 }
 
 /** Whether an event is on a calendar the person can change, or is a copy of one that is. */

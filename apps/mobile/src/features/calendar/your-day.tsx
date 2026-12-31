@@ -2,15 +2,16 @@ import { useQuery } from "@tanstack/react-query";
 import { router, Stack } from "expo-router";
 import { useRef, useState } from "react";
 import { PanResponder, View } from "react-native";
-import Svg from "react-native-svg";
+import Svg, { G } from "react-native-svg";
 import { editorDismissOptions } from "../../components/editor-header";
-import { pictureWidth } from "../../components/picture";
+import { pictureWidth, Sky } from "../../components/picture";
+import { picturePalette } from "../../components/picture-palette";
 import { useTheme } from "../../theme";
 import { useUserSettings } from "../settings/data";
 import { PhonePage } from "../settings/phone-page";
 import { CalendarTimePicker } from "./calendar-time-picker";
 import { useCalendarScope } from "./data";
-import { DaySkyPicture } from "./day-sky-picture";
+import { DaySkyPicture, roomAbove } from "./day-sky-picture";
 import { minuteWord } from "./day-timeline";
 import { CalendarPill, PageRow, PageTitle, Patch, RowButton, RowGroup } from "./phone-parts";
 
@@ -111,6 +112,7 @@ export function YourDayScreen() {
         onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}
         style={{ height: sky.height, borderRadius: 24, overflow: "hidden" }}
       >
+        <Sky palette={picturePalette.calendar} />
         <View accessible={false} importantForAccessibility="no-hide-descendants">
           <Svg
             width="100%"
@@ -118,14 +120,17 @@ export function YourDayScreen() {
             viewBox={`0 0 ${pictureWidth} ${sky.height}`}
             preserveAspectRatio="none"
           >
-            <DaySkyPicture
-              sky={{
-                ...sky,
-                now: 13 * 60,
-                free: [],
-                blocks: [{ ...hours, color: t.calendar, lane: 0, lanes: 1, finished: false }],
-              }}
-            />
+            {/* The card has no title, so it starts at the day itself. */}
+            <G transform={`translate(0 ${-roomAbove})`}>
+              <DaySkyPicture
+                sky={{
+                  ...sky,
+                  now: 13 * 60,
+                  free: [],
+                  blocks: [{ ...hours, color: t.calendar, lane: 0, lanes: 1, finished: false }],
+                }}
+              />
+            </G>
           </Svg>
         </View>
         {(["start", "end"] as const).map((edge) => (

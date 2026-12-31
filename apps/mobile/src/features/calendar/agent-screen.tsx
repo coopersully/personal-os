@@ -5,6 +5,7 @@ import { Action, Section, SectionNote } from "../../components/forms/form-rows";
 import { Placeholder } from "../../components/placeholder";
 import { Screen } from "../../components/screen";
 import { dayAndTime, relativeTime } from "../../components/when";
+import { inOwnApp } from "../../navigation/app-words";
 import { useAuth } from "../auth/context";
 import { turnOnPath } from "../settings/turn-on-path";
 
@@ -28,12 +29,16 @@ export function CalendarAgentScreen() {
   });
   const connected = setup.data?.schedules.some((s) => s.state === "active") ?? false;
   const disconnect = (id: string, version: number) => {
-    const toast = actionToast("Disconnecting Calendar agent…").loading();
+    const toast = actionToast(
+      inOwnApp("calendar", "Disconnecting agent…", "Disconnecting Calendar agent…"),
+    ).loading();
     void api
       .cancelCalendarAgent(id, version)
       .then(async () => {
         await setup.refetch();
-        actionToast("Calendar agent disconnected").success({ id: toast });
+        actionToast(
+          inOwnApp("calendar", "Agent disconnected", "Calendar agent disconnected"),
+        ).success({ id: toast });
       })
       .catch(() =>
         actionToast("Couldn’t disconnect this agent").error({
@@ -56,7 +61,7 @@ export function CalendarAgentScreen() {
   };
   return (
     <Screen refreshScope={["calendar"]}>
-      <Stack.Screen options={{ title: "Calendar agent" }} />
+      <Stack.Screen options={{ title: inOwnApp("calendar", "Agent", "Calendar agent") }} />
       <Section title="Your agent">
         {setup.data ? (
           <>
@@ -80,11 +85,15 @@ export function CalendarAgentScreen() {
               ))}
             <SectionNote>
               {connected
-                ? "Your Calendar agent is connected. It adds events Mail shows an agreed time for, and asks about clashes."
+                ? `Your ${inOwnApp("calendar", "agent", "Calendar agent")} is connected. It adds events Mail shows an agreed time for, and asks about clashes.`
                 : "Turn it on and it works in your own Claude or Codex. It adds events only when Mail shows an agreed or given time, and asks before anything reaches other people."}
             </SectionNote>
             <Action
-              label={connected ? "Change how often it runs" : "Turn on the Calendar agent"}
+              label={
+                connected
+                  ? "Change how often it runs"
+                  : inOwnApp("calendar", "Turn on the agent", "Turn on the Calendar agent")
+              }
               onPress={() => router.push(turnOnPath(["calendar"]))}
             />
           </>

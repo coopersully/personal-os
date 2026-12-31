@@ -7,6 +7,7 @@ import {
   type UndoOutcome,
 } from "../../components/action-toast";
 import { playMotion, settle } from "../../components/motion";
+import { workspaceApp } from "../../navigation/workspace-app";
 import { motion, useReduceMotion } from "../../theme";
 import {
   DecisionCard,
@@ -251,7 +252,9 @@ export function DecisionStack<T extends StackDecision>({
     if (result.outcome === "denied")
       actionToast("Decision access required").error({
         ...toast,
-        description: "Check your signed-in account and workspace permissions.",
+        description: workspaceApp
+          ? "Check your signed-in account and its permissions."
+          : "Check your signed-in account and workspace permissions.",
       });
     else if (result.outcome === "partial")
       actionToast(result.title).error({

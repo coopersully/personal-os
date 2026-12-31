@@ -1,4 +1,5 @@
 import { Text } from "react-native";
+import { inOwnApp } from "../navigation/app-words";
 import { useTheme } from "../theme";
 
 /** A saved chat message can outlive the agent session that will answer it. */
@@ -19,7 +20,7 @@ export function WorkspaceChatQueue({
     >
       {needsSetup
         ? "Message saved. "
-        : `Queued for ${workspace} · Your agent answers at its next check, or sooner if it’s available.`}
+        : `Queued${inOwnApp(workspace === "Mail" ? "mail" : "finances", "", ` for ${workspace}`)} · Your agent answers at its next check, or sooner if it’s available.`}
       {needsSetup && (
         <Text accessibilityRole="link" style={{ color: theme.information }} onPress={onSetup}>
           Add an agent

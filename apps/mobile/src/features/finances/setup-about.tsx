@@ -14,6 +14,7 @@ import { randomUUID } from "expo-crypto";
 import { useRef, useState } from "react";
 import { Text, TextInput, View } from "react-native";
 import { actionToast, dismissToast } from "../../components/action-toast";
+import { inOwnApp } from "../../navigation/app-words";
 import { spacing, useTheme } from "../../theme";
 import { useAuth } from "../auth/context";
 import { accountStructure } from "./account-kind";
@@ -261,7 +262,7 @@ function withUndo(
             actionToast(
               error instanceof Rejected || confirmedRejection(error)
                 ? `Not undone.${error instanceof Rejected ? ` ${error.message}` : rejectionReason(error)}`
-                : "Couldn’t confirm it was undone. Check Settings › Finances.",
+                : `Couldn’t confirm it was undone. Check ${inOwnApp("finances", "Settings", "Settings › Finances")}.`,
             ).error({ id: undoId }),
           )
           .finally(refresh);

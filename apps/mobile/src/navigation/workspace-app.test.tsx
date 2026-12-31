@@ -6,6 +6,7 @@ import Home from "../app/(workspaces)/index";
 import { PermissionPrompt } from "../features/permissions/prompt";
 import { canManageNotifications } from "../features/settings/notification-support";
 import { shareSessionWithWidgets } from "../features/widgets/mail-widget-session.ios";
+import { inOwnApp } from "./app-words";
 import * as elsewhere from "./workspace-app";
 import { openMainApp, workspaceApp } from "./workspace-app.ios";
 
@@ -58,6 +59,11 @@ it("starts on its workspace instead of Today", () => {
   render(<Home />);
   expect(screen.getByText("Redirect /mail")).toBeVisible();
   expect(screen.queryByText("Today")).toBeNull();
+});
+
+it("leaves out its own name, and still names the others", () => {
+  expect(inOwnApp("mail", "Settings", "Mail settings")).toBe("Settings");
+  expect(inOwnApp("tasks", "Settings", "Tasks settings")).toBe("Tasks settings");
 });
 
 it("leaves alerts, setup, the tour and the widgets to nohmi", async () => {

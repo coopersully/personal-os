@@ -38,6 +38,7 @@ import { editorActionsOptions } from "../../components/editor-header";
 import { Icon } from "../../components/icons";
 import { KeyboardAvoidingPage } from "../../components/keyboard-avoiding-page";
 import { WorkspaceChatQueue } from "../../components/workspace-chat-queue";
+import { inOwnApp } from "../../navigation/app-words";
 import { useTheme, workspaceColor } from "../../theme";
 import { useAuth } from "../auth/context";
 import {
@@ -372,7 +373,11 @@ function Conversation({
   const timed = workspace ? [] : (messages as unknown as TextMessage[]);
   const weekMessage = weekReplyId(timed, plan);
   const page = phone && !embedded;
-  const name = page ? (workspace === "mail" ? "Mail" : "Coordinator") : undefined;
+  const name = page
+    ? workspace === "mail"
+      ? inOwnApp("mail", "Ask your agent", "Mail")
+      : "Coordinator"
+    : undefined;
   return (
     <KeyboardAvoidingPage
       gap={page ? 8 : 0}
@@ -818,7 +823,7 @@ function Conversation({
               enabled={!!ready && !sending}
               submit={() => void send()}
               change={change}
-              name={name}
+              name={name && workspace === "mail" ? inOwnApp("mail", "your agent", name) : name}
             />
             <Pressable
               accessibilityRole="button"

@@ -38,6 +38,7 @@ type Action = { id: string; label: string; onPress: () => void };
 const h = vi.hoisted(() => ({
   api: {} as Record<string, ReturnType<typeof vi.fn>>,
   workspaces: undefined as string[] | undefined,
+  workspaceApp: null as string | null,
   signedIn: true,
   params: {} as Record<string, string>,
   menu: [] as { id: string; label: string; onPress: () => void }[],
@@ -58,6 +59,11 @@ const h = vi.hoisted(() => ({
   appState: undefined as undefined | ((state: string) => void),
   push: null as null | { enabled: boolean; mailEnabled: boolean },
   open: vi.fn(),
+}));
+vi.mock("../../navigation/workspace-app", () => ({
+  get workspaceApp() {
+    return h.workspaceApp;
+  },
 }));
 vi.mock("react-native", async () => ({
   ...(await import("../../../test/native")),
@@ -278,6 +284,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"], now });
   Object.assign(h, {
     workspaces: undefined,
+    workspaceApp: null,
     signedIn: true,
     params: {},
     menu: [],
@@ -388,6 +395,14 @@ describe("Settings home", () => {
     h.router.canGoBack.mockReturnValue(false);
     fireEvent.click(await row("Close"));
     expect(h.router.replace).toHaveBeenCalledWith("/");
+  });
+
+  it("leaves the day and the other workspaces to nohmi in an app of its own", async () => {
+    h.workspaceApp = "notes";
+    show(<PhoneSettingsHome />);
+    expect(await row("Agents")).toBeVisible();
+    for (const name of ["Morning briefing", "Interruptions", "Look", "Mail", "Finances"])
+      expect(screen.queryByRole("button", { name })).toBeNull();
   });
 
   it("offers an account with one workspace only what it may open", async () => {

@@ -23,6 +23,7 @@ import { SectionNote } from "../../components/forms/section-content";
 import { useDirtyDismiss } from "../../components/forms/use-dirty-dismiss";
 import type { IconName } from "../../components/icons";
 import { hasPictures } from "../../components/picture-chrome";
+import { inOwnApp } from "../../navigation/app-words";
 import { workspaceApp } from "../../navigation/workspace-app";
 import { storedLabel as human } from "../../product/labels";
 import { useAuth } from "../auth/context";
@@ -471,38 +472,42 @@ function GuidanceEditor({ initial }: { initial: DomainProfile }) {
       actionToast(problem).error();
       return;
     }
-    confirm("Save workspace guidance?", guidanceConfirmation(baseline, preferences), () => {
-      if (
-        baseline.domain === "calendar" &&
-        preferences.defaultCalendarId !== baseline.preferences.defaultCalendarId &&
-        !calendarSources.data?.some(
-          (calendar) =>
-            calendar.id === preferences.defaultCalendarId &&
-            calendar.isWritable &&
-            baseline.sourceContexts.some((source) => source.sourceId === calendar.id),
-        )
-      ) {
-        actionToast("Choose a writable calendar from the configured guidance sources.").error();
-        return;
-      }
-      void action.run(async (api) => {
-        const next = await api.upsertDomainProfile(
-          guidanceInput(
-            baseline,
-            objective,
-            instructions,
-            validateGuidancePreferences(baseline, preferences),
-          ),
-        );
-        setBaseline(next);
-        setPreferences(next.preferences);
-        setObjective(next.objective);
-        setInstructions(next.instructions.join("\n"));
-        await cache.invalidateQueries({ queryKey: ["settings"] });
-        await cache.invalidateQueries({ queryKey: ["assistant-setup-status"] });
-        return next;
-      }, "Guidance saved");
-    });
+    confirm(
+      inOwnApp(baseline.domain, "Save guidance?", "Save workspace guidance?"),
+      guidanceConfirmation(baseline, preferences),
+      () => {
+        if (
+          baseline.domain === "calendar" &&
+          preferences.defaultCalendarId !== baseline.preferences.defaultCalendarId &&
+          !calendarSources.data?.some(
+            (calendar) =>
+              calendar.id === preferences.defaultCalendarId &&
+              calendar.isWritable &&
+              baseline.sourceContexts.some((source) => source.sourceId === calendar.id),
+          )
+        ) {
+          actionToast("Choose a writable calendar from the configured guidance sources.").error();
+          return;
+        }
+        void action.run(async (api) => {
+          const next = await api.upsertDomainProfile(
+            guidanceInput(
+              baseline,
+              objective,
+              instructions,
+              validateGuidancePreferences(baseline, preferences),
+            ),
+          );
+          setBaseline(next);
+          setPreferences(next.preferences);
+          setObjective(next.objective);
+          setInstructions(next.instructions.join("\n"));
+          await cache.invalidateQueries({ queryKey: ["settings"] });
+          await cache.invalidateQueries({ queryKey: ["assistant-setup-status"] });
+          return next;
+        }, "Guidance saved");
+      },
+    );
   };
   return (
     <View style={{ flex: 1 }}>
@@ -528,7 +533,7 @@ function GuidanceEditor({ initial }: { initial: DomainProfile }) {
             multiline
             maxLength={1000}
             editable={!action.pending}
-            placeholder="What should this workspace help you achieve?"
+            placeholder={`What should this ${inOwnApp(initial.domain, "app", "workspace")} help you achieve?`}
           />
           <Field
             label="Instructions (one per line)"
@@ -750,7 +755,7 @@ function WorkspaceSettingsScreen({ workspace }: { workspace: Exclude<Workspace, 
           <WorkspacePreferencesEditor key={workspace} initial={settings.data} />
         ) : (
           <State
-            resource={`${workspace} settings`}
+            resource={inOwnApp(workspace, "settings", `${workspace} settings`)}
             loading={settings.isPending}
             retry={settings.isError ? () => void settings.refetch() : undefined}
           />
@@ -758,7 +763,7 @@ function WorkspaceSettingsScreen({ workspace }: { workspace: Exclude<Workspace, 
         {workspace === "finances" && <FinanceConfigurationSettings />}
         {workspace === "mail" && (
           <>
-            <Section title="Mail agent">
+            <Section title={inOwnApp("mail", "Agent", "Mail agent")}>
               <SettingsRow
                 icon="agent"
                 label="Triage preferences"
@@ -780,7 +785,7 @@ function WorkspaceSettingsScreen({ workspace }: { workspace: Exclude<Workspace, 
         <Section title="Agent guidance">
           {guidance.data ? (
             <NavigationRow
-              label="Workspace guidance"
+              label={inOwnApp(workspace, "Guidance", "Workspace guidance")}
               icon="agent"
               onPress={() =>
                 router.push({ pathname: "/settings/guidance", params: { domain: workspace } })
@@ -788,10 +793,14 @@ function WorkspaceSettingsScreen({ workspace }: { workspace: Exclude<Workspace, 
             />
           ) : (
             <State
-              resource={`${workspace} guidance`}
+              resource={inOwnApp(workspace, "guidance", `${workspace} guidance`)}
               loading={guidance.isPending}
               retry={guidance.isError ? () => void guidance.refetch() : undefined}
-              empty="No agent guidance has been configured for this workspace."
+              empty={inOwnApp(
+                workspace,
+                "No agent guidance has been configured yet.",
+                "No agent guidance has been configured for this workspace.",
+              )}
             />
           )}
           {!guidance.isPending && !guidance.isError && !guidance.data && (
@@ -1118,11 +1127,11 @@ function TaskSettings() {
   return (
     <TaskPreferencesScreen
       relatedSettings={
-        <Section title="Workspace guidance">
+        <Section title={inOwnApp("tasks", "Agent guidance", "Workspace guidance")}>
           {guidance.data ? (
             <SettingsRow
               icon="agent"
-              label="Workspace guidance"
+              label={inOwnApp("tasks", "Guidance", "Workspace guidance")}
               onPress={() =>
                 router.push({ pathname: "/settings/guidance", params: { domain: "tasks" } })
               }
@@ -1136,7 +1145,7 @@ function TaskSettings() {
           ) : (
             <SettingsRow
               icon="agent"
-              label="Set up workspace guidance"
+              label={inOwnApp("tasks", "Set up guidance", "Set up workspace guidance")}
               onPress={() => router.push("/settings/agents")}
             />
           )}
@@ -1150,8 +1159,7 @@ export function guidanceConfirmation(
   profile: DomainProfile,
   preferences: DomainProfile["preferences"],
 ) {
-  let message =
-    "Agents will use this workspace guidance. Existing scopes and explicit approval boundaries still apply.";
+  let message = `Agents will use this ${inOwnApp(profile.domain, "guidance", "workspace guidance")}. Existing scopes and explicit approval boundaries still apply.`;
   if (
     profile.domain === "mail" &&
     (preferences.noiseDisposition !== profile.preferences.noiseDisposition ||
@@ -1186,7 +1194,11 @@ function GuidanceLoader({ domain }: { domain: string }) {
         resource="guidance"
         loading={profile.isPending && valid}
         retry={profile.isError ? () => void profile.refetch() : undefined}
-        empty="No guidance is configured for this workspace."
+        empty={
+          workspaceApp
+            ? "No guidance is configured yet."
+            : "No guidance is configured for this workspace."
+        }
       />
     );
   return <GuidanceEditor initial={profile.data} />;

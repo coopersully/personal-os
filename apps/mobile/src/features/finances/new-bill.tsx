@@ -16,6 +16,7 @@ import { Text, View } from "react-native";
 import Svg, { G, Rect, Text as SvgText } from "react-native-svg";
 import { actionToast, dismissToast } from "../../components/action-toast";
 import { useDirtyDismiss } from "../../components/forms/use-dirty-dismiss";
+import { inOwnApp } from "../../navigation/app-words";
 import { useTheme } from "../../theme";
 import { BigInput } from "../tasks/create-page";
 import { chipWrap, PageChip } from "../tasks/page-parts";
@@ -274,7 +275,9 @@ export function NewBill({
             status: "cancelled",
           });
           if ("status" in result && !("id" in result) && result.status !== "applied")
-            actionToast("Not undone. It needs your review in Finances.").error({ id: undoing });
+            actionToast(
+              `Not undone. It needs your review${inOwnApp("finances", "", " in Finances")}.`,
+            ).error({ id: undoing });
           else actionToast(`${bill.name} is no longer a bill`).success({ id: undoing });
         } catch (error) {
           actionToast(

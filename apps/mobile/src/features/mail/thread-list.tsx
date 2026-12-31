@@ -41,6 +41,7 @@ import { SettingsAccentProvider } from "../../components/settings-accent";
 import { BehindSummary, SummaryOverlay } from "../../components/summary-overlay";
 import { useWorkspaceListPadding } from "../../components/workspace-clearance";
 import { useWorkspaceHeaderInset } from "../../components/workspace-header-inset";
+import { inOwnApp } from "../../navigation/app-words";
 import { spacing, useTheme } from "../../theme";
 import { confirm } from "../tasks/ui";
 import { accountName, canRestoreMailView, defaultMailSender } from "./account-identity";
@@ -752,7 +753,7 @@ export function MailThreadList({
         ...menu,
         {
           id: "settings",
-          label: "Mail settings",
+          label: inOwnApp("mail", "Settings", "Mail settings"),
           icon: "settings",
           onPress: () => router.push("/settings/mail"),
         },

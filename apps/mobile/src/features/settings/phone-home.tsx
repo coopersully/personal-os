@@ -12,6 +12,7 @@ import { HeaderRoom } from "../../components/header-room";
 import type { IconName } from "../../components/icons";
 import { Screen } from "../../components/screen";
 import { useWorkspaceAccess } from "../../navigation/access";
+import { workspaceApp } from "../../navigation/workspace-app";
 import { spacing, useTheme, workspaces } from "../../theme";
 import { useAuth } from "../auth/context";
 import { useMorningBriefing, useTodaySetup } from "../briefing/setup-data";
@@ -163,21 +164,24 @@ function Home() {
                 onPress={() => router.push("/settings/account")}
               />
             </RowGroup>
-            {access.full && <DayRows />}
+            {/* The day and the other workspaces are nohmi’s. */}
+            {access.full && !workspaceApp && <DayRows />}
             <SystemRows access={access} />
-            <RowGroup>
-              {workspaces
-                .filter(({ id }) => id !== "index" && access.includes(id))
-                .map(({ id, label, icon }) => (
-                  <Row
-                    key={id}
-                    icon={icon}
-                    color={t[id as "mail" | "tasks" | "calendar" | "finances"]}
-                    title={label}
-                    href={settingsPath(id as SettingsDestinationId) as Href}
-                  />
-                ))}
-            </RowGroup>
+            {!workspaceApp && (
+              <RowGroup>
+                {workspaces
+                  .filter(({ id }) => id !== "index" && access.includes(id))
+                  .map(({ id, label, icon }) => (
+                    <Row
+                      key={id}
+                      icon={icon}
+                      color={t[id as "mail" | "tasks" | "calendar" | "finances"]}
+                      title={label}
+                      href={settingsPath(id as SettingsDestinationId) as Href}
+                    />
+                  ))}
+              </RowGroup>
+            )}
           </View>
         </Screen>
       </HeaderRoom>
@@ -332,7 +336,7 @@ function SystemRows({ access }: { access: WorkspaceAccess }) {
   );
   return (
     <RowGroup>
-      {!access.full && <InterruptionsRow />}
+      {!access.full && !workspaceApp && <InterruptionsRow />}
       {access.full ? (
         <AgentsRow />
       ) : (

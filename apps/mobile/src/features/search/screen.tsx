@@ -154,7 +154,7 @@ export function SearchScreen() {
             key: "filter",
             workspace: null,
             icon: "search" as const,
-            title: `Show only “${text}” in ${page}`,
+            title: `Show only “${text}”${page.toLowerCase() === workspaceApp ? " on this page" : ` in ${page}`}`,
             onPress: filterPage,
           },
         ]
@@ -194,7 +194,7 @@ export function SearchScreen() {
           onSubmitEditing={() => {
             if (page && text) filterPage();
           }}
-          accessibilityLabel="Search everything"
+          accessibilityLabel={workspaceApp ? "Search" : "Search everything"}
           placeholder="Search"
           placeholderTextColor={t.secondary}
           returnKeyType="search"
@@ -228,8 +228,11 @@ export function SearchScreen() {
       >
         {!text ? (
           <Text style={[styles.note, { color: t.secondary }]}>
-            Find anything in{" "}
-            {nameList([...scope.map(titleCase), ...(memory ? ["Memory"] : []), "Settings"])}.
+            {workspaceApp
+              ? workspaceApp === "notes"
+                ? "Type to filter your notes."
+                : "Find anything here, or a setting."
+              : `Find anything in ${nameList([...scope.map(titleCase), ...(memory ? ["Memory"] : []), "Settings"])}.`}
           </Text>
         ) : (
           <>
@@ -239,7 +242,9 @@ export function SearchScreen() {
               !search.searching &&
               answered.length > 0 && (
                 <Text style={[styles.note, { color: t.secondary }]}>
-                  No matches in {nameList(answered.map((group) => titleCase(group.workspace)))}.
+                  {workspaceApp
+                    ? "No matches."
+                    : `No matches in ${nameList(answered.map((group) => titleCase(group.workspace)))}.`}
                 </Text>
               )
             )}
@@ -269,7 +274,11 @@ export function SearchScreen() {
             <View style={styles.chips}>
               {!search.searching && failed.length > 0 && (
                 <FilterChip
-                  label={`Search ${nameList(failed.map((group) => titleCase(group.workspace)))} again`}
+                  label={
+                    workspaceApp
+                      ? "Search again"
+                      : `Search ${nameList(failed.map((group) => titleCase(group.workspace)))} again`
+                  }
                   icon="refresh"
                   selected={false}
                   color={t.ink}
@@ -302,15 +311,19 @@ function settingsRows(
   const available = settingsDestinations
     .filter(({ id }) => opensSettings(access, id) && (!workspaceApp || id === workspaceApp))
     .map(({ id }) => id);
-  return searchSettings(text, available).map(({ id, label, group, icon }) => ({
-    rank: searchTitleRank(label, text),
+  // An app of its own calls its page "Settings", so that word finds it too.
+  const named = !!workspaceApp && "settings".startsWith(text.trim().toLowerCase());
+  return searchSettings(named ? "" : text, available).map(({ id, label, group, icon }) => ({
+    rank: searchTitleRank(named ? "Settings" : label, text),
     row: {
       key: `settings:${id}`,
       workspace: null,
       icon,
       // "Mail" alone would read as the workspace.
-      title: group === "Workspaces" ? `${label} settings` : label,
-      detail: `Settings · ${group}`,
+      title:
+        group !== "Workspaces" ? label : id === workspaceApp ? "Settings" : `${label} settings`,
+      // In its own app the title already says it.
+      ...(id !== workspaceApp && { detail: `Settings · ${group}` }),
       onPress: () => router.push(settingsPath(id) as Href),
     },
   }));

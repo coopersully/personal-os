@@ -8,6 +8,7 @@ import { AgentPortrait } from "../../components/agent-portrait";
 import { useWorkspaceHeader } from "../../components/header-page";
 import { hasPictures } from "../../components/picture-screen";
 import { Screen } from "../../components/screen";
+import { inOwnApp } from "../../navigation/app-words";
 import { ActivityEvidence } from "./activity-evidence";
 import { useCategoryIcon } from "./category-look";
 import { categoryLabel } from "./category-presentation";
@@ -174,7 +175,7 @@ function Attention() {
   );
 }
 const pageNames = {
-  Conversation: "Ask Finances",
+  Conversation: inOwnApp("finances", "Ask your agent", "Ask Finances"),
   "For you": "Reviews and approvals",
   Activity: "What changed",
 } as const;

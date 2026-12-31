@@ -669,8 +669,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
       support: agentDomainSupport[domain],
       writeScope: featureAccessPolicies[domain].writeScope,
     })),
-    mcpUrl: resourceGrants.current.generalResource,
-    textingMcpUrl: resourceGrants.current.textingResource,
+    mcpUrl: resourceGrants.current.resource,
     skill: {
       displayName: "nohmi Guided Setup",
       installPrompt: `Install the nohmi-setup skill from ${agentSkillSourceUrl}.`,
@@ -1204,14 +1203,10 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
         context.req.header("x-personal-os-mcp-key"),
         dependencies.config.mcpInternalSecret,
       );
-      if (resourceGrants.isTextingResource(audience) && !internal) {
-        throw new AppError("unauthorized", "The texting connector could not be authenticated.");
-      }
       principal = await auth.authenticateAccessToken(
         authorization.slice(7),
         audience && internal ? audience : undefined,
         context.get("requestId"),
-        resourceGrants.isTextingResource(audience),
       );
     } else if (authorization?.startsWith("Session ")) {
       principal = await auth.authenticateSession(authorization.slice(8));

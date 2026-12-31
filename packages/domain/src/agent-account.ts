@@ -61,8 +61,6 @@ export type ConnectedApp = {
   access: AgentAccessChoice;
   /** Where it may also do what cannot be undone, once the person stops being asked first. */
   actsAlone: AgentAccessArea[];
-  /** It works only with everything it has, so there is nothing to choose. */
-  allOrNothing: boolean;
   /** False when it ran agents and its sign-in ended without the person disconnecting it. */
   live: boolean;
   connectedAt: string;

@@ -19,7 +19,6 @@ describe.sequential("API boundary edges", { timeout: 30_000 }, () => {
   let config: ReturnType<typeof loadConfig>;
   let verifiedToken = "";
   let unverifiedToken = "";
-  const textingResource = "http://localhost:8787/mcp/texting";
 
   beforeAll(async () => {
     container = await new PostgreSqlContainer("postgres:17.5-alpine").start();
@@ -178,19 +177,6 @@ describe.sequential("API boundary edges", { timeout: 30_000 }, () => {
       method: "POST",
     });
     expect(approve.status).toBe(403);
-  });
-
-  it("rejects texting-audience bearer tokens without the internal connector key", async () => {
-    const response = await app.request("/v1/me", {
-      headers: {
-        authorization: "Bearer pos_whatever",
-        "x-personal-os-mcp-resource": textingResource,
-      },
-    });
-    expect(response.status).toBe(401);
-    expect(await response.json()).toMatchObject({
-      error: { message: "The texting connector could not be authenticated." },
-    });
   });
 
   it("answers password recovery identically for an unknown email", async () => {

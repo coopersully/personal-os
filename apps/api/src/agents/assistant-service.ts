@@ -22,7 +22,6 @@ import {
   featureAccessPolicies,
   isManagedMailHostScopeSet,
   isScheduledAgentScopeSet,
-  isTextingRoutineScopeSet,
   type KnowledgeCore,
   knowledgeMemoryUnavailable,
   type PersonalOsAgentContext,
@@ -371,10 +370,7 @@ export function createAssistantService({
       const held = [...principal.scopes];
       // nohmi's own agents are recognized by their exact grants, so they are never told to widen one.
       const ownGrant =
-        principal.scheduled ||
-        isScheduledAgentScopeSet(held) ||
-        isManagedMailHostScopeSet(held) ||
-        isTextingRoutineScopeSet(held);
+        principal.scheduled || isScheduledAgentScopeSet(held) || isManagedMailHostScopeSet(held);
       const turnedOff =
         principal.actorType === "agent" && !ownGrant
           ? turnedOffAreas(held, entitlements?.workspaces ?? [], principal.withheldWorkspaces)

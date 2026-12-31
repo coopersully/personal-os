@@ -1273,7 +1273,7 @@ recovery. Dismissing a stopped continuation does not resolve its underlying tran
 Publishing a policy's own card must not invalidate that exact preview; policy application
 excludes only that self-reference from the financial-impact comparison.
 
-The Claude reply connector uses `/mcp/texting` and publishes its own protected-resource metadata at `/.well-known/oauth-protected-resource/mcp/texting`. Its OAuth audience is the complete texting URL. Its default and maximum permissions are `texting:read`, `texting:write` and `texting:execute`. Setup clients can read the dedicated URL from `textingMcpUrl` in the owner connection guide.
+Texting has no address of its own. Every texting tool, including the three that answer an incoming text (`claim_texting_agent_run`, `checkpoint_texting_agent_run` and `reply_to_texting_agent_run`), is on `/mcp`. The separate `/mcp/texting` address was removed on December 31, 2026 and its sign-ins were ended.
 
 ## Turning agents on and running them
 

@@ -15,7 +15,7 @@ import {
   waitlistEntries,
 } from "@personal-os/database";
 import * as databaseSchema from "@personal-os/database/schema";
-import { textingAgentScopes, userSchema } from "@personal-os/domain";
+import { userSchema } from "@personal-os/domain";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
@@ -1004,21 +1004,22 @@ describe.sequential("invitation workspace authority", { timeout: 30_000 }, () =>
     expect((await request(other.bearer, "/v1/finances/agent-steps")).status).toBe(200);
   });
 
-  it.each([false, true])(
-    "locks current grants at exchange and refresh and preserves owner revocation, texting=%s",
-    async (texting) => {
-      const { userId, session, bearer } = await credentials(`oauth-${texting}@example.com`);
-      const resource = `http://localhost:8787/mcp${texting ? "/texting" : ""}`;
+  it.each(["calendar:read finances:read", "texting:read"])(
+    "locks current grants at exchange and refresh and preserves owner revocation of %s",
+    async (requested) => {
+      const { userId, session, bearer } = await credentials(
+        `oauth-${requested.slice(0, 7)}@example.com`,
+      );
+      const resource = "http://localhost:8787/mcp";
       const service = createOAuthService({
         db: database.db,
         now,
         resource,
-        ...(texting ? { supportedScopes: textingAgentScopes } : {}),
       });
       const redirectUri = "https://client.example/callback";
       const { client_id: clientId } = await service.registerClient("Fixture", [redirectUri]);
       const codeVerifier = "v".repeat(43);
-      const scopes = service.parseScopes(texting ? "texting:read" : "calendar:read finances:read");
+      const scopes = service.parseScopes(requested);
       const authorize = (id: string) =>
         service.authorize({
           clientId,
@@ -1056,8 +1057,7 @@ describe.sequential("invitation workspace authority", { timeout: 30_000 }, () =>
       await expect(refresh(current.refresh_token)).rejects.toMatchObject({ code: "forbidden" });
       expect(await snapshot()).toEqual(before);
       const path = "/v1/oauth/clients";
-      const id = texting ? `texting:${clientId}` : clientId;
-      const target = `${path}/${encodeURIComponent(id)}`;
+      const target = `${path}/${encodeURIComponent(clientId)}`;
       expect(
         await inventorySnapshot((db) =>
           createOAuthService({ db, now, resource }).listAuthorizedClients(userId),
@@ -1067,7 +1067,7 @@ describe.sequential("invitation workspace authority", { timeout: 30_000 }, () =>
       ]);
       expect((await (await request(session, path)).json()).clients).toEqual([
         expect.objectContaining({
-          id,
+          id: clientId,
           scopes: [],
           limitedAccess: { grantedScopes: scopes, available: "none" },
         }),

@@ -2,7 +2,7 @@ import { hostHeaderValidation } from "@modelcontextprotocol/express";
 import { toNodeHandler } from "@modelcontextprotocol/node";
 import { type AuthInfo, createMcpHandler } from "@modelcontextprotocol/server";
 import { ApiClientError, createApiClient } from "@personal-os/api-client";
-import { type PersonalOsAgentContext, textingAgentScopes } from "@personal-os/domain";
+import type { PersonalOsAgentContext } from "@personal-os/domain";
 import express, { type Request, type Response } from "express";
 import { createPersonalOsAppLinks, resolveAppBaseUrl } from "./app-links.js";
 import {
@@ -30,7 +30,6 @@ function publicAddress(url: string, authorizationServerUrl: string) {
     hostname: new URL(publicUrl).hostname,
     resourceMetadataUrl: `${publicUrl}/.well-known/oauth-protected-resource/mcp`,
     resourceUrl: new URL(`${publicUrl}/mcp`),
-    textingResource: new URL(`${publicUrl}/mcp/texting`),
   };
 }
 const currentAddress = publicAddress(
@@ -147,36 +146,21 @@ app.get("/.well-known/oauth-protected-resource/mcp", (request, response) =>
   response.json(protectedResourceMetadata(request)),
 );
 
-app.get("/.well-known/oauth-protected-resource/mcp/texting", (request, response) =>
-  response.json({
-    ...protectedResourceMetadata(request),
-    resource: addressOf(request).textingResource.href,
-    resource_name: "nohmi Texting",
-    scopes_supported: textingAgentScopes,
-  }),
-);
-
-for (const path of ["/mcp", "/mcp/readonly", "/mcp/texting"]) {
+for (const path of ["/mcp", "/mcp/readonly"]) {
   app.get(path, methodNotAllowed);
   app.delete(path, methodNotAllowed);
 }
 app.post("/mcp", (request, response) => serveMcp(request, response, false));
-app.post("/mcp/texting", (request, response) => serveMcp(request, response, false, true));
 app.post("/mcp/readonly", (request, response) => serveMcp(request, response, true));
 
 const listener = app.listen(port, host, () => {
   process.stderr.write(`Personal OS MCP listening at http://${host}:${port}/mcp\n`);
 });
 
-async function serveMcp(
-  request: Request,
-  response: Response,
-  readOnly: boolean,
-  texting = false,
-): Promise<void> {
+async function serveMcp(request: Request, response: Response, readOnly: boolean): Promise<void> {
   const address = addressOf(request);
-  const resource = texting ? address.textingResource : address.resourceUrl;
-  const metadata = texting ? `${address.resourceMetadataUrl}/texting` : address.resourceMetadataUrl;
+  const resource = address.resourceUrl;
+  const metadata = address.resourceMetadataUrl;
   if (!isAllowedOrigin(request.header("origin"), security.allowedOrigins)) {
     response.status(403).json({
       error: { code: -32_001, message: "This browser origin is not allowed." },

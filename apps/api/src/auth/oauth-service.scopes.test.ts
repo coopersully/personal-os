@@ -1,4 +1,5 @@
 import type { Database } from "@personal-os/database";
+import type { AccessScope } from "@personal-os/domain";
 import { createOAuthService } from "./oauth-service.js";
 
 describe("OAuth authorization scopes", () => {
@@ -8,14 +9,13 @@ describe("OAuth authorization scopes", () => {
       db,
       now: () => new Date("2026-07-21T12:00:00.000Z"),
       resource: "https://mcp.nohmi.example/mcp",
-      supportedScopes: ["mail:read"],
     });
     await expect(
       service.authorize({
         clientId: "client",
         codeChallenge: "challenge",
         redirectUri: "https://client.example/callback",
-        scopes: ["calendar:read"],
+        scopes: ["weather:read" as AccessScope],
         userId: "user-1",
       }),
     ).rejects.toMatchObject({

@@ -13,10 +13,15 @@ import { and, eq, sql } from "drizzle-orm";
 import { ensureAgentAccount } from "../agents/account-service.js";
 import { activeHostConnectionGrant } from "../agents/automation-host-grant.js";
 import { auditValues } from "../audit.js";
+import { requireCredentialIssuance } from "../auth/account-entitlements.js";
+import { lockConnectionGrants } from "../auth/connection-access-service.js";
 import { AppError } from "../errors.js";
 import { decryptJson, encryptJson } from "../security.js";
 import type { Principal } from "../types.js";
 import { lockTextingOwner } from "./agent-authority.js";
+
+/** What a person gives any app by setting Texting to Change. */
+const textingChange = ["texting:read", "texting:write"];
 
 export function textingRoutineRegistration({
   db,
@@ -36,7 +41,7 @@ export function textingRoutineRegistration({
     return and(
       eq(accessTokens.userId, userId),
       activeHostConnectionGrant(now()),
-      sql`${accessTokens.scopes} @> ${JSON.stringify(textingAgentScopes)}::jsonb`,
+      sql`${accessTokens.scopes} @> ${JSON.stringify(textingChange)}::jsonb`,
     );
   }
   return {
@@ -58,9 +63,11 @@ export function textingRoutineRegistration({
       const userId = owner(principal);
       const input = textingRoutineRegistrationSchema.parse(raw);
       return db.transaction(async (tx) => {
+        await lockConnectionGrants(tx, userId, input.connectionId);
         await lockTextingOwner(tx, userId);
-        const [grant] = await tx
-          .select({ id: accessTokens.id })
+        const requireGrantedScopes = await requireCredentialIssuance(tx, userId);
+        const grants = await tx
+          .select({ id: accessTokens.id, scopes: accessTokens.scopes })
           .from(accessTokens)
           .where(
             and(
@@ -68,12 +75,28 @@ export function textingRoutineRegistration({
               eq(accessTokens.authorizationConnectionId, input.connectionId),
             ),
           )
-          .limit(1)
-          .for("share");
-        if (!grant)
-          throw new AppError(
-            "forbidden",
-            "Connect Claude with texting read, write, and execute access.",
+          .for("update");
+        if (!grants.length)
+          throw new AppError("forbidden", "Set Texting to Change for Claude on the Agents page.");
+        // Choosing the app to answer texts is what lets it answer them unattended.
+        requireGrantedScopes(textingAgentScopes);
+        const widened = grants.filter(({ scopes }) => !scopes.includes("texting:execute"));
+        for (const grant of widened)
+          await tx
+            .update(accessTokens)
+            .set({ scopes: [...grant.scopes, "texting:execute"] })
+            .where(eq(accessTokens.id, grant.id));
+        if (widened.length)
+          await tx.insert(auditEvents).values(
+            auditValues({
+              action: "agent_connection.access_changed",
+              entityType: "agent_connection",
+              entityId: input.connectionId,
+              principal,
+              requestId,
+              before: null,
+              after: { added: ["texting:execute"], removed: [] },
+            }),
           );
         await ensureAgentAccount(tx, { principal, requestId }, input.connectionId, "claude", now());
         const [existing] = await tx

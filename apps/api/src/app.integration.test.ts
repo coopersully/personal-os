@@ -9868,21 +9868,18 @@ describe.sequential("Personal OS API", () => {
         { area: "tasks", levels: ["off", "read"] },
         { area: "finances", levels: ["off", "change"] },
       ],
-      allOrNothing: false,
       earlier: null,
     });
     expect((await (await askedFor({ scope: null })).json()).approval.options).toContainEqual({
       area: "memory",
       levels: ["off", "read", "change"],
     });
-    const texting = "https://api.example.com/mcp/texting";
-    expect((await (await askedFor({ scope: null, resource: texting })).json()).approval).toEqual(
-      expect.objectContaining({
-        options: [{ area: "texting", levels: ["off", "read", "change"] }],
-        allOrNothing: true,
-      }),
-    );
-    expect((await askedFor({ scope: "finances:read", resource: texting })).status).toBe(400);
+    // Texting is part of the one nohmi address and has none of its own.
+    expect((await (await askedFor({ scope: null })).json()).approval.options).toContainEqual({
+      area: "texting",
+      levels: ["off", "read", "change"],
+    });
+    expect((await askedFor({ resource: "https://api.example.com/mcp/texting" })).status).toBe(400);
     const signIn = Object.fromEntries(authorize.searchParams);
     expect((await approve(signIn, {})).status).toBe(400);
     expect((await approve(signIn, { mail: "change" })).status).toBe(400);
@@ -9938,39 +9935,7 @@ describe.sequential("Personal OS API", () => {
       (await app.request("/v1/me", { headers: { authorization: `Bearer ${tokens.access_token}` } }))
         .status,
     ).toBe(401);
-    const formHeaders = { "content-type": "application/x-www-form-urlencoded" };
-    const postForm = (path: string, fields: Record<string, string>, headers = {}) =>
-      app.request(path, {
-        method: "POST",
-        body: new URLSearchParams(fields),
-        headers: { ...formHeaders, ...headers },
-      });
-    const { scope: _scope, ...textingSignIn }: Record<string, string> = {
-      ...signIn,
-      resource: texting,
-    };
-    expect((await approve(textingSignIn, { texting: "read" })).status).toBe(400);
-    const textingCode = (await codeFrom(await approve(textingSignIn, { texting: "change" }))).get(
-      "code",
-    );
-    const tokenFields = {
-      client_id: client.client_id,
-      code: textingCode ?? "",
-      code_verifier: verifier,
-      grant_type: "authorization_code",
-      redirect_uri: authorize.searchParams.get("redirect_uri") ?? "",
-    };
     const generalResource = "https://api.example.com/mcp";
-    const textingResource = `${generalResource}/texting`;
-    expect(
-      (await postForm("/oauth/token", { ...tokenFields, resource: generalResource })).status,
-    ).toBe(400);
-    const textingExchange = await postForm("/oauth/token", {
-      ...tokenFields,
-      resource: textingResource,
-    });
-    expect(textingExchange.status).toBe(200);
-    const textingTokens = await textingExchange.json();
     const mcpRequest = (token: string, resource: string) =>
       app.request("/v1/assistant/context", {
         headers: {
@@ -9979,31 +9944,6 @@ describe.sequential("Personal OS API", () => {
           "x-personal-os-mcp-key": "test-mcp-internal",
         },
       });
-    expect((await mcpRequest(textingTokens.access_token, textingResource)).status).toBe(200);
-    expect((await mcpRequest(textingTokens.access_token, generalResource)).status).toBe(401);
-    expect((await mcpRequest(tokens.access_token, textingResource)).status).toBe(401);
-    const pat = await payload(
-      await app.request("/v1/access-tokens", {
-        method: "POST",
-        headers: { ...consentHeaders, "content-type": "application/json" },
-        body: JSON.stringify({ name: "Personal", scopes: ["texting:read"] }),
-      }),
-    );
-    expect((await mcpRequest(pat.token.token, textingResource)).status).toBe(401);
-    const list = await (await app.request("/v1/oauth/clients", { headers: consentHeaders })).json();
-    const textingClient = list.clients.find((item: { scopes: string[] }) =>
-      item.scopes.includes("texting:execute"),
-    );
-    expect(textingClient.id).toBe(`texting:${client.client_id}`);
-    expect(
-      (
-        await app.request(`/v1/oauth/clients/${textingClient.id}`, {
-          method: "DELETE",
-          headers: consentHeaders,
-        })
-      ).status,
-    ).toBe(204);
-    expect((await mcpRequest(textingTokens.access_token, textingResource)).status).toBe(401);
     const refreshed = await app.request("/oauth/token", {
       body: new URLSearchParams({
         client_id: client.client_id,
@@ -10059,7 +9999,7 @@ describe.sequential("Personal OS API", () => {
           refresh_token: refreshToken,
           resource: target,
         }),
-        headers: formHeaders,
+        headers: { "content-type": "application/x-www-form-urlencoded" },
         method: "POST",
       });
     expect((await refresh(current.refresh_token, "https://mcp.moved.example/mcp")).status).toBe(

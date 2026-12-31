@@ -88,12 +88,8 @@ export function createOAuthService(options: {
   /** Called after a sign-in ended because its replaced refresh token came back late. */
   onConnectionEnded?: () => void;
   resource: string;
-  supportedScopes?: readonly AccessScope[];
-  tokenName?: string;
 }) {
   const { db, now, resource } = options;
-  const allowedScopes = options.supportedScopes ? new Set(options.supportedScopes) : allScopes;
-  const fallbackScopes = options.supportedScopes ?? defaultScopes;
   const getAuthorizationClient = async (clientId: string, redirectUri: string) => {
     const [client] = await db
       .select()
@@ -134,7 +130,7 @@ export function createOAuthService(options: {
         ...(authorizationConnectionId ? { authorizationConnectionId } : {}),
         clientId,
         expiresAt,
-        name: options.tokenName ?? `MCP OAuth (${clientId})`,
+        name: `MCP OAuth (${clientId})`,
         scopes,
         tokenHash: hashToken(token),
         userId,
@@ -394,7 +390,7 @@ export function createOAuthService(options: {
       sessionId?: string | undefined;
       userId: string;
     }) {
-      if (input.scopes.some((scope) => !allowedScopes.has(scope)))
+      if (input.scopes.some((scope) => !allScopes.has(scope)))
         throw new AppError("invalid_request", "One or more requested scopes are not supported.");
       await getAuthorizationClient(input.clientId, input.redirectUri);
       return db.transaction(async (transaction) => {
@@ -577,8 +573,8 @@ export function createOAuthService(options: {
       return renewed;
     },
     parseScopes(value: string | undefined): AccessScope[] {
-      const scopes = value?.split(" ").filter(Boolean) ?? [...fallbackScopes];
-      if (!scopes.length || scopes.some((scope) => !allowedScopes.has(scope as AccessScope)))
+      const scopes = value?.split(" ").filter(Boolean) ?? [...defaultScopes];
+      if (!scopes.length || scopes.some((scope) => !allScopes.has(scope as AccessScope)))
         throw new AppError("invalid_request", "One or more requested scopes are not supported.");
       // Matches the personal access token rule: memory an agent cannot read, it cannot save.
       if (scopes.includes("knowledge:write") && !scopes.includes("knowledge:read"))

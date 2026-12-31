@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { textingAgentScopes } from "@personal-os/domain";
 import { AppError } from "../errors.js";
 import type { AppDependencies } from "../types.js";
 import { createOAuthService } from "./oauth-service.js";
@@ -19,28 +18,15 @@ export function createResourceGrants(
       requestId: randomUUID(),
       status: 400,
     });
-  // Preserve the exact stored audience of existing grants. Canonicalize the texting URL for discovery.
-  const createGrants = (general: string) => {
-    const texting = new URL(`${general.replace(/\/$/, "")}/texting`).href;
-    return {
-      general: createOAuthService({
-        db,
-        now,
-        onConnectionEnded: oauthConnectionEnded,
-        resource: general,
-      }),
-      generalResource: general,
-      texting: createOAuthService({
-        db,
-        now,
-        onConnectionEnded: oauthConnectionEnded,
-        resource: texting,
-        supportedScopes: textingAgentScopes,
-        tokenName: "nohmi Texting",
-      }),
-      textingResource: texting,
-    };
-  };
+  const createGrants = (general: string) => ({
+    service: createOAuthService({
+      db,
+      now,
+      onConnectionEnded: oauthConnectionEnded,
+      resource: general,
+    }),
+    resource: general,
+  });
   const currentGrants = createGrants(resource);
   // A grant belongs to the exact resource it was issued for, so clients connected before a domain
   // move keep working against their own resource until they reconnect at the current one.
@@ -49,19 +35,14 @@ export function createResourceGrants(
     legacyMcpResourceUrl && legacyMcpResourceUrl !== resource
       ? [currentGrants, createGrants(legacyMcpResourceUrl)]
       : [currentGrants];
-  const isTextingResource = (value: string | undefined) =>
-    all.some((grants) => grants.textingResource === value);
   function oauthForResource(requested: unknown) {
     for (const grants of all) {
-      if (requested === grants.generalResource) return grants.general;
-      if (requested === grants.textingResource) return grants.texting;
+      if (requested === grants.resource) return grants.service;
     }
     throw new AppError(
       "invalid_request",
       "This authorization server only issues tokens for the nohmi MCP resource.",
     );
   }
-  const isTextingGrant = (grant: ReturnType<typeof createOAuthService>) =>
-    all.some((grants) => grants.texting === grant);
-  return { all, current: currentGrants, isTextingGrant, isTextingResource, oauthForResource };
+  return { all, current: currentGrants, oauthForResource };
 }

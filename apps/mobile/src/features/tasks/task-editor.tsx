@@ -841,7 +841,7 @@ function TaskEditor({
               />
             </Section>
             {kind === "task" && (
-              <Section title="Time">
+              <Section title="Schedule">
                 {plansThisTask && (
                   <DateField
                     label="Reserved time"

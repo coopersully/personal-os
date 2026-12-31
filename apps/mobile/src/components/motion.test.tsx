@@ -11,7 +11,7 @@ import { AgentWires, phoneWires } from "../features/settings/agents-wires";
 import { WeekTowers } from "../features/tasks/week-picture";
 import { ShownPage } from "../navigation/shown";
 import { DrawingPlace, useDrawing } from "./drawing";
-import { popStep, step } from "./drawing-steps";
+import { step } from "./drawing-steps";
 import {
   Arrive,
   finishMotion,
@@ -117,13 +117,11 @@ vi.mock("react-native", async () => {
       };
     });
     const scale = all.transform?.find((item) => "scale" in item)?.scale;
-    const tall = all.transform?.find((item) => "scaleY" in item)?.scaleY;
     return (
       <div
         data-testid={testID}
         data-moving=""
         data-scale={scale === undefined ? undefined : String(read(scale))}
-        data-tall={tall === undefined ? undefined : String(read(tall))}
         style={
           {
             opacity: fade?.native ? fade.onScreen : read(all.opacity),
@@ -393,9 +391,6 @@ it("fills a bar once, then moves it only when its amount changes", () => {
 
 it("moves each step of a drawing within its own part of the time", () => {
   expect([step(0.1, 0.2, 0.6), step(0.6, 0.2, 0.6), step(1, 0.2, 0.6)]).toEqual([0, 1, 1]);
-  expect(popStep(0, 0, 1)).toBeCloseTo(0);
-  expect(popStep(0.7, 0, 1)).toBeGreaterThan(1);
-  expect(popStep(1, 0, 1)).toBe(1);
 });
 
 const shape = {
@@ -536,6 +531,7 @@ it("changes the plain sky into the drawing's sky as the words arrive", () => {
     <Picture
       palette={ready ? picturePalette.calendar : picturePalette.fog}
       title={ready ? "Standup at 9" : "Loading your day"}
+      waiting={!ready}
       art={ready ? <RunwayPicture shape={shape} /> : null}
       artHeight={100}
     />
@@ -548,63 +544,55 @@ it("changes the plain sky into the drawing's sky as the words arrive", () => {
   expect(skies()).toBe(1);
   view.rerender(sky(true));
   expect(skies()).toBe(2);
-  // The sentence and the drawing pop in while the sky changes behind them.
-  const pop = () =>
-    screen.getByRole("heading", { name: "Standup at 9" }).closest<HTMLElement>("[data-moving]")
-      ?.dataset.scale;
-  expect(pop()).toBe("0.9");
-  // The drawing is as wide as the page, so it grows only in height: no gap opens beside it.
-  const [drawing] = [...view.container.querySelectorAll<HTMLElement>("[data-moving]")].slice(-1);
-  expect([drawing?.dataset.scale, drawing?.dataset.tall]).toEqual([undefined, "0.9"]);
+  // The sentence and the drawing fade in where they stand while the sky changes behind them.
+  const words = () => screen.getByRole("heading", { name: "Standup at 9" }).parentElement;
+  expect(words()?.style.opacity).toBe("0");
+  expect(words()?.dataset.scale).toBeUndefined();
   act(finishMotion);
   expect(skies()).toBe(1);
-  expect(pop()).toBe("1");
+  expect(words()?.style.opacity).toBe("1");
 });
 
-it("pops a page's key element each time the page is opened, never out of sight", async () => {
-  const scale = () => screen.getByTestId("key").dataset.scale;
+it("fades a page's key element in when its answer arrives, and never on opening the page", async () => {
+  const opacity = () => screen.getByTestId("key").style.opacity;
   const frames: unknown[] = [];
   function Words() {
-    useLayoutEffect(() => void frames.push(scale()));
+    useLayoutEffect(() => void frames.push(opacity()));
     return "You’re okay";
   }
   const page = (shown: boolean, ready = true) => (
     <ShownPage shown={shown}>
-      <KeyElement testID="key" ready={ready} after={60}>
+      <KeyElement testID="key" ready={ready}>
         <Words />
       </KeyElement>
     </ShownPage>
   );
-  const view = render(page(false));
-  // Loaded ahead of time: nothing has moved yet.
-  expect(h.runs).toHaveLength(0);
+  // An answer that came while the page was out of sight is simply there when it is opened.
+  const view = render(page(false, false));
+  view.rerender(page(false));
+  view.rerender(page(true));
+  expect([opacity(), h.runs.length]).toEqual(["1", 0]);
   view.rerender(page(true, false));
-  expect(h.runs).toHaveLength(0);
   frames.length = 0;
   view.rerender(page(true));
-  // Its hold is part of the animation, so it is in its starting place from the first frame on.
-  expect([scale(), h.runs[0]?.delay]).toEqual(["0.9", 0]);
-  expect([0, 0.14, 0.16, 1].map((part) => (h.runs[0]?.at(part) ?? 0) > 0)).toEqual([
-    false,
-    false,
-    true,
-    true,
-  ]);
-  // It was there in the very first frame, not put there in a second one.
-  expect(frames).toEqual(["0.9"]);
+  // Clear in the very first frame, not put there in a second one.
+  expect(frames).toEqual(["0"]);
+  expect(h.runs).toHaveLength(1);
   act(() => h.runs[0]?.end());
-  expect(scale()).toBe("1");
-  // A refresh keeps still, and coming back pops again.
+  expect(opacity()).toBe("1");
+  // A refresh and coming back both keep still.
+  view.rerender(page(true));
+  view.rerender(page(false));
   view.rerender(page(true));
   expect(h.runs).toHaveLength(1);
-  view.rerender(page(false));
+  // A tap finishes it.
+  view.rerender(page(true, false));
   view.rerender(page(true));
-  expect(h.runs).toHaveLength(2);
   act(() => h.runs[1]?.begin());
   await act(async () => finishMotion());
-  expect(scale()).toBe("1");
+  expect(opacity()).toBe("1");
   act(() => setMotionStill(true));
-  view.rerender(page(false));
+  view.rerender(page(true, false));
   view.rerender(page(true));
   expect(h.runs).toHaveLength(2);
 });

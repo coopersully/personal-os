@@ -11,6 +11,7 @@ vi.mock("react", async () => {
   return createRequire(`${process.cwd()}/package.json`)("react");
 });
 const motion = vi.hoisted(() => ({ platform: { OS: "web" } }));
+vi.mock("../components/motion", () => ({ motionIsStill: () => false }));
 vi.mock("../components/page-bar-backdrop", () => ({ PageBarBackdrop: () => null }));
 vi.mock("react-native", () => ({
   Platform: motion.platform,
@@ -89,7 +90,7 @@ it.each([
   [Tasks, ["index", "projects", "lists"]],
   [Mail, ["index", "review", "compose"]],
   [Finances, ["index", "spending"]],
-])("opens the pages in the bar at once and fades the others", (Layout, kept) => {
+])("keeps the pages in the bar and fades the others", (Layout, kept) => {
   render(<Layout />);
   const stack = screen.getByTestId("stack");
   expect(stack).toHaveAttribute("data-header", "false");

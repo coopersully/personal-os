@@ -6,7 +6,7 @@ import {
 } from "@personal-os/domain";
 import { Circle, G, Line, Path, Image as SvgImage, Text as SvgText } from "react-native-svg";
 import { useDrawing } from "../../components/drawing";
-import { popStep, step } from "../../components/drawing-steps";
+import { step } from "../../components/drawing-steps";
 import { icons } from "../../components/icons";
 import { accessAreas } from "./access-row";
 import { type DaySpan, dayDots, dayLabels } from "./agent-activity";
@@ -94,7 +94,7 @@ export function AgentWires({
   const reach = step(progress, 0, 0.5);
   const shown = (x: number) => {
     const from = 0.3 + 0.45 * ((x - span.left) / (span.right - span.left));
-    return popStep(progress, from, from + 0.25);
+    return step(progress, from, from + 0.25);
   };
   const start = node.x + node.r;
   const bend = start + (lines.left - start) * 0.55;

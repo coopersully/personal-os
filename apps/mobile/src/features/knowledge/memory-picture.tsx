@@ -1,6 +1,6 @@
 import { Circle, G, Path, Text } from "react-native-svg";
 import { useDrawing } from "../../components/drawing";
-import { popStep, step } from "../../components/drawing-steps";
+import { step } from "../../components/drawing-steps";
 import { pictureOverlap } from "../../components/picture";
 import { type SkyCluster, skyArtHeight } from "./sky-layout";
 
@@ -38,7 +38,7 @@ export function MemorySkyArt({
               key={dot.id}
               cx={dot.x}
               cy={dot.y * squeeze}
-              r={dot.r * popStep(progress, shown(index), shown(index) + 0.4)}
+              r={dot.r * step(progress, shown(index), shown(index) + 0.4)}
               fill={color}
             />
           ))}

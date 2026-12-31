@@ -12,7 +12,7 @@ import {
   Text,
 } from "react-native-svg";
 import { useDrawing } from "../../components/drawing";
-import { popStep, step } from "../../components/drawing-steps";
+import { step } from "../../components/drawing-steps";
 import type { RunwayShape } from "./runway";
 
 /**
@@ -105,7 +105,7 @@ export function RunwayPicture({ shape, tight = false }: { shape: RunwayShape; ti
           key={dot.x}
           cx={dot.x}
           cy={dot.y}
-          r={5.5 * popStep(reached(dot.x), 0, 1)}
+          r={5.5 * step(reached(dot.x), 0, 1)}
           fill="#ffffff"
         />
       ))}

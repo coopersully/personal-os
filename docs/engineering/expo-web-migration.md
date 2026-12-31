@@ -718,7 +718,7 @@ worklets plugin fixes the order; the smoke start catches a regression.
 (`dangerouslySingular` in `workspace-tabs.tsx`) reorders the stack, which unmounts and mounts the
 same screen. The library covers a screen with a snapshot when it is unmounted and never removed it on
 the way back, so the page looked right but did not scroll or open rows.
-`patches/react-native-screens@4.31.0.patch` removes the snapshot when the screen is mounted again.
+`patches/react-native-screens@4.31.0.patch` removes the snapshot when the screen is mounted again. It also pushes a kept screen again when it moves to the top of the stack, so the move can be animated.
 Drop it when the library does the same. Only an iPhone build shows this: open Inbox, Sorted, Inbox
 and Sorted, then scroll.
 

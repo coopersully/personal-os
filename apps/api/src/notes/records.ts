@@ -18,7 +18,7 @@ import {
   type NoteRecordRef,
   noteRecordKindSchema,
 } from "@personal-os/domain";
-import { and, desc, eq, inArray, isNull, type SQL, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, type SQL, sql } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import type { Principal } from "../types.js";
 
@@ -49,6 +49,67 @@ export const visiblePages = (principal: Principal): SQL | undefined =>
     principal.actorType === "user" ? undefined : eq(notePages.private, false),
   );
 
+const perDay = 20;
+/** What a day already holds: its events in order, then the open tasks due on it. */
+export async function dayRecords(
+  db: Reader,
+  { userId, scopes }: Principal,
+  day: string,
+): Promise<NoteRecordRef[]> {
+  const zone = sql`case when ${calendarEvents.allDay} and ${calendarEvents.provider} <> 'local' then 'UTC' else ${users.planningTimezone} end`;
+  const from = sql`(${day}::date)::timestamp at time zone (${zone})`;
+  const to = sql`(${day}::date + 1)::timestamp at time zone (${zone})`;
+  const events = scopes.has("calendar:read")
+    ? await db
+        .select({ id: calendarEvents.id })
+        .from(calendarEvents)
+        .innerJoin(users, eq(users.id, calendarEvents.userId))
+        .innerJoin(
+          calendars,
+          and(
+            eq(calendars.id, calendarEvents.calendarId),
+            eq(calendars.userId, calendarEvents.userId),
+          ),
+        )
+        .where(
+          and(
+            eq(calendarEvents.userId, userId),
+            isNull(calendarEvents.deletedAt),
+            isNull(calendars.deletedAt),
+            eq(calendars.isSelected, true),
+            // Time held on another calendar for an event is that event again.
+            isNull(calendarEvents.blockSourceEventId),
+            sql`${calendarEvents.status} <> 'cancelled'`,
+            sql`${calendarEvents.startsAt} < ${to}`,
+            sql`(${calendarEvents.endsAt} > ${from} or ${calendarEvents.startsAt} >= ${from})`,
+          ),
+        )
+        .orderBy(desc(calendarEvents.allDay), asc(calendarEvents.startsAt), asc(calendarEvents.id))
+        .limit(perDay)
+    : [];
+  const tasks = scopes.has("tasks:read")
+    ? await db
+        .select({ id: reminders.id })
+        .from(reminders)
+        .innerJoin(users, eq(users.id, reminders.userId))
+        .where(
+          and(
+            eq(reminders.userId, userId),
+            eq(reminders.kind, "task"),
+            isNull(reminders.deletedAt),
+            eq(reminders.taskLifecycle, "open"),
+            sql`(${reminders.dueAt} at time zone ${users.planningTimezone})::date = ${day}::date`,
+          ),
+        )
+        .orderBy(asc(reminders.dueAt), asc(reminders.id))
+        .limit(perDay)
+    : [];
+  return [
+    ...events.map(({ id }) => ({ kind: "event" as const, id })),
+    ...tasks.map(({ id }) => ({ kind: "task" as const, id })),
+  ];
+}
+
 export function createNoteRecords(db: Reader) {
   async function read(
     principal: Principal,
@@ -77,6 +138,7 @@ export function createNoteRecords(db: Reader) {
             and(
               visiblePages(principal),
               isNull(notePages.trashedAt),
+              "ids" in pick ? undefined : eq(notePages.template, false),
               picks(notePages.id, sql`${notePages.title}`),
             ),
           )

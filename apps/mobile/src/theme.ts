@@ -1,6 +1,6 @@
 import { colorRoles, radius, size, spacing } from "@personal-os/design-tokens/native";
 import { useEffect, useState } from "react";
-import { AccessibilityInfo, type TextStyle, useColorScheme } from "react-native";
+import { AccessibilityInfo, Platform, type TextStyle, useColorScheme } from "react-native";
 import { workspacePalette } from "./navigation/workspace-palette";
 
 // Spacing, radii and colors come from the shared design tokens; see docs/design/system.md.

@@ -1,14 +1,15 @@
 import { type NoteRecord, noteExamples } from "@personal-os/domain";
-import { Fragment, useMemo } from "react";
-import { Platform, Pressable, View } from "react-native";
+import { useMemo } from "react";
+import { Pressable, View } from "react-native";
 import { BlockRow } from "./block-row";
 import { useSnapshot } from "./data";
 import { foldedBlocks, listNumbers } from "./editing";
+import { LinkList } from "./link-list";
 import type { NoteSession } from "./session";
 import { SlashList } from "./toolbar";
 import type { Editor } from "./use-editor";
 
-/** A page's blocks, each drawn as it reads until the caret is in it. */
+/** The iPhone's page: each block drawn as it reads until the caret is in it. */
 export function EditorBody({
   session,
   editor,
@@ -29,23 +30,21 @@ export function EditorBody({
     <>
       {blocks.map((block, index) =>
         hidden.has(block.id) ? null : (
-          <Fragment key={block.id}>
-            <BlockRow
-              block={block}
-              pageId={session.id}
-              number={numbers.get(block.id)}
-              folded={folded.has(block.id)}
-              field={!picked && !readOnly && (active === block.id || leaving === block.id)}
-              caret={caret?.id === block.id ? caret : null}
-              first={index === 0 && blocks.length === 1}
-              picked={picked ? picked.has(block.id) : null}
-              example={examples.get(block.id)}
-              records={records}
-              readOnly={readOnly}
-              host={host}
-            />
-            {Platform.OS === "web" && active === block.id && <SlashList editor={editor} />}
-          </Fragment>
+          <BlockRow
+            key={block.id}
+            block={block}
+            pageId={session.id}
+            number={numbers.get(block.id)}
+            folded={folded.has(block.id)}
+            field={!picked && !readOnly && (active === block.id || leaving === block.id)}
+            caret={caret?.id === block.id ? caret : null}
+            first={index === 0 && blocks.length === 1}
+            picked={picked ? picked.has(block.id) : null}
+            example={examples.get(block.id)}
+            records={records}
+            readOnly={readOnly}
+            host={host}
+          />
         ),
       )}
       {!picked && !readOnly && (
@@ -58,6 +57,16 @@ export function EditorBody({
           <View />
         </Pressable>
       )}
+    </>
+  );
+}
+
+/** The lists `/`, `[[` and `@` open sit just above the keyboard, so nothing written is covered. */
+export function EditorLists({ editor, pageId }: { editor: Editor; pageId: string }) {
+  return (
+    <>
+      <SlashList editor={editor} />
+      <LinkList editor={editor} pageId={pageId} />
     </>
   );
 }

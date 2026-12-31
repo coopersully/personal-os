@@ -56,6 +56,9 @@ They come second to the drawing, and are short and easy to put away.
 - Page pictures are on iPhone. `hasPictures` is false in the browser and on the Mac, which keep their layout.
   Mail's inbox is the exception: there the drawing and the summary open the list, never the reader
   beside it, and the page's name stays in the header above.
+- Notes opens on its drawing everywhere. In a browser and on the Mac it stands beside the words
+  (`home-picture.tsx`), and each sheet of paper opens its page.
+- A drawing that holds words or record icons can be made of views (`views` on `Picture`), on the same canvas.
 
 ## Widgets
 

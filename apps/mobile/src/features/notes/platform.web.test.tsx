@@ -1,97 +1,36 @@
 // @vitest-environment jsdom
-import { act, cleanup, render, screen } from "@testing-library/react";
-import { useRef } from "react";
-import type { TextInputInstance } from "react-native";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import type { FieldKeys } from "./field-keys";
-import { useFieldKeys } from "./field-keys.web";
-import { useFitHeight } from "./fit-height.web";
+import { line, notePage, uuid } from "./notes.test-support";
+import { headingsOf, Outline } from "./outline.web";
+import { firstWords, LinkPreview } from "./preview.web";
 import { Runner } from "./runner.web";
-import { tappedCharacter } from "./tap.web";
 
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
   return createRequire(`${process.cwd()}/package.json`)("react");
 });
+vi.mock("react-native", () => import("../../../test/native"));
+vi.mock("../../components/dropdown", () => ({
+  DropdownSurface: ({ children }: React.PropsWithChildren) => <div>{children}</div>,
+}));
+vi.mock("./look", () => ({ NoteIcon: () => null }));
+vi.mock("./queries", () => ({
+  pageKey: (id: string) => [id],
+  useNoteRecords: () => undefined,
+  noteTitle: ({ title }: { title: string }) => title,
+}));
+vi.mock("../auth/context", () => ({ useAuth: () => ({ session: { api: () => ({}) } }) }));
+vi.mock("@tanstack/react-query", () => ({
+  useQuery: ({ queryKey: [id] }: { queryKey: string[] }) => ({
+    data: id === uuid(2) ? shortlist : undefined,
+  }),
+}));
+const shortlist = notePage(2, {
+  title: "The shortlist",
+  blocks: [line("a", `**Memmo** has the view, says [](nohmi:task/${uuid(9)}).`), line("b", "")],
+});
 afterEach(cleanup);
-
-function Field({ host, code = false }: { host: FieldKeys; code?: boolean }) {
-  const field = useRef<TextInputInstance>(null);
-  const { onKeyPress } = useFieldKeys(field, { id: "a", text: "one", code, host });
-  useFitHeight(field, "one");
-  return (
-    <textarea
-      ref={field as never}
-      defaultValue="one"
-      aria-label="Line"
-      onKeyDown={onKeyPress as never}
-    />
-  );
-}
-const keys = () => ({
-  enter: vi.fn(),
-  back: vi.fn(() => true),
-  key: vi.fn((_id: string, { key }: { key: string }) => key === "Escape"),
-  pasted: vi.fn(() => true),
-});
-const send = (event: Event) => {
-  screen.getByLabelText("Line").dispatchEvent(event);
-  return event.defaultPrevented;
-};
-const press = (key: string, more: KeyboardEventInit = {}) =>
-  send(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...more }));
-
-it("gives a browser's keys to the page, and leaves the rest to the field", () => {
-  const host = keys();
-  render(<Field host={host} />);
-  const field = screen.getByLabelText("Line") as HTMLTextAreaElement;
-  field.setSelectionRange(0, 0);
-  expect(press("Enter")).toBe(true);
-  expect(host.enter).toHaveBeenCalledWith("a");
-  expect(press("Backspace")).toBe(true);
-  expect(press("Escape")).toBe(true);
-  expect(press("x")).toBe(false);
-  // Shift and Return is a new line inside the block.
-  press("Enter", { shiftKey: true });
-  expect(host.enter).toHaveBeenCalledTimes(1);
-  // Return that picks a word in Japanese or Chinese is not one.
-  press("Enter", { isComposing: true });
-  // Safari sends it after the word is chosen, marked only by its code.
-  press("Enter", { keyCode: 229 });
-  expect(host.enter).toHaveBeenCalledTimes(1);
-});
-
-it("takes shortcuts from Command on a Mac and Control elsewhere", () => {
-  const host = keys();
-  const platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
-  render(<Field host={host} />);
-  const last = () => (host.key.mock.lastCall as unknown as [string, { command: boolean }])[1];
-  press("e", { ctrlKey: true });
-  expect(last().command).toBe(false);
-  press("e", { metaKey: true });
-  expect(last().command).toBe(true);
-  platform.mockReturnValue("Win32");
-  press("e", { ctrlKey: true });
-  expect(last().command).toBe(true);
-  platform.mockRestore();
-});
-
-it("keeps Return in code", () => {
-  const host = keys();
-  render(<Field host={host} code />);
-  press("Enter");
-  expect(host.enter).not.toHaveBeenCalled();
-});
-
-it("hands pasted HTML and words to the page", () => {
-  const host = keys();
-  render(<Field host={host} />);
-  const paste = Object.assign(new Event("paste", { bubbles: true, cancelable: true }), {
-    clipboardData: { getData: (type: string) => (type === "text/html" ? "<b>x</b>" : "x") },
-  });
-  expect(send(paste)).toBe(true);
-  expect(host.pasted).toHaveBeenCalledWith("a", { html: "<b>x</b>", text: "x" });
-});
 
 it("runs code in a frame of its own, hears only that frame and stops it from leaving", () => {
   const hear = vi.fn();
@@ -114,15 +53,69 @@ it("runs code in a frame of its own, hears only that frame and stops it from lea
   expect(screen.queryByTitle("Result")).toBeNull();
 });
 
-it("finds the letter that was clicked, also in a line with marks", () => {
-  document.body.innerHTML = `<div data-words=""><span>one </span><b>two</b></div><p>out</p>`;
-  const at = (node: Node | null, offset: number) => {
-    Object.assign(document, {
-      caretRangeFromPoint: () => (node ? { startContainer: node, startOffset: offset } : null),
-    });
-    return tappedCharacter({ nativeEvent: { clientX: 1, clientY: 1 } } as never, null);
-  };
-  expect(at(document.querySelector("b")?.firstChild ?? null, 2)).toBe(6);
-  expect(at(document.querySelector("p")?.firstChild ?? null, 1)).toBeNull();
-  expect(at(null, 0)).toBeNull();
+const heading = (id: string, text: string, level = 2) => line(id, text, { type: "heading", level });
+const rootOf = (html: string) => {
+  const page = document.body.appendChild(document.createElement("div"));
+  page.innerHTML = html;
+  return { page, root: { current: page as never } };
+};
+
+it("lists the headings beside a page that has the room, and goes to the one pressed", () => {
+  const blocks = [heading("a", "**Where** to stay"), heading("b", "Before", 3), heading("c", "")];
+  const none = new Set<string>();
+  const section = [line("s", "More", { type: "toggle" }), heading("i", "Inside")].map(
+    (block, indent) => ({ ...block, indent }),
+  );
+  expect(headingsOf(section, none, undefined)).toHaveLength(1);
+  // A folded section keeps its headings to itself.
+  expect(headingsOf(section, new Set(["s"]), undefined)).toEqual([]);
+  expect(headingsOf(blocks, none, undefined).map(({ title }) => title)).toEqual([
+    "Where to stay",
+    "Before",
+  ]);
+  const { page, root } = rootOf('<p data-block="b"></p>');
+  const jump = vi.fn();
+  (page.firstChild as HTMLElement).scrollIntoView = jump;
+  const three = [...blocks, heading("d", "Booked")];
+  const view = render(
+    <Outline folded={none} records={undefined} blocks={three} root={root} width={1200} />,
+  );
+  fireEvent.click(screen.getByLabelText("Before"));
+  expect(jump).toHaveBeenCalledWith({ block: "start", behavior: "smooth" });
+  view.rerender(
+    <Outline folded={none} records={undefined} blocks={three} root={root} width={900} />,
+  );
+  expect(screen.queryByLabelText("On this page")).toBeNull();
+  view.rerender(
+    <Outline folded={none} records={undefined} blocks={blocks} root={root} width={1200} />,
+  );
+  expect(screen.queryByLabelText("On this page")).toBeNull();
+});
+
+it("shows how a page begins when the pointer rests on its link", () => {
+  expect(firstWords(shortlist)).toBe("Memmo has the view, says Task.");
+  vi.useFakeTimers();
+  vi.stubGlobal("matchMedia", () => ({ matches: true }));
+  const { page, root } = rootOf(
+    `<div class="note-words"><a href="nohmi:page/${uuid(2)}">it</a><a href="https://x.example">x</a></div>`,
+  );
+  const [link, web] = page.querySelectorAll("a");
+  const wait = () => act(() => vi.advanceTimersByTime(500));
+  render(<LinkPreview root={root} />);
+  fireEvent.mouseOver(web as HTMLElement);
+  wait();
+  expect(screen.queryByText("The shortlist")).toBeNull();
+  fireEvent.mouseOver(link as HTMLElement);
+  expect(screen.queryByText("The shortlist")).toBeNull();
+  wait();
+  expect(screen.getByText("Memmo has the view, says Task.")).toBeInTheDocument();
+  fireEvent.mouseOver(page);
+  expect(screen.queryByText("The shortlist")).toBeNull();
+  // Passing over it opens nothing.
+  fireEvent.mouseOver(link as HTMLElement);
+  fireEvent.mouseOver(page);
+  wait();
+  expect(screen.queryByText("The shortlist")).toBeNull();
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
 });

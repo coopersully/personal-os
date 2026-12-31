@@ -138,6 +138,7 @@ function Version({ version, pageId }: { version: NoteVersionPage; pageId: string
   const editor = useEditor(session, {
     records,
     onRecord: () => {},
+    onLinkedPage: async () => null,
     onNewPage: () => {},
     onTask: async () => null,
   });

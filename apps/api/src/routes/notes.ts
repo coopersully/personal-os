@@ -2,6 +2,7 @@ import {
   createNoteInputSchema,
   editNoteInputSchema,
   idSchema,
+  noteDaySchema,
   noteListQuerySchema,
   noteRecordRefSchema,
   noteRecordSearchSchema,
@@ -74,6 +75,19 @@ export function registerNotesRoutes({ app, notes, records, mutationContext }: No
         context.get("principal"),
         noteRecordRefSchema.parse(context.req.param()),
       ),
+    }),
+  );
+  app.get("/v1/notes/pages/:id/connections", async (context) =>
+    context.json({
+      connections: await notes.connections(
+        context.get("principal"),
+        idSchema.parse(context.req.param("id")),
+      ),
+    }),
+  );
+  app.get("/v1/notes/days/:day", async (context) =>
+    context.json({
+      day: await notes.day(context.get("principal"), noteDaySchema.parse(context.req.param()).day),
     }),
   );
   app.get("/v1/notes/pages", async (context) =>

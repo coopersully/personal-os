@@ -30,5 +30,6 @@ export const picturePalette = {
   memory: { top: "#0e0b26", bottom: "#261c5c", ink: white, dark: true },
   /** Agents and computers, while everyone else is asleep. */
   night: { top: "#15161c", bottom: "#2d3040", ink: white, dark: true },
+  notes: { top: "#4a2700", middle: "#8f5200", bottom: "#c07a1a", ink: white, dark: true },
   mail: { top: "#470423", middle: "#a3064c", bottom: "#c42d68", ink: white, dark: true },
 } satisfies Record<string, PicturePalette>;

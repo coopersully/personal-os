@@ -104,11 +104,13 @@ export function Pressable({
   accessibilityRole,
   accessibilityState,
   "aria-checked": ariaChecked,
+  "aria-current": ariaCurrent,
   style,
   ref,
 }: Omit<Props, "children"> & {
   children?: ReactNode | ((state: { pressed: boolean }) => ReactNode);
   "aria-checked"?: boolean;
+  "aria-current"?: string | undefined;
   accessibilityHint?: string;
   ref?: Ref<HTMLButtonElement>;
   onPress?: () => void;
@@ -147,6 +149,7 @@ export function Pressable({
       aria-label={accessibilityLabel}
       aria-description={accessibilityHint}
       {...semantics}
+      aria-current={ariaCurrent as "page" | undefined}
       aria-expanded={accessibilityState?.expanded}
       aria-pressed={accessibilityState?.selected}
       disabled={disabled}
@@ -173,6 +176,7 @@ export function TextInput({
   onBlur,
   onFocus,
   onSubmitEditing,
+  onKeyPress,
   editable,
   secureTextEntry,
   accessibilityHint,
@@ -187,6 +191,7 @@ export function TextInput({
   onBlur?: () => void;
   onFocus?: () => void;
   onSubmitEditing?: () => void;
+  onKeyPress?: (event: { preventDefault: () => void; nativeEvent: KeyboardEvent }) => void;
   editable?: boolean;
   secureTextEntry?: boolean;
 }) {
@@ -203,6 +208,7 @@ export function TextInput({
       onBlur={onBlur}
       onFocus={onFocus}
       onKeyDown={(event) => {
+        onKeyPress?.(event as never);
         if (event.key === "Enter") onSubmitEditing?.();
       }}
     />

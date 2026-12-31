@@ -135,6 +135,7 @@ export const icons = {
   quote: require("../../assets/navigation/Quote.png"),
   board: require("../../assets/navigation/Board.png"),
   text: require("../../assets/navigation/Text.png"),
+  paragraph: require("../../assets/navigation/Paragraph.png"),
   keyboard: require("../../assets/navigation/Keyboard.png"),
   outdent: require("../../assets/navigation/ArrowLeft.png"),
   indent: require("../../assets/navigation/ArrowRight.png"),

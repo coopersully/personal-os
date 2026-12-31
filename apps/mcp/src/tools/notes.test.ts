@@ -27,6 +27,11 @@ function notesApi() {
       nextOffset: null,
     })),
     listNotesAbout: vi.fn(async () => [note]),
+    getNoteConnections: vi.fn(async () => ({
+      linked: [],
+      mentioned: [{ ...note, places: [{ block: "a", before: "Pick ", words: "trip", after: "" }] }],
+      leads: [],
+    })),
     getNote: vi.fn(async () => note),
     createNote: vi.fn(async () => ({ ...note, blocks: [] })),
     editNote: vi.fn(async () => note),
@@ -79,6 +84,9 @@ it("finds pages by words and by the record they are about", async () => {
   expect(api.listNotes).toHaveBeenCalledWith({ q: "trip", view: "recent", limit: 25, offset: 0 });
   expect(text(await call("list_notes_about", { kind: "task", id: taskId }))).toContain("Trip");
   expect(api.listNotesAbout).toHaveBeenCalledWith({ kind: "task", id: taskId });
+  const around = text(await call("list_notes_about", { kind: "page", id }));
+  expect(around).toContain("Pick ");
+  expect(around).toContain("mentioned");
 });
 
 it("writes a page and edits it by block id", async () => {

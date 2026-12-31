@@ -1,5 +1,44 @@
 # nohmi — Implementation Log
 
+## 2026-12-31 — What is around a page in Notes
+
+- A page shows what links to it with the sentence around the link, and which pages name it without one. One
+  press links those words, with Undo. A small map draws what is one link away.
+- On the Mac and in a browser two pages stand side by side, headings stand in the margin, and resting on a
+  link shows how the page begins. See the [checklist](../issues/notes-power.md).
+
+## 2026-12-31 — A page in Notes is one text on the Mac and in a browser
+
+- Formatting shows as it is typed, and a selection crosses lines. Pasting keeps bold, links, lists and headings.
+- A grip beside each line drags it, or opens its menu with **Turn into**. Escape selects whole lines, to move,
+  copy, change or delete together.
+- What is stored did not change. A line nobody touched is saved exactly as it was. iPhone keeps its own
+  editor. See the [checklist](../issues/notes-power.md).
+
+## 2026-12-31 — Notes by keyboard, today's page and templates
+
+- On the Mac and in a browser ⌘K goes to any page or does anything the page's menu does, ⌘F finds words on
+  the page and ⌘/ lists every shortcut.
+- Typing `[[` links a page and `@` links anything in nohmi, also on iPhone. A page that is not there yet is
+  made. An address pasted over selected words links them.
+- Each day has a page that opens with its events and the tasks due then. It is hidden from agents until the
+  person shows them one.
+- Any page can be a template that others start from, or be duplicated. Agents can do both with `copyOf` and
+  `template`. See the [checklist](../issues/notes-power.md).
+
+## 2026-12-31 — Notes looks like a page
+
+- A page has its icon above a large title, room between its parts, quotes in amber and thin lines instead of
+  gray boxes. Links are ink with an amber underline, and tables keep their first column in place while they
+  scroll in a browser.
+- Notes opens on the page written last and the line it was left on, then every page by the day it changed.
+  A collection is one row, placed by its newest page.
+- Every page is in a tree that unfolds in place, beside the page on the Mac and in a browser and under Pages
+  on iPhone. Agent chat stays closed beside a page until it is asked for.
+- This device remembers folded sections. A new page left without a title or a word moves to Trash by itself. A
+  page icon is one emoji or a nohmi icon, also when an agent picks it. See the
+  [checklist](../issues/notes-power.md).
+
 ## 2026-12-31 — Settings open on your day
 
 - Settings on iPhone starts with the day as a picture. Drag the sun for the morning briefing, the ends of Work

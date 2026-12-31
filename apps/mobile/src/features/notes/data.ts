@@ -1,24 +1,44 @@
 import { ApiClientError } from "@personal-os/api-client";
-import type { Note, NoteBlock, UpdateNoteInput } from "@personal-os/domain";
+import {
+  type Note,
+  type NoteBlock,
+  noteRecordHref,
+  noteRecords,
+  sameBlocks,
+  type UpdateNoteInput,
+} from "@personal-os/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useSyncExternalStore } from "react";
 import { AppState, Platform } from "react-native";
-import { actionToast, confirmWithUndo, type ToastId } from "../../components/action-toast";
+import {
+  actionToast,
+  confirmWithUndo,
+  dismissToast,
+  type ToastId,
+} from "../../components/action-toast";
 import { plainReason } from "../../lib/plain-reason";
 import { useShownInterval } from "../../navigation/shown";
 import { useAuth } from "../auth/context";
 import { forgetDraft, readDraft, readDrafts, writeDraft } from "./drafts";
-import { isBegunHere } from "./open";
+import { forgetBegun, isBegunHere } from "./open";
 import { sessions, stopNoteSessions } from "./open-sessions";
 import { pageKey, refreshLists } from "./queries";
-import { type NewPage, NoteSession } from "./session";
+import { isBlank, type NewPage, NoteSession } from "./session";
 
 let owner: string | undefined;
 const drafts = (user: string) => ({
   write: (draft: Parameters<typeof writeDraft>[1]) => writeDraft(user, draft),
   forget: (id: string) => forgetDraft(user, id),
 });
-type Opening = { note: Note } | { start: NewPage; blocks?: NoteBlock[] };
+/** How a page that nobody has written on yet begins. */
+export type Beginning = {
+  page: NewPage;
+  title?: string;
+  blocks?: NoteBlock[];
+  /** The server was asked and has no such page. */
+  unmade?: boolean;
+};
+type Opening = { note: Note } | { start: NewPage; title?: string; blocks?: NoteBlock[] };
 
 function useSessions() {
   const { session: auth, state } = useAuth();
@@ -45,6 +65,9 @@ function useSessions() {
           client.setQueryData(pageKey(id), note);
           // Lists beside the page show a new page and a new title while it is still open.
           if (before?.title !== note.title) void refreshLists(client);
+          // The page beside this one says what links to it.
+          else if (links(before) !== links(note))
+            void client.invalidateQueries({ queryKey: ["notes", "connections"] });
         },
         ...(draft ? { draft } : (opening as Opening)),
       });
@@ -55,19 +78,58 @@ function useSessions() {
   );
   return { get, client, user };
 }
+const links = (note: Note | undefined) =>
+  noteRecords(note?.blocks ?? [])
+    .map(noteRecordHref)
+    .join();
 const missing = (error: unknown) => error instanceof ApiClientError && error.status === 404;
+/**
+ * A page begun here and left without a title or a word goes to Trash as it is closed, so Untitled
+ * pages don't pile up. Anything chosen for it by hand keeps it, and so does opening it again.
+ */
+async function clearBlank(
+  session: NoteSession,
+  api: ReturnType<ReturnType<typeof useAuth>["session"]["api"]>,
+) {
+  const empty = ({ title, blocks }: Pick<Note, "title" | "blocks">) =>
+    !title.trim() && isBlank(blocks);
+  const reopened = () => !!sessions.get(session.id)?.open;
+  if (!isBegunHere(session.id) || !session.read().note || !empty(session.read())) return;
+  try {
+    // Another device or an agent may have written on it since.
+    const note = await api.getNote(session.id);
+    const chosen =
+      note.pinnedAt ||
+      note.private ||
+      note.icon ||
+      note.color ||
+      note.template ||
+      note.kind === "collection" ||
+      note.childCount;
+    if (!empty(note) || chosen || note.parentId || note.trashedAt || reopened()) return;
+    // Templates are not counted among the pages inside.
+    const { pages } = await api.listNotes({ view: "templates", parentId: note.id, limit: 1 });
+    if (pages.length || reopened()) return;
+    forgetBegun(note.id);
+    await api.trashNote(note.id);
+    if (reopened()) await api.restoreNote(note.id);
+  } catch {
+    // It stays in the list, where the person can move it to Trash.
+  }
+}
 const settled = (id: string) => {
   const held = sessions.get(id);
   if (held && !held.open && !held.session.dirty) sessions.delete(id);
 };
 
 /** One open page: its words as they are here, kept in step with the server. */
-export function useNoteSession(id: string, start: { page: NewPage; blocks?: NoteBlock[] } | null) {
+export function useNoteSession(id: string, start: Beginning | null) {
   const { get, client } = useSessions();
-  const api = useAuth().session.api();
+  const { session: auth } = useAuth();
+  const api = auth.api();
   const known = !!sessions.get(id)?.session.read().note;
   // A page begun a moment ago is not on the server to read. After a reload it may be.
-  const begun = !!start && isBegunHere(id);
+  const begun = !!start && (!!start.unmade || isBegunHere(id));
   const page = useQuery({
     queryKey: pageKey(id),
     queryFn: () => api.getNote(id),
@@ -81,7 +143,11 @@ export function useNoteSession(id: string, start: { page: NewPage; blocks?: Note
     page.data
       ? { note: page.data }
       : start && (begun || missing(page.error))
-        ? { start: start.page, ...(start.blocks && { blocks: start.blocks }) }
+        ? {
+            start: start.page,
+            ...(start.title && { title: start.title }),
+            ...(start.blocks && { blocks: start.blocks }),
+          }
         : null,
   );
   const { data } = page;
@@ -105,12 +171,13 @@ export function useNoteSession(id: string, start: { page: NewPage; blocks?: Note
       page?.removeEventListener("pagehide", keep);
       held.open -= 1;
       session.close();
-      void session.save().then(() => {
+      void session.save().then(async (saved) => {
+        if (saved && !held.open) await clearBlank(session, auth.api());
         settled(id);
         void refreshLists(client);
       });
     };
-  }, [id, session, client]);
+  }, [id, session, client, auth]);
   return { session, page };
 }
 const never = () => () => {};
@@ -168,9 +235,72 @@ export function useNoteChanges() {
       return failed("Couldn’t put this page back", error);
     }
   };
+  /** Writes on a page that need not be open, on top of what it says now. */
+  const write = async (id: string, change: (blocks: NoteBlock[]) => NoteBlock[] | null) => {
+    await sessions.get(id)?.session.save();
+    for (let tries = 0; ; tries += 1) {
+      const note = await api.getNote(id);
+      const blocks = change(note.blocks);
+      if (!blocks) return null;
+      try {
+        const saved = await api.saveNote(id, {
+          title: note.title,
+          blocks,
+          baseRevision: note.revision,
+        });
+        return { before: note.blocks, note: applied(saved) };
+      } catch (error) {
+        // Someone wrote on it in between.
+        if (tries || !(error instanceof ApiClientError) || error.status !== 409) throw error;
+      }
+    }
+  };
+  /** Changes some lines of another page, with Undo, because it happens out of sight. */
+  const rewrite = async (
+    id: string,
+    change: (blocks: NoteBlock[]) => NoteBlock[] | null,
+    doing: string,
+    done: string,
+    couldNot: string,
+  ) => {
+    const work = actionToast(doing).loading();
+    try {
+      const made = await write(id, change);
+      // What was to be changed is gone. The lists say what is there now.
+      if (!made) {
+        dismissToast(work);
+        return void refreshLists(client);
+      }
+      const old = new Map(made.before.map((block) => [block.id, block]));
+      const now = made.note.blocks.filter((block) => {
+        const was = old.get(block.id);
+        return was && !sameBlocks([was], [block]);
+      });
+      confirmWithUndo(
+        done,
+        { id: work },
+        {
+          revert: async () => {
+            const back = await write(id, (blocks) =>
+              now.every((one) => blocks.some((block) => sameBlocks([one], [block])))
+                ? blocks.map((block) =>
+                    now.some((one) => one.id === block.id) ? (old.get(block.id) ?? block) : block,
+                  )
+                : null,
+            );
+            return back ? "undone" : "changed";
+          },
+          current: () => true,
+        },
+      );
+    } catch (error) {
+      failed(couldNot, error, work);
+    }
+  };
   return {
     applied,
     update,
+    rewrite,
     restore,
     trash: async (id: string) => {
       try {

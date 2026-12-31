@@ -123,6 +123,7 @@ const items = (choices: readonly AddChoice[], editor: Editor) =>
     id: choice.id,
     label: choice.label,
     icon: choice.icon,
+    iconScale: choice.iconScale,
     onPress: () => editor.add(choice),
   }));
 

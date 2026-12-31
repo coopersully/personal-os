@@ -47,6 +47,8 @@ export type PictureProps = {
   art: ReactNode | ((height: number) => ReactNode);
   /** A drawing given as a function can be drawn at any height, so a short phone gets a lower one. */
   artHeight: number;
+  /** The drawing is made of views on the same canvas, for things a glyph or words belong on. */
+  views?: boolean | undefined;
   /** How far the drawing starts up behind the words, for a title of one line. */
   tuck?: number | undefined;
   /** Everything the drawing shows, in words, when the title and detail don't already say it. */
@@ -160,6 +162,7 @@ export function Picture({
   actions,
   art,
   artHeight,
+  views = false,
   tuck = 0,
   artLabel,
   spots,
@@ -173,6 +176,8 @@ export function Picture({
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const width = artWidth ?? windowWidth;
   const scale = Math.min(width / pictureWidth, 1.4);
+  // Views keep their proportions and stand in the middle, where a drawing would stretch.
+  const viewsLeft = (width - pictureWidth * scale) / 2;
   // Keeps the tabs under the drawing above the round button on a 667-point-high phone.
   const canvas =
     typeof art === "function" && windowHeight < 700 ? Math.round(artHeight * 0.64) : artHeight;
@@ -261,14 +266,31 @@ export function Picture({
           importantForAccessibility={artLabel ? "yes" : "no-hide-descendants"}
           style={{ alignItems: "center" }}
         >
-          <Svg
-            width={width}
-            height={canvas * scale}
-            viewBox={`0 0 ${pictureWidth} ${canvas}`}
-            preserveAspectRatio={width / pictureWidth > scale ? "none" : "xMidYMax meet"}
-          >
-            {typeof art === "function" ? art(canvas) : art}
-          </Svg>
+          {views ? (
+            <View style={{ width, height: canvas * scale }}>
+              <View
+                style={{
+                  position: "absolute",
+                  left: viewsLeft,
+                  width: pictureWidth,
+                  height: canvas,
+                  transform: [{ scale }],
+                  transformOrigin: "top left",
+                }}
+              >
+                {typeof art === "function" ? art(canvas) : art}
+              </View>
+            </View>
+          ) : (
+            <Svg
+              width={width}
+              height={canvas * scale}
+              viewBox={`0 0 ${pictureWidth} ${canvas}`}
+              preserveAspectRatio={width / pictureWidth > scale ? "none" : "xMidYMax meet"}
+            >
+              {typeof art === "function" ? art(canvas) : art}
+            </Svg>
+          )}
         </View>
         {spots?.(canvas).map((spot) => (
           <Pressable
@@ -278,9 +300,9 @@ export function Picture({
             onPress={spot.onPress}
             style={({ pressed }) => ({
               position: "absolute",
-              left: (spot.x * width) / pictureWidth,
+              left: views ? viewsLeft + spot.x * scale : (spot.x * width) / pictureWidth,
               top: spot.y * scale,
-              width: (spot.width * width) / pictureWidth,
+              width: views ? spot.width * scale : (spot.width * width) / pictureWidth,
               height: spot.height * scale,
               borderRadius: 20,
               backgroundColor: pressed ? "rgba(255,255,255,0.12)" : "transparent",

@@ -44,6 +44,7 @@ const parentPages: Record<string, string> = {
   "tasks/goals": "views",
   "tasks/project": "projects",
   "notes/page": "pages",
+  "notes/templates": "pages",
   "notes/trash": "pages",
 };
 /** The page to show as selected for a path such as "/tasks/habits". */

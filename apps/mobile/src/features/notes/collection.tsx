@@ -1,11 +1,11 @@
 import type { Note, NoteField, NoteSummary, NoteView, UpdateNoteInput } from "@personal-os/domain";
 import { useState } from "react";
-import { Pressable, ScrollView, Text, useWindowDimensions, View } from "react-native";
+import { Platform, Pressable, ScrollView, Text, useWindowDimensions, View } from "react-native";
 import type { ToastId } from "../../components/action-toast";
 import { Dropdown } from "../../components/dropdown";
 import { Icon, type IconName } from "../../components/icons";
 import { Placeholder } from "../../components/placeholder";
-import { spacing, touchTarget, useTheme, withAlpha } from "../../theme";
+import { touchTarget, useTheme, withAlpha } from "../../theme";
 import { RowGroup } from "../tasks/page-parts";
 import { Action } from "../tasks/ui";
 import { useNoteChanges } from "./data";
@@ -13,7 +13,7 @@ import { boardColumns, labeledChoices, sortPages, valueWords } from "./field-log
 import { FieldsSheet } from "./fields";
 import { NoteIcon } from "./look";
 import { NoteRow } from "./note-rows";
-import { newNote, openNote } from "./open";
+import { newNote, openNote, wantsBeside } from "./open";
 import { noteTitle, useNotes } from "./queries";
 
 const layouts = [
@@ -172,7 +172,7 @@ export function Collection({
       ) : layout.id === "table" ? (
         <Table pages={pages} fields={fields} />
       ) : (
-        <RowGroup>
+        <RowGroup plain>
           {pages.map((one) => (
             <NoteRow key={one.id} page={one} {...factsOf(one, fields)} />
           ))}
@@ -234,20 +234,19 @@ function Tool({ icon, label, main = false }: { icon: IconName; label: string; ma
 
 const nameWidth = 220;
 const cellWidth = 150;
-/** Wide tables scroll sideways. */
+/** Wide tables scroll sideways. A browser holds the names still, so a row never loses its page. */
 function Table({ pages, fields }: { pages: readonly NoteSummary[]; fields: readonly NoteField[] }) {
   const t = useTheme();
-  const line = withAlpha(t.ink, 0.08);
+  const line = withAlpha(t.ink, 0.12);
   const cell = { width: cellWidth, paddingHorizontal: 12, justifyContent: "center" } as const;
+  const held =
+    Platform.OS === "web" &&
+    ({ position: "sticky", left: 0, zIndex: 1, backgroundColor: t.canvas } as object);
   return (
-    <ScrollView
-      horizontal
-      style={{ borderRadius: 20, backgroundColor: t.surface, flexGrow: 0 }}
-      contentContainerStyle={{ minWidth: "100%" }}
-    >
+    <ScrollView horizontal style={{ flexGrow: 0 }} contentContainerStyle={{ minWidth: "100%" }}>
       <View style={{ minWidth: "100%" }}>
         <View style={{ flexDirection: "row", minHeight: 40 }}>
-          <View style={{ width: nameWidth, paddingLeft: spacing.lg, justifyContent: "center" }}>
+          <View style={[{ width: nameWidth, justifyContent: "center" }, held]}>
             <Text style={{ color: t.secondary, fontSize: 13, fontWeight: "600" }}>Name</Text>
           </View>
           {fields.map((field) => (
@@ -273,23 +272,26 @@ function Table({ pages, fields }: { pages: readonly NoteSummary[]; fields: reado
                 .map((pair) => pair.join(" "))
                 .join(", "),
             }}
-            onPress={() => openNote(page.id)}
+            onPress={(event) => openNote(page.id, wantsBeside(event))}
             style={({ pressed }) => ({
               flexDirection: "row",
-              minHeight: 52,
+              minHeight: 48,
               borderTopWidth: 1,
               borderTopColor: line,
               opacity: pressed ? 0.6 : 1,
             })}
           >
             <View
-              style={{
-                width: nameWidth,
-                paddingLeft: spacing.lg,
-                flexDirection: "row",
-                alignItems: "center",
-                gap: 10,
-              }}
+              style={[
+                {
+                  width: nameWidth,
+                  paddingRight: 8,
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 10,
+                },
+                held,
+              ]}
             >
               <NoteIcon page={page} size={26} />
               <Text
@@ -434,7 +436,7 @@ function BoardCard({
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`Open ${noteTitle(page)}`}
-        onPress={() => openNote(page.id)}
+        onPress={(event) => openNote(page.id, wantsBeside(event))}
         style={({ pressed }) => ({
           flex: 1,
           minHeight: 48,

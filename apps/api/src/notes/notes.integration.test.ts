@@ -393,6 +393,144 @@ describe.sequential("notes", () => {
     expect(await database.db.select().from(noteVersions)).toEqual([]);
   });
 
+  it("lists a collection once in the folded view, by the page inside it that changed last", async () => {
+    const books = await create({ title: "Books", kind: "collection" });
+    const secret = await create({ title: "Diary", kind: "collection", private: true });
+    const kept = await create({ title: "Kept", parentId: books.id });
+    later(1);
+    const plan = await create({ title: "Plan" });
+    await update(kept.id, { pinned: true });
+    later(1);
+    await create({ title: "Part", parentId: plan.id });
+    later(1);
+    const dune = await create({ title: "Dune", parentId: books.id });
+    const changed = clock.toISOString();
+    later(1);
+    await create({ title: "Hidden", parentId: secret.id });
+    expect(await list({ view: "folded" })).toEqual(["Kept", "Diary", "Books", "Part", "Plan"]);
+    const { pages } = await service().list(
+      as().principal,
+      noteListQuerySchema.parse({ view: "folded" }),
+    );
+    expect(pages.map(({ newest }) => newest)).toEqual([
+      null,
+      expect.objectContaining({ title: "Hidden" }),
+      { id: dune.id, title: "Dune", updatedAt: changed },
+      null,
+      null,
+    ]);
+    const agent = as("agent", 0, ["notes:read"]);
+    expect(await list({ view: "folded" }, agent)).toEqual(["Kept", "Books", "Part", "Plan"]);
+    // A search still finds every page, and Trash takes a page out of the count.
+    expect(await list({ view: "folded", q: "dune" })).toEqual(["Dune"]);
+    await service().trash(dune.id, as());
+    expect(await list({ view: "folded" })).toEqual(["Kept", "Diary", "Part", "Plan", "Books"]);
+    // A collection inside another is placed by its own pages.
+    later(1);
+    const poems = await create({ title: "Poems", kind: "collection", parentId: books.id });
+    later(1);
+    await create({ title: "Ode", parentId: poems.id });
+    expect((await list({ view: "folded" })).slice(0, 2)).toEqual(["Kept", "Poems"]);
+  });
+
+  it("starts pages from a template or as a copy, and lists templates apart", async () => {
+    const books = await create({
+      title: "Books",
+      kind: "collection",
+      fields: [{ id: "s", name: "Read", type: "checkbox" }],
+    });
+    const plan = await create({
+      title: "Review",
+      icon: "book",
+      color: "green",
+      parentId: books.id,
+      properties: { s: true },
+      blocks: [text("a", "What went well")],
+    });
+    const before = plan.updatedAt;
+    expect((await update(plan.id, { template: true })).template).toBe(true);
+    expect((await service().get(as().principal, plan.id)).updatedAt).toBe(before);
+    expect(await list({ view: "templates" })).toEqual(["Review"]);
+    for (const query of [
+      {},
+      { view: "folded" },
+      { view: "all" },
+      { parentId: books.id },
+      { q: "well" },
+    ])
+      expect(await list(query)).not.toContain("Review");
+    expect((await service().get(as().principal, books.id)).childCount).toBe(0);
+
+    const id = "22222222-2222-4222-8222-222222222222";
+    const inside = { id, copyOf: plan.id, parentId: books.id, title: "Dune" };
+    const made = await create(inside);
+    expect(made).toMatchObject({
+      id,
+      title: "Dune",
+      icon: plan.icon,
+      color: "green",
+      template: false,
+      properties: { s: true },
+      preview: "What went well",
+      blocks: plan.blocks,
+    });
+    expect((await create({ ...inside, title: "Again" })).title).toBe("Dune");
+    // Outside its collection a copy has no use for the collection's values.
+    const loose = await create({ copyOf: plan.id });
+    expect(loose).toMatchObject({ title: "Review", parentId: null, properties: {} });
+    expect(createNoteInputSchema.safeParse({ copyOf: plan.id, markdown: "x" }).success).toBe(false);
+    expect(createNoteInputSchema.safeParse({ copyOf: plan.id, kind: "collection" }).success).toBe(
+      false,
+    );
+
+    // What is hidden stays hidden in its copy, and an agent can't copy what it can't see.
+    const diary = await create({ title: "Diary", private: true });
+    expect((await create({ copyOf: diary.id })).private).toBe(true);
+    // So does a copy of one that is hidden only by the page above it.
+    const kid = await create({ title: "Kid", parentId: diary.id });
+    expect((await create({ copyOf: kid.id })).private).toBe(true);
+    await expect(create({ copyOf: diary.id }, as("agent"))).rejects.toThrow("not found");
+    await expect(create({ copyOf: plan.id }, as("user", 1))).rejects.toThrow("not found");
+    // A template in Trash is listed there.
+    await service().trash(plan.id, as());
+    expect(await list({ view: "trash" })).toEqual(["Review"]);
+    expect(await list({ view: "templates" })).toEqual([]);
+  });
+
+  it("keeps one page for each day, hidden from agents until the person shows one", async () => {
+    const { principal } = as();
+    const day = "2026-12-25";
+    const found = await service().day(principal, day);
+    expect(found).toMatchObject({
+      day,
+      made: false,
+      start: { title: "Friday, December 25", private: true, blocks: [] },
+    });
+    expect(await list()).toEqual([]);
+    const made = await create({ day, ...found.start });
+    expect(made).toMatchObject({ id: found.id, day, private: true });
+    // Begun on another device too, it is still one page.
+    expect((await create({ day, title: "Other" })).title).toBe("Friday, December 25");
+    expect(await service().day(principal, day)).toMatchObject({ id: found.id, made: true });
+    expect((await service().day(as("user", 1).principal, day)).id).not.toBe(found.id);
+    // It is in Recent, but not among the pages the person arranges.
+    expect(await list()).toEqual(["Friday, December 25"]);
+    expect(await list({ view: "all", parentId: "none" })).toEqual([]);
+    expect(await list({ view: "days" }, as("agent"))).toEqual([]);
+
+    await update(made.id, { private: false });
+    const next = await service().day(principal, "2026-12-26");
+    expect(next.start.private).toBe(false);
+    later(1);
+    await create({ day: next.day, ...next.start });
+    expect(await list({ view: "days" })).toEqual(["Saturday, December 26", "Friday, December 25"]);
+
+    await expect(update(made.id, { template: true })).rejects.toThrow("can’t be a template");
+    await expect(create({ day }, as("agent"))).rejects.toThrow("Only the person");
+    await expect(service().day(as("agent").principal, day)).rejects.toThrow("Only the person");
+    await expect(create({ day, parentId: made.id })).rejects.toThrow("at the top");
+  });
+
   it("checks a page's values against its collection", async () => {
     const fields = [
       { id: "s", name: "Status", type: "select", options: [{ id: "o", name: "Open" }] },
@@ -486,6 +624,23 @@ describe.sequential("notes", () => {
         })
         .returning(),
     );
+    // At home the event is on January 2, though its evening is the next day elsewhere.
+    const held = (day: string, scopes?: AccessScope[]) =>
+      service()
+        .day(as("user", 0, scopes).principal, day)
+        .then(({ start }) => start.blocks.map((block) => "record" in block && block.record));
+    expect(await held("2030-01-02")).toEqual([{ kind: "event", id: event.id }]);
+    expect(await held("2030-01-03")).toEqual([]);
+    expect(await held("2030-01-02", ["notes:read"])).toEqual([]);
+    await db
+      .update(reminders)
+      .set({ dueAt: new Date("2030-01-03T03:00:00Z") })
+      .where(eq(reminders.id, task.id));
+    expect(await held("2030-01-02")).toEqual([
+      { kind: "event", id: event.id },
+      { kind: "task", id: task.id },
+    ]);
+    await db.update(reminders).set({ dueAt: task.dueAt }).where(eq(reminders.id, task.id));
     const mail = await one(
       db
         .insert(mailThreads)
@@ -558,6 +713,46 @@ describe.sequential("notes", () => {
     expect(await about()).toEqual([]);
   });
 
+  it("shows what is one link away, with the sentences, and hides private pages from agents", async () => {
+    const spot = await create({ title: "The shortlist", markdown: "Three places." });
+    const link = `nohmi:page/${spot.id}`;
+    later(1);
+    const trip = await create({
+      title: "Lisbon trip",
+      markdown: `Alfama is pretty. [The shortlist](${link}) has prices.`,
+    });
+    later(1);
+    await create({
+      title: "Friday",
+      private: true,
+      markdown: `Sent [](${link}) to [](nohmi:page/${trip.id}).`,
+    });
+    later(1);
+    await create({ title: "Places to eat", markdown: "Pick once the shortlist is settled." });
+    await create({ title: "Lists", markdown: "Not these shortlists." });
+    const around = async (id: string, context = as()) => {
+      const { linked, mentioned, leads } = await service().connections(context.principal, id);
+      const line = (page: (typeof linked)[number]) =>
+        `${page.title}: ${page.places.map((at) => `${at.before}[${at.words}]${at.after}`)}`;
+      return [linked.map(line), mentioned.map(line), leads.map(({ title }) => title)];
+    };
+    expect(await around(spot.id)).toEqual([
+      ["Friday: Sent [The shortlist] to Lisbon trip.", "Lisbon trip: [The shortlist] has prices."],
+      ["Places to eat: Pick once [the shortlist] is settled."],
+      [],
+    ]);
+    expect((await around(spot.id, as("agent")))[0]).toEqual([
+      "Lisbon trip: [The shortlist] has prices.",
+    ]);
+    expect((await around(trip.id))[2]).toEqual(["The shortlist"]);
+    await expect(around(spot.id, as("user", 1))).rejects.toMatchObject({ code: "not_found" });
+    // Whole words only, also when the title has marks a pattern would read.
+    const art = await create({ title: "Art (old)" });
+    await create({ title: "Older", markdown: `Hang the art (old) by [](nohmi:page/${spot.id}).` });
+    await create({ title: "Newer", markdown: "A cart (old) and art (older)." });
+    expect((await around(art.id))[1]).toEqual(["Older: Hang the [art (old)] by The shortlist."]);
+  });
+
   it("serves the routes with their permissions", async () => {
     let context = as();
     const app = new Hono<AppEnv>();
@@ -624,6 +819,11 @@ describe.sequential("notes", () => {
     expect((await call("POST", "records", { records: [ref] })).body.records[0].state).toBe("ok");
     expect((await call("GET", "records?q=A&kind=page")).body.records).toHaveLength(1);
     expect((await call("GET", `about/page/${id}`)).body.pages).toEqual([]);
+    expect((await call("GET", `pages/${id}/connections`)).body.connections).toEqual({
+      linked: [],
+      mentioned: [],
+      leads: [],
+    });
     expect((await call("GET", "pages/nope")).status).toBe(400);
     expect((await call("POST", `pages/${id}/trash`)).body.page.trashedAt).toBeTruthy();
     expect((await call("POST", `pages/${id}/restore`)).body.page.trashedAt).toBeNull();

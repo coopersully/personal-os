@@ -17,7 +17,6 @@ import type {
 } from "@personal-os/domain";
 import {
   calendarShowsTasksAndRemindersByDefault,
-  dateIn,
   getDefaultWorkspacePreferences,
   parseLocalDate,
 } from "@personal-os/domain";
@@ -26,6 +25,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { AppState } from "react-native";
 import { actionToast, dismissToast } from "../../components/action-toast";
 import { holdReadFeedback } from "../../components/read-feedback-scope";
+import { useDateIn } from "../../lib/use-date-in";
 import { useShown, useShownInterval } from "../../navigation/shown";
 import { useAuth } from "../auth/context";
 import { type SettingsApi, useSettingsAction, useSettingsResource } from "../settings/data";
@@ -140,24 +140,7 @@ export function useAnsweredEvents(
 
 /** Today in the account timezone, re-read at midnight and when the app returns to the foreground. */
 export function useToday(timeZone: string | undefined): LocalDate | null {
-  const [now, setNow] = useState(() => new Date());
-  useEffect(() => {
-    if (!timeZone) return;
-    const day = (at: Date) => dateIn(timeZone, at);
-    // Read every minute, not timed for midnight: a timer stands still while a Mac sleeps.
-    const timer = setInterval(
-      () => setNow((read) => (day(read) === day(new Date()) ? read : new Date())),
-      60_000,
-    );
-    return () => clearInterval(timer);
-  }, [timeZone]);
-  useEffect(() => {
-    const listener = AppState.addEventListener("change", (state) => {
-      if (state === "active") setNow(new Date());
-    });
-    return () => listener.remove();
-  }, []);
-  const iso = timeZone ? dateIn(timeZone, now) : null;
+  const iso = useDateIn(timeZone);
   // A stable object per calendar date keeps dependent memos and query keys quiet.
   return useMemo(() => (iso ? parseLocalDate(iso) : null), [iso]);
 }

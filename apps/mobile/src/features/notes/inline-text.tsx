@@ -14,16 +14,17 @@ import {
   type TextStyle,
 } from "react-native";
 import { actionToast } from "../../components/action-toast";
-import { useTheme, withAlpha } from "../../theme";
-import { openRecord } from "./open";
+import { useTheme, withAlpha, workspaceColor } from "../../theme";
+import { openNote, openRecord } from "./open";
 
 export const monospace = Platform.select({
   web: "ui-monospace, Menlo, Consolas, monospace",
   default: "Menlo",
 });
 
-export function openLink(href: string) {
+export function openLink(href: string, beside = false) {
   const record = parseNoteRecordHref(href);
+  if (record?.kind === "page") return openNote(record.id, beside);
   if (record) return openRecord(record);
   void Linking.openURL(href).catch(() =>
     actionToast("Couldn’t open this link").error("Check the address and try again."),
@@ -62,7 +63,11 @@ export const InlineText = memo(function InlineText({
     }),
     ...(span.mark && { backgroundColor: withAlpha(t.notes, t.dark ? 0.5 : 0.22) }),
     ...((span.sub || span.sup) && { fontSize: 12 }),
-    ...(span.href && { color: t.information }),
+    // A link keeps the ink of the words around it, over a line in the workspace's color.
+    ...(span.href && {
+      fontWeight: span.bold ? "700" : "500",
+      textDecorationColor: workspaceColor(t, "notes"),
+    }),
   });
   return (
     <Text style={style} {...(onTextLayout && { onTextLayout })}>

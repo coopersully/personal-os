@@ -23,6 +23,8 @@ import { readFlag, saveFlag } from "./persisted-flag";
 
 /** The web shell's preference key, so the pane keeps its state across both hosts. */
 export const managerPaneHiddenKey = "agent-chat-hidden";
+/** Beside a page being written the chat waits to be asked for. Its choice is kept apart. */
+const shownInNotesKey = "nohmi.agent-chat-in-notes.v1";
 
 /** Screens that are themselves the conversation: the docked pane would repeat them. */
 export function managerPaneApplies(path: string) {
@@ -75,16 +77,18 @@ export const useManagerPane = () => useContext(PaneState);
  */
 export function ManagerPaneProvider({ children }: PropsWithChildren) {
   const [hidden, setHidden] = useState(() => readFlag(managerPaneHiddenKey));
+  const [inNotes, setInNotes] = useState(() => readFlag(shownInNotesKey));
+  const notes = usePathname().startsWith("/notes");
   const [detached, setDetached] = useState(() => readFlag(floatingChatKey));
   const [open, setOpen] = useState(false);
   const visibility = useMemo(() => ({ open, setOpen }), [open]);
   const floating = detached && macGlassBridge() !== undefined;
   const state = useMemo(
     () => ({
-      hidden,
+      hidden: notes ? !inNotes : hidden,
       toggle: () =>
-        setHidden((current) => {
-          saveFlag(managerPaneHiddenKey, !current);
+        (notes ? setInNotes : setHidden)((current) => {
+          saveFlag(notes ? shownInNotesKey : managerPaneHiddenKey, !current);
           return !current;
         }),
       floating,
@@ -94,7 +98,7 @@ export function ManagerPaneProvider({ children }: PropsWithChildren) {
           return !current;
         }),
     }),
-    [hidden, floating],
+    [hidden, inNotes, notes, floating],
   );
   return (
     <PaneState.Provider value={state}>

@@ -36,6 +36,10 @@ const nativeSvgAllowlist = new Set(
     "apps/mobile/src/components/nohmi-mark.tsx",
     // Spending progress ring.
     "apps/mobile/src/features/briefing/today-spending.tsx",
+    // The strings between the last page and the pages it leads to.
+    "apps/mobile/src/features/notes/home-picture.tsx",
+    // The lines between a page and the pages one link away.
+    "apps/mobile/src/features/notes/map.tsx",
     // Budget progress rings.
     "apps/mobile/src/features/finances/budget-overview.tsx",
     // The disc on a toast and the ring that empties while Undo is still possible.

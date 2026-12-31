@@ -8,10 +8,9 @@ import {
   insertAfter,
   insertObject,
   joinBack,
-  joinNext,
+  linkQuery,
   listNumbers,
   moveBlocks,
-  neighbor,
   paste,
   pastedLines,
   pasteMarkdown,
@@ -121,14 +120,6 @@ describe("Backspace and Delete", () => {
     expect(lines(joinBack([divider("d"), text("b", "x")], "b")?.blocks ?? [])).toEqual(["text:x"]);
     expect(joinBack([text("a", "x")], "a")).toBeNull();
     expect(joinBack([divider("a")], "a")).toBeNull();
-  });
-  it("pulls the next line up with Delete", () => {
-    expect(lines(joinNext([text("a", "x"), text("b", "y")], "a")?.blocks ?? [])).toEqual([
-      "text:xy",
-    ]);
-    expect(lines(joinNext([text("a", "x"), divider("b")], "a")?.blocks ?? [])).toEqual(["text:x"]);
-    expect(joinNext([text("a", "x"), block("b", "code", "y")], "a")).toBeNull();
-    expect(joinNext([text("a", "x")], "a")).toBeNull();
   });
 });
 
@@ -240,9 +231,6 @@ describe("marks and places", () => {
     const page = [block("a", "toggle", "More"), text("b", "in", 1), divider("x"), text("c", "out")];
     const hidden = foldedBlocks(page, new Set(["a"]));
     expect([...hidden]).toEqual(["b"]);
-    expect(neighbor(page, "a", 1, hidden)).toEqual({ id: "c", at: 0 });
-    expect(neighbor(page, "c", -1)).toEqual({ id: "b", at: 2 });
-    expect(neighbor(page, "a", -1)).toBeNull();
   });
   it("opens the menu after a slash that starts a word", () => {
     expect(slashQuery(text("a", "/ta"), at(3))).toEqual({ query: "ta", from: 0, to: 3 });
@@ -259,4 +247,50 @@ describe("marks and places", () => {
     for (const shape of ["heading1", "heading3", "todo", "code", "quote"] as const)
       expect(shapeOf(reshape([text("a", "x")], "a", shape)[0] as NoteBlock)).toBe(shape);
   });
+});
+
+it("leaves a page as it was when the line is gone or has no words", () => {
+  const rule = { id: "r", type: "divider", indent: 0 } as NoteBlock;
+  const page = [rule];
+  for (const id of ["r", "gone"]) {
+    expect(typeText(page, id, "x").blocks).toEqual(page);
+    expect(joinBack(page, id)).toBeNull();
+  }
+  expect(indentBlock(page, "gone", 1)).toEqual(page);
+  expect(slashQuery(undefined, { start: 0, end: 0 })).toBeNull();
+  expect(linkQuery(rule, { start: 0, end: 0 })).toBeNull();
+});
+
+it("keeps a line's place when Return or Backspace meets something without words", () => {
+  const code = block("c", "code", "x", 0, { language: "" });
+  const back = (blocks: NoteBlock[]) => joinBack(blocks, "a")?.blocks.map(({ id }) => id);
+  expect(back([divider("r"), text("a", "One")])).toEqual(["a"]);
+  expect(back([divider("r"), text("a")])).toEqual(["r"]);
+  expect(back([code, text("a")])).toEqual(["c"]);
+  expect(back([code, text("a", "One")])).toBeUndefined();
+  expect(back([text("a", "One")])).toBeUndefined();
+  expect(back([text("b", "Two"), text("a", "One", 1)])).toEqual(["b", "a"]);
+  const rule = split([text("a", "---")], "a", { start: 3, end: 3 });
+  expect(rule.blocks.map(({ type }) => type)).toEqual(["divider", "text"]);
+  const fence = split([text("a", "```ts")], "a", { start: 5, end: 5 });
+  expect(fence.blocks[0]).toMatchObject({ type: "code", language: "ts" });
+  const quote = split([block("a", "quote", "Said")], "a", { start: 0, end: 0 });
+  expect(quote.blocks.map(({ type }) => type)).toEqual(["text", "quote"]);
+  const heading = split([block("a", "heading", "Head", 0, { level: 1 })], "a", {
+    start: 4,
+    end: 4,
+  });
+  expect(heading.blocks.map(({ type }) => type)).toEqual(["heading", "text"]);
+});
+
+it("knows a / and a link only where one can start", () => {
+  const at = (words: string) => ({ start: words.length, end: words.length });
+  const slash = (words: string) => slashQuery(text("a", words), at(words))?.query;
+  const link = (words: string) => linkQuery(text("a", words), at(words));
+  expect(slash("/")).toBe("");
+  expect(slash("a/b")).toBeUndefined();
+  expect(link("[[")).toMatchObject({ by: "[[", query: "" });
+  expect(link("see @")).toMatchObject({ by: "@", query: "" });
+  expect(link("me@home")).toBeNull();
+  expect(linkQuery(text("a", "[[x"), { start: 0, end: 3 })).toBeNull();
 });

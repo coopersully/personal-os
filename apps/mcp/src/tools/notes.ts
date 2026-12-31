@@ -37,7 +37,7 @@ const createInput = z
       "The page in HTML instead. Scripts, styles and forms are dropped. To show code, use a fenced code block in Markdown.",
     ),
   })
-  .omit({ blocks: true, private: true })
+  .omit({ blocks: true, private: true, day: true })
   .strict();
 
 /** Notes-owned MCP adapters. Rules and permissions stay in the API. */
@@ -67,7 +67,7 @@ export function registerNoteTools(server: McpServer, api: PersonalOsApiClient): 
   server.registerTool(
     "search_notes",
     {
-      description: `Find Notes pages by their words, or list them: recent, all (a tree by parentId), collections or trash. Open one with get_note. Private pages are never listed. ${reading}`,
+      description: `Find Notes pages by their words, or list them: recent, folded (recent with each collection as one row), all (a tree by parentId), collections, templates, days (one page a day) or trash. Open one with get_note. Private pages are never listed. ${reading}`,
       inputSchema: z
         .object({
           ...noteListQuerySchema.shape,
@@ -99,19 +99,27 @@ export function registerNoteTools(server: McpServer, api: PersonalOsApiClient): 
   server.registerTool(
     "list_notes_about",
     {
-      description: `The pages that point at a task, project, goal, event, email, account or page. ${reading}`,
+      description: `The pages that point at a task, project, goal, event, email, account or page, with the sentences where they do. For a page it also gives mentioned, the pages that write its title without a link, and leads, the pages it links to. ${reading}`,
       inputSchema: noteRecordRefSchema.strict(),
       title: "Notes about a record",
     },
     async (input) =>
-      apiResult(async () => ({ pages: (await api.listNotesAbout(input)).map(listed) })),
+      apiResult(async () => {
+        if (input.kind !== "page") return { pages: (await api.listNotesAbout(input)).map(listed) };
+        const { linked, mentioned, leads } = await api.getNoteConnections(input.id);
+        return {
+          pages: linked.map(listed),
+          mentioned: mentioned.map(listed),
+          leads: leads.map(listed),
+        };
+      }),
   );
 
   server.registerTool(
     "create_note",
     {
       description:
-        "Make a page from Markdown or HTML, inside another page with parentId if the person has one that fits. kind collection makes a set of pages with fields; give each page in it values under properties, by field id. Point at tasks, events and other records instead of copying them.",
+        "Make a page from Markdown or HTML, inside another page with parentId if the person has one that fits. kind collection makes a set of pages with fields; give each page in it values under properties, by field id. To start from a template, give copyOf. Point at tasks, events and other records instead of copying them.",
       inputSchema: createInput,
       title: "Create a note",
     },
@@ -134,7 +142,7 @@ export function registerNoteTools(server: McpServer, api: PersonalOsApiClient): 
     "update_note",
     {
       description:
-        "Rename, move, pin or give an icon or color to a page, set a collection’s fields and view, set a page’s values in its collection, or move it to Trash and back. Trash takes the pages inside along. Deleting for good and private pages are the person’s own.",
+        "Rename, move, pin or give an icon or color to a page, set a collection’s fields and view, set a page’s values in its collection, keep it as a template, or move it to Trash and back. Trash takes the pages inside along. Deleting for good and private pages are the person’s own.",
       inputSchema: z
         .object({
           id,

@@ -1,11 +1,12 @@
 import type { CalendarEvent, LocalDate } from "@personal-os/domain";
 import { localDateToIso, sameLocalDate } from "@personal-os/domain";
-import { useLayoutEffect, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { useWindowDimensions } from "react-native";
 import { GridScroll, useGridReturn } from "./grid-frame.web";
 import { gridDayLabel, monthCellEvents, monthCellLimit } from "./grid-logic";
 import { dayMark, type GridTheme, reset, todayWash } from "./grid-style.web";
 import { formatDay, occurrenceKey } from "./logic";
+import { QuickAdd } from "./quick-add.web";
 import type { CalendarsById } from "./ui";
 import { EventChip } from "./week-grid.web";
 
@@ -20,7 +21,7 @@ const cellEvent = 22;
 /**
  * The month grid: the whole weeks that touch the anchor's month, as tall as the page. Each day
  * lists as many events as its cell has room for and how many more it has; the day number and
- * "N more" open that day.
+ * "N more" open that day, and a click on the room left in a cell adds an event to it.
  */
 export function MonthGrid({
   scope,
@@ -33,6 +34,8 @@ export function MonthGrid({
   timeZone,
   calendars,
   showDay,
+  create,
+  quick,
 }: {
   scope: string;
   t: GridTheme;
@@ -44,10 +47,15 @@ export function MonthGrid({
   timeZone: string;
   calendars: CalendarsById;
   showDay: (day: LocalDate) => void;
+  create: (day: LocalDate) => void;
+  /** New events are named in place. */
+  quick: boolean;
 }) {
   const { scroller, openEvent } = useGridReturn(scope, timeZone, false);
   const { width } = useWindowDimensions();
   const weeks = days.length / 7;
+  const [adding, setAdding] = useState<LocalDate | null>(null);
+  const held = useRef(false);
   const [limit, setLimit] = useState(monthCellLimit);
   useLayoutEffect(() => {
     const pane = scroller.current;
@@ -104,7 +112,7 @@ export function MonthGrid({
           borderLeft: `1px solid ${t.line}`,
         }}
       >
-        {days.map((day) => {
+        {days.map((day, index) => {
           const isToday = sameLocalDate(day, today);
           const inMonth = day.month === anchor.month;
           const { shown, more } = monthCellEvents(events, day, timeZone, limit);
@@ -112,7 +120,9 @@ export function MonthGrid({
             <section
               key={localDateToIso(day)}
               aria-label={formatDay(day)}
+              data-zoom-day={localDateToIso(day)}
               style={{
+                position: "relative",
                 display: "flex",
                 flexDirection: "column",
                 gap: 2,
@@ -121,8 +131,23 @@ export function MonthGrid({
                 borderRight: `1px solid ${t.line}`,
                 borderBottom: `1px solid ${t.line}`,
                 backgroundColor: isToday ? todayWash(t) : t.canvas,
+                // The day the open box is adding to.
+                ...(adding &&
+                  sameLocalDate(adding, day) && { boxShadow: `inset 0 0 0 2px ${t.tint}` }),
               }}
             >
+              {/* The whole cell under its events. The keyboard has New event for the same thing. */}
+              <button
+                type="button"
+                tabIndex={-1}
+                aria-label={`New event ${formatDay(day)}`}
+                onClick={() => {
+                  if (held.current) return;
+                  if (quick) setAdding(day);
+                  else create(day);
+                }}
+                style={{ ...reset, position: "absolute", inset: 0, cursor: "cell" }}
+              />
               <button
                 type="button"
                 data-grid-slot={0}
@@ -132,6 +157,7 @@ export function MonthGrid({
                 onClick={() => showDay(day)}
                 style={{
                   ...reset,
+                  position: "relative",
                   alignSelf: "flex-start",
                   minWidth: 26,
                   padding: inMonth ? 0 : width < 600 ? "0 1px" : "0 4px",
@@ -169,6 +195,7 @@ export function MonthGrid({
                   onClick={() => showDay(day)}
                   style={{
                     ...reset,
+                    position: "relative",
                     fontSize: 12,
                     // A second line would make every week taller than its share of the page.
                     whiteSpace: "nowrap",
@@ -178,6 +205,25 @@ export function MonthGrid({
                 >
                   {more} more
                 </button>
+              )}
+              {adding && sameLocalDate(adding, day) && (
+                <QuickAdd
+                  t={t}
+                  span={{ day }}
+                  timeZone={timeZone}
+                  calendars={[...calendars.values()]}
+                  scroller={scroller}
+                  style={{
+                    top: 0,
+                    ...(index % 7 < 4
+                      ? { left: "calc(100% + 6px)" }
+                      : { right: "calc(100% + 6px)" }),
+                  }}
+                  onBusy={(busy) => {
+                    held.current = busy;
+                  }}
+                  onClose={() => setAdding(null)}
+                />
               )}
             </section>
           );

@@ -13,6 +13,8 @@ the calendar takes the remaining height and scrolls its own timeline rather than
 In the browser and on the Mac, Day, Agenda, Next, Week and Month share one frame, `BrowserCalendarGrid`.
 Where older sections below describe a view differently, this section wins.
 
+- **The views run from close to wide:** Next, Agenda, Day, Week, Month, in the switch, on the 1 to 5 keys and on
+  the iPhone. Calendar opens at Next.
 - **Nothing moves between views.** The title, the line under it, the arrows, Today, New event and the view
   switch keep their places, and every view fills the same full width. No view has a reading column of its own.
 - **The line under the title always names today.** Day says “Today”, “Tomorrow · Today is Wednesday, Dec 30” or
@@ -30,8 +32,42 @@ Where older sections below describe a view differently, this section wins.
 - A narrow page opens Week at the day being looked at, and shortens titles instead of cutting them off.
 - The time now is said in the hour rail, beside its line.
 
-On iPhone, Day also runs to midnight. Today opens at now, another day at 8 AM or its first event, with “Earlier
-hours” one tap away. Today sits beside the title whenever another day is open.
+## A calendar you can touch
+
+Every way of making or changing an event also has a button: the round + (iPhone) or New event, the event's own
+page and its editor.
+
+### iPhone
+
+`PhoneCalendar` draws Next and Agenda as lists, and Day, Week and Month as pages the size of the screen.
+
+- **Swipe sideways** for the next or last day, week or month. The page follows the finger, and the pages beside it
+  are already drawn. The arrows, the week strip and Today move the same pages.
+- **Pinch out** to come closer (Month, Week, Day) and **in** to step back. Zooming in lands on the day under the
+  fingers. Tapping a day in Month or a day's name in Week opens that Day.
+- **Tap an empty time** to add an event at that half hour. **Hold and drag** to draw how long it lasts. Both open
+  the editor with the day, time and length filled in.
+- **Hold an event and drag** to move it, in Week to another day too, in steps of 15 minutes. Letting go where it
+  was picked up opens its menu. A move says “Event moved” with Undo.
+- An event that repeats, has guests or can't be changed isn't lifted. Holding it opens its menu.
+- Day and Week open at now, or a little before the first event of another day. They keep the hour when the page turns.
+- What lasts all day sits above the hours. Tasks and reminders due are one line there.
+
+### Mac and web
+
+- **Click an empty time, or drag over it,** and a small box asks only for a title. It shows the time, a calendar if
+  there are several, More options and Add event. Return adds it and Escape puts it away. A click elsewhere puts away
+  only an empty box, never a typed title. More options carries the title, time and length into the full editor.
+- In Month, clicking the empty part of a cell opens the same box, with the saved usual time and length.
+- **Drag an event** to move it, or **drag its bottom edge** to change its length. Both have Undo.
+- **On a trackpad**, a sideways swipe turns one page and a pinch steps between Day, Week and Month at the day under
+  the pointer. Where the days don't fit the width, a sideways swipe scrolls them instead.
+- Day on a page at least 960 px wide has a small month and that day's agenda beside the hours. Narrower, it keeps
+  the week strip.
+- A phone-sized browser opens the full editor instead of the box.
+- If nohmi can't tell whether an event was saved, the box stays and checks the calendar before trying again.
+
+Not built: dragging an event to another day in Month.
 
 ## Agenda timeline
 

@@ -9,6 +9,16 @@
 - A short failure that nohmi gets past by itself no longer says that mail may be out of date. See the
   [checklist](../issues/connection-alerts.md).
 
+## 2026-12-31 — Calendar works like a calendar
+
+- On iPhone, Calendar has Day, Week and Month beside Next and Agenda. Swipe for the next one, pinch to zoom
+  between them, tap or hold and drag an empty time to add an event, and hold an event to move it, with Undo.
+- On the Mac and the web, clicking or dragging over an empty time opens a small box that only needs a title.
+  An event's bottom edge changes its length, and the trackpad swipes between pages and pinches between views.
+- A wide Day has a small month and the day's agenda beside the hours.
+- Not yet: dragging an event to another day in Month. See the
+  [checklist](../issues/calendar-real-calendar-2026-12-31.md).
+
 ## 2026-12-30 — Calendar's five views share one frame
 
 - In the browser and on the Mac, Day, Agenda, Next, Week and Month keep the title, arrows, Today, New event

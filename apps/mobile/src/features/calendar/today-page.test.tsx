@@ -43,6 +43,7 @@ const h = vi.hoisted(() => ({
     listAppearances: vi.fn(),
   },
 }));
+vi.mock("react-native-gesture-handler", () => import("../../../test/gestures"));
 vi.mock("react-native", async () => ({
   ...(await import("../../../test/native")),
   Platform: { OS: "ios" },

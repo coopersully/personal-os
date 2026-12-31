@@ -32,10 +32,13 @@ import {
   eventTimeLabel,
   formatDay,
   formatHour,
+  localMinuteAt,
   occurrenceKey,
   overlapsAnother,
 } from "./logic";
 import { MoveReviewDialog } from "./move-review.web";
+import { drawnTime } from "./phone-grid";
+import { QuickAdd } from "./quick-add.web";
 import { type CalendarsById, eventColor, nowColor } from "./ui";
 
 export const hourHeight = 48;
@@ -54,6 +57,8 @@ type Drag = {
   y: number;
   /** Minutes between the pointer and the event's start when it was picked up. */
   grab: number;
+  /** The bottom edge was picked up, which changes how long the event lasts. */
+  end?: { was: number; at: number };
   moved: boolean;
   target: { dayIndex: number; minute: number } | null;
 };
@@ -82,8 +87,9 @@ function minuteNow(timeZone: string, now: Date) {
 /**
  * The timeline of a week, or of one day under a strip of its week: a day header row, an all-day row and a scrolling 24-hour timeline. A
  * writable timed event moves by dragging it to another time or day, or with Alt and the arrow
- * keys (15 minutes up or down, a day left or right). An empty slot opens the new-event editor
- * at that time.
+ * keys (15 minutes up or down, a day left or right), and its bottom edge drags to change how long it
+ * lasts. A click on an empty slot, or a drag down it, draws a new event with a quick box beside it;
+ * a compact page opens the full editor instead.
  */
 export function WeekGrid({
   scope,
@@ -102,6 +108,8 @@ export function WeekGrid({
   follow,
   showDay,
   create,
+  quick,
+  usual,
   move,
 }: {
   scope: string;
@@ -123,6 +131,10 @@ export function WeekGrid({
   follow: boolean;
   showDay: (day: LocalDate) => void;
   create: (day: LocalDate, minute?: number) => void;
+  /** New events are drawn and named in place. */
+  quick: boolean;
+  /** The usual length of a new event, in minutes. */
+  usual: number;
   move: Move;
 }) {
   const { openEvent, scroller, saved, restoring } = useGridReturn(scope, timeZone, loading);
@@ -162,6 +174,67 @@ export function WeekGrid({
     else move(event, result);
   };
   const [preview, setPreview] = useState<Drag | null>(null);
+  /** A new event being drawn, and then, once `open`, named in its quick box. */
+  const [drawn, setDrawn] = useState<{
+    dayIndex: number;
+    start: number;
+    end: number;
+    open: boolean;
+  } | null>(null);
+  const drawing = useRef<{ pointerId: number; dayIndex: number; from: number } | null>(null);
+  /** An event that may already have been sent keeps its box until it is settled. */
+  const held = useRef(false);
+  const drewSlot = useRef(false);
+  const startDrawing = (dayIndex: number, e: PointerEvent<HTMLElement>) => {
+    // A finger scrolls the hours; a mouse or a pencil draws on them.
+    if (!quick || held.current || e.button !== 0 || e.pointerType === "touch") return;
+    if (!(e.target as HTMLElement).closest("[data-grid-slot]")) return;
+    drawing.current = {
+      pointerId: e.pointerId,
+      dayIndex,
+      from: e.clientY - e.currentTarget.getBoundingClientRect().top,
+    };
+  };
+  const keepDrawing = (e: PointerEvent<HTMLElement>) => {
+    const draw = drawing.current;
+    if (!draw || draw.pointerId !== e.pointerId) return;
+    const to = e.clientY - e.currentTarget.getBoundingClientRect().top;
+    if (!drewSlot.current) {
+      if (Math.abs(to - draw.from) < 8) return;
+      drewSlot.current = true;
+      e.currentTarget.setPointerCapture?.(e.pointerId);
+    }
+    setDrawn({
+      dayIndex: draw.dayIndex,
+      ...drawnTime(draw.from, to, rowHeight, usual),
+      open: false,
+    });
+  };
+  const endDrawing = (e: PointerEvent<HTMLElement>, cancelled = false) => {
+    if (drawing.current?.pointerId !== e.pointerId) return;
+    drawing.current = null;
+    if (!drewSlot.current) return;
+    // The click that follows belongs to the drag, not to the slot it ended on.
+    setTimeout(() => {
+      drewSlot.current = false;
+    }, 0);
+    setDrawn((current) => (cancelled || !current ? null : { ...current, open: true }));
+  };
+  const pickSlot = (day: LocalDate, dayIndex: number, minute: number) => {
+    if (drewSlot.current || held.current) return;
+    if (!quick) return create(day, minute);
+    setDrawn({ dayIndex, start: minute, end: Math.min(1440, minute + usual), open: true });
+  };
+  const closeQuick = () => {
+    const slot = drawn && days[drawn.dayIndex];
+    setDrawn(null);
+    if (!slot || !drawn) return;
+    scroller.current
+      ?.querySelector<HTMLElement>(
+        `[data-grid-slot="${Math.floor(drawn.start / 60) * 60}"][data-day="${localDateToIso(slot)}"]`,
+      )
+      ?.focus({ preventScroll: true });
+  };
   // The drawn width of one day column; lanes narrower than minLaneWidth are capped.
   const [columnWidth, setColumnWidth] = useState(96);
   const [focusedEventId, setFocusedEventId] = useState<string | null>(null);
@@ -171,6 +244,7 @@ export function WeekGrid({
     const timer = setInterval(() => setNow(new Date()), 60_000);
     return () => clearInterval(timer);
   }, []);
+  const single = days.length === 1;
   const todayIndex = days.findIndex((day) => sameLocalDate(day, today));
   const nowMinute = minuteNow(timeZone, now);
   const firstDay = days[0] ? localDateToIso(days[0]) : "";
@@ -247,10 +321,11 @@ export function WeekGrid({
     event: CalendarEvent,
     day: LocalDate,
     start: number,
-    e: PointerEvent<HTMLButtonElement>,
+    e: PointerEvent<HTMLElement>,
+    end?: Drag["end"],
   ) => {
     if (e.button !== 0 || !canMoveOnGrid(event, calendars.get(event.calendarId))) return;
-    const column = e.currentTarget.parentElement;
+    const column = e.currentTarget.closest("section");
     const top = column?.getBoundingClientRect().top ?? 0;
     const pointerMinute = ((e.clientY - top) / rowHeight) * 60;
     e.currentTarget.setPointerCapture?.(e.pointerId);
@@ -261,7 +336,8 @@ export function WeekGrid({
       pointerId: e.pointerId,
       x: e.clientX,
       y: e.clientY,
-      grab: pointerMinute - start,
+      grab: pointerMinute - (end?.was ?? start),
+      ...(end && { end }),
       moved: false,
       target: null,
     };
@@ -271,6 +347,17 @@ export function WeekGrid({
     if (!drag || drag.pointerId !== e.pointerId) return;
     if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < dragThreshold) return;
     drag.moved = true;
+    if (drag.end) {
+      const top = e.currentTarget.closest("section")?.getBoundingClientRect().top ?? 0;
+      const at = ((e.clientY - top) / rowHeight) * 60 - drag.grab;
+      const snapped = Math.round(at / calendarSnapMinutes) * calendarSnapMinutes;
+      drag.end = {
+        ...drag.end,
+        at: Math.min(1440, Math.max(drag.start + calendarSnapMinutes, snapped)),
+      };
+      setPreview({ ...drag });
+      return;
+    }
     drag.target = target(e.clientX, e.clientY, drag.grab);
     setPreview({ ...drag });
   };
@@ -285,10 +372,20 @@ export function WeekGrid({
       return;
     }
     suppressClick.current = true;
+    if (drag.end) {
+      const by = drag.end.at - drag.end.was;
+      if (by) resize(drag.event, by);
+      return;
+    }
     const day = drag.target && days[drag.target.dayIndex];
     if (!drag.target || !day) return;
     // The segment moved by this much; the event moves by the same from its real start.
     requestMove(drag.event, localDaysBetween(drag.day, day), drag.target.minute - drag.start);
+  };
+  const resize = (event: CalendarEvent, minutes: number) => {
+    const times = resizedEventTimes(event, calendars.get(event.calendarId), timeZone, minutes);
+    if (times) move(event, times);
+    else refuseResize();
   };
   const keyMove = (event: CalendarEvent, day: LocalDate, e: KeyboardEvent) => {
     if (!e.altKey || e.ctrlKey || e.metaKey) return;
@@ -306,10 +403,7 @@ export function WeekGrid({
           );
       if (e.repeat) return;
       if (times) move(event, times);
-      else
-        actionToast("Resize in the editor.").error(
-          "Use a writable, nonrepeating nohmi event with a duration from 15 minutes to 24 hours. Clock transitions need explicit review.",
-        );
+      else refuseResize();
       return;
     }
     const shift = {
@@ -465,7 +559,7 @@ export function WeekGrid({
                       alignItems: "center",
                       gap: 2,
                       padding: compact ? "2px 0" : "6px 0",
-                      backgroundColor: isToday && !strip ? todayWash(t) : undefined,
+                      backgroundColor: isToday && !single ? todayWash(t) : undefined,
                     }}
                   >
                     <span
@@ -543,7 +637,7 @@ export function WeekGrid({
                   display: "flex",
                   flexDirection: "column",
                   gap: 2,
-                  backgroundColor: index === todayIndex && !strip ? todayWash(t) : undefined,
+                  backgroundColor: index === todayIndex && !single ? todayWash(t) : undefined,
                 }}
               >
                 {due.count > 0 && (
@@ -705,13 +799,18 @@ export function WeekGrid({
                   ref={(node) => {
                     columns.current[dayIndex] = node;
                   }}
+                  data-zoom-day={localDateToIso(day)}
+                  onPointerDown={(e) => startDrawing(dayIndex, e)}
+                  onPointerMove={keepDrawing}
+                  onPointerUp={(e) => endDrawing(e)}
+                  onPointerCancel={(e) => endDrawing(e, true)}
                   aria-label={`${formatDay(day)} timeline`}
                   style={{
                     marginLeft: comparisonWidth,
                     position: "relative",
                     height: 24 * rowHeight,
                     borderLeft: `1px solid ${t.line}`,
-                    backgroundColor: isToday && !strip ? todayWash(t) : undefined,
+                    backgroundColor: isToday && !single ? todayWash(t) : undefined,
                     backgroundImage: `repeating-linear-gradient(to bottom, transparent 0, transparent ${rowHeight - 1}px, ${t.line} ${rowHeight - 1}px, ${t.line} ${rowHeight}px)`,
                   }}
                 >
@@ -724,8 +823,9 @@ export function WeekGrid({
                         type="button"
                         aria-label={`New event ${formatDay(day)} at ${half ? formatClock(hour * 60 + half) : formatHour(hour)}${comparisonZone ? `. ${comparisons[dayIndex]?.[hour]?.halves[half ? 1 : 0]?.label ?? ""}` : ""}`}
                         onClick={(e) =>
-                          create(
+                          pickSlot(
                             day,
+                            dayIndex,
                             hour * 60 +
                               (comparisonZone
                                 ? half
@@ -764,6 +864,10 @@ export function WeekGrid({
                       const resizable =
                         canResizeOnGrid(event, calendars.get(event.calendarId)) &&
                         sameLocalDate(day, localDateAt(new Date(event.startsAt), timeZone));
+                      // The edge is on the day the event ends, which midnight closes.
+                      const ends = localMinuteAt(new Date(event.endsAt), timeZone) || 1440;
+                      const edge =
+                        resizable && Math.max(ends, startMinute + leastEventMinutes) === endMinute;
                       const lifted = preview?.event.id === event.id;
                       return (
                         <button
@@ -789,7 +893,7 @@ export function WeekGrid({
                           }
                           title={
                             movable
-                              ? `Drag, or use Alt and the arrow keys, to move.${resizable ? " Alt+Shift+Up/Down shortens/extends duration by 15 minutes. Repeats, connected calendars and clock transitions require the editor." : " Change duration in the editor."}`
+                              ? `Drag, or use Alt and the arrow keys, to move.${resizable ? " Alt+Shift+Up/Down shortens/extends duration by 15 minutes. Repeats, guests and clock changes need the editor." : " Change duration in the editor."}`
                               : undefined
                           }
                           onClick={() => {
@@ -840,6 +944,25 @@ export function WeekGrid({
                             height={height}
                             color={t.secondary}
                           />
+                          {edge && (
+                            <span
+                              aria-hidden="true"
+                              data-calendar-edge=""
+                              onPointerDown={(e) => {
+                                e.stopPropagation();
+                                startDrag(event, day, startMinute, e, { was: ends, at: ends });
+                              }}
+                              style={{
+                                position: "absolute",
+                                left: 0,
+                                right: 0,
+                                bottom: 0,
+                                height: height < 30 ? 5 : 8,
+                                cursor: "ns-resize",
+                                touchAction: "none",
+                              }}
+                            />
+                          )}
                         </button>
                       );
                     },
@@ -943,6 +1066,72 @@ export function WeekGrid({
                       }}
                     />
                   )}
+                  {preview?.end && sameLocalDate(preview.day, day) && (
+                    <div
+                      aria-hidden="true"
+                      data-calendar-drop=""
+                      style={{
+                        position: "absolute",
+                        zIndex: 2,
+                        left: 2,
+                        right: 2,
+                        top: (preview.start / 60) * rowHeight,
+                        height: ((preview.end.at - preview.start) / 60) * rowHeight,
+                        borderRadius: 6,
+                        border: `2px dashed ${t.tint}`,
+                        pointerEvents: "none",
+                      }}
+                    />
+                  )}
+                  {drawn?.dayIndex === dayIndex && (
+                    <div
+                      aria-hidden="true"
+                      data-calendar-drawn=""
+                      style={{
+                        position: "absolute",
+                        zIndex: 5,
+                        left: 1,
+                        right: 3,
+                        top: (drawn.start / 60) * rowHeight,
+                        height: ((drawn.end - drawn.start) / 60) * rowHeight - 2,
+                        overflow: "hidden",
+                        padding: "1px 6px",
+                        borderRadius: 6,
+                        backgroundColor: t.tint,
+                        color: t.canvas,
+                        fontSize: 12,
+                        lineHeight: "16px",
+                        fontWeight: 600,
+                        pointerEvents: "none",
+                      }}
+                    >
+                      {`${formatClock(drawn.start).replace(/ [AP]M$/, "")} – ${formatClock(drawn.end % 1440)}`}
+                    </div>
+                  )}
+                  {drawn?.open && drawn.dayIndex === dayIndex && (
+                    <QuickAdd
+                      t={t}
+                      span={{ day, start: drawn.start, end: drawn.end }}
+                      timeZone={timeZone}
+                      calendars={[...calendars.values()]}
+                      scroller={scroller}
+                      style={
+                        single
+                          ? { left: 8, top: (drawn.end / 60) * rowHeight + 6 }
+                          : {
+                              top: (drawn.start / 60) * rowHeight,
+                              // Beside its day, on the side with more of the week.
+                              ...(dayIndex < days.length / 2
+                                ? { left: "calc(100% + 6px)" }
+                                : { right: "calc(100% + 6px)" }),
+                            }
+                      }
+                      onBusy={(busy) => {
+                        held.current = busy;
+                      }}
+                      onClose={closeQuick}
+                    />
+                  )}
                   {isToday && (
                     <div
                       data-calendar-now=""
@@ -981,6 +1170,11 @@ export function WeekGrid({
   );
 }
 
+const refuseResize = () =>
+  actionToast("Change the length in the editor.").error(
+    "It can last from 15 minutes to 24 hours. Events with guests, and times when the clocks change, need the editor.",
+  );
+
 export function EventChip({
   t,
   event,
@@ -1016,6 +1210,7 @@ export function EventChip({
       data-day={localDateToIso(day)}
       style={{
         ...reset,
+        position: "relative",
         display: "block",
         width: "100%",
         overflow: "hidden",

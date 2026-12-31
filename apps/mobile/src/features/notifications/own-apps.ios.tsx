@@ -40,16 +40,20 @@ export function OwnAppsProvider({ children }: PropsWithChildren) {
     const current = () => live && session.epoch() === epoch;
     const show = (next: readonly WorkspaceApp[]) =>
       setOwn((now) => (now && String(now) === String(next) ? now : next));
+    let asked = 0;
+    let answered = 0;
     async function refresh(id: string) {
+      const turn = ++asked;
       const installed = await installedApps();
       const saved = (await SecureStore.getItemAsync(key(id)).catch(() => null)) ?? "";
       const known = installed.filter((app) => saved.split(",").includes(app));
       if (!current()) return;
       show(known);
-      // With none now and none before, there is nothing to tell the server.
-      if (!installed.length && !saved) return;
+      // Also with none: one deleted before nohmi ever saw it may still be registered.
       const answer = await session.api().updateNativePushPhone(await phoneId(), { installed });
-      if (!current()) return;
+      // An answer that was overtaken by a later one says nothing new.
+      if (!current() || turn < answered) return;
+      answered = turn;
       show(answer.apps);
       await SecureStore.setItemAsync(key(id), answer.apps.join(","));
     }

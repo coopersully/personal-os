@@ -458,8 +458,9 @@ in `docs/issues/notification-flood-guardrails.md` before raising a ceiling.
 workspace's app when it is registered there, and to nohmi otherwise. An app registers whenever iOS allows
 its alerts, even with its own switch off, so off never means "send it from nohmi". nohmi reports which apps
 are installed each time it opens; a deleted app, a withdrawn permission or a device Apple refuses hands the
-alert back to nohmi. Due tasks (`task_due`) go only to noTasks, outside quiet hours and the shared ceilings,
-with a ceiling of 30 per rolling day.
+alert back to nohmi. Due tasks (`task_due`) go to noTasks, and to nohmi only when Apple refuses
+that one. They are exempt from quiet hours, because the person chose the time, and from the shared
+ceilings, with one of their own of 30 per rolling day.
 
 **A connection that broke** (`connection_problem`) is the one alert outside those shared ceilings, because
 a busy day must not hide that mail or transactions stopped. It has its own: `CONNECTION_ALERT_DAILY_LIMIT`

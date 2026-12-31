@@ -18,7 +18,7 @@ import {
 } from "@personal-os/database";
 import type { WorkspaceAppId } from "@personal-os/domain";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { createDueTasks } from "../tasks/due-tasks.js";
 import { createTaskWorkspaceService } from "../tasks/workspace-service.js";
 import type { Principal } from "../types.js";
@@ -265,7 +265,7 @@ describe.sequential("alerts in a workspace's own app", () => {
     expect(sent()).toEqual([expect.objectContaining({ topic: "app.personal-os.mobile" })]);
   });
 
-  it.each(["invalid_token", "failed"] as const)(
+  it.each(["invalid_token", "failed", "retryable"] as const)(
     "sends through nohmi when Apple answers %s for the app",
     async (refusal) => {
       const principal = await owner();
@@ -273,10 +273,13 @@ describe.sequential("alerts in a workspace's own app", () => {
       await ownApp(principal, phone, "mail");
       answer = (topic) => (topic === "app.personal-os.mail" ? refusal : "accepted");
       await summary(principal);
-      await service().dispatch();
-      await service().dispatch();
+      for (let turn = 0; turn < 5; turn++) {
+        await service().dispatch();
+        later(10 * 60_000);
+      }
       expect(sent().map(({ topic }) => topic)).toEqual([
-        "app.personal-os.mail",
+        // A busy Apple is asked three times first.
+        ...Array(refusal === "retryable" ? 3 : 1).fill("app.personal-os.mail"),
         "app.personal-os.mobile",
       ]);
       // A wrong address is forgotten; any other refusal may pass.
@@ -430,5 +433,127 @@ describe.sequential("alerts in a workspace's own app", () => {
     await summary(principal);
     await service().dispatch();
     expect(sent()).toEqual([expect.objectContaining({ title: "Mail" })]);
+  });
+
+  it("gives nohmi the one due alert Apple refused, and leaves it the rest", async () => {
+    const principal = await owner();
+    const phone = await nohmi(principal);
+    await ownApp(principal, phone, "tasks");
+    const id = await task(principal, new Date(clock.getTime() + 60_000));
+    later(90_000);
+    answer = (topic) => (topic === "app.personal-os.tasks" ? "failed" : "accepted");
+    await pass();
+    await pass();
+    expect(sent()).toEqual([
+      expect.objectContaining({ topic: "app.personal-os.tasks" }),
+      {
+        topic: "app.personal-os.mobile",
+        title: "Tasks",
+        body: "A reminder is due.",
+        kind: "task",
+      },
+    ]);
+    const { eventId } = transport.mock.calls[1]![0].payload;
+    expect(await service().resolve(principal, eventId, phone)).toMatchObject({ task: { id } });
+  });
+
+  it("sends each waiting alert once when Apple refuses only the first", async () => {
+    const principal = await owner();
+    const phone = await nohmi(principal);
+    await ownApp(principal, phone, "tasks");
+    const due = new Date(clock.getTime() + 60_000);
+    await task(principal, due);
+    await task(principal, due);
+    later(90_000);
+    transport.mockImplementationOnce(async () => "failed");
+    await pass();
+    await pass();
+    expect(sent().map(({ topic }) => topic)).toEqual([
+      "app.personal-os.tasks",
+      "app.personal-os.tasks",
+      "app.personal-os.mobile",
+    ]);
+  });
+
+  it("tells of a broken connection from nohmi when Apple refuses its app", async () => {
+    const principal = await owner();
+    const phone = await nohmi(principal);
+    await ownApp(principal, phone, "calendar");
+    await database.db.insert(calendarAccounts).values({
+      userId: principal.userId,
+      provider: "google",
+      email: "me@example.com",
+      label: "Google",
+      syncStatus: "error",
+      syncError: "It failed.",
+      syncErrorCode: "connector_failed",
+      syncErrorCategory: "authorization",
+      syncRecovery: "reconnect",
+      syncFailureCount: 5,
+      lastSyncedAt: new Date(clock.getTime() - 3_600_000),
+      mailEnabled: false,
+      calendarEnabled: true,
+    });
+    answer = (topic) => (topic === "app.personal-os.calendar" ? "failed" : "accepted");
+    await pass();
+    await pass();
+    expect(sent().map(({ topic }) => topic)).toEqual([
+      "app.personal-os.calendar",
+      "app.personal-os.mobile",
+    ]);
+  });
+
+  it("counts only what is still due, and finds more than a page of it", async () => {
+    const principal = await owner();
+    await ownApp(principal, await nohmi(principal), "tasks");
+    const due = new Date(clock.getTime() + 60_000);
+    const all: string[] = [];
+    for (let index = 0; index < 102; index++) all.push(await task(principal, due));
+    later(90_000);
+    transport.mockImplementation(async () => "retryable");
+    await pass();
+    expect(sent()[0]?.body).toBe("102 tasks and reminders are due.");
+    transport.mockReset();
+    transport.mockImplementation(async (input) => answer(input.topic));
+    await database.db
+      .update(reminders)
+      .set({ completedAt: clock })
+      .where(inArray(reminders.id, all.slice(0, 100)));
+    // What was done meanwhile drops out as its turn comes.
+    for (let turn = 0; turn < 6; turn++) {
+      later(5 * 60_000);
+      await pass();
+    }
+    expect(sent().map(({ body }) => body)).toEqual(["2 tasks and reminders are due."]);
+  });
+
+  it("keeps an alert off when the app it was switched off in goes away", async () => {
+    const principal = await owner();
+    const phone = await nohmi(principal);
+    const mail = await ownApp(principal, phone, "mail", false);
+    await service().disable(principal, mail.installationId);
+    await summary(principal);
+    await service().dispatch();
+    expect(sent()).toEqual([]);
+  });
+
+  it("still tells what fell due just before Apple gave noTasks a new address", async () => {
+    const principal = await owner();
+    const phone = await nohmi(principal);
+    const { installationId } = await ownApp(principal, phone, "tasks");
+    await task(principal, new Date(clock.getTime() + 30_000));
+    later(60_000);
+    await service().register(principal, {
+      installationId,
+      phoneId: phone,
+      app: "tasks",
+      token: token(),
+      environment: "production",
+      financeEnabled: false,
+      mailEnabled: false,
+      tasksEnabled: true,
+    });
+    await pass();
+    expect(sent()).toEqual([expect.objectContaining({ topic: "app.personal-os.tasks" })]);
   });
 });

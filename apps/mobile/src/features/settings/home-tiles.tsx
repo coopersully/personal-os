@@ -25,7 +25,7 @@ const small = { maxFontSizeMultiplier: 1.4, numberOfLines: 1 } as const;
 
 /**
  * What may alert this iPhone, one tap each: in color when it may, gray when it may not. A workspace
- * whose own app shows its alerts opens there.
+ * with an app of its own opens there, on a plain tile: only that app knows whether it is on.
  */
 export function AlertTiles({ tasks }: { tasks: boolean }) {
   const t = useTheme();
@@ -69,7 +69,7 @@ export function AlertTiles({ tasks }: { tasks: boolean }) {
       <View style={{ flexDirection: "row", gap: spacing.sm }}>
         {tiles.map(({ label, app, icon, color, change, ...tile }) => {
           const elsewhere = own?.includes(app) ? workspaceAppNames[app] : null;
-          const on = tile.on || !!elsewhere;
+          const on = tile.on && !elsewhere;
           const busy = tile.busy && !elsewhere;
           return (
             <Pressable
@@ -99,7 +99,7 @@ export function AlertTiles({ tasks }: { tasks: boolean }) {
                 opacity: pressed ? 0.6 : 1,
               })}
             >
-              <RowTile icon={icon} color={on ? color : rowTone.gray} />
+              <RowTile icon={icon} color={on || elsewhere ? color : rowTone.gray} />
               <Text {...small} style={{ color: t.ink, fontSize: 15, fontWeight: "500" }}>
                 {label}
               </Text>

@@ -31,7 +31,8 @@ shows an alert.
   reminders, sent by the server, so noTasks doesn't have to be opened for them to be right. noCalendar:
   an account that stopped updating, its only alert today. noNotes has none.
 - [x] nohmi keeps the morning briefing, and a broken connection that several workspaces use.
-- [x] Each app asks iOS for permission the first time it opens, and has its one switch in its Settings.
+- [x] noMail, noTasks, noCalendar and noFinances ask iOS for permission the first time they open. noMail,
+  noTasks and noFinances have one switch in their Settings; noCalendar links to iOS Settings.
   The choice is the same one nohmi had, through the shared Keychain. nohmi's settings open the app's.
 - [x] nohmi sends an alert itself when the app is not installed, may not alert, or Apple refuses its
   device. An app whose switch is off stays off; nohmi does not send instead.
@@ -53,6 +54,7 @@ shows an alert.
 
 ## Limits
 
+- After noTasks is deleted or loses permission, nohmi has to be opened once to schedule due alerts again.
 - Alerts move to an app once it has been opened and allowed to send them.
 - Due alerts nohmi had already scheduled still show until nohmi is next opened, so one can come twice.
 - The Focus filter for Mail in iOS covers nohmi, not noMail.

@@ -44,6 +44,7 @@ import {
 } from "../connectors/connection-problems.js";
 import { AppError } from "../errors.js";
 import { decryptJson, encryptJson, hashToken } from "../security.js";
+import { stillDue } from "../tasks/due-tasks.js";
 import type { TodayBriefingRead } from "../today/morning-briefing.js";
 import type { Principal, RequestLog } from "../types.js";
 import { sealAlertSender } from "./alert-sender.js";
@@ -287,6 +288,14 @@ function deviceAllows(source: string | undefined, device: PushDevice) {
   if (isToday(source) || isConnection(source)) return device.financeEnabled || device.mailEnabled;
   return mailAlert(source) ? device.mailEnabled : device.financeEnabled;
 }
+/**
+ * What a device may show of the alerts already made out to it. A due alert reaches nohmi only when
+ * noTasks couldn't show it, so any registered nohmi may.
+ */
+const handedAllows = (source: string | undefined, device: PushDevice) =>
+  device.app === "nohmi" && isTaskDue(source)
+    ? device.financeEnabled || device.mailEnabled
+    : deviceAllows(source, device);
 /** Today needs the whole account; Mail and Finance alerts need only their own workspace. */
 async function workspaceGranted(tx: Store, userId: string, source: string | undefined) {
   const [owner] = await tx
@@ -337,24 +346,32 @@ function alertApp(
   if (isTaskDue(source)) return "tasks";
   return mailAlert(source) ? "mail" : "finances";
 }
-/** The broken connections this app speaks for: its own, or for nohmi all that no other app does. */
-async function connectionProblemsFor(tx: Store, device: PushDevice, at: Date) {
+/**
+ * The broken connections this app speaks for: its own, or for nohmi all that no other app does, and
+ * `handed`, one that another app could not show.
+ */
+async function connectionProblemsFor(tx: Store, device: PushDevice, at: Date, handed: string) {
   const problems = await findConnectionProblems(tx, device.userId, at);
   if (device.app !== "nohmi")
     return problems.filter(({ workspaces }) => connectionApp(workspaces) === device.app);
   const own = new Set<string>(
     (await appsOnPhone(tx, device.userId, device.installationId)).map(({ app }) => app),
   );
-  return problems.filter(({ workspaces }) => !own.has(connectionApp(workspaces) ?? ""));
+  return problems.filter(
+    ({ id, workspaces }) => id === handed || !own.has(connectionApp(workspaces) ?? ""),
+  );
 }
-/** "A task is due.", or how many are, counting the others waiting for this iPhone. */
-async function taskDueBody(
+/**
+ * "A task is due.", or how many are, with the others waiting for this iPhone that are still due:
+ * `covers`, which this one alert speaks for.
+ */
+async function taskDueAlert(
   tx: Store,
   event: typeof nativePushEvents.$inferSelect,
   deviceId: string,
 ) {
   const waiting = await tx
-    .select({ id: nativePushDeliveries.id })
+    .select({ id: nativePushDeliveries.id, event: nativePushEvents })
     .from(nativePushDeliveries)
     .innerJoin(nativePushEvents, eq(nativePushEvents.id, nativePushDeliveries.eventId))
     .where(
@@ -365,12 +382,15 @@ async function taskDueBody(
         eq(nativePushEvents.sourceType, TASK_DUE),
       ),
     );
-  if (waiting.length) return `${waiting.length + 1} tasks and reminders are due.`;
+  const covers: string[] = [];
+  for (const { id, event: other } of waiting)
+    if (await stillDue(tx, other.userId, other.sourceId, other.sourceRevision)) covers.push(id);
+  if (covers.length) return { body: `${covers.length + 1} tasks and reminders are due.`, covers };
   const [record] = await tx
     .select({ kind: reminders.kind })
     .from(reminders)
     .where(eq(reminders.id, event.sourceId));
-  return record?.kind === "task" ? "A task is due." : "A reminder is due.";
+  return { body: record?.kind === "task" ? "A task is due." : "A reminder is due.", covers };
 }
 /** What a due alert that spoke for others is recorded under, so its tap opens the whole list. */
 const coveredByTask = (eventId: string) => `covered_by_${eventId}`;
@@ -621,13 +641,7 @@ export function createNativePushService(options: {
       );
     if (event.sourceType === TODAY_DECISION) return decisionAlertsEnabled(tx, event.userId);
     if (isTaskDue(event.sourceType)) {
-      const due = await tx.execute<{ current: boolean }>(sql`SELECT EXISTS(
-        SELECT 1 FROM reminders r WHERE r.id=${event.sourceId}::uuid
-          AND (r.user_id=${event.userId}::uuid OR r.assignee_user_id=${event.userId}::uuid)
-          AND r.deleted_at IS NULL AND r.completed_at IS NULL
-          AND (r.kind<>'task' OR r.task_lifecycle='open')
-          AND date_trunc('milliseconds',r.due_at)=${event.sourceRevision}::timestamptz) AS current`);
-      return due.rows[0]?.current === true;
+      return stillDue(tx, event.userId, event.sourceId, event.sourceRevision);
     }
     if (isBriefing(event.sourceType)) {
       // Only this morning's briefing, while the person still wants it and inside the same grace
@@ -690,7 +704,26 @@ export function createNativePushService(options: {
   }
   /** Forgets a workspace's own app on an iPhone, and gives nohmi there what still waited for it. */
   async function retire(tx: Transaction, device: PushDevice, also?: string) {
-    await handToNohmi(tx, device, now(), deviceAllows, also);
+    await handToNohmi(tx, device, now(), handedAllows, { waiting: true, also });
+    // Switched off there stays off, also when nohmi hasn't been opened since.
+    if (
+      device.phoneId &&
+      !ownAlertsOn(device) &&
+      (device.app === "mail" || device.app === "finances")
+    )
+      await tx
+        .update(nativePushDevices)
+        .set({
+          ...(device.app === "mail" ? { mailEnabled: false } : { financeEnabled: false }),
+          updatedAt: now(),
+        })
+        .where(
+          and(
+            eq(nativePushDevices.installationId, device.phoneId),
+            eq(nativePushDevices.userId, device.userId),
+            eq(nativePushDevices.app, "nohmi"),
+          ),
+        );
     await tx.delete(nativePushDevices).where(eq(nativePushDevices.id, device.id));
   }
   async function attentionDetail(
@@ -826,16 +859,16 @@ export function createNativePushService(options: {
               sql`${nativePushDevices.installationId} <> ${input.installationId}::uuid`,
             ),
           );
-        const same =
+        const sameChoice =
           !!old &&
           old.sessionId === principal.sessionId &&
-          old.tokenFingerprint === fingerprint &&
           old.financeEnabled === input.financeEnabled &&
           old.mailEnabled === (input.mailEnabled ?? false) &&
           old.tasksEnabled === (input.tasksEnabled ?? false) &&
           old.app === (input.app ?? "nohmi") &&
           old.phoneId === (input.phoneId ?? null) &&
           old.environment === input.environment;
+        const same = sameChoice && old.tokenFingerprint === fingerprint;
         const values = {
           userId: principal.userId,
           sessionId: principal.sessionId as string,
@@ -855,7 +888,8 @@ export function createNativePushService(options: {
           phoneId: input.phoneId ?? null,
           revision: same ? old.revision : (old?.revision ?? 0) + 1,
           audience: same ? old.audience : randomUUID(),
-          enrolledAt: same ? old.enrolledAt : now(),
+          // A new address from Apple doesn't change since when a workspace's app has alerted.
+          enrolledAt: same || (old && sameChoice && old.app !== "nohmi") ? old.enrolledAt : now(),
           updatedAt: now(),
         };
         const [device] = await tx
@@ -977,7 +1011,7 @@ export function createNativePushService(options: {
           );
         if (
           !row ||
-          !deviceAllows(row.event.sourceType, row.device) ||
+          !handedAllows(row.event.sourceType, row.device) ||
           row.event.createdAt.getTime() < now().getTime() - 86_400_000 ||
           // A tap on an earlier morning's briefing still opens Today; it carries no record.
           // One about a connection that works again opens the day it was fixed.
@@ -1018,7 +1052,7 @@ export function createNativePushService(options: {
         if (isConnection(row.event.sourceType)) {
           // Today lists them all, so only a single broken connection opens its own repair. An app
           // from before this alert knows only `destination`.
-          const problems = await connectionProblemsFor(tx, row.device, now());
+          const problems = await connectionProblemsFor(tx, row.device, now(), row.event.sourceId);
           const [problem] = problems;
           return {
             audience: row.device.audience,
@@ -1214,7 +1248,7 @@ export function createNativePushService(options: {
             !row ||
             row.event.createdAt.getTime() < now().getTime() - 86_400_000 ||
             !shouldContinue() ||
-            !deviceAllows(row.event.sourceType, row.device) ||
+            !handedAllows(row.event.sourceType, row.device) ||
             row.device.userId !== row.event.userId ||
             row.session.userId !== row.event.userId ||
             row.session.expiresAt <= now() ||
@@ -1349,15 +1383,16 @@ export function createNativePushService(options: {
           }
           const { app } = row.device;
           const own = app === "nohmi" ? null : app;
+          let covers: string[] = [];
           let body = own
             ? (mailAlert(row.event.sourceType)?.ownBody ?? "Something new about your money.")
             : (mailAlert(row.event.sourceType)?.body ?? "You have a Finance update.");
           if (isTaskDue(row.event.sourceType))
-            body = await taskDueBody(tx, row.event, row.device.id);
+            ({ body, covers } = await taskDueAlert(tx, row.event, row.device.id));
           if (closing) body = decisionAlertBody(closing.length);
           let broken: FoundConnectionProblem[] = [];
           if (isConnection(row.event.sourceType)) {
-            broken = await connectionProblemsFor(tx, row.device, now());
+            broken = await connectionProblemsFor(tx, row.device, now(), row.event.sourceId);
             if (!broken.length) {
               await finish("suppressed", "already_handled");
               return;
@@ -1448,10 +1483,11 @@ export function createNativePushService(options: {
             result = "uncertain";
           }
           // Never lost because the workspace's own app is gone or Apple refused its address.
-          if (own && (result === "invalid_token" || result === "failed")) {
+          const spent = result === "retryable" && claimed.attempts >= 3;
+          if (own && (result === "invalid_token" || result === "failed" || spent)) {
             await finish("failed", result);
             if (result === "invalid_token") await retire(tx, row.device, row.event.id);
-            else await handToNohmi(tx, row.device, now(), deviceAllows, row.event.id);
+            else await handToNohmi(tx, row.device, now(), handedAllows, { also: row.event.id });
             return;
           }
           if (result === "invalid_token")
@@ -1485,18 +1521,20 @@ export function createNativePushService(options: {
                 and(
                   eq(nativePushDeliveries.deviceId, row.device.id),
                   eq(nativePushDeliveries.state, "pending"),
-                  inArray(
-                    nativePushDeliveries.eventId,
-                    tx
-                      .select({ id: nativePushEvents.id })
-                      .from(nativePushEvents)
-                      .where(
-                        and(
-                          eq(nativePushEvents.userId, row.event.userId),
-                          eq(nativePushEvents.sourceType, row.event.sourceType),
-                        ),
+                  due
+                    ? inArray(nativePushDeliveries.id, covers)
+                    : inArray(
+                        nativePushDeliveries.eventId,
+                        tx
+                          .select({ id: nativePushEvents.id })
+                          .from(nativePushEvents)
+                          .where(
+                            and(
+                              eq(nativePushEvents.userId, row.event.userId),
+                              eq(nativePushEvents.sourceType, row.event.sourceType),
+                            ),
+                          ),
                       ),
-                  ),
                 ),
               );
           await finish(

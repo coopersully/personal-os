@@ -68,15 +68,15 @@ export async function appsOnPhone(
 }
 
 /**
- * Gives alerts that a workspace's own app could not show to nohmi on the same iPhone: the ones still
- * waiting, and `also`, the one that just failed.
+ * Gives alerts that a workspace's own app could not show to nohmi on the same iPhone: `also`, the one
+ * that just failed, and with `waiting` the ones still to be sent, for an app that is about to go.
  */
 export async function handToNohmi(
   tx: Store,
   device: PushDevice,
   at: Date,
   nohmiAllows: (source: string, device: PushDevice) => boolean,
-  also?: string,
+  which: { waiting?: boolean; also?: string | undefined },
 ) {
   if (!device.phoneId) return;
   const [nohmi] = await tx
@@ -90,13 +90,18 @@ export async function handToNohmi(
       ),
     );
   if (!nohmi) return;
-  const waiting = await tx
-    .select({ id: nativePushDeliveries.eventId })
-    .from(nativePushDeliveries)
-    .where(
-      and(eq(nativePushDeliveries.deviceId, device.id), eq(nativePushDeliveries.state, "pending")),
-    );
-  const ids = [...waiting.map(({ id }) => id), ...(also ? [also] : [])];
+  const waiting = which.waiting
+    ? await tx
+        .select({ id: nativePushDeliveries.eventId })
+        .from(nativePushDeliveries)
+        .where(
+          and(
+            eq(nativePushDeliveries.deviceId, device.id),
+            eq(nativePushDeliveries.state, "pending"),
+          ),
+        )
+    : [];
+  const ids = [...waiting.map(({ id }) => id), ...(which.also ? [which.also] : [])];
   if (!ids.length) return;
   const events = await tx
     .select({ id: nativePushEvents.id, source: nativePushEvents.sourceType })

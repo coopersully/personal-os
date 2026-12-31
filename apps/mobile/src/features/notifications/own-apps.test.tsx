@@ -134,10 +134,10 @@ afterEach(async () => {
   await act(async () => {});
 });
 
-it("asks the server nothing when no workspace app is on the iPhone", async () => {
+it("reports an iPhone without workspace apps, so a deleted one is forgotten", async () => {
   render(nohmi());
   await screen.findByText("none");
-  expect(h.phone).not.toHaveBeenCalled();
+  expect(h.phone).toHaveBeenCalledWith(expect.any(String), { installed: [] });
   expect(screen.getAllByRole("switch", { name: "Mail alerts" })).toHaveLength(2);
 });
 
@@ -173,6 +173,27 @@ it("keeps the last answer offline, and drops an app deleted from the iPhone", as
   await waitFor(() =>
     expect(h.phone).toHaveBeenLastCalledWith(expect.any(String), { installed: [] }),
   );
+});
+
+it("ignores an answer that a later one overtook", async () => {
+  h.installed = ["tasks"];
+  let late: (value: object) => void = () => {};
+  h.phone.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        late = resolve;
+      }),
+  );
+  h.phone.mockResolvedValue({ apps: ["tasks"] });
+  render(nohmi());
+  await waitFor(() => expect(h.phone).toHaveBeenCalledTimes(1));
+  act(() => {
+    for (const listener of h.foreground) listener("active");
+  });
+  await screen.findByText("tasks");
+  await act(async () => late({ apps: [] }));
+  expect(screen.getByText("tasks")).toBeVisible();
+  expect(h.store.get(saved)).toBe("tasks");
 });
 
 it("noTasks shares nohmi's choice, has one switch, and opens what was due", async () => {

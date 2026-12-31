@@ -206,9 +206,10 @@ export function createFinancePush(ports: FinancePushPorts) {
         // Keep launch responses available while registration is waiting for connectivity.
         const kind = (data as { kind?: string } | null)?.kind;
         // The morning briefing reaches any registered device, so either opt-in covers its tap.
-        // A workspace's own app is only ever sent its own.
+        // A due alert comes here only when noTasks couldn't show it. A workspace's own app is only
+        // ever sent its own.
         const optedIn =
-          ports.app || kind === "today"
+          ports.app || kind === "today" || kind === "task"
             ? !!ports.app || enabled || mailEnabled
             : kind === "mail"
               ? mailEnabled

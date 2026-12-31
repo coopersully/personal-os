@@ -95,12 +95,11 @@ it("opens a page at once along with its workspace, or when it has no place in th
   h.path = "/tasks";
   const view = render(<WorkspaceTabs workspace="mail" />);
   expect(new Set(Object.values(h.animations))).toEqual(new Set(["none"]));
-  h.path = "/mail/sorted";
+  h.path = "/mail";
   view.rerender(<WorkspaceTabs workspace="mail" />);
   expect(h.animations).toEqual({
-    index: left,
-    review: left,
-    sorted: "none",
+    overview: left,
+    index: "none",
     chat: right,
     compose: "none",
   });

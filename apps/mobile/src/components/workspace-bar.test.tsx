@@ -483,7 +483,7 @@ it("has buttons for both pages during a slide, and the blur of one that is under
   go("/mail", null);
   expect(sees()).toEqual(plain);
   act(() => setMotionStill(true));
-  go("/mail/review", "dark", "navy");
+  go("/mail/overview", "dark", "navy");
   expect(sees()).toEqual(dark);
 });
 

@@ -2,6 +2,7 @@ import type { TodayGlanceWorkspace } from "@personal-os/domain";
 import { Children, type PropsWithChildren, type ReactNode } from "react";
 import { Platform, Pressable, Text, useWindowDimensions, View } from "react-native";
 import { Chevron } from "../../components/chevron";
+import { type Fold, FoldTitle, sectionHeading } from "../../components/fold";
 import { Icon, type IconName } from "../../components/icons";
 import { Arrive } from "../../components/motion";
 import { RowPressable } from "../../components/row-pressable";
@@ -9,7 +10,6 @@ import { separatorWidth } from "../../components/separator";
 import { spacing, tabular, useTheme } from "../../theme";
 
 const GROUP_RADIUS = 20;
-const heading = { fontSize: 20, fontWeight: "700", letterSpacing: -0.2 } as const;
 
 export const workspaceIcon: Record<TodayGlanceWorkspace, IconName> = {
   tasks: "tasks",
@@ -32,7 +32,7 @@ export function TodaySection({
   /** Leaves out the shared surface, for content with its own cards. */
   plain?: boolean;
   /** Makes the title a button that shows and hides what is under it. */
-  fold?: { open: boolean; toggle: () => void };
+  fold?: Fold;
 }>) {
   const t = useTheme();
   const count = !!aside && (
@@ -43,35 +43,14 @@ export function TodaySection({
   return (
     <Arrive style={{ gap: 10 }}>
       {fold ? (
-        <View accessibilityRole="header">
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={[title, aside].filter(Boolean).join(", ")}
-            accessibilityState={{ expanded: fold.open }}
-            aria-expanded={fold.open}
-            onPress={fold.toggle}
-            hitSlop={10}
-            style={({ pressed }) => ({
-              flexDirection: "row",
-              alignItems: "center",
-              gap: spacing.sm,
-              opacity: pressed ? 0.6 : 1,
-            })}
-          >
-            <Text maxFontSizeMultiplier={1.6} style={[heading, { color: t.ink, flex: 1 }]}>
-              {title}
-            </Text>
-            {count}
-            <Chevron direction={fold.open ? "up" : "down"} />
-          </Pressable>
-        </View>
+        <FoldTitle title={title} aside={aside} fold={fold} />
       ) : (
         <View style={{ flexDirection: "row", alignItems: "baseline", gap: spacing.sm }}>
           <View style={{ flex: 1 }}>
             <Text
               accessibilityRole="header"
               maxFontSizeMultiplier={1.6}
-              style={[heading, { color: t.ink }]}
+              style={[sectionHeading, { color: t.ink }]}
             >
               {title}
             </Text>

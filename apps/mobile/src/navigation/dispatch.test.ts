@@ -22,7 +22,9 @@ describe("owns", () => {
           .map((path) => path.replace(/\/index$/, ""));
       }),
     );
-    expect(screens).toEqual(expect.arrayContaining(["/tasks/plan", "/mail/chat", "/finances"]));
+    expect(screens).toEqual(
+      expect.arrayContaining(["/tasks/plan", "/mail/overview", "/mail/chat", "/finances"]),
+    );
     // `/mail/review` is the legacy review address: it opens Mail's decisions, as on iPhone.
     expect(screens.filter((path) => !owns(path) && dispatch(path).owner !== "expo")).toEqual([]);
   });

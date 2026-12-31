@@ -88,7 +88,7 @@ afterEach(() => {
 });
 it.each([
   [Tasks, ["index", "projects", "lists"]],
-  [Mail, ["index", "review", "compose"]],
+  [Mail, ["overview", "index", "compose"]],
   [Finances, ["index", "spending"]],
 ])("keeps the pages in the bar and fades the others", (Layout, kept) => {
   render(<Layout />);
@@ -97,7 +97,7 @@ it.each([
   expect(stack).toHaveAttribute("data-animation", "fade");
   const pages = [...stack.querySelectorAll<HTMLElement>("[data-kept]")];
   // A stack opens on its first page.
-  expect(pages[0]?.dataset.kept).toBe("index");
+  expect(pages[0]?.dataset.kept).toBe(kept[0]);
   expect(pages.map((page) => page.dataset.kept)).toEqual(expect.arrayContaining(kept));
   expect(pages.every((page) => page.dataset.animation === "none")).toBe(true);
 });

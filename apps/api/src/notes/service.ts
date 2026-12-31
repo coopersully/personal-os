@@ -35,7 +35,7 @@ import {
   takeTitle,
   type updateNoteInputSchema,
 } from "@personal-os/domain";
-import { and, asc, desc, eq, inArray, isNotNull, isNull, type SQL, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, isNull, or, type SQL, sql } from "drizzle-orm";
 import type { z } from "zod";
 import { auditValues } from "../audit.js";
 import { requireDatabaseRecord } from "../database.js";
@@ -74,11 +74,17 @@ const summaryColumns = {
   preview: sql<string>`left(${notePages.searchText}, ${sql.raw(String(previewLength))})`,
 };
 /** A page's own column inside a subquery, where a bare name would mean the inner page's. */
-const outer = (column: "id" | "user_id" | "parent_id" | "trashed_at") =>
+const outer = (column: "id" | "kind" | "user_id" | "parent_id" | "trashed_at") =>
   sql.raw(`"note_pages"."${column}"`);
 /** Counts only what the caller could open, so a private page leaves no trace. */
 const childCount = (principal: Principal) =>
   sql<number>`(select count(*)::int from ${notePages} c where c.user_id = ${outer("user_id")} and c.parent_id = ${outer("id")} and c.trashed_at is not distinct from ${outer("trashed_at")}${principal.actorType === "user" ? sql`` : sql` and not c.private`})`;
+
+/** The page inside that changed last, as JSON so the time keeps its zone. */
+const newestInside = (principal: Principal) =>
+  sql<
+    NoteSummary["newest"]
+  >`(select json_build_object('id', c.id, 'title', c.title, 'updatedAt', c.updated_at) from ${notePages} c where c.user_id = ${outer("user_id")} and c.parent_id = ${outer("id")} and c.trashed_at is null and ${outer("kind")} = 'collection'${principal.actorType === "user" ? sql`` : sql` and not c.private`} order by c.updated_at desc, c.id limit 1)`;
 
 type SummaryRow = Omit<Pick<Row, keyof NoteSummary & keyof Row>, never> & {
   preview: string;
@@ -331,6 +337,9 @@ export function createNotesService({ db, now }: { db: Database; now: () => Date 
           sql`(${notePages.title} ilike ${likePattern(term)} or ${notePages.searchText} ilike ${likePattern(term)})`,
       );
       const parentIsTrashed = sql`exists (select 1 from ${notePages} p where p.user_id = ${outer("user_id")} and p.id = ${outer("parent_id")} and p.trashed_at = ${outer("trashed_at")})`;
+      const folded = query.view === "folded" && !terms.length && !query.parentId;
+      const inCollection = sql`exists (select 1 from ${notePages} p where p.user_id = ${outer("user_id")} and p.id = ${outer("parent_id")} and p.kind = 'collection')`;
+      const changedInside = sql`(select max(c.updated_at) from ${notePages} c where c.user_id = ${outer("user_id")} and c.parent_id = ${outer("id")} and c.trashed_at is null and ${outer("kind")} = 'collection'${principal.actorType === "user" ? sql`` : sql` and not c.private`})`;
       const order: SQL[] =
         query.view === "all"
           ? [asc(sql`lower(${notePages.title})`), asc(notePages.id)]
@@ -339,18 +348,25 @@ export function createNotesService({ db, now }: { db: Database; now: () => Date 
             : [
                 // The sidebar and Recent share this page. Pin before LIMIT so even an
                 // old pin stays visible. Searches keep their own relevance order.
-                ...(query.view === "recent" && !terms.length && !query.parentId
+                ...((query.view === "recent" || folded) && !terms.length && !query.parentId
                   ? [desc(isNotNull(notePages.pinnedAt))]
                   : []),
-                desc(notePages.updatedAt),
+                folded
+                  ? desc(sql`greatest(${notePages.updatedAt}, ${changedInside})`)
+                  : desc(notePages.updatedAt),
                 asc(notePages.id),
               ];
       const rows = await db
-        .select({ ...summaryColumns, childCount: childCount(principal) })
+        .select({
+          ...summaryColumns,
+          childCount: childCount(principal),
+          newest: folded ? newestInside(principal) : sql<null>`null`,
+        })
         .from(notePages)
         .where(
           and(
             visiblePages(principal),
+            folded ? or(isNotNull(notePages.pinnedAt), sql`not ${inCollection}`) : undefined,
             // Trash lists what was moved there, not every page that went with it.
             query.view === "trash"
               ? and(isNotNull(notePages.trashedAt), sql`not ${parentIsTrashed}`)
@@ -375,7 +391,15 @@ export function createNotesService({ db, now }: { db: Database; now: () => Date 
         .limit(query.limit + 1)
         .offset(query.offset);
       return {
-        pages: rows.slice(0, query.limit).map(summary),
+        pages: rows.slice(0, query.limit).map((row) => ({
+          ...summary(row),
+          ...(folded && {
+            newest: row.newest && {
+              ...row.newest,
+              updatedAt: new Date(row.newest.updatedAt).toISOString(),
+            },
+          }),
+        })),
         nextOffset: rows.length > query.limit ? query.offset + query.limit : null,
       };
     },

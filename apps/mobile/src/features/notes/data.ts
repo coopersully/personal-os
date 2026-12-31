@@ -11,7 +11,7 @@ import { forgetDraft, readDraft, readDrafts, writeDraft } from "./drafts";
 import { isBegunHere } from "./open";
 import { sessions, stopNoteSessions } from "./open-sessions";
 import { pageKey, refreshLists } from "./queries";
-import { type NewPage, NoteSession } from "./session";
+import { isBlank, type NewPage, NoteSession } from "./session";
 
 let owner: string | undefined;
 const drafts = (user: string) => ({
@@ -56,6 +56,32 @@ function useSessions() {
   return { get, client, user };
 }
 const missing = (error: unknown) => error instanceof ApiClientError && error.status === 404;
+/**
+ * A page that was emptied, or begun and never written on, leaves for Trash as it is closed, so
+ * Untitled pages don't pile up. Anything chosen for it by hand keeps it.
+ */
+async function clearBlank(
+  session: NoteSession,
+  api: ReturnType<ReturnType<typeof useAuth>["session"]["api"]>,
+) {
+  const empty = ({ title, blocks }: Pick<Note, "title" | "blocks">) =>
+    !title.trim() && isBlank(blocks);
+  if (!session.read().note || !empty(session.read())) return;
+  try {
+    // Another device or an agent may have written on it since.
+    const note = await api.getNote(session.id);
+    const chosen =
+      note.pinnedAt ||
+      note.private ||
+      note.icon ||
+      note.color ||
+      note.kind === "collection" ||
+      note.childCount;
+    if (empty(note) && !chosen && !note.parentId && !note.trashedAt) await api.trashNote(note.id);
+  } catch {
+    // It stays in the list, where the person can move it to Trash.
+  }
+}
 const settled = (id: string) => {
   const held = sessions.get(id);
   if (held && !held.open && !held.session.dirty) sessions.delete(id);
@@ -64,7 +90,8 @@ const settled = (id: string) => {
 /** One open page: its words as they are here, kept in step with the server. */
 export function useNoteSession(id: string, start: { page: NewPage; blocks?: NoteBlock[] } | null) {
   const { get, client } = useSessions();
-  const api = useAuth().session.api();
+  const { session: auth } = useAuth();
+  const api = auth.api();
   const known = !!sessions.get(id)?.session.read().note;
   // A page begun a moment ago is not on the server to read. After a reload it may be.
   const begun = !!start && isBegunHere(id);
@@ -105,12 +132,13 @@ export function useNoteSession(id: string, start: { page: NewPage; blocks?: Note
       page?.removeEventListener("pagehide", keep);
       held.open -= 1;
       session.close();
-      void session.save().then(() => {
+      void session.save().then(async (saved) => {
+        if (saved && !held.open) await clearBlank(session, auth.api());
         settled(id);
         void refreshLists(client);
       });
     };
-  }, [id, session, client]);
+  }, [id, session, client, auth]);
   return { session, page };
 }
 const never = () => () => {};

@@ -2,6 +2,7 @@ import { Children, type PropsWithChildren, type ReactNode } from "react";
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { usePressFeedback } from "../../components/feedback-places";
 import { InGroup } from "../../components/forms/in-group";
+import { hairline } from "../../components/hairline";
 import { useHoldMenu } from "../../components/hold-menu";
 import { Icon, type IconName } from "../../components/icons";
 import { Arrive, Pop } from "../../components/motion";
@@ -43,9 +44,27 @@ export function SectionTitle({ title }: { title: string }) {
   );
 }
 
-/** Rows on one rounded surface, with a line between them. */
-export function RowGroup({ children }: PropsWithChildren) {
+/** Rows on one rounded surface, with a line between them. `plain` rows lie on the page itself. */
+export function RowGroup({ plain = false, children }: PropsWithChildren<{ plain?: boolean }>) {
   const t = useTheme();
+  if (plain)
+    return (
+      // A row's own side space hangs outside, so its words line up with the title above.
+      <Arrive style={{ marginHorizontal: -spacing.lg }}>
+        {Children.toArray(children).map((child, index) => (
+          <View key={(child as { key?: string }).key ?? index}>
+            <View
+              style={{
+                height: hairline,
+                marginHorizontal: spacing.lg,
+                backgroundColor: withAlpha(t.ink, 0.12),
+              }}
+            />
+            <InGroup value>{child}</InGroup>
+          </View>
+        ))}
+      </Arrive>
+    );
   return (
     <Arrive
       style={{

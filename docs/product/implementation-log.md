@@ -1,5 +1,18 @@
 # nohmi — Implementation Log
 
+## 2026-12-31 — Notes looks like a page
+
+- A page has its icon above a large title, room between its parts, quotes in amber and thin lines instead of
+  gray boxes. Links are ink with an amber underline, and tables keep their first column in place while they
+  scroll in a browser.
+- Notes opens on the page written last and the line it was left on, then every page by the day it changed.
+  A collection is one row, placed by its newest page.
+- Every page is in a tree that unfolds in place, beside the page on the Mac and in a browser and under Pages
+  on iPhone. Agent chat stays closed beside a page until it is asked for.
+- This device remembers folded sections. A page left without a title or a word moves to Trash by itself. A
+  page icon is one emoji or a nohmi icon, also when an agent picks it. See the
+  [checklist](../issues/notes-power.md).
+
 ## 2026-12-31 — Mail opens on Overview
 
 - Mail's Decisions and Sorted pages are one page called Overview. It comes first in the bar and is where Mail

@@ -47,6 +47,8 @@ export type PictureProps = {
   art: ReactNode | ((height: number) => ReactNode);
   /** A drawing given as a function can be drawn at any height, so a short phone gets a lower one. */
   artHeight: number;
+  /** The drawing is made of views on the same canvas, for things a glyph or words belong on. */
+  views?: boolean | undefined;
   /** How far the drawing starts up behind the words, for a title of one line. */
   tuck?: number | undefined;
   /** Everything the drawing shows, in words, when the title and detail don't already say it. */
@@ -160,6 +162,7 @@ export function Picture({
   actions,
   art,
   artHeight,
+  views = false,
   tuck = 0,
   artLabel,
   spots,
@@ -261,14 +264,31 @@ export function Picture({
           importantForAccessibility={artLabel ? "yes" : "no-hide-descendants"}
           style={{ alignItems: "center" }}
         >
-          <Svg
-            width={width}
-            height={canvas * scale}
-            viewBox={`0 0 ${pictureWidth} ${canvas}`}
-            preserveAspectRatio={width / pictureWidth > scale ? "none" : "xMidYMax meet"}
-          >
-            {typeof art === "function" ? art(canvas) : art}
-          </Svg>
+          {views ? (
+            <View style={{ width, height: canvas * scale }}>
+              <View
+                style={{
+                  position: "absolute",
+                  left: (width - pictureWidth * scale) / 2,
+                  width: pictureWidth,
+                  height: canvas,
+                  transform: [{ scale }],
+                  transformOrigin: "top left",
+                }}
+              >
+                {typeof art === "function" ? art(canvas) : art}
+              </View>
+            </View>
+          ) : (
+            <Svg
+              width={width}
+              height={canvas * scale}
+              viewBox={`0 0 ${pictureWidth} ${canvas}`}
+              preserveAspectRatio={width / pictureWidth > scale ? "none" : "xMidYMax meet"}
+            >
+              {typeof art === "function" ? art(canvas) : art}
+            </Svg>
+          )}
         </View>
         {spots?.(canvas).map((spot) => (
           <Pressable

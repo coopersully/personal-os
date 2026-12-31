@@ -7,6 +7,8 @@ export type AddChoice = {
   id: string;
   label: string;
   icon: IconName;
+  /** How large the icon is drawn, so the three headings step down as they do on the page. */
+  iconScale?: number;
   /** Other words people type for it. */
   words: string;
 } & (
@@ -30,13 +32,13 @@ const record = (kind: NoteRecordKind, icon: IconName, words = ""): AddChoice => 
 });
 
 export const shapeChoices: readonly AddChoice[] = [
-  shape("text", "Text", "text", "plain paragraph"),
+  shape("text", "Text", "paragraph", "plain paragraph"),
   shape("todo", "To-do", "check", "checkbox task list"),
   shape("bullet", "Bulleted list", "bulletList", "points"),
   shape("number", "Numbered list", "numberList", "ordered steps"),
   shape("heading1", "Large heading", "text", "h1 title"),
-  shape("heading2", "Heading", "text", "h2 section"),
-  shape("heading3", "Small heading", "text", "h3"),
+  { ...shape("heading2", "Heading", "text", "h2 section"), iconScale: 0.82 },
+  { ...shape("heading3", "Small heading", "text", "h3"), iconScale: 0.66 },
   shape("toggle", "Folding section", "views", "toggle details collapse"),
   shape("quote", "Quote", "quote", "callout"),
   shape("code", "Code", "code", "html css javascript typescript run"),

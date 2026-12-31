@@ -14,7 +14,7 @@ import {
   type TextStyle,
 } from "react-native";
 import { actionToast } from "../../components/action-toast";
-import { useTheme, withAlpha } from "../../theme";
+import { useTheme, withAlpha, workspaceColor } from "../../theme";
 import { openRecord } from "./open";
 
 export const monospace = Platform.select({
@@ -62,7 +62,11 @@ export const InlineText = memo(function InlineText({
     }),
     ...(span.mark && { backgroundColor: withAlpha(t.notes, t.dark ? 0.5 : 0.22) }),
     ...((span.sub || span.sup) && { fontSize: 12 }),
-    ...(span.href && { color: t.information }),
+    // A link keeps the ink of the words around it, over a line in the workspace's color.
+    ...(span.href && {
+      fontWeight: span.bold ? "700" : "500",
+      textDecorationColor: workspaceColor(t, "notes"),
+    }),
   });
   return (
     <Text style={style} {...(onTextLayout && { onTextLayout })}>

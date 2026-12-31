@@ -1,8 +1,11 @@
 import type { NoteListQuery, NoteSummary } from "@personal-os/domain";
 import { router } from "expo-router";
 import { useState } from "react";
-import { Text, View } from "react-native";
+import { Text, useWindowDimensions, View } from "react-native";
+import { PageProblems } from "../../components/feedback-places";
 import { useWorkspaceHeader } from "../../components/header-page";
+import { pictureOverlap } from "../../components/picture";
+import { hasPictures, PictureScreen } from "../../components/picture-screen";
 import { Placeholder } from "../../components/placeholder";
 import type { RowAction } from "../../components/row-action-button";
 import { RowActions } from "../../components/row-actions";
@@ -13,10 +16,13 @@ import { useTheme } from "../../theme";
 import { PageTitle, RowGroup, SectionTitle } from "../tasks/page-parts";
 import { Action } from "../tasks/ui";
 import { useKeptDrafts } from "./data";
+import { byDay, changedLabel, columns, sortByChange } from "./home-logic";
+import { type LastPage, LastPageBanner, lastPagePicture, useLastPage } from "./home-picture";
 import { NoteRow, TrashedRow } from "./note-rows";
 import { newNote } from "./open";
 import { useNotes } from "./queries";
 import { useNoteSearch } from "./search";
+import { TreeRow } from "./tree";
 import { useSettled } from "./use-settled";
 
 /** Asks for the next hundred when there are more. */
@@ -101,46 +107,132 @@ function Rows({
   );
 }
 const group = (pages: readonly NoteSummary[]) => (
-  <RowGroup>
+  <RowGroup plain>
     {pages.map((page) => (
       <NoteRow key={page.id} page={page} />
     ))}
   </RowGroup>
 );
 
-/** Recent: what the person was just writing, pinned pages first. */
+/** Recent opens on the page the person was last writing, then every page by the day it changed. */
 export function RecentPage() {
   const q = useSettled(useNoteSearch().text);
-  const list = useList({ view: "recent", ...(q && { q }) });
+  return q ? <SearchPage q={q} /> : <HomePage />;
+}
+function SearchPage({ q }: { q: string }) {
+  const list = useList({ view: "recent", q });
   return (
-    <ListPage title={q ? "Search" : "Recent"} menu={[collectionAction, trashAction]}>
-      <Rows
-        list={list}
-        empty={q ? "No notes match" : "No notes yet"}
-        {...(!q && { hint: "Press + and start writing." })}
-      >
-        {(pages) => {
-          const pinned = q ? [] : pages.filter(({ pinnedAt }) => pinnedAt);
-          const rest = pages.filter((page) => !pinned.includes(page));
-          return (
-            <>
-              {pinned.length > 0 && (
-                <>
-                  <SectionTitle title="Pinned" />
-                  {group(pinned)}
-                </>
-              )}
-              {pinned.length > 0 && rest.length > 0 && <SectionTitle title="Recent" />}
-              {rest.length > 0 && group(rest)}
-            </>
-          );
-        }}
+    <ListPage title="Search" menu={homeMenu}>
+      <Rows list={list} empty="No notes match">
+        {group}
       </Rows>
     </ListPage>
   );
 }
+const homeMenu = [collectionAction, trashAction];
 
-/** Pages: every page that is not inside another, by name. */
+function HomePage() {
+  const list = useList({ view: "folded" });
+  // Until the list is read there is a page to open on. An empty Notes says how to begin instead.
+  const last = useLastPage(list.data?.pages);
+  if (list.error && !list.data) return <PlainHome list={list} />;
+  if (last === null) return <PlainHome list={list} />;
+  return <PicturedHome list={list} last={last} />;
+}
+function PlainHome({ list }: { list: ReturnType<typeof useList> }) {
+  return (
+    <ListPage title="Recent" menu={homeMenu}>
+      <Rows list={list} empty="No notes yet" hint="Press + and start writing.">
+        {(pages) => <Days pages={pages} />}
+      </Rows>
+    </ListPage>
+  );
+}
+function PicturedHome({
+  list,
+  last,
+}: {
+  list: ReturnType<typeof useList>;
+  last: LastPage | undefined;
+}) {
+  const t = useTheme();
+  const wide = useWindowDimensions().width >= 1200;
+  useKeptDrafts();
+  useWorkspaceHeader({ menu: homeMenu });
+  const titled = useShellTitle();
+  const sidebar = useShellSidebar();
+  const days = list.data && (
+    <>
+      <Days pages={list.pages} wide={!hasPictures && wide} />
+      {list.more && <Action label="Show more" onPress={list.more} />}
+    </>
+  );
+  if (hasPictures)
+    return (
+      <PictureScreen picture={lastPagePicture(last)} refreshScope={["notes"]}>
+        {days}
+      </PictureScreen>
+    );
+  return (
+    <Screen chrome tabBar edgeToEdge refreshScope={["notes"]}>
+      <LastPageBanner last={last} />
+      <View
+        style={{
+          flexGrow: 1,
+          marginTop: -pictureOverlap,
+          borderTopLeftRadius: pictureOverlap,
+          borderTopRightRadius: pictureOverlap,
+          backgroundColor: t.canvas,
+          paddingHorizontal: wide ? 48 : 20,
+          paddingTop: 20,
+          gap: 14,
+        }}
+      >
+        <PageProblems />
+        {titled && !sidebar && (
+          // Beside the first day's name, so it takes no row of its own.
+          <View style={{ position: "absolute", top: 18, right: 12, zIndex: 1 }}>
+            <RowActions label="Notes actions" placement="header" actions={homeMenu} />
+          </View>
+        )}
+        {days}
+      </View>
+    </Screen>
+  );
+}
+
+/** Pinned pages, then the rest under the day each changed. */
+function Days({ pages, wide = false }: { pages: readonly NoteSummary[]; wide?: boolean }) {
+  // The sidebar already holds the pinned pages.
+  const sidebar = useShellSidebar();
+  const pinned = pages.filter(({ pinnedAt }) => pinnedAt);
+  const groups = [
+    ...(pinned.length && !sidebar ? [{ title: "Pinned", pages: pinned }] : []),
+    ...byDay(sidebar ? sortByChange(pages) : pages.filter(({ pinnedAt }) => !pinnedAt)),
+  ];
+  const drawn = ({ title, pages: some }: (typeof groups)[number]) => (
+    <View key={title} style={{ gap: 10, marginBottom: 12 }}>
+      <SectionTitle title={title} />
+      <RowGroup plain>
+        {some.map((page) => (
+          <NoteRow key={page.id} page={page} value={changedLabel(page)} />
+        ))}
+      </RowGroup>
+    </View>
+  );
+  if (!wide || groups.length < 2) return <>{groups.map(drawn)}</>;
+  return (
+    <View style={{ flexDirection: "row", gap: 56 }}>
+      {columns(groups).map((side, index) => (
+        <View key={index ? "right" : "left"} style={{ flex: 1, minWidth: 0 }}>
+          {side.map(drawn)}
+        </View>
+      ))}
+    </View>
+  );
+}
+
+/** Pages: every page by name, with the pages inside it folded under it. */
 export function PagesPage() {
   const q = useSettled(useNoteSearch().text);
   const list = useList({ view: "all", ...(q ? { q } : { parentId: "none" }) });
@@ -151,23 +243,25 @@ export function PagesPage() {
         empty={q ? "No notes match" : "No pages yet"}
         {...(!q && { hint: "Press + and start writing." })}
       >
-        {(pages) => (
-          <RowGroup>
-            {pages.map((page) => (
-              <NoteRow key={page.id} page={page} {...(!q && { detail: inside(page) })} />
-            ))}
-          </RowGroup>
-        )}
+        {(pages) =>
+          q ? (
+            group(pages)
+          ) : (
+            <View>
+              {pages.map((page) => (
+                <TreeRow key={page.id} page={page} />
+              ))}
+            </View>
+          )
+        }
       </Rows>
     </ListPage>
   );
 }
-const inside = ({ childCount, kind, preview }: NoteSummary) =>
+const inside = ({ childCount }: NoteSummary) =>
   childCount
     ? `${childCount.toLocaleString("en-US")} ${childCount === 1 ? "page" : "pages"} inside`
-    : kind === "collection"
-      ? "Empty collection"
-      : preview || "Empty page";
+    : "Empty collection";
 
 /** Collections: sets of pages that keep the same facts, such as books or trips. */
 export function CollectionsPage() {
@@ -181,7 +275,7 @@ export function CollectionsPage() {
         {...(!q && { hint: "Keep pages of one kind together, such as books, trips or recipes." })}
       >
         {(pages) => (
-          <RowGroup>
+          <RowGroup plain>
             {pages.map((page) => (
               <NoteRow key={page.id} page={page} detail={inside(page)} />
             ))}
@@ -205,7 +299,7 @@ export function TrashPage() {
     <ListPage title="Trash" menu={[]}>
       <Rows list={list} empty="Trash is empty">
         {(pages) => (
-          <RowGroup>
+          <RowGroup plain>
             {pages.map((page) => (
               <TrashedRow key={page.id} page={page} />
             ))}

@@ -19,12 +19,13 @@ import {
   View,
 } from "react-native";
 import { Chevron } from "../../components/chevron";
+import { hairline } from "../../components/hairline";
 import { useHoldMenu } from "../../components/hold-menu";
 import { Icon } from "../../components/icons";
 import { Pop } from "../../components/motion";
 import type { RowAction } from "../../components/row-action-button";
 import { RowActions } from "../../components/row-actions";
-import { tabular, useTheme, withAlpha } from "../../theme";
+import { tabular, touchTarget, useTheme, withAlpha, workspaceColor } from "../../theme";
 import { CodeFoot, codeText, HighlightedCode } from "./code-block";
 import type { Caret, Selection } from "./editing";
 import { type FieldKeys, useFieldKeys } from "./field-keys";
@@ -50,16 +51,25 @@ export type BlockHost = FieldKeys & {
 };
 
 const textStyles: Record<string, TextStyle> = {
-  heading1: { fontSize: 26, lineHeight: 32, fontWeight: "700", letterSpacing: -0.4 },
-  heading2: { fontSize: 21, lineHeight: 27, fontWeight: "700", letterSpacing: -0.2 },
-  heading3: { fontSize: 18, lineHeight: 24, fontWeight: "600" },
-  body: { fontSize: 17, lineHeight: 25 },
+  heading1: { fontSize: 29, lineHeight: 35, fontWeight: "700", letterSpacing: -0.7 },
+  heading2: { fontSize: 23, lineHeight: 29, fontWeight: "700", letterSpacing: -0.5 },
+  heading3: { fontSize: 18, lineHeight: 25, fontWeight: "600", letterSpacing: -0.2 },
+  body: { fontSize: 17, lineHeight: 27 },
+  quote: { fontSize: 23, lineHeight: 32, fontWeight: "500", letterSpacing: -0.4 },
 };
 const indentWidth = 28;
 const styleOf = (block: NoteBlock): TextStyle =>
   block.type === "heading"
     ? (textStyles[`heading${block.level}`] as TextStyle)
-    : (textStyles.body as TextStyle);
+    : (textStyles[block.type === "quote" ? "quote" : "body"] as TextStyle);
+/** The room above and below a block. A heading stands closer to its own words than to those before. */
+function space(block: NoteBlock): readonly [number, number] {
+  if (block.type === "heading") return block.level === 3 ? [18, 2] : [26, 4];
+  if (block.type === "quote") return [14, 14];
+  // Records in a row share their line, so they read as one list.
+  if (block.type === "record" || block.type === "divider") return [0, 0];
+  return block.type === "code" || !hasBlockText(block) ? [8, 8] : [3, 3];
+}
 /** A line as it is read aloud, without its Markdown marks. */
 const plainWords = (block: NoteBlock) =>
   !hasBlockText(block) ? "" : block.type === "code" ? block.text : plainInline(block.text);
@@ -149,7 +159,7 @@ function Lead({
   host: BlockHost;
 }): ReactNode {
   const t = useTheme();
-  const line = { height: 25, alignItems: "center", justifyContent: "center" } as const;
+  const line = { height: 27, alignItems: "center", justifyContent: "center" } as const;
   switch (block.type) {
     case "bullet":
       return (
@@ -182,7 +192,7 @@ function Lead({
           disabled={disabled}
           onPress={() => host.check(block.id)}
           hitSlop={{ top: 9, bottom: 9, left: 12, right: 6 }}
-          style={{ width: indentWidth + 4, height: 25, justifyContent: "center" }}
+          style={{ width: indentWidth + 4, height: 27, justifyContent: "center" }}
         >
           <Pop
             on={block.checked}
@@ -262,7 +272,7 @@ export const BlockRow = memo(function BlockRow({
   const actions = readOnly || selecting ? undefined : host.menu(block);
   const { props: holding, menu, held } = useHoldMenu(name.slice(0, 60), actions);
   const more = actions && (block.type === "record" || block.type === "divider") && (
-    <RowActions label="Actions" actions={actions} />
+    <RowActions label="Actions" placement="header" color={t.secondary} actions={actions} />
   );
 
   let body: ReactNode;
@@ -287,9 +297,9 @@ export const BlockRow = memo(function BlockRow({
         <Pressable
           {...holding}
           accessibilityLabel="Divider"
-          style={{ flex: 1, height: 28, justifyContent: "center" }}
+          style={{ flex: 1, height: touchTarget, justifyContent: "center" }}
         >
-          <View style={{ height: 1, backgroundColor: withAlpha(t.ink, 0.16) }} />
+          <View style={{ height: hairline, backgroundColor: withAlpha(t.ink, 0.16) }} />
         </Pressable>
       );
   } else {
@@ -297,7 +307,7 @@ export const BlockRow = memo(function BlockRow({
     const done = block.type === "todo" && block.checked;
     const style: TextStyle = {
       ...(code ? codeText : styleOf(block)),
-      color: done ? t.secondary : t.ink,
+      color: done ? t.secondary : block.type === "quote" ? workspaceColor(t, "notes") : t.ink,
       ...(done && { textDecorationLine: "line-through" }),
     };
     const text = field ? (
@@ -339,36 +349,35 @@ export const BlockRow = memo(function BlockRow({
         )}
       </Pressable>
     );
-    body =
-      code || block.type === "quote" ? (
-        <View
-          style={{
-            flex: 1,
-            minWidth: 0,
-            borderRadius: 14,
-            borderCurve: "continuous",
-            backgroundColor: t.surface,
-            paddingHorizontal: 14,
-            paddingTop: 12,
-            paddingBottom: code ? 6 : 12,
-          }}
-        >
-          {text}
-          {code && (
-            <CodeFoot
-              block={block}
-              example={example}
-              pageId={pageId}
-              beforeRun={host.save}
-              onLanguage={(language) => host.language(block.id, language)}
-            />
-          )}
-        </View>
-      ) : (
-        <View style={{ flex: 1, minWidth: 0 }}>{text}</View>
-      );
+    body = code ? (
+      <View
+        style={{
+          flex: 1,
+          minWidth: 0,
+          borderRadius: 14,
+          borderCurve: "continuous",
+          backgroundColor: t.surface,
+          paddingHorizontal: 14,
+          paddingTop: 12,
+          paddingBottom: 6,
+        }}
+      >
+        {text}
+        <CodeFoot
+          block={block}
+          example={example}
+          pageId={pageId}
+          beforeRun={host.save}
+          onLanguage={(language) => host.language(block.id, language)}
+        />
+      </View>
+    ) : (
+      <View style={{ flex: 1, minWidth: 0, paddingLeft: block.type === "quote" ? indentWidth : 0 }}>
+        {text}
+      </View>
+    );
   }
-  const roomy = block.type === "code" || block.type === "quote" || !hasBlockText(block);
+  const [above, below] = space(block);
   const row = (
     <View
       pointerEvents={selecting ? "none" : "auto"}
@@ -377,8 +386,8 @@ export const BlockRow = memo(function BlockRow({
         flexDirection: "row",
         alignItems: "flex-start",
         paddingLeft: block.indent * indentWidth,
-        paddingTop: block.type === "heading" ? 16 : roomy ? 6 : 4,
-        paddingBottom: roomy ? 6 : 4,
+        paddingTop: above,
+        paddingBottom: below,
       }}
     >
       <Lead

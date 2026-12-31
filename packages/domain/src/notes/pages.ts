@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { type AppearanceIcon, appearanceIconNames, suggestAppearanceIcon } from "../appearance.js";
 import { idSchema } from "../common.js";
 import {
   type NoteRecordKind,
@@ -131,7 +132,45 @@ export type NoteView = z.infer<typeof noteViewSchema>;
 export const noteKindSchema = z.enum(["page", "collection"]);
 export type NoteKind = z.infer<typeof noteKindSchema>;
 const title = z.string().trim().max(noteLimits.title).overwrite(storable);
-const icon = z.string().trim().min(1).max(16).overwrite(storable);
+
+/** One emoji: a picture, a flag or a key, with its skin tone and what it is joined to. */
+export function isEmoji(value: string) {
+  const joiner = 0x200d;
+  const points = [...value]
+    .map((part) => part.codePointAt(0) as number)
+    // Skin tones, the mark that asks for color, and the letters inside a region's flag.
+    .filter((at) => at !== 0xfe0f && !(at >= 0x1f3fb && at <= 0x1f3ff) && at < 0xe0000);
+  if (!points.length) return false;
+  // 1️⃣, #️⃣ and *️⃣ are an ordinary character in a key.
+  if (points.length === 2 && points[1] === 0x20e3)
+    return /^[0-9#*]$/.test(String.fromCodePoint(points[0] as number));
+  const letters = points.filter((at) => at >= 0x1f1e6 && at <= 0x1f1ff);
+  if (letters.length) return letters.length === 2 && points.length === 2;
+  const picture = (at: number) =>
+    (at >= 0x1f000 && at <= 0x1faff) ||
+    (at >= 0x2190 && at <= 0x2bff) ||
+    [0xa9, 0xae, 0x203c, 0x2049, 0x2122, 0x2139, 0x3030, 0x303d, 0x3297, 0x3299].includes(at);
+  return points.every((at, index) => (index % 2 ? at === joiner : picture(at)));
+}
+const knownIcon = (value: string): value is AppearanceIcon =>
+  (appearanceIconNames as readonly string[]).includes(value);
+/** One of nohmi's icons by name, or an emoji. A word that means one of them becomes it. */
+export const noteIconSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(40)
+  .overwrite((value) => {
+    const name = storable(value).trim();
+    if (isEmoji(name) || knownIcon(name)) return name;
+    return suggestAppearanceIcon(name) ?? name;
+  })
+  .refine((value) => isEmoji(value) || knownIcon(value), {
+    error: `Use one emoji, or one of these names: ${appearanceIconNames.join(", ")}.`,
+  });
+const icon = noteIconSchema.describe(
+  "One emoji, or the name of one of nohmi’s icons, such as travel, education, music or home.",
+);
 
 /** A page in a list: everything but its blocks. */
 export type NoteSummary = {
@@ -151,6 +190,8 @@ export type NoteSummary = {
   trashedAt: string | null;
   createdAt: string;
   updatedAt: string;
+  /** In the `folded` view, the page inside a collection that changed last. */
+  newest?: { id: string; title: string; updatedAt: string } | null;
 };
 export type Note = NoteSummary & {
   blocks: z.infer<typeof noteBlocksSchema>;
@@ -167,7 +208,12 @@ export function noteSearchTerms(query = "") {
 }
 
 export const noteListQuerySchema = z.object({
-  view: z.enum(["recent", "all", "collections", "trash"]).default("recent"),
+  view: z
+    .enum(["recent", "folded", "all", "collections", "trash"])
+    .default("recent")
+    .describe(
+      "recent: last edited first. folded: the same, with each collection’s pages as one row for the collection.",
+    ),
   q: z.string().trim().max(200).overwrite(storable).optional(),
   parentId: z.union([idSchema, z.literal("none")]).optional(),
   limit: z.coerce.number().int().min(1).max(500).default(100),

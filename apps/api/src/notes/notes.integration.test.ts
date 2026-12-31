@@ -393,6 +393,40 @@ describe.sequential("notes", () => {
     expect(await database.db.select().from(noteVersions)).toEqual([]);
   });
 
+  it("lists a collection once in the folded view, by the page inside it that changed last", async () => {
+    const books = await create({ title: "Books", kind: "collection" });
+    const secret = await create({ title: "Diary", kind: "collection", private: true });
+    const kept = await create({ title: "Kept", parentId: books.id });
+    later(1);
+    const plan = await create({ title: "Plan" });
+    await update(kept.id, { pinned: true });
+    later(1);
+    await create({ title: "Part", parentId: plan.id });
+    later(1);
+    const dune = await create({ title: "Dune", parentId: books.id });
+    const changed = clock.toISOString();
+    later(1);
+    await create({ title: "Hidden", parentId: secret.id });
+    expect(await list({ view: "folded" })).toEqual(["Kept", "Diary", "Books", "Part", "Plan"]);
+    const { pages } = await service().list(
+      as().principal,
+      noteListQuerySchema.parse({ view: "folded" }),
+    );
+    expect(pages.map(({ newest }) => newest)).toEqual([
+      null,
+      expect.objectContaining({ title: "Hidden" }),
+      { id: dune.id, title: "Dune", updatedAt: changed },
+      null,
+      null,
+    ]);
+    const agent = as("agent", 0, ["notes:read"]);
+    expect(await list({ view: "folded" }, agent)).toEqual(["Kept", "Books", "Part", "Plan"]);
+    // A search still finds every page, and Trash takes a page out of the count.
+    expect(await list({ view: "folded", q: "dune" })).toEqual(["Dune"]);
+    await service().trash(dune.id, as());
+    expect(await list({ view: "folded" })).toEqual(["Kept", "Diary", "Part", "Plan", "Books"]);
+  });
+
   it("checks a page's values against its collection", async () => {
     const fields = [
       { id: "s", name: "Status", type: "select", options: [{ id: "o", name: "Open" }] },

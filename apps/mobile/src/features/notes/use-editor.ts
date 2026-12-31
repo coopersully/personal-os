@@ -47,6 +47,7 @@ import {
 } from "./editing";
 import type { PressedKey } from "./field-keys";
 import { openLink } from "./inline-text";
+import { keepPlace, readPlace } from "./places";
 import type { NoteSession } from "./session";
 
 /** HTML worth turning into blocks. Code copied from an editor is only colored lines. */
@@ -79,7 +80,9 @@ export function useEditor(session: NoteSession, needs: EditorNeeds) {
   const [leaving, setLeaving] = useState<string | null>(null);
   const [caret, setCaret] = useState<Caret | null>(null);
   const [slash, setSlash] = useState<Slash | null>(null);
-  const [folded, setFolded] = useState<ReadonlySet<string>>(new Set());
+  const [folded, setFolded] = useState<ReadonlySet<string>>(
+    () => new Set(readPlace(session.id).folded),
+  );
   const [picked, setPicked] = useState<ReadonlySet<string> | null>(null);
   const latest = useRef(needs);
   latest.current = needs;
@@ -96,8 +99,12 @@ export function useEditor(session: NoteSession, needs: EditorNeeds) {
     mounted.current = true;
     return () => {
       mounted.current = false;
+      keepPlace(session.id, {
+        folded: [...state.current.folded],
+        at: place.current.id ?? readPlace(session.id).at,
+      });
     };
-  }, []);
+  }, [session]);
 
   const editor = useMemo(() => {
     const blocks = () => session.read().blocks;

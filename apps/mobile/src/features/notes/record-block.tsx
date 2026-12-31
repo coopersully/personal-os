@@ -8,11 +8,12 @@ import { useEffect, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Group, SearchField, SectionNote } from "../../components/forms/form-rows";
+import { hairline } from "../../components/hairline";
 import { Icon } from "../../components/icons";
 import { KeyboardScrollView } from "../../components/keyboard-scroll-view";
 import { Modal } from "../../components/modal";
 import { SheetHeader } from "../../components/sheet-header";
-import { spacing, useTheme, withAlpha, workspaceColor } from "../../theme";
+import { spacing, touchTarget, useTheme, withAlpha, workspaceColor } from "../../theme";
 import { recordIcons } from "./add-menu";
 import { NoteIcon } from "./look";
 import { openRecord } from "./open";
@@ -28,12 +29,13 @@ const owners: Record<NoteRecordKind, string> = {
   account: "finances",
 };
 
-function RecordPicture({ record }: { record: NoteRecord }) {
+/** Its workspace's color with a light glyph, or a page's own tile. */
+function RecordPicture({ record, size = 32 }: { record: NoteRecord; size?: number }) {
   const t = useTheme();
   if (record.state === "ok" && record.kind === "page")
     return (
       <NoteIcon
-        size={32}
+        size={size}
         page={{
           title: record.title,
           kind: record.detail === "Collection" ? "collection" : "page",
@@ -46,15 +48,20 @@ function RecordPicture({ record }: { record: NoteRecord }) {
   return (
     <View
       style={{
-        width: 32,
-        height: 32,
-        borderRadius: 9,
+        width: size,
+        height: size,
+        borderRadius: size * 0.28,
+        borderCurve: "continuous",
         alignItems: "center",
         justifyContent: "center",
-        backgroundColor: withAlpha(color, t.dark ? 0.24 : 0.14),
+        backgroundColor: record.state === "ok" ? color : withAlpha(t.ink, 0.1),
       }}
     >
-      <Icon name={recordIcons[record.kind]} size={18} color={color} />
+      <Icon
+        name={recordIcons[record.kind]}
+        size={Math.round(size * 0.55)}
+        color={record.state === "ok" ? t.canvas : t.secondary}
+      />
     </View>
   );
 }
@@ -84,6 +91,13 @@ export function RecordCard({
 }) {
   const t = useTheme();
   const kind = noteRecordKindLabels[reference.kind];
+  const line = {
+    height: hairline,
+    position: "absolute",
+    left: 0,
+    right: 0,
+    backgroundColor: withAlpha(t.ink, 0.12),
+  } as const;
   const { title, detail } = record ? recordWords(record) : { title: kind, detail: "" };
   const opens = !disabled && record?.state === "ok";
   return (
@@ -98,24 +112,32 @@ export function RecordCard({
         flexDirection: "row",
         alignItems: "center",
         gap: 12,
-        minHeight: 56,
-        paddingHorizontal: 14,
-        paddingVertical: 10,
-        borderRadius: 18,
-        borderCurve: "continuous",
-        backgroundColor: t.surface,
+        minHeight: touchTarget,
+        paddingVertical: 9,
         opacity: pressed ? 0.6 : 1,
       })}
     >
-      <RecordPicture record={record ?? { ...reference, state: "no_access" }} />
-      <View style={{ flex: 1, minWidth: 0 }}>
+      <View style={[line, { top: 0 }]} />
+      {/* Over the next record's own line, so a run of them has one between each. */}
+      <View style={[line, { bottom: -hairline }]} />
+      <RecordPicture size={24} record={record ?? { ...reference, state: "no_access" }} />
+      <View
+        style={{
+          flex: 1,
+          minWidth: 0,
+          flexDirection: "row",
+          flexWrap: "wrap",
+          alignItems: "baseline",
+          columnGap: 12,
+        }}
+      >
         <Text
           numberOfLines={2}
           maxFontSizeMultiplier={1.6}
           style={{
             color: record?.state === "ok" && !record.done ? t.ink : t.secondary,
-            fontSize: 16,
-            fontWeight: "500",
+            flexGrow: 1,
+            fontSize: 17,
             textDecorationLine: record?.state === "ok" && record.done ? "line-through" : "none",
           }}
         >
@@ -125,7 +147,7 @@ export function RecordCard({
           <Text
             numberOfLines={1}
             maxFontSizeMultiplier={1.6}
-            style={{ color: t.secondary, fontSize: 13, marginTop: 1 }}
+            style={{ color: t.secondary, fontSize: 14 }}
           >
             {detail}
           </Text>

@@ -95,11 +95,13 @@ export function Pressable({
   accessibilityRole,
   accessibilityState,
   "aria-checked": ariaChecked,
+  "aria-current": ariaCurrent,
   style,
   ref,
 }: Omit<Props, "children"> & {
   children?: ReactNode | ((state: { pressed: boolean }) => ReactNode);
   "aria-checked"?: boolean;
+  "aria-current"?: string | undefined;
   accessibilityHint?: string;
   ref?: Ref<HTMLButtonElement>;
   onPress?: () => void;
@@ -138,6 +140,7 @@ export function Pressable({
       aria-label={accessibilityLabel}
       aria-description={accessibilityHint}
       {...semantics}
+      aria-current={ariaCurrent as "page" | undefined}
       aria-expanded={accessibilityState?.expanded}
       aria-pressed={accessibilityState?.selected}
       disabled={disabled}

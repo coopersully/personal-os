@@ -18,6 +18,7 @@ import {
   normalizeBlocks,
   noteBlocksSchema,
   noteExamples,
+  noteIconSchema,
   noteRecords,
   noteText,
   noteValueProblem,
@@ -790,5 +791,18 @@ describe("pasted pages and files that are not tidy", () => {
   it("leaves words alone that only look like formatting", () => {
     for (const words of ["2 * 3 * 4", "snake_case_name", "**open", "a ~~ b", "[no link]", "![x"])
       expect(plainInline(words)).toBe(words);
+  });
+});
+
+describe("a page's icon", () => {
+  it("is one emoji or one of nohmi's icons", () => {
+    for (const icon of ["🌱", "✈️", "❤️", "👍🏽", "👨‍👩‍👧", "🇵🇹", "🏴󠁧󠁢󠁥󠁮󠁧󠁿", "1️⃣", "©️", "travel"])
+      expect(noteIconSchema.parse(icon)).toBe(icon);
+  });
+  it("turns a word that means one of them into it, and refuses the rest", () => {
+    expect(noteIconSchema.parse(" book ")).toBe("education");
+    expect(noteIconSchema.parse("Trip")).toBe("travel");
+    for (const icon of ["zebra", "🌱🌱", "🇵", "🌱 x", "12", "️", "日"])
+      expect(noteIconSchema.safeParse(icon).error?.issues[0]?.message).toContain("Use one emoji");
   });
 });

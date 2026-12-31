@@ -13,7 +13,7 @@ vi.mock("../tasks/data", () => ({}));
 vi.mock("../tasks/navigation-counts", () => ({ browseScopes: {} }));
 vi.mock("./navigate", () => ({}));
 
-import { sidebarSelected } from "./sidebar";
+import { sidebarSelected } from "./sidebar-parts";
 
 it.each([
   ["/tasks?view=today", "/tasks?view=today&priority=high", true],

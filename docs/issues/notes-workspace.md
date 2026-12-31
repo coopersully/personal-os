@@ -27,10 +27,13 @@ can show real records from every other workspace. The design and its reasons are
 - [ ] Build the iPhone app again. `react-native-webview` is a new native part, so an older build can't open
       Notes from a web update.
 - [ ] Look at the editor on a real iPhone: the keyboard, the bar above it, and Run.
-- [ ] On iPhone, a note opened from a task has an empty strip above its header. A workspace page shown inside
-      a sheet still leaves room for the status bar (`workspace-chrome.tsx`).
+- [x] On iPhone, a note opened from a task had an empty strip above its header. A workspace page shown inside
+      a sheet now measures its own edges (`(workspaces)/_layout.tsx`). To be looked at on a real iPhone.
 - [ ] Nightly upkeep: title, link and fill fields with Undo, and ask before merging pages.
 - [ ] Notion import, images, Notes in Today and in the search that covers every workspace.
+
+The redesign for power users, which also takes the last two items above, is tracked in
+[Notes for power users](notes-power.md).
 
 ## Decisions
 

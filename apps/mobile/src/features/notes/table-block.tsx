@@ -1,14 +1,18 @@
 import { type NoteBlock, noteLimits } from "@personal-os/domain";
 import { useState } from "react";
-import { Pressable, ScrollView, StyleSheet, TextInput, View } from "react-native";
+import { Platform, Pressable, ScrollView, TextInput, View } from "react-native";
+import { hairline } from "../../components/hairline";
 import type { RowAction } from "../../components/row-action-button";
 import { RowActions } from "../../components/row-actions";
-import { useTheme, withAlpha } from "../../theme";
+import { touchTarget, useTheme, withAlpha } from "../../theme";
 import { InlineText } from "./inline-text";
 
 type TableBlock = Extract<NoteBlock, { type: "table" }>;
 
-/** A small table. Each cell is words; the first row names the columns. */
+/** Three columns fit on a phone. More scroll sideways, and a browser keeps the first in place. */
+const cellWidth = 108;
+const actionsWidth = 40;
+/** A small table on the page itself, with a line under each row. The first row names the columns. */
 export function TableBlockView({
   block,
   disabled,
@@ -36,18 +40,13 @@ export function TableBlockView({
     onChange(next);
   };
   return (
-    <View style={{ flex: 1, flexDirection: "row", alignItems: "flex-start" }}>
-      <ScrollView horizontal style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1 }}>
-        <View
-          role="table"
-          style={{
-            flex: 1,
-            borderRadius: 14,
-            borderCurve: "continuous",
-            overflow: "hidden",
-            backgroundColor: t.surface,
-          }}
-        >
+    <View style={{ flex: 1, minWidth: 0 }}>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={{ flexGrow: 1 }}
+      >
+        <View role="table" style={{ flex: 1 }}>
           {rows.map((row, y) => (
             <View
               // biome-ignore lint/suspicious/noArrayIndexKey: a row has no name but its place.
@@ -55,19 +54,17 @@ export function TableBlockView({
               role="row"
               style={{
                 flexDirection: "row",
-                ...(y > 0 && {
-                  borderTopWidth: StyleSheet.hairlineWidth * 2,
-                  borderTopColor: withAlpha(t.ink, 0.08),
-                }),
+                borderBottomWidth: hairline,
+                borderBottomColor: withAlpha(t.ink, y ? 0.12 : 0.24),
               }}
             >
               {row.map((text, x) => {
                 const open = cell?.row === y && cell.column === x;
                 const style = {
-                  color: t.ink,
-                  fontSize: 15,
-                  lineHeight: 21,
-                  fontWeight: y === 0 ? ("600" as const) : ("400" as const),
+                  color: y ? t.ink : t.secondary,
+                  fontSize: y ? 16 : 14,
+                  lineHeight: 22,
+                  fontWeight: y ? ("400" as const) : ("600" as const),
                 };
                 return (
                   <Pressable
@@ -76,16 +73,27 @@ export function TableBlockView({
                     accessibilityLabel={`Row ${y + 1}, column ${x + 1}, ${text || "empty"}`}
                     disabled={disabled || open}
                     onPress={() => setCell({ row: y, column: x })}
-                    style={{
-                      flex: 1,
-                      minWidth: 120,
-                      minHeight: 44,
-                      paddingHorizontal: 12,
-                      paddingVertical: 11,
-                      borderLeftWidth: x ? 1 : 0,
-                      borderLeftColor: withAlpha(t.ink, 0.08),
-                      backgroundColor: open ? t.pressed : "transparent",
-                    }}
+                    style={[
+                      {
+                        flex: 1,
+                        minWidth: cellWidth,
+                        minHeight: touchTarget,
+                        paddingLeft: x ? 6 : 0,
+                        paddingRight: x < columns - 1 ? 6 : actionsWidth,
+                        paddingVertical: 11,
+                        borderRadius: open ? 8 : 0,
+                        backgroundColor: open ? t.pressed : "transparent",
+                      },
+                      Platform.OS === "web" &&
+                        !x &&
+                        columns > 3 &&
+                        ({
+                          position: "sticky",
+                          left: 0,
+                          zIndex: 1,
+                          backgroundColor: open ? t.pressed : t.canvas,
+                        } as object),
+                    ]}
                   >
                     {open ? (
                       <TextInput
@@ -127,42 +135,47 @@ export function TableBlockView({
         </View>
       </ScrollView>
       {!disabled && (
-        <RowActions
-          label="Table actions"
-          actions={[
-            {
-              id: "row",
-              label: "Add row",
-              icon: "add",
-              disabled: rows.length >= noteLimits.tableRows,
-              onPress: () => change([...rows, Array<string>(columns).fill("")]),
-            },
-            {
-              id: "column",
-              label: "Add column",
-              icon: "add",
-              disabled: columns >= noteLimits.tableColumns,
-              onPress: () => change(rows.map((row) => [...row, ""])),
-            },
-            {
-              id: "drop-row",
-              label: "Delete last row",
-              icon: "trash",
-              destructive: true,
-              disabled: rows.length < 2,
-              onPress: () => change(rows.slice(0, -1)),
-            },
-            {
-              id: "drop-column",
-              label: "Delete last column",
-              icon: "trash",
-              destructive: true,
-              disabled: columns < 2,
-              onPress: () => change(rows.map((row) => row.slice(0, -1))),
-            },
-            ...actions,
-          ]}
-        />
+        // Over the end of the first row. The last column leaves it room.
+        <View style={{ position: "absolute", top: 0, right: 0, backgroundColor: t.canvas }}>
+          <RowActions
+            label="Table actions"
+            placement="header"
+            color={t.secondary}
+            actions={[
+              {
+                id: "row",
+                label: "Add row",
+                icon: "add",
+                disabled: rows.length >= noteLimits.tableRows,
+                onPress: () => change([...rows, Array<string>(columns).fill("")]),
+              },
+              {
+                id: "column",
+                label: "Add column",
+                icon: "add",
+                disabled: columns >= noteLimits.tableColumns,
+                onPress: () => change(rows.map((row) => [...row, ""])),
+              },
+              {
+                id: "drop-row",
+                label: "Delete last row",
+                icon: "trash",
+                destructive: true,
+                disabled: rows.length < 2,
+                onPress: () => change(rows.slice(0, -1)),
+              },
+              {
+                id: "drop-column",
+                label: "Delete last column",
+                icon: "trash",
+                destructive: true,
+                disabled: columns < 2,
+                onPress: () => change(rows.map((row) => row.slice(0, -1))),
+              },
+              ...actions,
+            ]}
+          />
+        </View>
       )}
     </View>
   );

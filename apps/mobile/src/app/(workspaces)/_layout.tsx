@@ -1,5 +1,7 @@
-import { useGlobalSearchParams, usePathname } from "expo-router";
+import { useGlobalSearchParams, useNavigation, usePathname } from "expo-router";
+import type { PropsWithChildren } from "react";
 import { Platform, View } from "react-native";
+import { initialWindowMetrics, SafeAreaProvider } from "react-native-safe-area-context";
 import { WorkspaceAddButton, WorkspaceAskButton } from "../../components/workspace-add-button";
 import { WorkspaceChrome } from "../../components/workspace-chrome";
 import { hasWorkspaceDock } from "../../components/workspace-clearance";
@@ -25,19 +27,34 @@ function WorkspaceFrame() {
   // iPhone Mail owns its dock alongside the selected inboxes and Compose action.
   const localMail = usePathname().split("/")[1] === "mail" && Platform.OS === "ios";
   return (
-    <WorkspaceMotion>
-      <View
-        style={{
-          flex: 1,
-          backgroundColor: theme.canvas,
-        }}
-      >
-        <WorkspaceChrome>
-          <WorkspacePages localMail={localMail} />
-        </WorkspaceChrome>
-        {!localMail && <WorkspaceDock />}
-      </View>
-    </WorkspaceMotion>
+    <OwnInsets>
+      <WorkspaceMotion>
+        <View
+          style={{
+            flex: 1,
+            backgroundColor: theme.canvas,
+          }}
+        >
+          <WorkspaceChrome>
+            <WorkspacePages localMail={localMail} />
+          </WorkspaceChrome>
+          {!localMail && <WorkspaceDock />}
+        </View>
+      </WorkspaceMotion>
+    </OwnInsets>
+  );
+}
+/**
+ * Opened from inside a sheet, such as a note from a task, a workspace page sits below the status bar
+ * and has no room to leave for it. It measures its own edges there instead of the window's.
+ */
+function OwnInsets({ children }: PropsWithChildren) {
+  const state = useNavigation().getState();
+  const above = Platform.OS === "ios" && (state?.index ?? 0) > 0;
+  return above ? (
+    <SafeAreaProvider initialMetrics={initialWindowMetrics}>{children}</SafeAreaProvider>
+  ) : (
+    children
   );
 }
 

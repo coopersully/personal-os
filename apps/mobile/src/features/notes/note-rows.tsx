@@ -9,42 +9,67 @@ import { confirm } from "../tasks/ui";
 import { useNoteChanges } from "./data";
 import { NoteIcon } from "./look";
 import { MoveSheet } from "./move-sheet";
-import { openNote } from "./open";
+import { newNote, openNote } from "./open";
 import { noteTitle } from "./queries";
+
+/** What holding a page offers, and the sheet that one of them opens. */
+export function useNoteActions(page: NoteSummary) {
+  const changes = useNoteChanges();
+  const [moving, setMoving] = useState(false);
+  const actions: RowAction[] = [
+    {
+      id: "pin",
+      label: page.pinnedAt ? "Unpin" : "Pin",
+      icon: "pin",
+      onPress: () => void changes.update(page.id, { pinned: !page.pinnedAt }),
+    },
+    {
+      id: "inside",
+      label: "New page inside",
+      icon: "add",
+      onPress: () => newNote({ parentId: page.id }),
+    },
+    { id: "move", label: "Move", icon: "project", onPress: () => setMoving(true) },
+    {
+      id: "trash",
+      label: "Move to Trash",
+      icon: "trash",
+      destructive: true,
+      onPress: () => void changes.trash(page.id),
+    },
+  ];
+  const sheet = moving && (
+    <MoveSheet
+      page={page}
+      onMove={(parentId) => void changes.update(page.id, { parentId }, "Couldn’t move this page")}
+      onClose={() => setMoving(false)}
+    />
+  );
+  return { actions, sheet };
+}
 
 /** One page in a list. Holding it offers what the page's own menu does most. */
 export function NoteRow({
   page,
   detail,
+  value,
   onOpen,
 }: {
   page: NoteSummary;
   detail?: string;
+  /** On the right, such as when it changed. It then leaves the line under the title. */
+  value?: string;
   /** Runs as the page opens, for a list that closes with it. */
   onOpen?: () => void;
 }) {
-  const changes = useNoteChanges();
-  const [moving, setMoving] = useState(false);
+  const { actions, sheet } = useNoteActions(page);
   const title = noteTitle(page);
-  const pin: RowAction = {
-    id: "pin",
-    label: page.pinnedAt ? "Unpin" : "Pin",
-    icon: "pin",
-    onPress: () => void changes.update(page.id, { pinned: !page.pinnedAt }),
-  };
-  const trash: RowAction = {
-    id: "trash",
-    label: "Move to Trash",
-    icon: "trash",
-    destructive: true,
-    onPress: () => void changes.trash(page.id),
-  };
   const line =
     detail ??
     [
       page.editedBy === "agent" ? "Edited by your agent" : null,
-      relativeTime(page.updatedAt),
-      page.preview,
+      value ? null : relativeTime(page.updatedAt),
+      page.newest ? `Latest: ${page.newest.title.trim() || "Untitled"}` : page.preview,
     ]
       .filter(Boolean)
       .join(" · ");
@@ -53,47 +78,31 @@ export function NoteRow({
       <PageRow
         title={title}
         accessibilityLabel={`Open ${title}`}
-        accessibilityValue={line}
+        accessibilityValue={[value, line].filter(Boolean).join(" · ")}
+        value={value}
         detail={<Preview line={line} hidden={page.private} />}
-        leading={<NoteIcon page={page} />}
+        leading={<NoteIcon page={page} size={value ? 32 : 36} />}
         onPress={() => {
           onOpen?.();
           openNote(page.id);
         }}
-        hold={[
-          pin,
-          {
-            id: "move",
-            label: "Move",
-            icon: "project",
-            onPress: () => setMoving(true),
-          },
-          trash,
-        ]}
+        hold={actions}
       />
-      {moving && (
-        <MoveSheet
-          page={page}
-          onMove={(parentId) =>
-            void changes.update(page.id, { parentId }, "Couldn’t move this page")
-          }
-          onClose={() => setMoving(false)}
-        />
-      )}
+      {sheet}
     </>
   );
 }
 
 function Preview({ line, hidden }: { line: string; hidden: boolean }) {
   const t = useTheme();
+  if (!line && !hidden) return null;
   return (
     <Text
       numberOfLines={1}
       maxFontSizeMultiplier={1.6}
       style={{ color: t.secondary, fontSize: 13, marginTop: 1 }}
     >
-      {hidden ? "Hidden from agents · " : ""}
-      {line}
+      {[hidden && "Hidden from agents", line].filter(Boolean).join(" · ")}
     </Text>
   );
 }

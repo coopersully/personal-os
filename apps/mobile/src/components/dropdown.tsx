@@ -33,6 +33,8 @@ export type DropdownItem = {
   /** What VoiceOver says when the label alone is too short, as on a one-word button. */
   spoken?: string | undefined;
   icon?: IconName | undefined;
+  /** Draws the icon smaller, for choices that differ only in size. */
+  iconScale?: number | undefined;
   /** A picture in place of the icon, such as a person's photo. */
   leading?: ReactNode;
   /** One of several values, or one of several switches. Leave it out for an action. */
@@ -450,7 +452,14 @@ function RowPicture({ item, color }: { item: DropdownItem; color: string }) {
   return (
     <View style={{ width: size.icon + 2, alignItems: "center" }}>
       {item.leading ??
-        (item.icon && <Icon name={item.icon} size={size.icon} filled={filled} color={color} />)}
+        (item.icon && (
+          <Icon
+            name={item.icon}
+            size={Math.round(size.icon * (item.iconScale ?? 1))}
+            filled={filled}
+            color={color}
+          />
+        ))}
     </View>
   );
 }

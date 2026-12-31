@@ -13,7 +13,15 @@ import { useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
 import { useLocalSearchParams, useNavigation } from "expo-router";
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Platform, Pressable, Text, TextInput, type TextInputInstance, View } from "react-native";
+import {
+  Platform,
+  Pressable,
+  Text,
+  TextInput,
+  type TextInputInstance,
+  useWindowDimensions,
+  View,
+} from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { actionToast, type ToastId } from "../../components/action-toast";
 import { PageProblems } from "../../components/feedback-places";
@@ -305,6 +313,8 @@ function PageView({
       ];
   useWorkspaceHeader({ menu, detail: { title: "", onBack: () => leaveTo(home) } });
   const web = Platform.OS === "web";
+  const roomy = useWindowDimensions().width >= 700;
+  const path = note?.path ?? [];
   const look = {
     title,
     kind,
@@ -323,20 +333,15 @@ function PageView({
           {...room.scroll}
           contentContainerStyle={{
             width: "100%",
-            maxWidth: kind === "collection" ? 1000 : 760,
+            maxWidth: kind === "collection" ? 1000 : 720,
             alignSelf: "center",
             paddingHorizontal: 20,
-            paddingTop: inset + room.top + (web ? 12 : 4),
+            paddingTop: inset + room.top + (roomy ? 28 : 8),
             paddingBottom: Math.max(insets.bottom, 20) + (editor.picked ? 60 : 20),
           }}
         >
           <PageProblems />
-          {(web || !!note?.path.length) && (
-            <View style={{ flexDirection: "row", alignItems: "center", minHeight: 44 }}>
-              <Path path={note?.path ?? []} />
-              {web && <RowActions label="Page actions" placement="header" actions={menu} />}
-            </View>
-          )}
+          {path.length > 0 && <Path path={path} />}
           {trashed && (
             <Notice
               text="This page is in Trash."
@@ -349,27 +354,36 @@ function PageView({
           {!trashed && (state === "gone" || state === "refused") && (
             <Notice text={problem ?? "This page can’t be saved."} alert />
           )}
-          <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 12, marginTop: 4 }}>
+          <View
+            style={{
+              flexDirection: "row",
+              alignItems: "flex-start",
+              justifyContent: "space-between",
+              marginTop: 8,
+              marginBottom: 14,
+            }}
+          >
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Change icon and color"
               disabled={readOnly}
               onPress={() => setSheet("look")}
-              style={{ paddingTop: 3 }}
             >
-              <NoteIcon page={look} />
+              <NoteIcon page={look} size={54} />
             </Pressable>
-            <Title
-              value={title}
-              kind={kind}
-              autoFocus={fresh && !title && !editor.active && !readOnly}
-              readOnly={readOnly}
-              onChange={(next) => session.change({ title: next }, "title")}
-              onReturn={() => (kind === "page" ? editor.start() : undefined)}
-            />
+            {web && <RowActions label="Page actions" placement="header" actions={menu} />}
           </View>
+          <Title
+            value={title}
+            kind={kind}
+            size={roomy ? titleSizes.roomy : titleSizes.phone}
+            autoFocus={fresh && !title && !editor.active && !readOnly}
+            readOnly={readOnly}
+            onChange={(next) => session.change({ title: next }, "title")}
+            onReturn={() => (kind === "page" ? editor.start() : undefined)}
+          />
           {(note?.editedBy === "agent" || note?.private) && (
-            <Text style={{ color: t.secondary, fontSize: 13, marginTop: 6 }}>
+            <Text style={{ color: t.secondary, fontSize: 13, marginTop: 8 }}>
               {[
                 note.private ? "Hidden from agents" : null,
                 note.editedBy === "agent"
@@ -381,7 +395,7 @@ function PageView({
             </Text>
           )}
           {!!note?.parentId && <ParentFields note={note} readOnly={readOnly} onChange={change} />}
-          <View style={{ height: 10 }} />
+          <View style={{ height: 14 }} />
           {words && (
             <EditorBody session={session} editor={editor} records={records} readOnly={readOnly} />
           )}
@@ -465,7 +479,7 @@ function Path({ path }: { path: Note["path"] }) {
     <View
       role="navigation"
       aria-label="Where this page is"
-      style={{ flex: 1, flexDirection: "row", flexWrap: "wrap", alignItems: "center" }}
+      style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center" }}
     >
       {path.map((one, index) => (
         <View key={one.id} style={{ flexDirection: "row", alignItems: "center" }}>
@@ -533,9 +547,14 @@ function Notice({
   );
 }
 
+const titleSizes = {
+  roomy: { fontSize: 42, lineHeight: 48, letterSpacing: -1.3 },
+  phone: { fontSize: 36, lineHeight: 42, letterSpacing: -1 },
+};
 function Title({
   value,
   kind,
+  size,
   autoFocus,
   readOnly,
   onChange,
@@ -543,6 +562,7 @@ function Title({
 }: {
   value: string;
   kind: Note["kind"];
+  size: (typeof titleSizes)[keyof typeof titleSizes];
   autoFocus: boolean;
   readOnly: boolean;
   onChange: (value: string) => void;
@@ -561,7 +581,7 @@ function Title({
     return () => clearTimeout(timer);
   }, [autoFocus]);
   return (
-    <View style={{ flex: 1, minWidth: 0 }}>
+    <View style={{ minWidth: 0 }}>
       <TextInput
         ref={field}
         accessibilityLabel="Title"
@@ -587,10 +607,8 @@ function Title({
         style={[
           {
             color: t.ink,
-            fontSize: 32,
-            lineHeight: 40,
+            ...size,
             fontWeight: "700",
-            letterSpacing: -0.5,
             padding: 0,
             paddingTop: 0,
           },
@@ -640,7 +658,7 @@ function Around({ note }: { note: Note }) {
       {children.length > 0 && (
         <>
           <SectionTitle title="Pages inside" />
-          <RowGroup>
+          <RowGroup plain>
             {children.map((page) => (
               <NoteRow key={page.id} page={page} />
             ))}
@@ -649,8 +667,8 @@ function Around({ note }: { note: Note }) {
       )}
       {from.length > 0 && (
         <>
-          <SectionTitle title="Linked from" />
-          <RowGroup>
+          <SectionTitle title="Linked here" />
+          <RowGroup plain>
             {from.map((page) => (
               <NoteRow key={page.id} page={page} />
             ))}

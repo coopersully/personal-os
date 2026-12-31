@@ -140,6 +140,7 @@ const names = [
   "Quote",
   "Board",
   "Text",
+  "Paragraph",
   "Keyboard",
   "ArrowLeft",
   "ArrowRight",

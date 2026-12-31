@@ -66,6 +66,7 @@ const h = vi.hoisted(() => ({
   responders: [] as PanResponderCallbacks[],
   animations: [] as { duration: number; direction: number; useNativeDriver: boolean }[],
   changeReduced: undefined as undefined | ((value: boolean) => void),
+  above: 0,
   financeBadge: undefined as undefined | { value: string; label: string },
 }));
 vi.mock("expo-router", () => ({
@@ -77,6 +78,7 @@ vi.mock("expo-router", () => ({
   useFocusEffect: () => {},
   useLocalSearchParams: () => h.params,
   useGlobalSearchParams: () => ({}),
+  useNavigation: () => ({ getState: () => ({ index: h.above }) }),
   useIsFocused: () => h.focused,
   Stack: Object.assign(
     () => {
@@ -97,6 +99,10 @@ vi.mock("./workspace-stage", async () => {
 });
 vi.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ top: 44, bottom: h.bottom }),
+  initialWindowMetrics: null,
+  SafeAreaProvider: ({ children }: PropsWithChildren) => (
+    <div data-testid="own-insets">{children}</div>
+  ),
   SafeAreaInsetsContext: {
     Provider: ({ children, value }: PropsWithChildren<{ value: { bottom: number } }>) => (
       <div data-testid="page-insets" data-bottom={value.bottom}>
@@ -274,6 +280,7 @@ beforeEach(() => {
   h.platform.OS = "web";
   h.scheme = "light";
   h.bottom = 34;
+  h.above = 0;
   h.reduced = false;
   h.responders = [];
   h.animations = [];
@@ -1135,6 +1142,24 @@ it("keeps the clock light while a sheet is over a dark sky", async () => {
   h.path = "/tasks/views";
   view.rerender(layout());
   expect(h.statusBar).toBe("dark");
+});
+
+it("measures its own edges when it is opened from a sheet", async () => {
+  h.platform.OS = "ios";
+  h.path = "/notes/page";
+  const layout = () => (
+    <MobileDataProvider>
+      <WorkspaceLayout />
+    </MobileDataProvider>
+  );
+  const view = render(layout());
+  await act(async () => {});
+  expect(screen.queryByTestId("own-insets")).toBeNull();
+  view.unmount();
+  h.above = 2;
+  render(layout());
+  await act(async () => {});
+  expect(screen.getByTestId("own-insets")).toBeVisible();
 });
 
 it("says how each workspace is doing while the switcher is open", async () => {

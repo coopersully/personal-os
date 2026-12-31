@@ -9,6 +9,12 @@
 - Notes are in the search that covers every workspace, and on Today. See the
   [checklist](../issues/notes-power.md).
 
+## 2026-12-31 — Calendar's day sits on one blue sky
+
+- The drawing on Calendar's opening page no longer fades a pale daytime sky into the page's blue. The sun,
+  the events and the hours are on the blue itself, as in the other workspaces. Event pages, the tour, setup
+  and Your day use the same drawing. See the [checklist](../issues/calendar-header-sky-2026-12-31.md).
+
 ## 2026-12-31 — Collections in Notes have views
 
 - A collection keeps several views, each a list, a table, a board, a shelf or a calendar with its own order

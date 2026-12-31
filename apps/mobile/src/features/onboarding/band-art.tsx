@@ -1,14 +1,6 @@
-import Svg, {
-  Circle,
-  Defs,
-  G,
-  LinearGradient,
-  Mask,
-  Path,
-  Rect,
-  Stop,
-  Text as SvgText,
-} from "react-native-svg";
+import Svg, { Circle, G, Path, Rect, Text as SvgText } from "react-native-svg";
+import { blockColor, freeLight } from "../calendar/day-sky";
+import { SunLight } from "../calendar/day-sky-picture";
 
 /** What the sample drawings say. */
 const words = {
@@ -135,21 +127,6 @@ function TasksBand() {
   );
 }
 
-const hours = [
-  [0, "#c99bab"],
-  [0.14, "#f3b99a"],
-  [0.28, "#a9cfe8"],
-  [0.62, "#cbe5f4"],
-  [0.8, "#f6c48d"],
-  [0.95, "#7f66a0"],
-  [1, "#6b5a96"],
-] as const;
-const fade = [
-  [0, 0],
-  [0.3, 0.12],
-  [0.62, 0.75],
-  [0.8, 1],
-] as const;
 const events = [
   [25.3, 22.3, "#0f3f8c"],
   [63.2, 34.9, "#a3064c"],
@@ -160,30 +137,21 @@ const events = [
 function CalendarBand() {
   return (
     <>
-      <Defs>
-        <LinearGradient id="setup-day" x1="0" y1="0" x2="1" y2="0">
-          {hours.map(([offset, color]) => (
-            <Stop key={offset} offset={offset} stopColor={color} />
-          ))}
-        </LinearGradient>
-        <LinearGradient id="setup-day-fade" x1="0" y1="0" x2="0" y2="1">
-          {fade.map(([offset, opacity]) => (
-            <Stop key={offset} offset={offset} stopColor={white} stopOpacity={opacity} />
-          ))}
-        </LinearGradient>
-        <Mask id="setup-day-mask" maskUnits="userSpaceOnUse" x={0} y={0} width={354} height={140}>
-          <Rect y={22} width={354} height={118} fill="url(#setup-day-fade)" />
-        </Mask>
-      </Defs>
-      <Rect width={354} height={140} fill="url(#setup-day)" mask="url(#setup-day-mask)" />
-      <Circle cx={196} cy={58} r={22} fill={white} opacity={0.3} />
+      <SunLight x={196} y={58} />
+      <Circle cx={196} cy={58} r={22} fill={white} opacity={0.2} />
       <Circle cx={196} cy={58} r={12} fill="#ffb62e" />
-      <Path d="M196 74V126" stroke={ink} strokeWidth={2} strokeDasharray="2 4" />
+      <Path
+        d="M196 74V126"
+        stroke={white}
+        strokeOpacity={0.7}
+        strokeWidth={2}
+        strokeDasharray="2 4"
+      />
       {events.map(([x, width, color]) => (
-        <Rect key={x} x={x} y={93} width={width} height={29} rx={8} fill={color} />
+        <Rect key={x} x={x} y={93} width={width} height={29} rx={8} fill={blockColor(color)} />
       ))}
-      <Rect x={151.7} y={93} width={72.9} height={29} rx={8} fill={white} opacity={0.65} />
-      <SvgText x={202.6} y={112} textAnchor="middle" fontSize={12.5} fontWeight="600" fill={ink}>
+      <Rect x={151.7} y={93} width={72.9} height={29} rx={8} fill={white} opacity={freeLight} />
+      <SvgText x={211} y={112} textAnchor="middle" fontSize={12.5} fontWeight="600" fill={white}>
         {words.free}
       </SvgText>
     </>

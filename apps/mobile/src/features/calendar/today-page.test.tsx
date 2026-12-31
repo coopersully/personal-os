@@ -6,7 +6,7 @@ import { type PropsWithChildren, type ReactNode, useEffect } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import CalendarRoute from "../../app/(workspaces)/calendar";
 import { useHeaderPage } from "../../components/header-page";
-import type { DaySky } from "./day-sky";
+import { blockColor, type DaySky } from "./day-sky";
 import { DaySkyPicture } from "./day-sky-picture";
 
 vi.mock("react", async () => {
@@ -59,10 +59,12 @@ vi.mock("react-native-svg", () => ({
   default: "svg",
   Circle: "circle",
   Defs: "defs",
+  Ellipse: "ellipse",
   G: "g",
   LinearGradient: "linearGradient",
   Mask: "mask",
   Path: "path",
+  RadialGradient: "radialGradient",
   Rect: "rect",
   Stop: "stop",
   Text: "text",
@@ -474,7 +476,7 @@ it("draws a sun by day and a moon at night, and keeps every shape on the canvas"
   const night = drawing({ ...plainSky, from: 0, to: 1440, now: 2, blocks: [block] });
   expect(night.querySelector('[fill="#ffb62e"]')).toBeNull();
   expect(night.querySelector('[fill="#ffe9b0"]')).not.toBeNull();
-  const event = night.querySelector('[fill="#005be6"]');
+  const event = night.querySelector(`[fill="${blockColor(block.color)}"]`);
   expect(Number(event?.getAttribute("x")) + Number(event?.getAttribute("width"))).toBeLessThan(390);
   expect(Number(event?.getAttribute("y")) + Number(event?.getAttribute("height"))).toBe(146);
 });

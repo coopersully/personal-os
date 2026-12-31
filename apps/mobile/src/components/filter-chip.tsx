@@ -1,5 +1,7 @@
+import { useContext } from "react";
 import { Pressable, Text } from "react-native";
-import { spacing, useTheme } from "../theme";
+import { spacing, useTheme, withAlpha } from "../theme";
+import { InGroup } from "./forms/in-group";
 import { Icon, type IconName } from "./icons";
 
 /** Compact reversible filters; selection is conveyed by tint, weight and check. */
@@ -19,6 +21,8 @@ export function FilterChip({
   disabled?: boolean;
 }) {
   const t = useTheme();
+  // On a group's own surface a chip of the same color would read as loose, indented words.
+  const rest = useContext(InGroup) ? withAlpha(t.ink, t.dark ? 0.12 : 0.07) : t.surface;
   return (
     <Pressable
       accessibilityRole="button"
@@ -33,7 +37,7 @@ export function FilterChip({
         flexDirection: "row",
         alignItems: "center",
         gap: spacing.sm,
-        backgroundColor: selected ? `${color}22` : t.surface,
+        backgroundColor: selected ? `${color}22` : rest,
         opacity: disabled ? 0.4 : 1,
       }}
     >

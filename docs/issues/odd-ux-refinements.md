@@ -40,6 +40,10 @@ is indented for no reason (“5 handled today” on Sorted, Reconnect on Sorted 
 - [x] Workspace guidance is a row in a group, not a loose link.
 - [x] Settings says Connections for the page called Connections. Texting and Agent steps show their title once.
 
+- [x] Second look: every item above is right on the simulator.
+- [x] Chips inside a group have a visible shape, so “Today” no longer reads as indented text.
+- [x] A task's reserved time, repeat and estimate are under “Schedule”, not a second “Time”.
+
 ## Elsewhere
 
 - How a broken connection is shown (Reconnect's place, words and look) belongs to the connection alerts
@@ -47,4 +51,4 @@ is indented for no reason (“5 handled today” on Sorted, Reconnect on Sorted 
 
 ## Left
 
-- [ ] Look at the pages on an iPhone after the app updates.
+- [x] Look at the pages on an iPhone simulator.

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /** An app that is one workspace: what it is told, where it starts, and what it leaves to nohmi. */
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import Home from "../app/(workspaces)/index";
 import { PermissionPrompt } from "../features/permissions/prompt";
@@ -77,6 +77,14 @@ it("leaves out its own name, and still names the others", () => {
 it("asks for its own alerts, never for a location", async () => {
   render(<PermissionPrompt />);
   await waitFor(() => expect(h.push).toHaveBeenCalledWith("/permissions"));
+  h.push.mockClear();
+  cleanup();
+  h.pending.mockClear();
+  h.pending.mockResolvedValueOnce({ notifications: false, location: true });
+  render(<PermissionPrompt />);
+  await waitFor(() => expect(h.pending).toHaveBeenCalled());
+  await act(async () => {});
+  expect(h.push).not.toHaveBeenCalled();
 });
 
 it("leaves setup, the list of alerts and the widgets to nohmi", async () => {

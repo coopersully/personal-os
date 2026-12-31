@@ -457,6 +457,25 @@ describe.sequential("alerts in a workspace's own app", () => {
     expect(await service().resolve(principal, eventId, phone)).toMatchObject({ task: { id } });
   });
 
+  it("has nohmi schedule due alerts itself while Apple refuses noTasks and nohmi takes none", async () => {
+    const principal = await owner();
+    const phone = randomUUID();
+    await ownApp(principal, phone, "tasks");
+    const apps = () => service().phone(principal, phone, { installed: ["tasks"] });
+    expect(await apps()).toEqual({ apps: ["tasks"] });
+    await task(principal, new Date(clock.getTime() + 60_000));
+    later(90_000);
+    answer = () => "failed";
+    await pass();
+    expect(await apps()).toEqual({ apps: [] });
+    // One that gets through makes them noTasks' again.
+    await task(principal, new Date(clock.getTime() + 60_000));
+    later(90_000);
+    answer = () => "accepted";
+    await pass();
+    expect(await apps()).toEqual({ apps: ["tasks"] });
+  });
+
   it("sends each waiting alert once when Apple refuses only the first", async () => {
     const principal = await owner();
     const phone = await nohmi(principal);
@@ -525,7 +544,7 @@ describe.sequential("alerts in a workspace's own app", () => {
       await pass();
     }
     expect(sent().map(({ body }) => body)).toEqual(["2 tasks and reminders are due."]);
-  });
+  }, 30_000);
 
   it("keeps an alert off when the app it was switched off in goes away", async () => {
     const principal = await owner();

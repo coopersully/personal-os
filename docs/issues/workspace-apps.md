@@ -35,10 +35,11 @@ shows an alert.
   noTasks and noFinances have one switch in their Settings; noCalendar links to iOS Settings.
   The choice is the same one nohmi had, through the shared Keychain. nohmi's settings open the app's.
 - [x] nohmi sends an alert itself when the app is not installed, may not alert, or Apple refuses its
-  device. An app whose switch is off stays off; nohmi does not send instead.
+  device. If Apple refuses noTasks and nohmi takes no alerts from the server, nohmi schedules due tasks
+  on the iPhone itself, from the next time it opens. An app whose switch is off stays off; nohmi does not send instead.
 - [x] The limits of 4 an hour and 12 a day still cover Mail and Finances together. Due tasks have their
   own limit of 30 a day, and several due at once are one alert.
-- [ ] A real alert from each app, confirmed on the iPhone
+- [ ] A real alert from noMail, noTasks and noFinances, confirmed on the iPhone
 
 ## Building and installing
 

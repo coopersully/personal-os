@@ -37,7 +37,7 @@ import {
   type WorkspaceAppId,
   workspaceAppNames,
 } from "@personal-os/domain";
-import { and, asc, eq, gt, gte, inArray, lte, ne, notInArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, gte, inArray, lte, ne, notInArray, sql } from "drizzle-orm";
 import {
   type FoundConnectionProblem,
   findConnectionProblems,
@@ -296,6 +296,37 @@ const handedAllows = (source: string | undefined, device: PushDevice) =>
   device.app === "nohmi" && isTaskDue(source)
     ? device.financeEnabled || device.mailEnabled
     : deviceAllows(source, device);
+/**
+ * noTasks whose last due alert Apple refused, on an iPhone where nohmi takes no alerts from the server
+ * and so couldn't have it instead. nohmi schedules them on the iPhone itself until one gets through.
+ */
+async function dueAlertsLost(tx: Store, device: PushDevice, phoneId: string) {
+  if (device.app !== "tasks" || !ownAlertsOn(device)) return false;
+  const [last] = await tx
+    .select({ state: nativePushDeliveries.state })
+    .from(nativePushDeliveries)
+    .where(
+      and(
+        eq(nativePushDeliveries.deviceId, device.id),
+        eq(nativePushDeliveries.deviceRevision, device.revision),
+        inArray(nativePushDeliveries.state, ["accepted", "failed"]),
+      ),
+    )
+    .orderBy(desc(nativePushDeliveries.updatedAt))
+    .limit(1);
+  if (last?.state !== "failed") return false;
+  const [nohmi] = await tx
+    .select()
+    .from(nativePushDevices)
+    .where(
+      and(
+        eq(nativePushDevices.installationId, phoneId),
+        eq(nativePushDevices.userId, device.userId),
+        eq(nativePushDevices.app, "nohmi"),
+      ),
+    );
+  return !nohmi || !handedAllows("task_due", nohmi);
+}
 /** Today needs the whole account; Mail and Finance alerts need only their own workspace. */
 async function workspaceGranted(tx: Store, userId: string, source: string | undefined) {
   const [owner] = await tx
@@ -976,7 +1007,7 @@ export function createNativePushService(options: {
           if (device.app === "nohmi") continue;
           if (!installed.includes(device.app) || !live.has(device.sessionId))
             await retire(tx, device);
-          else apps.push(device.app);
+          else if (!(await dueAlertsLost(tx, device, phoneId))) apps.push(device.app);
         }
         return { apps };
       });

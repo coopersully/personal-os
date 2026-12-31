@@ -839,6 +839,9 @@ export function createFinanceCategorization(
           ...(cursor ? { cursor } : {}),
           limit: 50,
           review: "needs_review",
+          // A settled transaction can still have a transfer case open. Transfer matching closes
+          // it. As a question it reads as changed evidence, and the run starts over every time.
+          flaggedOnly: true,
         });
       },
       async preparedCategorizationBasis(

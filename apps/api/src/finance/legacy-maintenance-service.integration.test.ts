@@ -1559,6 +1559,171 @@ describe.sequential("canonical Finance intent and historical adoption", () => {
       ),
     ).rejects.toMatchObject({ code: "forbidden" });
   });
+  async function waitingRun(
+    userId: string,
+    values: Partial<typeof workspaceMaintenanceRuns.$inferInsert> = {},
+  ) {
+    const [run] = await database.db
+      .insert(workspaceMaintenanceRuns)
+      .values({
+        userId,
+        domain: "finances",
+        scope: { type: "all_outstanding" },
+        rulebookVersion: "test-v1",
+        status: "awaiting_agent_challenge",
+        ...values,
+      })
+      .returning();
+    return required(run);
+  }
+  const idleSince = () => new Date(Date.now() - 20 * 60_000);
+  const hostOf = async (runId: string) =>
+    database.db.query.workspaceMaintenanceRuns.findFirst({
+      columns: { automationScheduleId: true, authorizationConnectionId: true },
+      where: eq(workspaceMaintenanceRuns.id, runId),
+    });
+  it("lets a scheduled host take over a waiting run that nobody hosts", async () => {
+    const f = await scheduledFixture();
+    const run = await waitingRun(f.userId, { updatedAt: idleSince() });
+    const started = await f.service.maintainFinances(
+      {
+        operation: "start",
+        automationScheduleId: f.scheduleId,
+        scope: { type: "all_outstanding" },
+      },
+      f.principal,
+    );
+    expect(started.data.run).toMatchObject({ id: run.id, status: "awaiting_agent_challenge" });
+    expect(await hostOf(run.id)).toEqual({
+      automationScheduleId: f.scheduleId,
+      authorizationConnectionId: f.principal.authorizationConnectionId,
+    });
+    expect(
+      await database.db.select().from(auditEvents).where(eq(auditEvents.entityId, run.id)),
+    ).toEqual([expect.objectContaining({ action: "finance.maintenance_host_adopted" })]);
+  });
+  it.each(["submitted", "resolved"] as const)(
+    "leaves an unhosted run alone once its check is %s",
+    async (state) => {
+      const f = await scheduledFixture();
+      const run = await waitingRun(f.userId, { updatedAt: idleSince() });
+      const [candidate] = await database.db
+        .insert(financeMaintenanceCandidates)
+        .values({ userId: f.userId, runId: run.id, revision: "candidate" })
+        .returning();
+      await database.db.insert(financeLedgerChallenges).values({
+        userId: f.userId,
+        runId: run.id,
+        candidateId: required(candidate).id,
+        candidateRevision: "candidate",
+        rubricVersion: "v1",
+        cutoff: now(),
+        state,
+      });
+      await expect(
+        f.service.maintainFinances(
+          {
+            operation: "start",
+            automationScheduleId: f.scheduleId,
+            scope: { type: "all_outstanding" },
+          },
+          f.principal,
+        ),
+      ).rejects.toMatchObject({ code: "conflict" });
+      expect(await hostOf(run.id)).toEqual({
+        automationScheduleId: null,
+        authorizationConnectionId: null,
+      });
+    },
+  );
+  it("leaves an unhosted run with the agent that just started it", async () => {
+    const f = await scheduledFixture();
+    const run = await waitingRun(f.userId, { updatedAt: new Date() });
+    await expect(
+      f.service.maintainFinances(
+        {
+          operation: "start",
+          automationScheduleId: f.scheduleId,
+          scope: { type: "all_outstanding" },
+        },
+        f.principal,
+      ),
+    ).rejects.toMatchObject({ code: "conflict" });
+    expect(await hostOf(run.id)).toMatchObject({ automationScheduleId: null });
+  });
+  it("prepares every page of evidence in one call", async () => {
+    const f = await fixture();
+    const run = await waitingRun(f.userId, { status: "queued" });
+    const page = (cursor: string) =>
+      ({ ...run, status: "queued", checkpoint: { phase: "prepare", cursor } }) as never;
+    f.dispatchRun
+      .mockResolvedValueOnce(page("a"))
+      .mockResolvedValueOnce(page("b"))
+      .mockResolvedValueOnce({ ...run, status: "awaiting_agent_challenge" } as never);
+    await f.service.maintainFinances({ operation: "resume", runId: run.id }, f.principal);
+    expect(f.dispatchRun.mock.calls).toEqual([[run.id], [run.id], [run.id]]);
+  });
+  it("follows a run that starts over once, then returns it to the agent", async () => {
+    const f = await fixture();
+    const run = await waitingRun(f.userId, { status: "queued" });
+    const queued = (checkpoint: Record<string, unknown>) =>
+      ({ ...run, status: "queued", checkpoint: { phase: "prepare", ...checkpoint } }) as never;
+    f.dispatchRun
+      .mockResolvedValueOnce(queued({ reason: "candidate_drift" }))
+      .mockResolvedValueOnce(queued({ cursor: "a" }))
+      .mockResolvedValueOnce(queued({ reason: "candidate_drift" }));
+    await f.service.maintainFinances({ operation: "resume", runId: run.id }, f.principal);
+    expect(f.dispatchRun).toHaveBeenCalledTimes(3);
+  });
+  it("stops preparing when a page makes no progress or the call has run long enough", async () => {
+    const f = await fixture();
+    const run = await waitingRun(f.userId, { status: "queued" });
+    const page = (cursor: string) =>
+      ({ ...run, status: "queued", checkpoint: { phase: "prepare", cursor } }) as never;
+    f.dispatchRun.mockResolvedValueOnce(page("a")).mockResolvedValueOnce(page("a"));
+    await f.service.maintainFinances({ operation: "resume", runId: run.id }, f.principal);
+    expect(f.dispatchRun).toHaveBeenCalledTimes(2);
+
+    f.dispatchRun.mockClear();
+    const started = Date.now();
+    const clock = vi.spyOn(Date, "now");
+    try {
+      f.dispatchRun.mockImplementationOnce(async () => {
+        clock.mockReturnValue(started + 60_000);
+        return page("c");
+      });
+      await f.service.maintainFinances({ operation: "resume", runId: run.id }, f.principal);
+    } finally {
+      clock.mockRestore();
+    }
+    expect(f.dispatchRun).toHaveBeenCalledTimes(1);
+  });
+  it("carries the same host on to the run that replaces one whose rules changed", async () => {
+    const f = await scheduledFixture();
+    const host = {
+      automationScheduleId: f.scheduleId,
+      authorizationConnectionId: required(f.principal.authorizationConnectionId),
+    };
+    const run = await waitingRun(f.userId, { ...host, status: "queued" });
+    let replacementId = "";
+    f.dispatchRun.mockImplementationOnce(async () => {
+      await database.db
+        .update(workspaceMaintenanceRuns)
+        .set({ status: "failed_terminal", settledResult: { code: "finance_rulebook_changed" } })
+        .where(eq(workspaceMaintenanceRuns.id, run.id));
+      replacementId = (await waitingRun(f.userId, { ...host, status: "queued" })).id;
+      return null;
+    });
+    const resumed = await f.service.maintainFinances(
+      { operation: "resume", runId: run.id },
+      f.principal,
+    );
+    expect(f.dispatchRun.mock.calls).toEqual([[run.id], [replacementId]]);
+    expect(resumed.nextAction).toMatchObject({
+      tool: "maintain_finances",
+      arguments: { operation: "resume", runId: replacementId },
+    });
+  });
   it("serializes concurrent starts and resumes and denies other owners and missing scope", async () => {
     const f = await fixture();
     const run = await preflightRun(f.userId);

@@ -156,6 +156,23 @@ schedule when it becomes runnable. Existing host bindings retain their original 
 schedule authority. Recovery neither adopts another host's work nor reinterprets prepared/effected
 work under new policy. Later-stage recovery continues through its existing owning workflow.
 
+## Who finishes a prepared run
+
+A prepared run waits in `awaiting_agent_challenge` for an agent, and closes unchanged after six
+hours. Four rules keep a scheduled host able to finish it:
+
+- Upkeep prepares only transactions with `needsReview`. A settled transaction can keep a case open,
+  such as a possible transfer that matching will close. Saving its question reads as changed
+  evidence, so including it restarts the run every time. A call follows one such restart.
+- `maintain_finances` prepares evidence pages until the check opens, a page makes no progress or 25
+  seconds pass, so the host gets its check in the same session. Saved pages resume on the next call
+  or the scheduled tick.
+- When the rulebook changes mid-run (approving a budget is enough), the replacement run keeps the
+  original schedule and connection, and the same call continues with it.
+- A scheduled `start` takes over a run with no schedule and no connection once it has waited 15
+  minutes with no submitted check, and records `finance.maintenance_host_adopted`. A run that belongs
+  to another host, or whose check was submitted, is still refused.
+
 Message-proof requests for a saved run missing either its schedule or connection binding return
 `run_host_binding_missing` with `owner_inspection_required` and the run ID. Inspect the saved run
 and use only its eligible owning recovery workflow; this diagnostic does not bind or adopt it.

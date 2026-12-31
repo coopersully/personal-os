@@ -2678,6 +2678,12 @@ describe.sequential("finance service", () => {
       ]),
     );
     expect(next.nextCursor).toBeNull();
+    // Upkeep asks about flagged rows only. A settled row with a case left open would read as
+    // changed evidence when its question is saved, and restart the run every time.
+    const proposed = await service.proposeOutstandingCategorizations(owner.id, {
+      type: "all_outstanding",
+    });
+    expect(proposed.items.map((item) => item.transaction.id)).toEqual([coffee.id]);
     await database.db
       .update(financeReviewCases)
       .set({ status: "resolved" })

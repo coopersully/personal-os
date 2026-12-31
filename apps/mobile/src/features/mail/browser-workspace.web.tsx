@@ -7,11 +7,10 @@ import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Text, useWindowDimensions, View } from "react-native";
 import { actionToast } from "../../components/action-toast";
 import { Action } from "../../components/forms/form-rows";
-import { GlassButton } from "../../components/glass-button";
-import { useSettingsAccent } from "../../components/settings-accent";
 import { spacing, useTheme } from "../../theme";
 import { useMacCompose } from "../shell/mac-window";
 import { canRestoreMailView, defaultMailSender } from "./account-identity";
+import { BrowserComposeAction } from "./browser-compose-action.web";
 import {
   browserMailScope,
   browserMailSearchScope,
@@ -27,6 +26,7 @@ import { type ComposerGuard, guardConversationComposer, leaveConversation } from
 import { useMail, useMailAccounts, useMailConversationLayout } from "./data";
 import { newStart } from "./draft-logic";
 import { InboxControls, mailViews } from "./inbox-controls";
+import { takeInboxView } from "./inbox-visit";
 import { MailFilters } from "./list-controls";
 import { mailboxLabel, sortMailboxes } from "./logic";
 import { MailboxesScreen } from "./mailboxes";
@@ -89,7 +89,6 @@ function Workspace({ destination }: { destination: MailDestination }) {
   const conversationLayout = useMailConversationLayout();
   const { width } = useWindowDimensions();
   const [room, setRoom] = useState<number>();
-  const accent = useSettingsAccent("mail");
   const { mailbox: folderId, thread: threadId, scope } = destination;
   const pinned = privateSearch.accounts(destination.q ?? "");
   const accountIds = pinned ?? destination.accounts;
@@ -174,7 +173,7 @@ function Workspace({ destination }: { destination: MailDestination }) {
     (width > splitMinimumWidth &&
       (room === undefined || room >= splitMinimumRoom) &&
       conversationLayout === "split");
-  const [narrowed, setNarrowed] = useState<string>();
+  const [narrowed, setNarrowed] = useState(takeInboxView);
   const whole = scope === "all" && !folderId;
   useEffect(() => {
     if (!whole) setNarrowed(undefined);
@@ -199,27 +198,7 @@ function Workspace({ destination }: { destination: MailDestination }) {
       narrow,
     );
   };
-  // A separate action row keeps even a partially scrolled Star target clear of Compose.
-  const composeAction = (
-    <div
-      style={{
-        display: "flex",
-        position: "relative",
-        zIndex: 3,
-        justifyContent: "flex-end",
-        flexShrink: 0,
-        padding: "4px 20px var(--floating-action-bottom, 16px)",
-      }}
-    >
-      <GlassButton
-        size="floating"
-        label="New message"
-        icon="add"
-        tint={accent}
-        onPress={() => go({ compose: "new" })}
-      />
-    </div>
-  );
+  const composeAction = <BrowserComposeAction onPress={() => go({ compose: "new" })} />;
   // The Mac File menu's New Message opens the same composer as the floating button.
   useMacCompose(
     !blocked && !wrongThread && sender && destination.compose !== "new" && !draftOpen

@@ -42,9 +42,8 @@ export function WorkspaceTabs({ workspace }: { workspace: WorkspaceWithPages }) 
   if (trip.place !== place) setTrip(goTo(place, trip, Date.now()));
   const pages: readonly WorkspacePageDefinition[] = workspacePages[workspace];
   const kept = [
-    // First, because a stack opens on its first page.
-    "index",
-    ...pages.flatMap(({ name, apart }) => (apart || name === "index" ? [] : [name])),
+    // In the bar's order, because a stack opens on its first page.
+    ...pages.flatMap(({ name, apart }) => (apart ? [] : [name])),
     ...(once[workspace] ?? []),
   ];
   return (

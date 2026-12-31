@@ -1,11 +1,11 @@
 import { router, usePathname } from "expo-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { RoundButton } from "../../components/round-button";
-import { Dock, DockInsets } from "../../components/workspace-dock";
+import { Dock, DockInsets, mailBadges } from "../../components/workspace-dock";
 import { WorkspaceTabs } from "../../components/workspace-tabs";
 import { useMailDecisionCount } from "../decisions/mail-asking";
 import { useSettingsResource } from "../settings/data";
-import { useBarPages } from "./bar-pages";
+import { useChatInBar } from "./bar-pages";
 import { MailComposer } from "./composer";
 import { useMail, useMailAccounts } from "./data";
 import { newStart } from "./draft-logic";
@@ -25,7 +25,7 @@ const folders = [
 ] as const;
 
 /** Pages a new message goes back to. */
-const returnable = ["/mail", "/mail/sorted", "/mail/review", "/mail/chat"] as const;
+const returnable = ["/mail/overview", "/mail", "/mail/chat"] as const;
 
 export function MailNavigation() {
   const { owner } = useMail();
@@ -37,10 +37,7 @@ function MailPages() {
   const installed = agent.active;
   const mail = useMail();
   const path = usePathname();
-  const bar = useBarPages(mail.owner, settled, {
-    chat: installed,
-    decisions: installed || pending > 0,
-  });
+  const chat = useChatInBar(mail.owner, settled, installed);
   const accountQuery = useMailAccounts();
   const accounts = accountQuery.data ?? [];
   const [chosen, setChosen] = useState("all");
@@ -114,21 +111,7 @@ function MailPages() {
           />
         )}
       </DockInsets>
-      {path.split("/")[1] === "mail" && (
-        <Dock
-          agentPages={bar.chat}
-          // The page stays in the bar while it is open, so its last answer doesn't take it away.
-          asking={bar.decisions || path === "/mail/review"}
-          // Only a real ask earns a badge; an unread count is not one (brand kit, No hooks).
-          badges={{ review: mailBadge(pending, "pending") }}
-        />
-      )}
+      {path.split("/")[1] === "mail" && <Dock agentPages={chat} badges={mailBadges(pending)} />}
     </InboxControls.Provider>
   );
-}
-
-function mailBadge(count: number, description: string) {
-  return count > 0
-    ? { value: count > 99 ? "99+" : String(count), label: `${count} ${description}` }
-    : undefined;
 }

@@ -1,14 +1,22 @@
 // @vitest-environment jsdom
 /** The iPhone header: where you are, search, "…", and what a page adds to it. */
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { type PropsWithChildren, type ReactNode, useContext, useEffect, useState } from "react";
+import {
+  type ContextType,
+  type PropsWithChildren,
+  type ReactNode,
+  useContext,
+  useEffect,
+  useState,
+} from "react";
 import type { PanResponderCallbacks } from "react-native";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { askHeader, takeHeaderRequest, useWorkspaceHeader } from "./header-page";
+import { setMotionStill } from "./motion";
 import type { PageBarBackdropProps } from "./page-bar-backdrop";
 import { MoreCircle, WorkspaceBar } from "./workspace-bar";
 import { WorkspaceChrome } from "./workspace-chrome";
-import { WorkspaceHeroVisibility } from "./workspace-header-inset";
+import { WorkspaceHeroTone, WorkspaceHeroVisibility } from "./workspace-header-inset";
 import type { WorkspacePicker } from "./workspace-picker";
 
 vi.mock("react", async () => {
@@ -411,6 +419,48 @@ it("turns light over Today's dark sky", () => {
   view.rerender(chrome());
   act(() => report.current(false, true));
   expect(screen.getByTestId("backdrop").dataset).toMatchObject({ dark: "false" });
+});
+
+it("keeps the look of the page that is left until the new one has slid under the header", () => {
+  vi.useFakeTimers();
+  setMotionStill(false);
+  h.path = "/tasks";
+  let tone: ContextType<typeof WorkspaceHeroTone> = { current: () => {} };
+  function Page() {
+    tone = useContext(WorkspaceHeroTone);
+    return null;
+  }
+  const chrome = () => (
+    <WorkspaceChrome>
+      <Page />
+    </WorkspaceChrome>
+  );
+  const view = render(chrome());
+  const go = (path: string, sky: "dark" | null) =>
+    act(() => {
+      h.path = path;
+      view.rerender(chrome());
+      tone.current("page", sky);
+    });
+  act(() => tone.current("page", "dark"));
+  expect(h.stackOptions).toEqual({ statusBarStyle: "light" });
+  // To a plain page: white buttons while the dark one is still under them.
+  go("/tasks/projects", null);
+  expect(h.stackOptions).toEqual({ statusBarStyle: "light" });
+  act(() => vi.advanceTimersByTime(150));
+  expect(h.stackOptions).toEqual({ statusBarStyle: "dark" });
+  // And back.
+  go("/tasks", "dark");
+  expect(h.stackOptions).toEqual({ statusBarStyle: "dark" });
+  act(() => vi.advanceTimersByTime(150));
+  expect(h.stackOptions).toEqual({ statusBarStyle: "light" });
+  // Another workspace fades and Reduce Motion doesn't move, so both change at once.
+  go("/mail", null);
+  expect(h.stackOptions).toEqual({ statusBarStyle: "dark" });
+  act(() => setMotionStill(true));
+  go("/mail/review", "dark");
+  expect(h.stackOptions).toEqual({ statusBarStyle: "light" });
+  vi.useRealTimers();
 });
 
 it("gives a page above the workspaces the same header, in the ink of its sky", () => {

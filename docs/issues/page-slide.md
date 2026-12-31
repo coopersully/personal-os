@@ -21,7 +21,15 @@ are in [loading and motion](../design/loading-and-motion.md#motion-in-the-expo-a
   the top of the native stack without animation otherwise, so the patch pushes it again.
 - [x] `KeyElement` fades, and `popStep` is gone.
 
+- [x] The header keeps its button colors until the new page is under it, and its fade comes in late.
+  In the simulator it had changed color before the page moved.
+- [x] The other pages in the open workspace's bar load ahead of time. Spending had slid in empty.
+
 ## Evidence
+
+- iPhone simulator, commit `74c63bb4`, demo data: 38 taps in the bar slid from the correct side on first
+  and return visits; ten bursts of three quick taps; scrolling and rows after 16 switches; Habits and back;
+  nine workspace switches; Reduce Motion. It found the two problems fixed above.
 
 - `components/workspace-tabs.test.tsx`, `components/motion.test.tsx`.
 

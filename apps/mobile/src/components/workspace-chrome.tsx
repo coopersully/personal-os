@@ -3,8 +3,11 @@ import { type PropsWithChildren, type RefObject, useEffect, useRef, useState } f
 import { View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTodaySky } from "../features/briefing/sky-context";
-import { useTheme } from "../theme";
+import { useHeldPath } from "../navigation/held-path";
+import { slidesBetween } from "../navigation/workspace-pages";
+import { motion, useTheme } from "../theme";
 import type { HeaderPlace } from "./header-places";
+import { Arrived, motionIsStill } from "./motion";
 import { PageBarBackdrop } from "./page-bar-backdrop";
 import { headerFade } from "./page-bar-fade";
 import { DetailBar, type DetailBarProps, WorkspaceBar } from "./workspace-bar";
@@ -57,6 +60,28 @@ export function WorkspaceChrome({
       </WorkspaceHeroVisibility.Provider>
     </View>
   );
+}
+
+/**
+ * What the header's buttons are drawn for. While a page slides in, the one it covers is still under
+ * most of them, so they keep its look until the new page is about there. `sliding` says so.
+ */
+function useSlidTone(tone: boolean | null) {
+  const path = useHeldPath();
+  const [slide, setSlide] = useState({ path, from: tone, on: false });
+  const shown = slide.on ? slide.from : tone;
+  const last = useRef(shown);
+  if (slide.path !== path)
+    setSlide({ path, from: last.current, on: slidesBetween(slide.path, path) && !motionIsStill() });
+  useEffect(() => {
+    last.current = shown;
+  });
+  useEffect(() => {
+    if (!slide.on) return;
+    const timer = setTimeout(() => setSlide((now) => ({ ...now, on: false })), motion.slide / 3);
+    return () => clearTimeout(timer);
+  }, [slide]);
+  return { ink: shown, sliding: slide.on };
 }
 
 function Header({
@@ -112,8 +137,9 @@ function Header({
     holdBackdrop(backdrop);
   }, [focused, current, backdrop]);
   const dark = focused ? current : held;
+  const { ink, sliding } = useSlidTone(dark);
   // What passes under the header is blurred, in the color of the page or of the sky behind it.
-  const behind = dark === null ? null : dark ? "dark" : "light";
+  const behind = ink === null ? null : ink ? "dark" : "light";
   const color = dark === null ? theme.canvas : focused ? backdrop : heldBackdrop;
   const height = insets.top + workspaceHeaderHeight;
   return (
@@ -121,12 +147,15 @@ function Header({
       {/* Under a sheet, iOS asks this screen for the status bar instead of the page inside it. */}
       <Stack.Screen
         options={{
-          statusBarStyle: (dark ?? theme.dark) ? "light" : "dark",
+          statusBarStyle: (ink ?? theme.dark) ? "light" : "dark",
           ...((place || detail) && { headerShown: false }),
         }}
       />
       {!!color && (
-        <View
+        // With a slide it comes late, as the page that is left is still under it.
+        <Arrived
+          plays={sliding}
+          hold={motion.slide / 3}
           pointerEvents="none"
           style={{ position: "absolute", top: 0, left: 0, right: 0, height }}
         >
@@ -136,7 +165,7 @@ function Header({
             dark={dark ?? theme.dark}
             solidFrom={headerFade / height}
           />
-        </View>
+        </Arrived>
       )}
       {detail ? (
         <DetailBar sky={behind} {...detail} />

@@ -7,6 +7,7 @@ import {
   selectedPage,
   type WorkspacePageDefinition,
   type WorkspaceWithPages,
+  wayBetween,
   workspacePages,
 } from "../navigation/workspace-pages";
 import { motion } from "../theme";
@@ -21,10 +22,8 @@ const once: Partial<Record<WorkspaceWithPages, readonly string[]>> = { mail: ["c
  * without a place there, and one opened along with its workspace, open at once.
  */
 function slide(workspace: WorkspaceWithPages, from: string | null, to: string) {
-  const place = (page: string | null) =>
-    workspacePages[workspace].findIndex(({ name }) => name === page);
-  const way = place(to) - place(from);
-  if (place(from) < 0 || place(to) < 0 || !way || motionIsStill()) return "none";
+  const way = wayBetween(workspace, from, to);
+  if (!way || motionIsStill()) return "none";
   // On iPhone these two are each other's mirror. "slide_from_right" is the system's own push.
   return way > 0 ? "simple_push" : "slide_from_left";
 }

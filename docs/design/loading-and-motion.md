@@ -95,7 +95,7 @@ Anything else appears without motion.
 ### Rules
 
 - **Load before the tap.** Once the first page has settled, the other workspaces load one at a time
-  (`usePreloadedWorkspaces`). A hidden page never asks for anything on a timer: read
+  (`usePreloadedWorkspaces`), after the other pages in the open one's bar. A hidden page never asks for anything on a timer: read
   `refetchInterval` through `useShownInterval`, and start work that belongs to a visit with
   `useShown`. What went stale is read again when its workspace opens.
 - **Come back to the same place.** Workspaces and the pages in the bar stay in place, with their

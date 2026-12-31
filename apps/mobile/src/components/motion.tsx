@@ -95,18 +95,27 @@ const nativeDriver = Platform.OS !== "web";
 /** Quick at first, then slowing into place. */
 export const settle = (value: number) => 1 - (1 - value) ** 3;
 
-/** Fades its content in, in place. `delay` is read once, and null means don't play. */
+/**
+ * Fades its content in, in place. `delay` is read once, and null means don't play. `hold` also waits,
+ * but as part of the animation: a view whose animation has yet to start can show solid for a frame.
+ */
 function FadeIn({
   delay,
+  hold = 0,
   style,
   ...props
-}: Omit<ViewProps, "style"> & { style?: ViewProps["style"]; delay: () => number | null }) {
+}: Omit<ViewProps, "style"> & {
+  style?: ViewProps["style"];
+  delay: () => number | null;
+  hold?: number;
+}) {
   const [value] = useState(() => new Animated.Value(0));
   // A skipped block needs both halves of its end. Once a native animation has moved a view, iOS
   // ignores the opacity and position React gives it, so the value itself has to go to 1. And iOS
   // reports where the animation was stopped a moment later, so the block then lets go of the value.
   const [placed, setPlaced] = useState(false);
   const start = useRef(delay);
+  const held = useRef(hold);
   useLayoutEffect(() => {
     const wait = start.current();
     if (wait === null) return setPlaced(true);
@@ -114,8 +123,11 @@ function FadeIn({
       Animated.timing(value, {
         toValue: 1,
         delay: wait,
-        duration: motion.arrive,
-        easing: settle,
+        duration: held.current + motion.arrive,
+        easing: (at) => {
+          const total = held.current + motion.arrive;
+          return settle(Math.max(0, at * total - held.current) / motion.arrive);
+        },
         useNativeDriver: nativeDriver,
       }),
       () => {
@@ -175,12 +187,20 @@ export function Arrive({ children, ...props }: ViewProps) {
   );
 }
 
-/** Content that joins a page after it was already there, such as a row a refresh brought. */
-export function Arrived({ children, ...props }: ViewProps) {
-  const [plays] = useState(() => !still);
+/**
+ * Content that joins a page after it was already there, such as a row a refresh brought. `plays` is
+ * read once.
+ */
+export function Arrived({
+  children,
+  plays: wanted = true,
+  hold = 0,
+  ...props
+}: ViewProps & { plays?: boolean; hold?: number }) {
+  const [plays] = useState(() => wanted && !still);
   if (!plays) return <View {...props}>{children}</View>;
   return (
-    <FadeIn {...props} delay={() => 0}>
+    <FadeIn {...props} hold={hold} delay={() => 0}>
       {children}
     </FadeIn>
   );

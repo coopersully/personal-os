@@ -57,7 +57,7 @@ it("starts on its workspace instead of Today", () => {
   expect(workspaceApp).toBe("mail");
   expect(elsewhere.workspaceApp).toBe("mail");
   render(<Home />);
-  expect(screen.getByText("Redirect /mail")).toBeVisible();
+  expect(screen.getByText("Redirect /mail/overview")).toBeVisible();
   expect(screen.queryByText("Today")).toBeNull();
 });
 

@@ -773,7 +773,7 @@ it("goes back to the whole Inbox when its tab is tapped again", () => {
   fireEvent.click(screen.getByRole("tab", { name: "Inbox" }));
   expect(h.navigate).toHaveBeenLastCalledWith({ pathname: "/mail", params: { mailView: "all" } });
   // From another page the Inbox is still as it was left.
-  h.path = "/mail/review";
+  h.path = "/mail/overview";
   rerender(<Dock agentPages />);
   fireEvent.click(screen.getByRole("tab", { name: "Inbox" }));
   expect(h.navigate).toHaveBeenLastCalledWith("/mail");
@@ -843,7 +843,7 @@ it("shows no dock on Today and badges only the named Finance page", () => {
 });
 
 it.each([
-  ["mail", "review", "Decisions", "Mail"],
+  ["mail", "overview", "Overview", "Mail"],
   ["finances", "plan", "Plan", "Finances"],
 ] as const)(
   "uses the solid %s fill for white badge text and the navigation tint for the selected glyph",
@@ -1145,17 +1145,17 @@ it("says how each workspace is doing while the switcher is open", async () => {
   expect(screen.getByRole("button", { name: "Tasks, 2 need you" })).toBeVisible();
 });
 
-it("opens Decisions at its browser address, and marks it while it is open", () => {
+it("opens Overview first in the bar, and marks it on a link to one decision", () => {
   h.path = "/mail";
-  const { rerender } = render(<Dock agentPages={false} asking />);
-  fireEvent.click(screen.getByRole("tab", { name: "Decisions" }));
-  expect(h.navigate).toHaveBeenLastCalledWith("/mail/decisions");
-  // Answering the last one keeps the bar, and with it the way back to the Inbox.
+  const { rerender } = render(<Dock agentPages={false} />);
+  expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["Overview", "Inbox"]);
+  fireEvent.click(screen.getByRole("tab", { name: "Overview" }));
+  expect(h.navigate).toHaveBeenLastCalledWith("/mail/overview");
   h.path = "/mail/decisions";
-  rerender(<Dock agentPages={false} asking={false} />);
+  rerender(<Dock agentPages={false} />);
   const filled = (name: string) =>
     screen.getByRole("tab", { name }).querySelector("[data-icon]")?.getAttribute("data-filled");
-  expect(filled("Decisions")).toBe("true");
+  expect(filled("Overview")).toBe("true");
   expect(filled("Inbox")).toBe("false");
 });
 
@@ -1179,7 +1179,7 @@ it("asks a form with unsaved edits before the bar, the switcher or the account m
   expect(h.navigate).not.toHaveBeenCalled();
   expect(h.push).not.toHaveBeenCalled();
   ask.mock.lastCall?.[0]();
-  expect(h.push).toHaveBeenCalledExactlyOnceWith("/mail");
+  expect(h.push).toHaveBeenCalledExactlyOnceWith("/mail/overview");
 });
 
 it("finds notes from a page of Notes that has no list of its own", async () => {

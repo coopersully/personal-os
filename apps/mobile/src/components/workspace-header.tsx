@@ -82,7 +82,8 @@ export function WorkspaceHeader({ compact = everything }: { compact?: CompactHea
     setQuery("");
     search.settle();
     search.clearTasks();
-    compact.onSearching(false);
+    // A search typed on another Mail page opens the inbox, where it goes on.
+    compact.onSearching(path === "/mail" && !!search.text);
   }, [path]);
   const searchText = search.text ?? query;
   const changeSearch = (value: string) => {

@@ -18,6 +18,10 @@ const h = vi.hoisted(() => ({
   toast: { error: vi.fn(), loading: vi.fn(() => "t"), success: vi.fn(), dismiss: vi.fn() },
 }));
 vi.mock("react-native", async () => import("../../../test/native"));
+vi.mock("../../components/device-storage", () => ({
+  getItemAsync: async () => null,
+  setItemAsync: async () => {},
+}));
 vi.mock("sonner-native", () => ({ toast: h.toast }));
 vi.mock("./data", () => ({
   useMail: () => ({ owner: "owner", api: { listScreenedMailSenders: h.list } }),
@@ -49,9 +53,14 @@ it("lists the latest answers first and asks about a sender again on Undo", async
     { address: "new@example.test", decision: "blocked", decidedAt: "2026-12-02T00:00:00.000Z" },
   ]);
   show();
-  expect(await screen.findByText("Screened out")).toBeTruthy();
+  // Folded to its title and count until it is opened.
+  const title = await screen.findByRole("button", { name: "You decided, 2" });
+  expect(title).toHaveAttribute("aria-expanded", "false");
+  expect(screen.queryByText("Screened out")).toBeNull();
+  fireEvent.click(title);
+  expect(screen.getByText("Screened out")).toBeTruthy();
   expect(screen.getByText("Let in to your inbox")).toBeTruthy();
-  const undos = screen.getAllByRole("button");
+  const undos = screen.getAllByRole("button", { name: /^Undo/ });
   expect(undos.map((button) => button.getAttribute("aria-label"))).toEqual([
     "Undo for new@example.test",
     "Undo for old@example.test",

@@ -9,9 +9,8 @@ export type WorkspacePageDefinition = {
   apart?: boolean;
   /** Not always in the bar, so nothing loads it ahead of time. */
   sometimes?: boolean;
-  /** Only in the phone app. The browser and the Mac show the same thing another way. */
-  phone?: boolean;
 };
+/** Each workspace's bar, in order. A workspace opens on its first page. */
 export const workspacePages = {
   tasks: [
     { name: "index", label: "To-do", icon: "calendar" },
@@ -20,9 +19,8 @@ export const workspacePages = {
     { name: "views", label: "Browse", icon: "grid" },
   ],
   mail: [
-    { name: "review", label: "Decisions", icon: "hand", sometimes: true },
+    { name: "overview", label: "Overview", icon: "grid" },
     { name: "index", label: "Inbox", icon: "inbox" },
-    { name: "sorted", label: "Sorted", icon: "categoryLayers", phone: true },
     { name: "chat", label: "Chat", icon: "comment", sometimes: true },
   ],
   finances: [
@@ -40,8 +38,8 @@ export const workspacePages = {
 } as const satisfies Record<string, readonly WorkspacePageDefinition[]>;
 /** Pages reached from inside another page keep that page selected in the dock and sidebar. */
 const parentPages: Record<string, string> = {
-  // The browser's address for Decisions.
-  "mail/decisions": "review",
+  // Where a link to one decision opens.
+  "mail/decisions": "overview",
   "tasks/habits": "views",
   "tasks/goals": "views",
   "tasks/project": "projects",
@@ -54,6 +52,15 @@ export function selectedPage(path: string) {
   return parentPages[`${owner}/${page}`] ?? (page || "index");
 }
 export type WorkspaceWithPages = keyof typeof workspacePages;
+
+/** The address a workspace opens on. */
+export function workspaceHome(id: string) {
+  if (id === "index") return "/";
+  const pages: readonly WorkspacePageDefinition[] =
+    id in workspacePages ? workspacePages[id as WorkspaceWithPages] : [];
+  const first = pages[0]?.name ?? "index";
+  return first === "index" ? `/${id}` : `/${id}/${first}`;
+}
 
 /** Which way the bar goes from one page to another: 1 to the right, -1 to the left, and 0 if neither. */
 export function wayBetween(workspace: WorkspaceWithPages, from: string | null, to: string | null) {

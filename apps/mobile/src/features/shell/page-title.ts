@@ -17,7 +17,7 @@ const pageNames: Record<string, Record<string, string>> = {
   },
   mail: {
     index: "Inbox",
-    review: "Decisions",
+    overview: "Overview",
     chat: "Chat",
     compose: "Compose",
     mailboxes: "Mailboxes",
@@ -53,7 +53,7 @@ const macNames: Record<string, Record<string, string>> = {
   },
   mail: {
     index: "Conversations",
-    review: "Mail Decisions",
+    overview: "Mail Overview",
     chat: "Mail Chat",
     compose: "New Message",
     mailboxes: "Mailboxes",

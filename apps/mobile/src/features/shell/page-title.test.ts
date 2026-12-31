@@ -50,3 +50,8 @@ it("names the Mail view that is open instead of always saying Inbox", () => {
   expect(shellPageTitle("/mail", false, new URLSearchParams("unread=1&view=sent"))).toBe("Sent");
   expect(shellPageTitle("/mail", false)).toBe("Inbox");
 });
+
+it("names Mail's first page, which other workspaces have too", () => {
+  expect(shellPageTitle("/mail/overview", false)).toBe("Overview");
+  expect(shellPageTitle("/mail/overview", true)).toBe("Mail Overview");
+});

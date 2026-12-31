@@ -10,7 +10,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { Platform } from "react-native";
 import { actionToast, dismissToast } from "../../components/action-toast";
-import { getItemAsync, setItemAsync } from "../../components/device-storage";
+import { useFold } from "../../components/fold";
 import { useShown } from "../../navigation/shown";
 import { useTheme } from "../../theme";
 import { useAuth } from "../auth/context";
@@ -48,32 +48,6 @@ export function handledRows(
 }
 
 const openKey = "personal-os.today.handled-open.v1";
-/** Folded until the person opens it, which this device remembers. */
-function useHandledFold() {
-  const [open, setOpen] = useState(false);
-  const touched = useRef(false);
-  useEffect(() => {
-    let current = true;
-    void getItemAsync(openKey)
-      .then((saved) => {
-        // Someone can fold or open it before the device answers.
-        if (current && !touched.current) setOpen(saved === "true");
-      })
-      .catch(() => {});
-    return () => {
-      current = false;
-    };
-  }, []);
-  return {
-    open,
-    toggle: () => {
-      touched.current = true;
-      setOpen(!open);
-      // A device that can't save it starts folded at the next launch.
-      void Promise.resolve(setItemAsync(openKey, String(!open))).catch(() => {});
-    },
-  };
-}
 
 /** The reads behind Handled for you, for the page's own refresh. */
 export const handledKeys = (owner: string | undefined) => [
@@ -93,7 +67,7 @@ export function HandledForYou({ glance }: { glance: TodayGlance }) {
   const api = session.api();
   const owner = state.user?.id;
   const client = useQueryClient();
-  const fold = useHandledFold();
+  const fold = useFold(openKey);
   const [recapOpen, setRecapOpen] = useState(false);
   const read = { staleTime: 60_000, meta: { scopedReadFeedback: true } };
   const recap = useQuery({

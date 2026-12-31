@@ -4,6 +4,8 @@ Outcome: the Inbox page is the person's mail and nothing else, the groups have a
 the summary is something short they put away. Cooper asked for this and approved the drawings on
 December 25, 2026.
 
+On December 31, 2026 Sorted and Decisions became one page, [Overview](mail-overview.md).
+
 ## Done
 
 - [x] Sorted is its own page on iPhone: Needs a reply, Waiting on, Account notices and Filed this

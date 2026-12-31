@@ -41,6 +41,7 @@ import { DecisionStack } from "./decision-stack";
 import { AllDecided } from "./decisions-page";
 import { useFinanceCards } from "./finance-cards";
 import { InboxReview } from "./inbox-review";
+import { askFace, asksForReply, MailAskCard } from "./mail-ask-card";
 import { heldReply } from "./mail-asking";
 import { refId, useMailQueue } from "./mail-queue";
 import { firstReply, MailReplyCard, type ReplyConfiguration, replyFace } from "./mail-reply-card";
@@ -377,7 +378,9 @@ function DecisionQueue({
   const underFace =
     under &&
     ("managed" in under
-      ? replyFace(under.managed, firstReply(under.managed), zone)
+      ? asksForReply(under.managed)
+        ? replyFace(under.managed, firstReply(under.managed), zone)
+        : askFace(under.managed, zone)
       : "schedule" in under
         ? plannedFace(under)
         : "rule" in under
@@ -421,23 +424,37 @@ function DecisionQueue({
       )}
       {top &&
         ("managed" in top ? (
-          <MailReplyCard
-            key={`managed:${top.id}`}
-            decision={top.managed}
-            onEdited={(updated) => {
-              setSelected(updated.threadId);
-              setLocalReply({ thread: updated.threadId, revision: String(updated.version) });
-            }}
-            onAnswered={() => setAnswered(true)}
-            refresh={refresh}
-            replyRef={replyRef}
-            configurations={drafts}
-            onPending={setReplyPending}
-            place={place}
-            behind={waiting}
-            enters={enters}
-            actions={skip}
-          />
+          !asksForReply(top.managed) ? (
+            <MailAskCard
+              key={`managed:${top.id}`}
+              decision={top.managed}
+              onAnswered={() => setAnswered(true)}
+              refresh={refresh}
+              replyRef={replyRef}
+              place={place}
+              behind={waiting}
+              enters={enters}
+              actions={skip}
+            />
+          ) : (
+            <MailReplyCard
+              key={`managed:${top.id}`}
+              decision={top.managed}
+              onEdited={(updated) => {
+                setSelected(updated.threadId);
+                setLocalReply({ thread: updated.threadId, revision: String(updated.version) });
+              }}
+              onAnswered={() => setAnswered(true)}
+              refresh={refresh}
+              replyRef={replyRef}
+              configurations={drafts}
+              onPending={setReplyPending}
+              place={place}
+              behind={waiting}
+              enters={enters}
+              actions={skip}
+            />
+          )
         ) : (
           <QueueCard
             key={refId(top)}

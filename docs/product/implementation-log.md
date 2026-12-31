@@ -1,5 +1,14 @@
 # nohmi — Implementation Log
 
+## 2026-12-31 — Mail decisions offer a reminder, a task or an event
+
+- When an email needs something other than a reply, its decision offers what would finish it: a reminder ahead
+  of a deadline, a task, or an event at the email's time. A yes makes it, and Undo takes a reminder or task back.
+- A decision without words to send no longer says “Finish this reply”. With nothing to offer, it asks whether
+  the thing is done.
+- Mail and Tasks no longer both ask about the same message. See the
+  [checklist](../issues/mail-decision-offers.md).
+
 ## 2026-12-30 — A broken connection can't be missed
 
 - When Google, Apple, a mail server or a bank stops letting nohmi in, or nohmi can't get through for half an

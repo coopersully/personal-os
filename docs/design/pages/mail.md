@@ -473,6 +473,19 @@ and **Send**. Tapping the letter opens a sheet with all of it, the other drafts 
 **Save draft** there keeps the wording on the open decision. It creates no separate entry in Drafts or at
 the provider. A reply with a blank says **Finish** and opens that sheet instead of sending.
 
+Only a decision with words to send asks about a reply. The rest ask what would finish them:
+
+- **A reminder**: “Set a reminder for Wednesday, January 27 at 6:00 PM?” with **No reminder** and **Set
+  reminder**. For something to do before a deadline or an appointment.
+- **A task**: “Add “Renew the policy” to your tasks?” with **Don't add** and **Add task**.
+- **An event**: “Add “Intro call” to your calendar?” with **Don't add** and **Add event**, which opens the
+  event to check before it is saved.
+- **Something to do now**: the decision's own title, with **Hide until tomorrow** and **Mark done**. An
+  offered reminder whose time has passed asks this instead.
+
+A yes makes the reminder or task and settles the decision in one step. Undo takes both back, unless the
+reminder or task changed since. Tapping the picture opens the conversation.
+
 **Send**, or a swipe right, saves the exact words shown and holds them for ten seconds with Undo; leaving
 the app sends them at once. Undo leaves the reply in Decisions. Sending an agent's draft keeps words the
 person had written themselves as **Your earlier draft**. **Not now**, or a swipe left, hides it until

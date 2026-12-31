@@ -14,11 +14,17 @@ are in [loading and motion](../design/loading-and-motion.md#motion-in-the-expo-a
 - Drawings still draw themselves once after the app opens, without the overshoot.
 - The mark of a checked-off item keeps its small pop, because it answers a tap.
 
+- December 31, 2026, Cooper: "it's doing this weird thing where the last page starts to occlude the
+  other page. I want it to swipe normally, like we're moving between the actual pages … They're all
+  connected, almost." So both pages move a full width together. The page that was left used to move
+  only a third as far, under the new one.
+
 ## Done
 
 - [x] `WorkspaceTabs` gives each kept page the side it comes from.
 - [x] react-native-screens plays that animation for a page that was already open. It moves the screen to
   the top of the native stack without animation otherwise, so the patch pushes it again.
+- [x] The same patch moves the page that is left all the way out, joined to the one coming in.
 - [x] `KeyElement` fades, and `popStep` is gone.
 
 - [x] While a slide crosses a dark and a light page, the header has the plain page's solid buttons,

@@ -10,6 +10,8 @@ it.each([
   ["PUBLIC Hotel", "Public Hotel"],
   ["Roundup *PAYPAL *CORNER", "Roundup Paypal Corner"],
   ["Corner Pizzanew", "Corner Pizza"],
+  ["Joes Piznew", "Joes Piz"],
+  ["AplPay CORNER DISNew", "Corner Dis"],
   ["Renew", "Renew"],
   ["Zelle® Payment to Sam", "Zelle Payment to Sam"],
   ["ACME LLC USA", "Acme LLC USA"],

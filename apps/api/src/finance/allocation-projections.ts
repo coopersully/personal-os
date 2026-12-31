@@ -3,6 +3,8 @@
  * while allowing personal-spending views to exclude reimbursable shares.
  */
 export type AllocationProjection = {
+  /** The place the person gave this part in the split. Present on ledger rows. */
+  allocationOrder?: number;
   amount: number;
   id: string;
   state: "active" | "invalidated";

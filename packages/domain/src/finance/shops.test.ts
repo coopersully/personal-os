@@ -12,6 +12,13 @@ it.each([
   ["Sp Books", "Sp Books"],
   ["Studio 54", "Studio 54"],
   ["12345", "12345"],
+  // American Express runs "NEW YORK" into a name it cut short, whatever is left of it.
+  ["Corner Piznew", "Corner Piz"],
+  ["Upside Pnew", "Upside"],
+  ["AplPay CORNER DISNew", "Corner Dis"],
+  ["AplPay CORNER ETIX877-555-0100", "Corner Etix"],
+  ["Studio Anew", "Studio Anew"],
+  ["Renew", "Renew"],
 ])("reads %s as %s", (raw, name) => expect(shopName(raw)).toBe(name));
 
 it("gives one shop one name", () => {

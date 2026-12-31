@@ -1475,8 +1475,8 @@ it.each(["active", "superseded"])(
       },
     });
     mount(<FinancePlanScreen />);
-    await screen.findByText("reserve");
-    expect(screen.getByText("salary")).toBeTruthy();
+    await screen.findByText("Reserve");
+    expect(screen.getByText("Salary")).toBeTruthy();
     expect(!!screen.queryByText("Superseded")).toBe(status === "superseded");
     // A version number means nothing to the person reading the plan.
     expect(screen.queryByText(/v3/)).toBeNull();
@@ -4011,21 +4011,23 @@ it("explains when no accounts contribute to cash without turning the absence int
   expect(screen.queryByRole("button", { name: "Cash, $0.00" })).toBeNull();
 });
 
-it("asks about a charge and never about a move between the person's own accounts", async () => {
+it("asks only for what a person decides, so transfers can't fill the first page", async () => {
   h.params = { view: "For you" };
-  const review = (id: string, merchant: string, reason: string) => ({
-    id,
-    reason,
-    rationale: null,
-    transaction: { ...transaction, id, merchant },
-  });
   h.api.getFinanceReviewQueue.mockResolvedValue([
-    review("charge", "Corner Coffee", "unknown_merchant"),
-    review("move", "To Holiday Vault", "possible_transfer"),
+    {
+      id: "charge",
+      reason: "unknown_merchant",
+      rationale: null,
+      transaction: { ...transaction, id: "charge", merchant: "Corner Coffee" },
+    },
   ]);
   mount(<FinanceAssistantScreen />);
   await screen.findByText("Corner Coffee");
-  expect(screen.queryByText("To Holiday Vault")).toBeNull();
+  expect(h.api.getFinanceReviewQueuePage).toHaveBeenCalledWith({
+    forPerson: true,
+    limit: 50,
+    offset: 0,
+  });
 });
 
 it("does not turn a blocked spending week into zero and offers statement repair", async () => {
@@ -4109,8 +4111,8 @@ it("preserves goal and reserve allocations alongside category-identified spendin
     },
   });
   mount(<FinancePlanScreen />);
-  await screen.findByText("emergency");
-  expect(screen.getByText("reserve")).toBeTruthy();
+  await screen.findByText("Emergency");
+  expect(screen.getAllByText("Reserve").length).toBeGreaterThan(0);
   expect(document.querySelector('[data-icon="target"]')).toBeTruthy();
   expect(document.querySelector('[data-icon="categoryGroceryCart"]')).toBeTruthy();
 });
@@ -4680,7 +4682,11 @@ it("keeps multiple reasons for a transaction distinguishable across review pages
     });
   }
   expect(screen.queryByText("Choose a category")).toBeNull();
-  expect(h.api.getFinanceReviewQueuePage).toHaveBeenLastCalledWith({ limit: 50, offset: 1 });
+  expect(h.api.getFinanceReviewQueuePage).toHaveBeenLastCalledWith({
+    forPerson: true,
+    limit: 50,
+    offset: 1,
+  });
 });
 it("names opposite transfer references and keeps missing targets distinct", async () => {
   h.params = { view: "Conversation" };

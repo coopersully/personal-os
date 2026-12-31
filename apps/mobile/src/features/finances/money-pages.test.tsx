@@ -729,7 +729,7 @@ it("shows Plan and its goals, with every other part a page of its own", async ()
     expect(h.router.setParams).toHaveBeenLastCalledWith({ view: "" });
   };
   await page("Details", "Plan details");
-  expect(await screen.findByText("Rent")).toBeTruthy();
+  expect((await screen.findAllByText("Rent")).length).toBeGreaterThan(0);
   expect(screen.getByText("Paychecks")).toBeTruthy();
   await page("Cash flow", "Coming up");
   expect(screen.getByText("Cash flow plan")).toBeTruthy();

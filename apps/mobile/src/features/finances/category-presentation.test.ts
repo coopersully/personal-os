@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { budgetPace, categoryIcon, categoryLabel } from "./category-presentation";
+import { budgetPace, categoryIcon, categoryLabel, planLineName } from "./category-presentation";
 
 describe("budget pacing", () => {
   const midmonth = new Date("2026-11-15T20:00:00Z");
@@ -19,6 +19,11 @@ describe("budget pacing", () => {
     expect(budgetPace(10, 0, "UTC", midmonth)).toBe("unknown");
     expect(budgetPace(10, 100, null, midmonth)).toBe("unknown");
   });
+});
+it("reads a plan line's key as words and leaves a typed name alone", () => {
+  expect(planLineName("groceries")).toBe("Groceries");
+  expect(planLineName("take-home-pay")).toBe("Take home pay");
+  expect(planLineName("iPad fund")).toBe("iPad fund");
 });
 it("reuses semantic category identities for rows and allocations", () => {
   expect(categoryIcon("Groceries")).toBe("categoryGroceryCart");

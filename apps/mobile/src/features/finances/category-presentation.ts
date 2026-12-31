@@ -75,8 +75,8 @@ export function transactionCategoryLabel(
   return transactionCategory(item) ?? "Uncategorized";
 }
 
-/** A plan line's name. An agent may key one "take-home-pay"; a person never typed that. */
+/** A plan line's name. An agent may key one "take-home-pay" or "groceries"; a person never typed that. */
 export const planLineName = (key: string) =>
-  /^[a-z0-9]+(?:[-_][a-z0-9]+)+$/.test(key)
+  /^[a-z0-9]+(?:[-_][a-z0-9]+)*$/.test(key)
     ? key.replace(/[-_]+/g, " ").replace(/^./, (letter) => letter.toUpperCase())
     : categoryLabel(key);

@@ -2693,6 +2693,29 @@ describe.sequential("finance service", () => {
       .set({ status: "resolved" })
       .where(eq(financeReviewCases.transactionId, groceries.id));
     expect(await ids(underReview)).toEqual([coffee.id]);
+
+    // Matching a move between the person's own accounts is nohmi's job, so it never waits on them.
+    await database.db.insert(financeReviewCases).values({
+      userId: owner.id,
+      transactionId: coffee.id,
+      reason: "possible_transfer",
+      status: "open",
+    });
+    expect(await ids(underReview)).toEqual([coffee.id]);
+    expect(
+      (await service.listTransactions(owner.id, { ...underReview, limit: 50, forPerson: true }))
+        .items,
+    ).toEqual([]);
+    expect(
+      (await service.listTransactions(owner.id, { limit: 50, review: "all" })).items.find(
+        (item) => item.id === coffee.id,
+      ),
+    ).toMatchObject({ needsReview: true, hasOpenReview: true, matchingTransfer: true });
+    expect((await service.listReviewQueuePage(owner.id, {})).total).toBe(1);
+    expect(await service.listReviewQueuePage(owner.id, { forPerson: true })).toMatchObject({
+      reviews: [],
+      total: 0,
+    });
     await database.db.delete(users).where(eq(users.id, owner.id));
   });
 

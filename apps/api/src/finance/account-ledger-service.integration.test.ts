@@ -18,6 +18,7 @@ import type { Principal } from "../types.js";
 import { createFinanceAccountService } from "./account-service.js";
 import { loadFinanceAuthorization } from "./context.js";
 import { classifyOwnedTransaction, prepareBreakdown } from "./ledger-allocations.js";
+import { activeLinks } from "./ledger-relationships.js";
 import { createFinanceLedgerService } from "./ledger-service.js";
 import { reviewedLegs } from "./link-evidence.test-support.js";
 
@@ -662,6 +663,43 @@ describe.sequential("canonical Finance account and ledger mutations", () => {
         context,
       ),
     ).rejects.toThrow(/already linked/);
+    // A disputed charge that was first called a refund can be corrected, and nothing else replaces it.
+    const [charge, credit] = await database.db
+      .insert(financeTransactions)
+      .values(
+        (["expense", "income"] as const).map((direction) => ({
+          accountId: destination.id,
+          amount: 4200,
+          direction,
+          merchant: "Disputed shop",
+          transactionDate: "2026-08-20",
+          userId,
+        })),
+      )
+      .returning();
+    if (!charge || !credit) throw new Error("Dispute fixtures missing.");
+    const disputed = [charge.id, credit.id];
+    const called = async (relationship: "refund" | "reversal" | "reimbursement") =>
+      service.linkTransactions(
+        {
+          idempotencyKey: `disputed-${relationship}`,
+          rationale: "The card gave all of it back",
+          relationship,
+          transactionIds: disputed,
+          expectedEdits: await reviewedLegs(database.db, userId, disputed),
+        },
+        context,
+      );
+    const refund = await called("refund");
+    const reversal = await called("reversal");
+    expect(reversal.data).toMatchObject({
+      eventId: refund.data.eventId,
+      relationship: "reversal",
+    });
+    expect(await activeLinks(database.db, userId, disputed)).toMatchObject([
+      { relationship: "reversal" },
+    ]);
+    await expect(called("reimbursement")).rejects.toThrow(/already linked/);
     const alternatives = await database.db
       .insert(financeTransactions)
       .values(

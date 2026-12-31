@@ -37,7 +37,11 @@ import { AppError } from "../errors.js";
 import { enqueueNativePushEvent } from "../notifications/native-push-service.js";
 import type { Principal } from "../types.js";
 import { requireWorkspaceExecution } from "../workspace-execution.js";
-import { financeChatMessageFields, insertFinanceChatMessages } from "./chat-messages.js";
+import {
+  financeChatMessageFields,
+  insertFinanceChatMessages,
+  worthShowing,
+} from "./chat-messages.js";
 import { createFinanceAgentConversationService } from "./conversation-agent-service.js";
 import { validateFinanceContext as validateContext } from "./conversation-context.js";
 import {
@@ -953,6 +957,8 @@ export function createFinanceConversationService({
                 ? undefined
                 : lt(financeChatMessages.sequence, before)
               : gt(financeChatMessages.sequence, sequence),
+            // Paging back is a person reading the conversation; reading on must miss nothing.
+            backward ? worthShowing(userId) : undefined,
           ),
         )
         .orderBy(backward ? desc(financeChatMessages.sequence) : asc(financeChatMessages.sequence))

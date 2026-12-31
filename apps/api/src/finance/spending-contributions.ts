@@ -28,6 +28,8 @@ export type SpendingEvidenceInput = Omit<
   coverageIntervals?: SpendingCoverageInterval[];
   /** Some linked evidence is gone. Figures can be shown, but not judged against a budget. */
   missingLinks?: boolean | undefined;
+  /** The person's Transfers category: a part of a split filed there was moved, not spent. */
+  transferCategoryId?: string | null;
 };
 
 export { financeSpendingLocalDate } from "./spending-local-date.js";
@@ -203,9 +205,13 @@ export function projectFinanceSpending(
         splits.reduce((sum, item) => sum + item.amount, 0) !== transaction.amount)
     )
       continue;
+    // Someone's share comes off the parts in the order the person listed them.
     const portions = splits
       ? splits
-          .toSorted((a, b) => a.id.localeCompare(b.id))
+          .toSorted(
+            (a, b) =>
+              (a.allocationOrder ?? 0) - (b.allocationOrder ?? 0) || a.id.localeCompare(b.id),
+          )
           .map((item) => ({
             id: item.id,
             categoryId:
@@ -257,6 +263,12 @@ export function projectFinanceSpending(
         account.ownershipShareBps,
       )[0] ?? 0) + (evidence.relationshipReimbursementByCredit.get(transaction.id) ?? 0);
     for (const [index, portion] of portions.entries()) {
+      if (
+        portions.length > 1 &&
+        portion.categoryId !== null &&
+        portion.categoryId === input.transferCategoryId
+      )
+        continue;
       const amount = gross[index] ?? 0;
       let reimbursement = scope.basis === "personal_cost" ? amount - (personal[index] ?? 0) : 0;
       const relationship = Math.min(amount - reimbursement, relationshipRecovery);

@@ -923,6 +923,8 @@ it("lists a dropped account as a question and a closed one as not tracked", asyn
   );
   mount(<FinanceAccountsScreen />);
   await screen.findByText(/Closed or reconnect\?/);
+  expect(screen.queryByText("Old checking")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Not tracked (1)" }));
   expect(screen.getByText(/Not tracked · Excluded from planning/)).toBeTruthy();
   expect(screen.queryByText(/Reconnect needed/)).toBeNull();
 });

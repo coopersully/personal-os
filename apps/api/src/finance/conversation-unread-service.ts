@@ -9,6 +9,7 @@ import {
   idSchema,
 } from "@personal-os/domain";
 import { sql } from "drizzle-orm";
+import { worthShowing } from "./chat-messages.js";
 
 export function createFinanceConversationUnreadService({ db }: { db: Database }) {
   return {
@@ -22,7 +23,10 @@ export function createFinanceConversationUnreadService({ db }: { db: Database })
         from (select coalesce((select ${financeConversationReadCursors.readThroughSequence}
                from ${financeConversationReadCursors}
                where ${financeConversationReadCursors.userId} = ${owner}), 0::bigint) as read_sequence) c
-        left join ${financeChatMessages} m on m.user_id = ${owner} and m.author_kind = 'agent'
+        left join (
+          select sequence from ${financeChatMessages}
+          where user_id = ${owner} and author_kind = 'agent' and ${worthShowing(owner)}
+        ) m on true
         group by c.read_sequence
       `);
       return financeConversationUnreadSchema.parse(result.rows[0]);

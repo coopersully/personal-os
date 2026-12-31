@@ -5,6 +5,7 @@ import {
   buildNumber,
   canInstallPhone,
   canReplaceMac,
+  eventually,
   hasPower,
   lostAppleConnection,
   lostConnection,
@@ -73,12 +74,28 @@ test("builds wait for power, and installs wait for a moment that interrupts nobo
   assert.ok(canInstallPhone({ locked: false, waitingMs: 1_800_000 }));
 });
 
+test("a phone that is slow to name the new build is asked again, but not forever", async () => {
+  const answers = ["old", "old", "new"];
+  assert.ok(await eventually(() => answers.shift() === "new", { waitMs: 0 }));
+  let asked = 0;
+  const never = () => {
+    asked += 1;
+    return false;
+  };
+  assert.equal(await eventually(never, { tries: 3, waitMs: 0 }), false);
+  assert.equal(asked, 3);
+});
+
 test("a dropped phone connection keeps the build and backs off; a bad build still fails", () => {
   const dropped = new Error("/usr/bin/xcrun devicectl failed: ...", {
     cause: '"Connection invalid" (IXRemoteErrorDomain error 6)',
   });
   assert.ok(lostConnection(dropped));
   assert.ok(lostConnection(Object.assign(new Error("spawnSync"), { code: "ETIMEDOUT" })));
+  const unreachable = new Error("devicectl failed", {
+    cause: "Failed to allocate RSD device. (com.apple.mobiledevice error -402653181 (0xE8000003))",
+  });
+  assert.ok(lostConnection(unreachable));
   assert.ok(!lostConnection(new Error("The phone does not report the new build.")));
   assert.ok(!lostConnection(new Error("x failed: ApplicationVerificationFailed")));
   let waiting = { revision: a, path: "x", since: 0 };

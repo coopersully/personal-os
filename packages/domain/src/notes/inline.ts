@@ -69,16 +69,8 @@ function findCloser(source: string, from: number, closer: string, tight: boolean
   return -1;
 }
 
-/** Told of each stretch of the source, in order. Null is a mark, which is not read as words. */
-type Seen = (from: number, to: number, style: InlineStyle | null) => void;
-
 /** Splits inline Markdown into styled pieces. Marks that never close are ordinary characters. */
-export function parseInline(
-  source: string,
-  style: InlineStyle = {},
-  depth = 0,
-  seen?: Seen,
-): InlineSpan[] {
+export function parseInline(source: string, style: InlineStyle = {}, depth = 0): InlineSpan[] {
   const spans: InlineSpan[] = [];
   const unclosed = new Set<string>();
   let words = "";
@@ -86,21 +78,14 @@ export function parseInline(
     if (words) spans.push({ ...style, text: words });
     words = "";
   };
-  /** Reads what is between two marks: from the opening one at `at` to the end of the closing one. */
-  const nest = (at: number, start: number, end: number, close: number, more: InlineStyle) => {
+  const nest = (inner: string, more: InlineStyle) => {
     flush();
-    seen?.(at, start, null);
-    const inside: Seen | undefined =
-      seen && ((from, to, look) => seen(start + from, start + to, look));
-    spans.push(...parseInline(source.slice(start, end), { ...style, ...more }, depth + 1, inside));
-    seen?.(end, close, null);
+    spans.push(...parseInline(inner, { ...style, ...more }, depth + 1));
   };
   for (let at = 0; at < source.length; ) {
     const char = source[at] as string;
     if (char === "\\" && escapable.test(source[at + 1] ?? "")) {
       words += source[at + 1];
-      seen?.(at, at + 1, null);
-      seen?.(at + 1, at + 2, style);
       at += 2;
       continue;
     }
@@ -112,13 +97,9 @@ export function parseInline(
         // One space each side lets code start or end with a backtick.
         const code = /^ .*[^ ].* $/s.test(inner) ? inner.slice(1, -1) : inner;
         spans.push({ ...style, code: true, text: code });
-        seen?.(at, at + ticks.length, null);
-        seen?.(at + ticks.length, end, { ...style, code: true });
-        seen?.(end, end + ticks.length, null);
         at = end + ticks.length;
       } else {
         words += ticks;
-        seen?.(at, at + ticks.length, style);
         at += ticks.length;
       }
       continue;
@@ -134,13 +115,12 @@ export function parseInline(
           !(open[0] === "_" && word.test(source[at - 1] ?? " "));
         const end = opens ? findCloser(source, start, open, true) : -1;
         if (end >= 0) {
-          nest(at, start, end, end + open.length, { [kind]: true });
+          nest(source.slice(start, end), { [kind]: true });
           at = end + open.length;
           continue;
         }
         if (opens) unclosed.add(open);
         words += open;
-        seen?.(at, start, style);
         at = start;
         continue;
       }
@@ -152,12 +132,7 @@ export function parseInline(
         const close = end < 0 ? -1 : source.indexOf(")", end + 2);
         const href = close < 0 ? "" : source.slice(end + 2, close).replace(/\s+"[^"]*"$/, "");
         if (isSafeNoteHref(href)) {
-          if (end > start) nest(at, start, end, close + 1, { href });
-          else {
-            flush();
-            spans.push(...parseInline(href, { ...style, href }, depth + 1));
-            seen?.(at, close + 1, null);
-          }
+          nest(source.slice(start, end) || href, { href });
           at = close + 1;
           continue;
         }
@@ -166,7 +141,6 @@ export function parseInline(
         const lineBreak = /^<br\s*\/?>/i.exec(source.slice(at, at + 8));
         if (lineBreak) {
           words += "\n";
-          seen?.(at, at + lineBreak[0].length, null);
           at += lineBreak[0].length;
           continue;
         }
@@ -175,7 +149,7 @@ export function parseInline(
           const start = at + tag.length + 2;
           const end = findCloser(source, start, `</${tag}>`, false);
           if (end >= 0) {
-            nest(at, start, end, end + tag.length + 3, { [tag]: true });
+            nest(source.slice(start, end), { [tag]: true });
             at = end + tag.length + 3;
             continue;
           }
@@ -185,9 +159,6 @@ export function parseInline(
         if (auto && !style.href) {
           flush();
           spans.push({ ...style, href: auto[1] as string, text: auto[1] as string });
-          seen?.(at, at + 1, null);
-          seen?.(at + 1, at + auto[0].length - 1, { ...style, href: auto[1] as string });
-          seen?.(at + auto[0].length - 1, at + auto[0].length, null);
           at += auto[0].length;
           continue;
         }
@@ -197,37 +168,16 @@ export function parseInline(
         if (url) {
           flush();
           spans.push({ ...style, href: url, text: url });
-          seen?.(at, at + url.length, { ...style, href: url });
           at += url.length;
           continue;
         }
       }
     }
     words += char;
-    seen?.(at, at + 1, style);
     at += 1;
   }
   flush();
   return spans;
-}
-
-export type InlinePiece = InlineStyle & { text: string; sign: boolean };
-/**
- * The source itself, in pieces that look like what they mean. Together they are the source again,
- * letter for letter, so a field can show them while they are written.
- */
-export function inlinePieces(source: string): InlinePiece[] {
-  const pieces: InlinePiece[] = [];
-  let last: InlineStyle | null | undefined;
-  parseInline(source, {}, 0, (from, to, style) => {
-    if (from === to) return;
-    const text = source.slice(from, to);
-    const before = pieces.at(-1);
-    if (before && last === style) before.text += text;
-    else pieces.push({ ...style, text, sign: !style });
-    last = style;
-  });
-  return pieces;
 }
 
 /** The words without their marks, for titles, previews and screen readers. */

@@ -234,6 +234,10 @@ describe("an invitation for someone from the waitlist", () => {
     expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled();
     type("Code", "12 34-56");
     press("Continue");
+    // Back from the account goes to the phone for someone who was never asked their name.
+    press("Back");
+    expect(screen.getByLabelText("Code")).toHaveValue("123456");
+    press("Continue");
     expect(screen.getByLabelText("Email")).toHaveValue(waitlist.email);
     expect(screen.getByLabelText("Email")).toBeDisabled();
     type("Password", password);
@@ -276,6 +280,15 @@ describe("an invitation for someone from the waitlist", () => {
     type("Phone number", "+1 202 555 0123");
     press("Text me a code");
     expect(await screen.findByText(/Try again in 15 minutes/)).toBeVisible();
+    for (const [error, words] of [
+      [refuse(503), /unavailable right now/],
+      [refuse(400), /Check your invitation and phone number/],
+      [new TypeError("offline"), /Check your connection/],
+    ] as const) {
+      session.verifyInvitationPhone.mockRejectedValueOnce(error);
+      press("Text me a code");
+      expect(await screen.findByText(words)).toBeVisible();
+    }
     press("Text me a code");
     await screen.findByLabelText("Code");
     type("Phone number", "+1 202 555 0199");

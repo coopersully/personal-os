@@ -48,6 +48,25 @@ beforeEach(() => {
 });
 
 describe("turnOnRitual", () => {
+  it.each([
+    ["morning", "Morning", "08:00"],
+    ["night", "Evening", "20:00"],
+  ] as const)("makes a %s check-in when there is none", async (kind, title, time) => {
+    rituals = [];
+    await turnOnRitual(api as unknown as Api, kind, "America/Chicago");
+    expect(api.saveRitual).toHaveBeenCalledExactlyOnceWith(
+      expect.any(String),
+      expect.objectContaining({
+        title,
+        time,
+        enabled: true,
+        expectedRevision: 0,
+        owner: "today",
+        timeZone: "America/Chicago",
+      }),
+    );
+  });
+
   it("writes nothing when the ritual already has the answer", async () => {
     rituals = [ritual({ enabled: true })];
     await turnOnRitual(api as unknown as Api, "morning", "UTC");

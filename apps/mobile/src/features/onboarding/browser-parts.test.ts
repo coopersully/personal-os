@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { beforeEach, expect, it, vi } from "vitest";
+import { openDocument } from "./documents.web";
 import { listenForInvitation as listenInTheApp } from "./invitation";
 import { listenForInvitation } from "./invitation.web";
 import * as phone from "./open-provider";
@@ -74,4 +75,18 @@ it("opens Apple's page beside setup, and says so when it can't", async () => {
   phone.openAppleAccount();
   await vi.waitFor(() => expect(h.error).toHaveBeenCalledTimes(2));
   expect(h.openURL).toHaveBeenCalledWith(appleAccountUrl);
+});
+
+it("sends this tab to Google in a browser, and opens the terms beside setup", async () => {
+  // jsdom can't go to another address, so a place on this one stands in for Google's.
+  const here = `${window.location.origin.replace("http:", "https:")}/#google`;
+  await browser.openGoogle(async () => here).catch(() => {});
+  expect(h.openDesktopUrl).not.toHaveBeenCalled();
+  const open = vi.spyOn(window, "open").mockReturnValue(null);
+  openDocument("terms");
+  expect(open).toHaveBeenCalledWith(expect.stringContaining("terms"), "_blank", "noopener");
+  h.mac = true;
+  h.openDesktopUrl.mockRejectedValueOnce(new Error("no browser"));
+  openDocument("terms");
+  await vi.waitFor(() => expect(h.error).toHaveBeenCalledOnce());
 });

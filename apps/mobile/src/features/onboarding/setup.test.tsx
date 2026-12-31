@@ -16,7 +16,10 @@ vi.mock("@tanstack/react-query", async () => {
   const { createRequire } = await import("node:module");
   return createRequire(`${process.cwd()}/apps/web/package.json`)("@tanstack/react-query");
 });
-type Copy = { copy: object & { status: string }; start: () => void } | null;
+type Copy = {
+  copy: { status: string; done?: number; total?: number };
+  start: () => void;
+} | null;
 const h = vi.hoisted(() => ({
   user: {} as User,
   accept: undefined as undefined | ((user: User) => void),
@@ -507,4 +510,64 @@ it("gives an account with only Finances its own short setup", async () => {
   press("Continue");
   await page("You’re set up, Sam");
   expect(screen.getByRole("button", { name: "Open Finances" })).toBeVisible();
+});
+
+it("follows the Reminders copy, and sends a refusal to iOS Settings", async () => {
+  const start_ = vi.fn();
+  const open = async (copy: NonNullable<Copy>["copy"]) => {
+    h.reminders = { copy, start: start_ };
+    await start(at("google", ["tasks"]));
+    await page("Bring your things in");
+  };
+  await open({ status: "denied" });
+  press(/^Reminders.*Settings$/);
+  expect(h.settings).toHaveBeenCalledOnce();
+  expect(start_).not.toHaveBeenCalled();
+  cleanup();
+  await open({ status: "failed", done: 2, total: 5 });
+  press(/^Reminders.*Try again$/);
+  expect(start_).toHaveBeenCalledOnce();
+  cleanup();
+  await open({ status: "copying", done: 2, total: 5 });
+  expect(screen.getByText("2 of 5 copied")).toBeVisible();
+  // Nothing to press while it runs, or once it is done.
+  expect(screen.queryByRole("button", { name: /^Reminders/ })).toBeNull();
+  cleanup();
+  await open({ status: "copied", total: 5 });
+  expect(screen.getByText("5 to-dos in Tasks")).toBeVisible();
+  expect(screen.queryByRole("button", { name: /^Reminders/ })).toBeNull();
+});
+
+it("shows a connected iCloud account and every bank account, and says where a bank connects", async () => {
+  h.api.listConnectors.mockResolvedValue([
+    account({ provider: "icloud", email: null, label: "iCloud" }),
+  ]);
+  h.api.getFinanceOverview.mockResolvedValue({
+    accounts: [{ name: "Checking", institution: null }, { name: "Savings" }],
+  });
+  await start(at("google", ["mail", "finances"]));
+  expect(await screen.findByText("iCloud, loading")).toBeVisible();
+  expect(await screen.findByText("Checking, 2 accounts")).toBeVisible();
+  cleanup();
+  h.canBank = false;
+  await start(at("google", ["mail", "finances"]));
+  expect(await screen.findByText("Your bank connects in nohmi on your iPhone.")).toBeVisible();
+});
+
+it("says when a city can't be found or looked up, and goes on without one", async () => {
+  h.pending = { notifications: false, location: true };
+  h.askPlace.mockResolvedValue(false);
+  await start(at("ready"));
+  await page("Put your weather on Today");
+  press("Continue");
+  await page("Type a city instead");
+  h.api.searchWeatherLocations.mockResolvedValueOnce([]);
+  type("City", "Portlnad");
+  expect(await screen.findByText("No city by that name. Try another spelling.")).toBeVisible();
+  h.api.searchWeatherLocations.mockRejectedValueOnce(new TypeError("offline"));
+  type("City", "Portla");
+  expect(await screen.findByText("Couldn’t look that up. Check your connection.")).toBeVisible();
+  press("Continue");
+  await page("When does your day start?");
+  expect(h.api.updateUser).not.toHaveBeenCalled();
 });

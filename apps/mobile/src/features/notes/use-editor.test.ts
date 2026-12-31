@@ -373,3 +373,49 @@ describe("linking", () => {
       expect(open2(text).result.current.linking).toBeNull();
   });
 });
+
+describe("what is not there", () => {
+  it("does nothing with a line that is gone or has no words", async () => {
+    const page = open([rule("d"), block("c", "code", "a\nb", { language: "" })]);
+    const { host } = page.result.current;
+    act(() => {
+      host.open("gone", 0);
+      host.open("d", 0);
+      host.type("gone", "x");
+      host.type("d", "x");
+      host.check("d");
+      host.back("c");
+      page.result.current.mark("**");
+      page.result.current.undo("undo");
+      page.result.current.undo("redo");
+    });
+    await act(() =>
+      page.result.current.linkTo({ id: "new", label: "New page", record: null } as never),
+    );
+    page.at("c", 1);
+    act(() => page.result.current.mark("**"));
+    page.type("c", "a\nbc");
+    act(() => page.result.current.add({ object: "divider" } as never));
+    expect(page.words()).toContain("code:a\nbc");
+    act(() => {
+      host.pick("c");
+      host.pick("c");
+      host.fold("c");
+      host.fold("c");
+      host.save();
+    });
+    expect(page.result.current.picked?.size ?? 0).toBe(0);
+  });
+
+  it("adds a heading, a table and a new page from the menu, also with no line open", () => {
+    const page = open([line("a", "Trip")]);
+    act(() => page.result.current.add({ shape: "heading2" } as never));
+    page.at("a", 2);
+    act(() => page.result.current.add({ shape: "quote" } as never));
+    act(() => page.result.current.add({ object: "table" } as never));
+    act(() => page.result.current.add({ object: "newPage" } as never));
+    expect(page.words()).toContain("quote:Trip");
+    expect(page.words()).toContain("table");
+    expect(page.needs.onNewPage).toHaveBeenCalled();
+  });
+});

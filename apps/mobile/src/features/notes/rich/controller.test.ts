@@ -1,10 +1,23 @@
 // @vitest-environment jsdom
-import type { NoteBlock } from "@personal-os/domain";
-import { NodeSelection, TextSelection } from "prosemirror-state";
+import { NodeSelection } from "prosemirror-state";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { NoteSession } from "../session";
-import type { EditorNeeds } from "../use-editor";
-import { RichPage } from "./controller";
+import {
+  at,
+  Clip,
+  clip,
+  command,
+  js,
+  leave,
+  line,
+  needs,
+  now,
+  open,
+  page,
+  pageId,
+  press,
+  record,
+  type,
+} from "./page.test-support";
 import { lineAt } from "./sync";
 
 const copied = vi.hoisted(() => vi.fn());
@@ -12,92 +25,6 @@ vi.mock("../copy-text", () => ({ copyText: copied }));
 const followed = vi.hoisted(() => vi.fn());
 vi.mock("../inline-text", () => ({ openLink: followed }));
 
-const line = (id: string, text: string, more: object = {}): NoteBlock =>
-  ({ id, indent: 0, type: "text", text, ...more }) as NoteBlock;
-const pageId = "11111111-1111-4111-8111-111111111111";
-let leave = () => {};
-let page: RichPage;
-let needs: EditorNeeds;
-
-function open(blocks: NoteBlock[]) {
-  const session = new NoteSession({
-    id: pageId,
-    api: () => ({}) as never,
-    drafts: { write: () => true, forget: () => {} },
-    start: {},
-    blocks,
-  });
-  needs = {
-    records: undefined,
-    onRecord: vi.fn(),
-    onNewPage: vi.fn(),
-    onLinkedPage: vi.fn(async () => ({ kind: "page" as const, id: pageId })),
-    onTask: vi.fn(async () => pageId),
-  };
-  page = new RichPage(session, needs);
-  const place = document.createElement("div");
-  document.body.append(place);
-  leave = page.mount(place);
-  page.view?.focus();
-}
-const now = () =>
-  page.session
-    .read()
-    .blocks.map((block) => ("text" in block ? `${block.type}:${block.text}` : block.type));
-/** Puts the caret in a line, or selects from there to another place. */
-function at(id: string, offset: number, to = id, end = offset) {
-  const place = (one: string, by: number) => (lineAt(page.state.doc, one)?.pos ?? 0) + 1 + by;
-  page.view?.dispatch(
-    page.state.tr.setSelection(
-      TextSelection.create(page.state.doc, place(id, offset), place(to, end)),
-    ),
-  );
-}
-function type(text: string) {
-  for (const letter of text) {
-    const { from, to } = page.state.selection;
-    page.view?.someProp("handleTextInput", (run) =>
-      run(page.view as never, from, to, letter, () => page.state.tr),
-    );
-  }
-}
-function press(key: string, held: KeyboardEventInit = {}) {
-  // ProseMirror looks at the number of a key too, and has a say in what these do.
-  const keyCode = { Backspace: 8, Enter: 13, Escape: 27, Delete: 46 }[key] ?? 0;
-  const event = new KeyboardEvent("keydown", {
-    key,
-    keyCode,
-    cancelable: true,
-    bubbles: true,
-    ...held,
-  });
-  page.view?.dom.dispatchEvent(event);
-  return event.defaultPrevented;
-}
-const command = { ctrlKey: true };
-/** The clipboard, which jsdom does not have. */
-class Clip {
-  kept = new Map<string, string>();
-  getData = (kind: string) => this.kept.get(kind) ?? "";
-  setData = (kind: string, text: string) => void this.kept.set(kind, text);
-}
-function clip(kind: "copy" | "cut" | "paste", clipboardData: Clip | string) {
-  const data = typeof clipboardData === "string" ? new Clip() : clipboardData;
-  if (typeof clipboardData === "string") data.setData("text/plain", clipboardData);
-  const event = Object.assign(new Event(kind, { bubbles: true, cancelable: true }), {
-    clipboardData: data,
-  });
-  page.view?.dom.dispatchEvent(event);
-  return data;
-}
-const record = `nohmi:page/${pageId}`;
-const js = { type: "code", language: "js" };
-
-// jsdom lays nothing out, and the editor asks where the caret is to scroll to it.
-Object.assign(Range.prototype, {
-  getClientRects: () => [new DOMRect()],
-  getBoundingClientRect: () => new DOMRect(),
-});
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => {
   leave();

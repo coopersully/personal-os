@@ -352,3 +352,41 @@ describe("a day's page, which has one id on every device", () => {
     expect(state.saves).toBe(0);
   });
 });
+
+describe("a session that has nothing to do", () => {
+  it("sends nothing when it is clean, stopped or given the same words", async () => {
+    const { state, api, open } = server(page());
+    const session = open({ note: page() });
+    session.change({ title: "Trip" });
+    expect(session.dirty).toBe(false);
+    expect(await session.save()).toBe(true);
+    expect(session.undo()).toBeNull();
+    expect(session.redo()).toBeNull();
+    session.change({ title: "Trip to Porto" });
+    const [first, second] = [session.save(), session.save()];
+    expect(await first).toBe(true);
+    expect(await second).toBe(true);
+    expect(state.saves).toBe(1);
+    session.stop();
+    session.change({ title: "Later" });
+    expect(await session.save()).toBe(false);
+    expect(api.saveNote).toHaveBeenCalledTimes(1);
+  });
+
+  it("makes an empty page when a choice has to be kept with it", async () => {
+    const { api, open } = server(null);
+    const session = open({ start: {} });
+    expect(await session.save()).toBe(false);
+    expect(api.createNote).not.toHaveBeenCalled();
+    expect(await session.ensure()).toBe(true);
+    expect(await session.ensure()).toBe(true);
+    expect(api.createNote).toHaveBeenCalledTimes(1);
+  });
+
+  it("goes on from a draft that never reached the server", async () => {
+    const { api, open } = server(null);
+    const words = { id, title: "Kept", blocks: [text("a", "one")], base: null };
+    expect(await open({ draft: words }).save()).toBe(true);
+    expect(api.createNote).toHaveBeenCalledTimes(1);
+  });
+});

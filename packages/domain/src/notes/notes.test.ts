@@ -806,3 +806,24 @@ describe("a page's icon", () => {
       expect(noteIconSchema.safeParse(icon).error?.issues[0]?.message).toContain("Use one emoji");
   });
 });
+
+it("carries rare marks, code with ticks in it and checks through HTML", () => {
+  const line = (id: string, text: string, more: object = {}) =>
+    ({ id, indent: 0, type: "text", text, ...more }) as NoteBlock;
+  const html = blocksToHtml([
+    line("a", "<u>under</u> H<sub>2</sub>O"),
+    line("b", "Do", { type: "todo", checked: true }),
+    line("c", "One", { type: "number" }),
+    line("d", "Two", { type: "number" }),
+  ]);
+  expect(html).toContain("<u>under</u>");
+  expect(html).toContain("H<sub>2</sub>O");
+  const texts = htmlToBlocks("<p><code>a ` b</code> and <code>plain</code></p>").map((block) =>
+    "text" in block ? block.text : block.type,
+  );
+  expect(texts).toEqual(["`` a ` b `` and `plain`"]);
+  expect(markdownToBlocks("---\nnot: closed\n")).not.toHaveLength(0);
+  expect(markdownToBlocks("---\n\ntext\n---")).toHaveLength(2);
+  expect(markdownToBlocks("| a |")).toHaveLength(1);
+  expect(markdownToBlocks("<details>")).not.toHaveLength(0);
+});

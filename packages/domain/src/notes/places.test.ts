@@ -88,3 +88,49 @@ describe("where a page names another without a link", () => {
     expect(linkNoteMention([line("nothing")], "Lisbon", page)).toBeNull();
   });
 });
+
+it("finds and links a title in a table, and leaves code, links and very short titles alone", () => {
+  const target = { kind: "page" as const, id: "11111111-1111-4111-8111-111111111111" };
+  const table = {
+    id: "t",
+    indent: 0,
+    type: "table" as const,
+    rows: [
+      ["Day", "Lisbon"],
+      ["Lisbon again", ""],
+    ],
+  };
+  const code = { id: "c", indent: 0, type: "code" as const, language: "", text: "Lisbon" };
+  const rule = { id: "d", indent: 0, type: "divider" as const };
+  expect(noteMentionPlaces([code, rule, table], "Lisbon")).toHaveLength(2);
+  expect(noteMentionPlaces([table], "Lisbon", undefined, 1)).toHaveLength(1);
+  const linked = linkNoteMention([code, rule, table], "Lisbon", target);
+  expect(linked?.[2]).toEqual({
+    ...table,
+    rows: [
+      ["Day", `[Lisbon](nohmi:page/${target.id})`],
+      ["Lisbon again", ""],
+    ],
+  });
+  expect(linkNoteMention([code, rule], "Lisbon", target)).toBeNull();
+  expect(linkNoteMention([table], "Li", target)).toBeNull();
+  // The capital İ is two letters in lower case, so places would not line up.
+  expect(
+    noteMentionPlaces([{ ...code, type: "text", text: "İ Lisbon" } as never], "Lisbon"),
+  ).toEqual([]);
+  const long = "word ".repeat(60);
+  const [place] = noteLinkPlaces(
+    [{ id: "a", indent: 0, type: "text", text: `${long}[x](nohmi:page/${target.id}) ${long}` }],
+    target,
+  );
+  expect(place?.before).toMatch(/^…/);
+  expect(place?.after).toMatch(/…$/);
+  expect(
+    noteLinkPlaces(
+      [{ id: "a", indent: 0, type: "text", text: `[](nohmi:page/${target.id})` }],
+      target,
+      undefined,
+      1,
+    ),
+  ).toMatchObject([{ words: "Untitled" }]);
+});

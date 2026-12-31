@@ -77,6 +77,7 @@ saved still says what happened. While the next question loads, its place on the 
 - `useCardSwipe` owns the movement and `usePointerSwipe` adds the trackpad and mouse in a browser and the
   Mac app. A trackpad coasts after a throw; that rest is dropped, so one swipe never answers two cards. It
   also never says when the fingers lift, so a card resting past the point of answering answers.
+  What follows that pause is dropped too.
 - `behind`: questions another owner asks next, so the count and the edges are right. Give the first one
   its `face`, the same words and picture it will ask with, so it can be drawn under the last card.
 - `yesLabel` and `noLabel` are required. There is no default to fall back on.

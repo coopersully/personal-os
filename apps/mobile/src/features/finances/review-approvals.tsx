@@ -114,7 +114,7 @@ export const unanswerable = (question: FinanceQuestion) =>
   !question.revision || !financeAnswerFields(question, {}).length;
 type Approvals = ReturnType<typeof useFinanceApprovals>;
 
-/** The agent's questions and changes, one card at a time. They have no swipe: money waits for a tap. */
+/** The agent's questions and changes, one card at a time. They swipe like every other card. */
 export function FinanceApprovalStack({
   source: { approvals, questions, reviews, waiting },
   behind = [],
@@ -267,8 +267,11 @@ function ActionQuestion({ question, card }: { question: FinanceQuestion; card: C
           : "Couldn’t confirm your answer. Check the latest question before trying again.",
       ).error({ id });
     } finally {
-      void queryClient.invalidateQueries({ queryKey: ["finances", owner] });
-      void queryClient.invalidateQueries({ queryKey: ["decisions", owner] });
+      // The card stays away until the fresh questions say whether it is still asked.
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["finances", owner] }),
+        queryClient.invalidateQueries({ queryKey: ["decisions", owner] }),
+      ]);
       busy.current = false;
       if (live.current) setPending(false);
     }
@@ -419,7 +422,8 @@ function ActionReviewCard({
             id,
           });
       }
-      void client.invalidateQueries({ queryKey: ["finances", owner] });
+      // The card stays away until the fresh reviews say whether it is still asked.
+      await client.invalidateQueries({ queryKey: ["finances", owner] });
     } catch (error) {
       if (!current()) return void dismissToast(id);
       if (financeWriteFailure(error) === "revoked") {

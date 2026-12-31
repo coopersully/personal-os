@@ -13,7 +13,7 @@ vi.mock("react", async () => {
 const gesture = {
   begin: vi.fn(() => true),
   move: vi.fn(),
-  release: vi.fn(),
+  release: vi.fn(() => false),
 } satisfies SwipeGesture;
 const press = vi.fn();
 function Card() {
@@ -83,6 +83,20 @@ it("throws a card that has gone far enough, and gives none of the rest to the ne
   // Fingers that come down again start a swipe of their own.
   wheel(-20, 0, { after: 200 });
   expect(gesture.begin).toHaveBeenCalledTimes(2);
+});
+
+it("gives a swipe that goes on after a pause to no other card", () => {
+  gesture.release.mockReturnValueOnce(true);
+  wheel(60);
+  wheel(60);
+  vi.advanceTimersByTime(200);
+  expect(gesture.release).toHaveBeenCalledExactlyOnceWith(120, 0);
+  wheel(40, 0, { after: 260 });
+  wheel(60);
+  wheel(60);
+  vi.advanceTimersByTime(200);
+  expect(gesture.begin).toHaveBeenCalledOnce();
+  expect(gesture.release).toHaveBeenCalledOnce();
 });
 
 it("leaves scrolling, pinching and an ordinary mouse wheel to the page", () => {

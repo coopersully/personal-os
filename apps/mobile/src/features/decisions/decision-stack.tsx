@@ -140,7 +140,7 @@ export function DecisionStack<T extends StackDecision>({
   const place = count === undefined ? (total > 1 ? `1 of ${total}` : null) : count;
   const {
     swipe,
-    drag,
+    place: placeCard,
     restore: settleBack,
     leave,
     reduceMotion,
@@ -170,7 +170,7 @@ export function DecisionStack<T extends StackDecision>({
     if (before === topKey) return;
     front.current = topKey;
     // The last card may have left the stack sideways; the next one starts in its place.
-    drag.setValue(0);
+    placeCard();
     const seen = uncovered !== undefined && uncovered === presented.current?.question;
     uncovered = undefined;
     if (reduceMotion || before === undefined || topKey === undefined || seen) return;
@@ -189,7 +189,7 @@ export function DecisionStack<T extends StackDecision>({
       stop();
       forward.setValue(1);
     };
-  }, [topKey, reduceMotion, drag, forward]);
+  }, [topKey, reduceMotion, placeCard, forward]);
 
   function hide(key: string, hidden: boolean) {
     if (!mounted.current) return;
@@ -244,7 +244,7 @@ export function DecisionStack<T extends StackDecision>({
     }
     if (result.outcome === "applied") {
       hide(decision.key, true);
-      drag.setValue(0);
+      placeCard();
       const revert = result.undo;
       if (decision.quiet) return;
       if (!revert) actionToast(result.title).success(toast);

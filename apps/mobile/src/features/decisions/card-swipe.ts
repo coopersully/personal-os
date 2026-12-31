@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { Animated, type GestureResponderHandlers, PanResponder } from "react-native";
 import { tick } from "../../components/haptics";
 import { playMotion, settle } from "../../components/motion";
@@ -11,8 +11,8 @@ export type SwipeGesture = {
   begin: () => boolean;
   /** How far it has gone since it began, to the right when positive. */
   move: (dx: number) => void;
-  /** Lets go. `speed` is in points per millisecond, with the same sign as the distance. */
-  release: (dx: number, speed: number) => void;
+  /** Lets go, and says whether that answered. `speed` is in points per millisecond, signed like `dx`. */
+  release: (dx: number, speed: number) => boolean;
 };
 export type CardSwipe = {
   drag: Animated.Value;
@@ -51,8 +51,16 @@ export function useCardSwipe({
   const [drag] = useState(() => new Animated.Value(0));
   const [width, setWidth] = useState(320);
   const exit = Math.min(width, farthest) + 32;
+  /** On its way out with an answer that has yet to be given, so nothing may take hold of it. */
+  const leaving = useRef(false);
 
+  /** Puts a card in place at once, such as the next one. */
+  const place = useCallback(() => {
+    leaving.current = false;
+    drag.setValue(0);
+  }, [drag]);
   function restore(speed = 0) {
+    leaving.current = false;
     if (reduceMotion) return drag.setValue(0);
     // It slows into place and never swings past it.
     Animated.spring(drag, {
@@ -69,6 +77,7 @@ export function useCardSwipe({
   function leave(side: DecisionSide, then?: () => void, from = 0, speed = 0) {
     const toValue = (side === "yes" ? 1 : -1) * exit;
     const left = Math.max(0, exit - Math.abs(from));
+    leaving.current = true;
     const thrown = speed ? (left / Math.abs(speed)) * 2 : motion.leave;
     playMotion(
       Animated.timing(drag, {
@@ -79,6 +88,7 @@ export function useCardSwipe({
       }),
       () => {
         drag.setValue(toValue);
+        leaving.current = false;
         then?.();
       },
     );
@@ -95,7 +105,7 @@ export function useCardSwipe({
     let ready = false;
     const gesture: SwipeGesture = {
       begin() {
-        if (latest.current.busy()) return false;
+        if (leaving.current || latest.current.busy()) return false;
         held = latest.current.grab();
         ready = false;
         return true;
@@ -113,18 +123,23 @@ export function useCardSwipe({
         const { can, width, still, reduceMotion, restore, leave } = latest.current;
         const card = held;
         held = undefined;
-        if (!card) return;
+        if (!card) return false;
         const side: DecisionSide = dx > 0 ? "yes" : "no";
         const onward = speed * Math.sign(dx);
         const far = Math.abs(dx) >= swipeReach(width) && onward > -0.3;
         const flicked = Math.abs(dx) >= 32 && onward > 0.5;
-        if (!can[side] || !(far || flicked)) return restore(can[side] ? speed : 0);
+        if (!can[side] || !(far || flicked)) {
+          restore(can[side] ? speed : 0);
+          return false;
+        }
         if (still || reduceMotion) {
           restore();
-          return card.answer(side);
+          card.answer(side);
+        } else {
+          card.leaving?.();
+          leave(side, () => card.answer(side), dx, speed);
         }
-        card.leaving?.();
-        leave(side, () => card.answer(side), dx, speed);
+        return true;
       },
     };
     const { panHandlers } = PanResponder.create({
@@ -147,7 +162,8 @@ export function useCardSwipe({
     tilts: !reduceMotion,
     gesture,
     panHandlers,
-    onWidth: setWidth,
+    // A hidden page measures nothing, and a card is never that narrow.
+    onWidth: (measured) => measured > 100 && setWidth(measured),
   };
-  return { swipe, drag, restore, leave, reduceMotion };
+  return { swipe, place, restore, leave, reduceMotion };
 }

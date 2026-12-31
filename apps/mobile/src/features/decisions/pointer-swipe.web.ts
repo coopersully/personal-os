@@ -5,21 +5,25 @@ import type { SwipeGesture } from "./card-swipe";
 const rest = 160;
 /** Movement that follows sooner than this still belongs to the swipe before it. */
 const gap = 80;
+/** After a pause that answered, the fingers may still be down and move on. */
+const pausedGap = 500;
 
 let lastWheel = 0;
+let quiet = gap;
 let stopSwallowing: (() => void) | undefined;
 /**
  * A trackpad keeps sending movement after a throw. All of it belongs to the card that left, so none of
  * it may reach the next one, or one swipe would answer two questions.
  */
-function swallowRest(since: number) {
+function swallowRest(since: number, until: number) {
   lastWheel = since;
+  quiet = until;
   if (stopSwallowing) return;
   let timer: ReturnType<typeof setTimeout>;
   const swallow = (event: WheelEvent) => {
     if (Math.abs(event.deltaX) <= Math.abs(event.deltaY)) return;
     // The event's own time, because a busy page can deliver a run of them late.
-    if (event.timeStamp - lastWheel > gap) return stopSwallowing?.();
+    if (event.timeStamp - lastWheel > quiet) return stopSwallowing?.();
     lastWheel = event.timeStamp;
     event.preventDefault();
     event.stopImmediatePropagation();
@@ -78,16 +82,18 @@ export function usePointerSwipe(card: RefObject<unknown>, gesture: SwipeGesture 
         gesture.move(x);
         // Far enough that it is meant, so it leaves without waiting for the fingers.
         if (Math.abs(x) >= Math.min(220, node.offsetWidth * 0.5)) {
-          swallowRest(event.timeStamp);
+          swallowRest(event.timeStamp, gap);
           const thrown = x;
           reset();
-          return gesture.release(thrown, Math.sign(thrown));
+          gesture.release(thrown, Math.sign(thrown));
+          return;
         }
       }
       timer = setTimeout(() => {
         const moved = axis === "x" ? x : undefined;
         reset();
-        if (moved !== undefined) gesture.release(moved, 0);
+        if (moved !== undefined && gesture.release(moved, 0))
+          swallowRest(event.timeStamp, pausedGap);
       }, rest);
     };
 

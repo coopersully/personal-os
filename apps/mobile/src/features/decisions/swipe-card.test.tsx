@@ -71,6 +71,9 @@ it("answers once the card has left, and brings back one that is still asked", as
   await act(async () => {});
   swipe();
   expect(onAnswer).not.toHaveBeenCalled();
+  // Taking hold of it again on its way out would lose the answer.
+  swipe();
+  expect(h.finish).toHaveLength(1);
   act(() => h.finish[0]?.());
   expect(onAnswer).toHaveBeenCalledExactlyOnceWith("yes");
   expect(h.spring).not.toHaveBeenCalled();

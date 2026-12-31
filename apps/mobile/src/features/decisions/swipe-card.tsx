@@ -15,7 +15,7 @@ export function SwipeCard({
   const { face, disabled = false } = card;
   const mounted = useRef(true);
   const presented = useRef(face.question);
-  const { swipe, drag, restore, leave, reduceMotion } = useCardSwipe({
+  const { swipe, place, restore, leave, reduceMotion } = useCardSwipe({
     can: { yes: face.canYes !== false, no: !!face.noLabel },
     busy: () => disabled,
     grab: () => {
@@ -38,8 +38,8 @@ export function SwipeCard({
   useLayoutEffect(() => {
     if (presented.current === face.question) return;
     presented.current = face.question;
-    drag.setValue(0);
-  }, [face.question, drag]);
+    place();
+  }, [face.question, place]);
   async function answer(side: DecisionSide) {
     try {
       await onAnswer(side);

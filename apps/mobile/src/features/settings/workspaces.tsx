@@ -599,7 +599,11 @@ function GuidanceEditor({ initial }: { initial: DomainProfile }) {
             multiline
             maxLength={1000}
             editable={!action.pending}
-            placeholder="Never miss a reply to a real person"
+            placeholder={
+              baseline.domain === "mail"
+                ? "Never miss a reply to a real person"
+                : "What to look out for"
+            }
           />
           <Field
             label="Notes, one per line"
@@ -610,7 +614,11 @@ function GuidanceEditor({ initial }: { initial: DomainProfile }) {
             onChangeText={setInstructions}
             multiline
             editable={!action.pending}
-            placeholder="Receipts can go straight to the archive"
+            placeholder={
+              baseline.domain === "mail"
+                ? "Receipts can go straight to the archive"
+                : "Anything to remember"
+            }
           />
         </Section>
         {baseline.domain === "mail" && (

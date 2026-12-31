@@ -66,7 +66,6 @@ const approval: OAuthApproval = {
     { area: "mail", levels: ["off", "read", "change"] },
     { area: "finances", levels: ["off", "read", "change"] },
   ],
-  allOrNothing: false,
   earlier: null,
 };
 const link = `?request=${packAuthorizeRequest(fields)}`;
@@ -135,24 +134,6 @@ it("gives Claude's mark only to Claude's own address", async () => {
   expect(await screen.findByText("claude.example.com")).toBeInTheDocument();
   expect(screen.queryByTestId("mark")).toBeNull();
   expect(screen.getByText("C")).toBeInTheDocument();
-});
-
-it("offers no choice when an app needs everything it asked for", async () => {
-  h.api.getOAuthApproval.mockResolvedValue({
-    ...approval,
-    options: [{ area: "texting", levels: ["off", "read", "change"] }],
-    allOrNothing: true,
-  });
-  open();
-  fireEvent.click(await screen.findByRole("button", { name: "Connect" }));
-  expect(screen.queryByRole("radio")).toBeNull();
-  await waitFor(() =>
-    expect(h.api.approveOAuth).toHaveBeenCalledWith({
-      request: fields,
-      access: { texting: "change" },
-      account: "owner",
-    }),
-  );
 });
 
 it("says above the buttons why an approval failed and lets the person try again", async () => {

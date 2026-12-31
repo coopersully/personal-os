@@ -61,7 +61,7 @@ export function registerOAuthRoutes({
   app.post("/oauth/register", async (context) => {
     const input = await parseBody(context, oauthRegisterSchema);
     return context.json(
-      await grants.current.general.registerClient(input.client_name, input.redirect_uris),
+      await grants.current.service.registerClient(input.client_name, input.redirect_uris),
       201,
     );
   });
@@ -134,23 +134,18 @@ export function registerOAuthApprovalRoutes({
     userId: string,
     requested: string | undefined,
   ) => {
-    const scopes = grant.parseScopes(requested);
-    const granted = workspaceScopes(
-      scopes,
+    return workspaceScopes(
+      grant.parseScopes(requested),
       (await getAccountEntitlements(db, userId))?.workspaces ?? [],
     );
-    // The texting connector works only with its exact scope set.
-    return grants.isTextingGrant(grant) && granted.length !== scopes.length ? [] : granted;
   };
   /** Either address of the same connector counts, so a move to a new domain keeps the agent. */
-  const earlierConnection = (grant: OAuthGrant, userId: string, request: OAuthAuthorizeRequest) =>
+  const earlierConnection = (userId: string, request: OAuthAuthorizeRequest) =>
     findReturningConnection(db, {
       userId,
       clientId: request.client_id,
       redirectUri: request.redirect_uri,
-      resources: grants.all.map((each) =>
-        grants.isTextingGrant(grant) ? each.textingResource : each.generalResource,
-      ),
+      resources: grants.all.map((each) => each.resource),
     });
   app.get("/v1/oauth/approval", async (context) => {
     const request = oauthAuthorizeRequestSchema.parse(context.req.query());
@@ -159,7 +154,7 @@ export function registerOAuthApprovalRoutes({
     const client = await grant.getAuthorizationClient(request.client_id, request.redirect_uri);
     const [scopes, earlier] = await Promise.all([
       grantableScopes(grant, userId, request.scope),
-      earlierConnection(grant, userId, request),
+      earlierConnection(userId, request),
     ]);
     return context.json({
       approval: {
@@ -167,7 +162,6 @@ export function registerOAuthApprovalRoutes({
         returnsTo: new URL(request.redirect_uri).host,
         cancelUrl: oauthReturnUrl(request, "error", "access_denied"),
         options: agentAccessOptions(scopes),
-        allOrNothing: grants.isTextingGrant(grant),
         earlier: earlier && {
           connectionId: earlier.connectionId,
           lastUsedAt: earlier.lastUsedAt,
@@ -189,12 +183,7 @@ export function registerOAuthApprovalRoutes({
     const scopes = chosenAccessScopes(requested, access);
     if (!scopes.length)
       throw new AppError("invalid_request", "Choose at least one thing this app can read.");
-    if (grants.isTextingGrant(grant) && scopes.length !== requested.length)
-      throw new AppError("invalid_request", "Texting needs all of its access to work.");
-    if (
-      sameAs !== undefined &&
-      (await earlierConnection(grant, userId, request))?.connectionId !== sameAs
-    )
+    if (sameAs !== undefined && (await earlierConnection(userId, request))?.connectionId !== sameAs)
       throw new AppError("invalid_request", "That earlier connection changed. Reload this page.");
     const code = await grant.authorize({
       clientId: request.client_id,
@@ -207,36 +196,19 @@ export function registerOAuthApprovalRoutes({
     });
     return context.json({ redirectTo: oauthReturnUrl(request, "code", code) });
   });
-  app.get("/v1/oauth/clients", async (context) => {
-    const owner = context.get("principal").userId;
-    const [general, texting] = await Promise.all([
-      grants.current.general.listAuthorizedClients(
-        owner,
-        grants.all.map((each) => each.generalResource),
-      ),
-      grants.current.texting.listAuthorizedClients(
-        owner,
-        grants.all.map((each) => each.textingResource),
-      ),
-    ]);
-    return context.json({
-      clients: [
-        ...general,
-        ...texting.map((client) => ({
-          ...client,
-          id: `texting:${client.id}`,
-          name: `${client.name} · nohmi Texting`,
-        })),
-      ],
-    });
-  });
-  app.delete("/v1/oauth/clients/:id", async (context) => {
-    const id = context.req.param("id");
-    const dedicated = id.startsWith("texting:");
-    for (const each of grants.all) {
-      await (dedicated ? each.texting : each.general).revokeAuthorizedClient(
+  app.get("/v1/oauth/clients", async (context) =>
+    context.json({
+      clients: await grants.current.service.listAuthorizedClients(
         context.get("principal").userId,
-        dedicated ? id.slice("texting:".length) : id,
+        grants.all.map((each) => each.resource),
+      ),
+    }),
+  );
+  app.delete("/v1/oauth/clients/:id", async (context) => {
+    for (const each of grants.all) {
+      await each.service.revokeAuthorizedClient(
+        context.get("principal").userId,
+        context.req.param("id"),
       );
     }
     return context.body(null, 204);

@@ -11,6 +11,9 @@ texting as an ordinary nohmi tool, with the same permissions as Memory and the w
       where the person turns them on.
 - [x] A Texting page in the guide people and agents share.
 - [x] The hourly and daily caps are counted under the lock, so texts sent at once can't pass them.
+- [x] December 31, 2026 (Cooper): texting has no separate MCP. `/mcp/texting`, its sign-in and its setup
+      step are gone, migration 0305 ends its old sign-ins, and the routine that answers texts runs on
+      the ordinary connection.
 - [ ] Follow-up, older than this work: raising any access of a connection that holds the exact Tasks or
       Calendar upkeep grant ends that grant's write limits (`routes/support.ts`). Texting is one more
       way to do that.

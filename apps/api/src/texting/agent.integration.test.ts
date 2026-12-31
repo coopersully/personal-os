@@ -266,12 +266,42 @@ describe.sequential("Texting agent lifecycle", () => {
     ).rejects.toMatchObject({ code: "not_found" });
     await database.db
       .update(accessTokens)
-      .set({ scopes: ["finances:maintain", "texting:read", "texting:write"] })
+      .set({ scopes: ["finances:maintain", "texting:read"] })
       .where(eq(accessTokens.id, f.tokenId));
     expect(await f.service.replyConnections(f.human)).toEqual([]);
     await expect(f.service.registerRoutine(f.human, registration)).rejects.toMatchObject({
       code: "forbidden",
     });
+  });
+  it("lets the ordinary nohmi connection answer texts once the owner picks it", async () => {
+    const f = await fixture();
+    const stored = async () =>
+      (
+        await database.db
+          .select({ scopes: accessTokens.scopes })
+          .from(accessTokens)
+          .where(eq(accessTokens.id, f.tokenId))
+      )[0]?.scopes;
+    await database.db
+      .update(accessTokens)
+      .set({ scopes: ["mail:read", "tasks:write", "texting:read", "texting:write"] })
+      .where(eq(accessTokens.id, f.tokenId));
+    expect((await f.service.status(f.human)).readiness).toBe("permission_required");
+    expect(await f.service.replyConnections(f.human)).toHaveLength(1);
+    const registration = {
+      connectionId: f.connectionId,
+      triggerId: "trig_12345678901",
+      token: "sk-ant-oat01-fixtureRoutineToken",
+    };
+    expect(await f.service.registerRoutine(f.human, registration)).toEqual({ id: f.scheduleId });
+    expect(await stored()).toEqual([
+      "mail:read",
+      "tasks:write",
+      "texting:read",
+      "texting:write",
+      "texting:execute",
+    ]);
+    expect((await f.service.status(f.human)).readiness).toBe("ready");
   });
   it.each([false, true])(
     "keeps in-app replies in the conversation with SMS enabled=%s",

@@ -88,11 +88,9 @@ function App({ app, refetch }: { app: ConnectedApp; refetch: () => Promise<unkno
   const isKey = app.kind === "key";
   const areas = wiredAreas.filter(access.includes);
   const offered = agentAccessAreas.filter((area) =>
-    app.allOrNothing
-      ? app.access[area]
-      : area === "memory" || area === "today" || area === "texting"
-        ? access.full
-        : access.includes(area),
+    area === "memory" || area === "today" || area === "texting"
+      ? access.full
+      : access.includes(area),
   );
 
   const disconnect = () =>
@@ -194,7 +192,7 @@ function App({ app, refetch }: { app: ConnectedApp; refetch: () => Promise<unkno
             <AccessRow
               key={area}
               area={area}
-              offered={app.allOrNothing ? [] : everyLevel}
+              offered={everyLevel}
               value={levelOf(shown, area)}
               disabled={action.pending}
               onChange={(level) => level !== levelOf(shown, area) && void change(area, level)}

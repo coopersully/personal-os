@@ -3,7 +3,6 @@ import {
   type AgentAccessArea,
   agentAccessArea,
   isScheduledAgentScopeSet,
-  isTextingRoutineScopeSet,
 } from "@personal-os/domain";
 import {
   availableToolNames,
@@ -213,7 +212,7 @@ export function listedToolNames(
 ): PersonalOsToolName[] {
   const available = availableToolNames(scopes, readOnly, includeCompatibility);
   const held = [...scopes];
-  if (isScheduledAgentScopeSet(held) || isTextingRoutineScopeSet(held)) return available;
+  if (isScheduledAgentScopeSet(held)) return available;
   const listed = new Set<PersonalOsToolName>([
     ...everydayTools,
     ...agentTools,

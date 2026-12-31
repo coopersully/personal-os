@@ -163,16 +163,13 @@ await import("./apps/mcp/src/http.ts");`,
     }
   });
 
-  it("discovers the isolated texting audience and requests only texting permissions", async () => {
-    const metadataPath = "/.well-known/oauth-protected-resource/mcp/texting";
-    const response = await fetch(`${origin}/mcp/texting`, { method: "POST" });
-    expect(response.status).toBe(401);
-    expect(response.headers.get("www-authenticate")).toContain(metadataPath);
-    const metadata = await (await fetch(origin + metadataPath)).json();
-    expect(metadata).toMatchObject({
-      resource: "http://127.0.0.1:8789/mcp/texting",
-      scopes_supported: ["texting:read", "texting:write", "texting:execute"],
-    });
+  it("has one address, with no separate one for texting", async () => {
+    expect((await fetch(`${origin}/mcp/texting`, { method: "POST" })).status).toBe(404);
+    const metadata = "/.well-known/oauth-protected-resource/mcp";
+    expect((await fetch(`${origin}${metadata}/texting`)).status).toBe(404);
+    expect((await (await fetch(origin + metadata)).json()).scopes_supported).toEqual(
+      expect.arrayContaining(["texting:read", "texting:write", "texting:execute"]),
+    );
   });
 
   it("keeps the previous address working for clients that connected through it", async () => {
@@ -181,9 +178,6 @@ await import("./apps/mcp/src/http.ts");`,
     expect(await (await fetch(previous + path)).json()).toMatchObject({
       resource: "https://localhost/mcp",
       authorization_servers: ["https://old-api.example.test"],
-    });
-    expect(await (await fetch(`${previous}${path}/texting`)).json()).toMatchObject({
-      resource: "https://localhost/mcp/texting",
     });
     const denied = await fetch(`${previous}/mcp`, { method: "POST" });
     expect(denied.status).toBe(401);

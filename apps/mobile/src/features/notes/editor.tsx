@@ -1,7 +1,7 @@
 import { type NoteRecord, noteExamples } from "@personal-os/domain";
 import { useMemo } from "react";
 import { Pressable, View } from "react-native";
-import { BlockRow } from "./block-row";
+import { BlockRow, type BlockRowProps } from "./block-row";
 import { useSnapshot } from "./data";
 import { foldedBlocks, listNumbers } from "./editing";
 import { LinkList } from "./link-list";
@@ -15,11 +15,13 @@ export function EditorBody({
   editor,
   records,
   readOnly = false,
+  tops,
 }: {
   session: NoteSession;
   editor: Editor;
   records: ReadonlyMap<string, NoteRecord> | undefined;
   readOnly?: boolean;
+  tops?: BlockRowProps["tops"];
 }) {
   const blocks = useSnapshot(session)?.blocks ?? [];
   const { active, leaving, caret, folded, picked, host } = editor;
@@ -44,6 +46,7 @@ export function EditorBody({
             records={records}
             readOnly={readOnly}
             host={host}
+            {...(tops && { tops })}
           />
         ),
       )}

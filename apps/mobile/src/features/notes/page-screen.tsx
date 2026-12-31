@@ -56,13 +56,15 @@ import { EditorBody, EditorLists } from "./editor";
 import { PageFields } from "./fields";
 import { findRoot } from "./find-bar";
 import { useFitHeight } from "./fit-height";
+import { headingsOf } from "./headings";
+import { HeadingsSheet } from "./headings-sheet";
 import { HistorySheet } from "./history";
 import { NoteIcon, NoteLookSheet } from "./look";
 import { MarkdownSheet } from "./markdown-sheet";
 import { MoveSheet } from "./move-sheet";
 import { deleteForever } from "./note-rows";
 import { openNote } from "./open";
-import { Outline } from "./outline";
+import { goToHeading, hasRoom, Outline } from "./outline";
 import { CloseBeside, Pane, Panes, useActivePane, useLeave } from "./pane-view";
 import { addPictures } from "./pictures";
 import { LinkPreview } from "./preview";
@@ -226,7 +228,7 @@ function PageHeader({ menu }: { menu: RowAction[] }) {
   return null;
 }
 
-type Sheet = "look" | "move" | "history" | "markdown" | null;
+type Sheet = "headings" | "look" | "move" | "history" | "markdown" | null;
 
 function PageView({
   session,
@@ -344,6 +346,25 @@ function PageView({
     const [picture] = await addPictures(api, client, () => choosePictures(1));
     if (picture) await change({ cover: picture.file });
   };
+  const root = useRef<ViewInstance>(null);
+  const tops = useRef(new Map<string, number>());
+  const scroll = useRef<((y: number) => void) | null>(null);
+  const [width, setWidth] = useState(useWindowDimensions().width);
+  const headings = useMemo(
+    () => headingsOf(blocks, editor.folded, records),
+    [blocks, editor.folded, records],
+  );
+  const contents: RowAction[] =
+    kind === "page" && headings.length && !hasRoom(width)
+      ? [
+          {
+            id: "contents",
+            label: "Contents",
+            icon: "text",
+            onPress: () => setSheet("headings"),
+          },
+        ]
+      : [];
   const line = blocks.find((block) => block.id === editor.active);
   const lineActions = line ? editor.menu(line) : [];
   const lineRow = ({ id: key, label, icon, onPress, destructive }: RowAction) => ({
@@ -376,6 +397,7 @@ function PageView({
         ]
       : []
     : [
+        ...contents,
         {
           id: "pin",
           label: note?.pinnedAt ? "Unpin" : "Pin",
@@ -479,8 +501,6 @@ function PageView({
     leave: editor.stop,
   });
   const web = Platform.OS === "web";
-  const root = useRef<ViewInstance>(null);
-  const [width, setWidth] = useState(useWindowDimensions().width);
   const roomy = width >= 700;
   const path = note?.path ?? [];
   const look = {
@@ -502,6 +522,7 @@ function PageView({
       {pane === "main" && <PageHeader menu={menu} />}
       <KeyboardAvoidingPage style={{ flex: 1 }}>
         <KeyboardScrollView
+          scrollRef={scroll}
           style={room.clear}
           automaticallyAdjustKeyboardInsets={false}
           // In a browser any scroll would take the caret, also the one that keeps it in view.
@@ -595,7 +616,13 @@ function PageView({
           {fresh && unwritten && kind === "page" && <TemplateChoices start={start} />}
           <View style={{ height: 14 }} />
           {words && (
-            <EditorBody session={session} editor={editor} records={records} readOnly={readOnly} />
+            <EditorBody
+              session={session}
+              editor={editor}
+              records={records}
+              readOnly={readOnly}
+              tops={tops}
+            />
           )}
           {kind === "collection" ? (
             <Collection id={id} page={note} readOnly={readOnly} onChange={change} />
@@ -628,16 +655,23 @@ function PageView({
         )}
       </KeyboardAvoidingPage>
       {/* A collection fills the margin itself. */}
-      {kind !== "collection" && (
-        <Outline
-          blocks={blocks}
-          folded={editor.folded}
-          records={records}
-          root={root}
-          width={width}
+      {kind !== "collection" && <Outline headings={headings} root={root} width={width} />}
+      <LinkPreview root={root} />
+      {sheet === "headings" && (
+        <HeadingsSheet
+          headings={headings}
+          onPick={(id) =>
+            goToHeading({
+              id,
+              root,
+              tops: tops.current,
+              // What lies over the top of the page must not cover the heading.
+              scroll: (y) => scroll.current?.(y - inset - 12),
+            })
+          }
+          onClose={() => setSheet(null)}
         />
       )}
-      <LinkPreview root={root} />
       {sheet === "look" && (
         <NoteLookSheet
           page={look}

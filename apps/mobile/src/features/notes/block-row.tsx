@@ -7,8 +7,10 @@ import {
   noteRecordHref,
   plainInline,
 } from "@personal-os/domain";
-import { memo, type ReactNode, useLayoutEffect, useRef, useState } from "react";
+import { memo, type ReactNode, type RefObject, useLayoutEffect, useRef, useState } from "react";
 import {
+  type LayoutChangeEvent,
+  Platform,
   Pressable,
   type StyleProp,
   Text,
@@ -31,7 +33,7 @@ import { CodeFoot, codeText, HighlightedCode } from "./code-block";
 import { CollectionOnPage } from "./collection";
 import type { Caret, Selection } from "./editing";
 import { type FieldKeys, fieldKeys } from "./field-keys";
-import { InlineText } from "./inline-text";
+import { InlineText, WrittenText } from "./inline-text";
 import { PictureBlock } from "./picture";
 import { isCollection, RecordCard } from "./record-block";
 import { TableBlockView } from "./table-block";
@@ -109,7 +111,10 @@ function BlockField({
       multiline
       scrollEnabled={false}
       accessibilityLabel={hint || "Text"}
-      value={text}
+      // On iPhone the words in the field look like they will while they are written. Code stays code.
+      {...(code || Platform.OS === "web"
+        ? { value: text }
+        : { children: <WrittenText source={text} /> })}
       placeholder={hint}
       placeholderTextColor={withAlpha(t.ink, 0.32)}
       selectionColor={t.notes}
@@ -237,6 +242,8 @@ export type BlockRowProps = {
   records: ReadonlyMap<string, NoteRecord> | undefined;
   readOnly: boolean;
   host: BlockHost;
+  /** How far down the page each heading is, for the list of them. */
+  tops?: RefObject<Map<string, number>>;
 };
 
 export const BlockRow = memo(function BlockRow({
@@ -252,6 +259,7 @@ export const BlockRow = memo(function BlockRow({
   records,
   readOnly,
   host,
+  tops,
 }: BlockRowProps) {
   const t = useTheme();
   const lines = useRef<TextLayoutEvent["nativeEvent"]["lines"] | null>(null);
@@ -411,6 +419,11 @@ export const BlockRow = memo(function BlockRow({
   const row = (
     <View
       pointerEvents={selecting ? "none" : "auto"}
+      {...(tops &&
+        block.type === "heading" && {
+          onLayout: ({ nativeEvent }: LayoutChangeEvent) =>
+            tops.current.set(block.id, nativeEvent.layout.y),
+        })}
       style={{
         flex: selecting ? 1 : undefined,
         flexDirection: "row",

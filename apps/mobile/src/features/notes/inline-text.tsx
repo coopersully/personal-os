@@ -1,5 +1,7 @@
 import {
   type InlineSpan,
+  type InlineStyle,
+  inlinePieces,
   type NoteRecord,
   parseInline,
   parseNoteRecordHref,
@@ -31,6 +33,48 @@ export function openLink(href: string, beside = false) {
   );
 }
 
+/** How words with these marks look. */
+const inlineLook = (t: ReturnType<typeof useTheme>, span: InlineStyle): TextStyle => ({
+  ...(span.bold && { fontWeight: "700" }),
+  ...(span.italic && { fontStyle: "italic" }),
+  ...((span.strike || span.u || span.href) && {
+    textDecorationLine: span.strike
+      ? span.u || span.href
+        ? "underline line-through"
+        : "line-through"
+      : "underline",
+  }),
+  ...((span.code || span.kbd) && {
+    fontFamily: monospace,
+    fontSize: 15,
+    backgroundColor: withAlpha(t.ink, 0.07),
+  }),
+  ...(span.mark && { backgroundColor: withAlpha(t.notes, t.dark ? 0.5 : 0.22) }),
+  ...((span.sub || span.sup) && { fontSize: 12 }),
+  // A link keeps the ink of the words around it, over a line in the workspace's color.
+  ...(span.href && {
+    fontWeight: span.bold ? "700" : "500",
+    textDecorationColor: workspaceColor(t, "notes"),
+  }),
+});
+
+/**
+ * What is in a field while it is written: every letter of the source, with the words looking like
+ * they will and the marks stepped back.
+ */
+export const WrittenText = memo(function WrittenText({ source }: { source: string }) {
+  const t = useTheme();
+  return inlinePieces(source).map(({ text, sign, ...style }, index) => (
+    <Text
+      // biome-ignore lint/suspicious/noArrayIndexKey: pieces of one text have no other name.
+      key={index}
+      style={sign ? { color: withAlpha(t.ink, 0.32) } : inlineLook(t, style)}
+    >
+      {text}
+    </Text>
+  ));
+});
+
 /** Inline Markdown, drawn. Links open; everything else is the block's own to handle. */
 export const InlineText = memo(function InlineText({
   source,
@@ -46,29 +90,7 @@ export const InlineText = memo(function InlineText({
 }) {
   const t = useTheme();
   const spans = useMemo(() => parseInline(source), [source]);
-  const look = (span: InlineSpan): TextStyle => ({
-    ...(span.bold && { fontWeight: "700" }),
-    ...(span.italic && { fontStyle: "italic" }),
-    ...((span.strike || span.u || span.href) && {
-      textDecorationLine: span.strike
-        ? span.u || span.href
-          ? "underline line-through"
-          : "line-through"
-        : "underline",
-    }),
-    ...((span.code || span.kbd) && {
-      fontFamily: monospace,
-      fontSize: 15,
-      backgroundColor: withAlpha(t.ink, 0.07),
-    }),
-    ...(span.mark && { backgroundColor: withAlpha(t.notes, t.dark ? 0.5 : 0.22) }),
-    ...((span.sub || span.sup) && { fontSize: 12 }),
-    // A link keeps the ink of the words around it, over a line in the workspace's color.
-    ...(span.href && {
-      fontWeight: span.bold ? "700" : "500",
-      textDecorationColor: workspaceColor(t, "notes"),
-    }),
-  });
+  const look = (span: InlineSpan) => inlineLook(t, span);
   return (
     <Text style={style} {...(onTextLayout && { onTextLayout })}>
       {spans.map((span, index) => {

@@ -127,6 +127,13 @@ The order was chosen on December 31, 2026: each step merges as it is ready. The 
   - A page over the size limit comes in with its title alone, and the import says so.
 - [ ] Turned on once in a real Claude, which only the person's own account can show.
 
+## iPhone: formatting as you type
+
+- The line being written shows bold, italics, code and links as they will look. The marks stay, in a lighter
+  ink, because the field holds the page's own Markdown.
+- A page with three headings or more has **Contents** in its menu, where there is no room for them beside it.
+- [ ] Both watched in an iPhone simulator, with fast typing, autocorrect and undo.
+
 ## Decisions
 
 - ProseMirror directly, not Tiptap. Tiptap adds its own extension system on top, and everything here needs

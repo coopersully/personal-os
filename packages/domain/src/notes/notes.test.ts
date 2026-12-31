@@ -7,6 +7,7 @@ import {
   escapeInline,
   exampleHasScript,
   htmlToBlocks,
+  inlinePieces,
   isSafeNoteHref,
   markdownToBlocks,
   mergeBlocks,
@@ -860,6 +861,65 @@ describe("pictures", () => {
       expect(markdownToBlocks(`![x](${href})`)[0]).toMatchObject({ type: "text" });
     expect(noteText([picture("Alfama")])).toBe("Alfama");
     expect(noteRecords([picture(`[a](nohmi:page/${file})`)])).toEqual([]);
+  });
+
+  it("shows the source in pieces that look like what they mean", () => {
+    const look = (source: string) =>
+      inlinePieces(source).map(({ text: words, sign, ...style }) =>
+        sign ? `·${words}·` : `${words}${Object.keys(style).join("")}`,
+      );
+    expect(look("a **b *c*** d")).toEqual([
+      "a ",
+      "·**·",
+      "b bold",
+      "·*·",
+      "cbolditalic",
+      "·***·",
+      " d",
+    ]);
+    expect(look("[to **x**](https://a.example) \\* `` a`b `` 2*3")).toEqual([
+      "·[·",
+      "to href",
+      "·**·",
+      "xhrefbold",
+      "·**](https://a.example)·",
+      " ",
+      "·\\·",
+      "* ",
+      "·``·",
+      " a`b code",
+      "·``·",
+      " 2*3",
+    ]);
+    expect(look("[](nohmi:page/1)<br><u>k</u>")).toEqual([
+      "·[](nohmi:page/1)<br><u>·",
+      "ku",
+      "·</u>·",
+    ]);
+    expect(look("<https://b.example> https://c.example.")).toEqual([
+      "·<·",
+      "https://b.examplehref",
+      "·>·",
+      " ",
+      "https://c.examplehref",
+      ".",
+    ]);
+    // Whatever is written, the pieces are the source and their words are what is read.
+    const parts = ["**", "*", "_", "~~", "`", "``", "[", "](", ")", "https://a.b", "<u>", "</u>"];
+    const bits = [...parts, "<br>", "\\", " ", "a", "b", "é", "\n", "<https://c.d>"];
+    let seed = 7;
+    const next = (most: number) => {
+      seed = (seed * 48271) % 2147483647;
+      return seed % most;
+    };
+    for (let n = 0; n < 3000; n += 1) {
+      const source = Array.from({ length: 1 + next(14) }, () => bits[next(bits.length)]).join("");
+      expect(
+        inlinePieces(source)
+          .map((piece) => piece.text)
+          .join(""),
+      ).toBe(source);
+    }
   });
 
   it("knows what a picture is from its bytes", () => {

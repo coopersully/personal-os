@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
+import { headingsOf } from "./headings";
 import { line, notePage, uuid } from "./notes.test-support";
-import { headingsOf, Outline } from "./outline.web";
+import { Outline } from "./outline.web";
 import { firstWords, LinkPreview } from "./preview.web";
 import { Runner } from "./runner.web";
 
@@ -63,32 +64,24 @@ const rootOf = (html: string) => {
 it("lists the headings beside a page that has the room, and goes to the one pressed", () => {
   const blocks = [heading("a", "**Where** to stay"), heading("b", "Before", 3), heading("c", "")];
   const none = new Set<string>();
-  const section = [line("s", "More", { type: "toggle" }), heading("i", "Inside")].map(
-    (block, indent) => ({ ...block, indent }),
-  );
-  expect(headingsOf(section, none, undefined)).toHaveLength(1);
-  // A folded section keeps its headings to itself.
-  expect(headingsOf(section, new Set(["s"]), undefined)).toEqual([]);
-  expect(headingsOf(blocks, none, undefined).map(({ title }) => title)).toEqual([
-    "Where to stay",
-    "Before",
-  ]);
+  // Two headings are outline enough on their own.
+  expect(headingsOf(blocks, none, undefined)).toEqual([]);
   const { page, root } = rootOf('<p data-block="b"></p>');
   const jump = vi.fn();
   (page.firstChild as HTMLElement).scrollIntoView = jump;
-  const three = [...blocks, heading("d", "Booked")];
-  const view = render(
-    <Outline folded={none} records={undefined} blocks={three} root={root} width={1200} />,
-  );
+  const three = headingsOf([...blocks, heading("d", "Booked")], none, undefined);
+  expect(three.map(({ title }) => title)).toEqual(["Where to stay", "Before", "Booked"]);
+  // A folded section keeps its headings to itself.
+  const section = [line("s", "More", { type: "toggle" }), { ...heading("i", "Inside"), indent: 1 }];
+  const more = [...blocks, heading("d", "Booked"), ...section];
+  expect(headingsOf(more, none, undefined)).toHaveLength(4);
+  expect(headingsOf(more, new Set(["s"]), undefined)).toHaveLength(3);
+  const view = render(<Outline headings={three} root={root} width={1200} />);
   fireEvent.click(screen.getByLabelText("Before"));
   expect(jump).toHaveBeenCalledWith({ block: "start", behavior: "smooth" });
-  view.rerender(
-    <Outline folded={none} records={undefined} blocks={three} root={root} width={900} />,
-  );
+  view.rerender(<Outline headings={three} root={root} width={900} />);
   expect(screen.queryByLabelText("On this page")).toBeNull();
-  view.rerender(
-    <Outline folded={none} records={undefined} blocks={blocks} root={root} width={1200} />,
-  );
+  view.rerender(<Outline headings={[]} root={root} width={1200} />);
   expect(screen.queryByLabelText("On this page")).toBeNull();
 });
 

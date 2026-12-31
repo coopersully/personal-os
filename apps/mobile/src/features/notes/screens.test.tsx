@@ -348,6 +348,23 @@ describe("a page", () => {
     expect(h.copy.mock.lastCall?.[0]).toContain("<strong>Bold</strong>");
   });
 
+  it("lists a longer page's headings in its menu", async () => {
+    const heading = (id: string, text: string) => line(id, text, { type: "heading", level: 2 });
+    const two = [heading("a", "Stay"), heading("b", "Eat")];
+    h.server.add(notePage(1, { blocks: two }));
+    const view = open(uuid(1));
+    await title();
+    await press("Page actions");
+    expect(screen.queryByText("Contents")).toBeNull();
+    view.unmount();
+    h.server.add(notePage(2, { blocks: [...two, heading("c", "Before **we** go")] }));
+    open(uuid(2));
+    await title();
+    await choose("Page actions", "Contents");
+    fireEvent.click(await screen.findByRole("radio", { name: "Before we go" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
   it("takes the whole page as Markdown, and asks before dropping it", async () => {
     h.server.add(notePage(1, { blocks: [line("a", "one")] }));
     const view = open(uuid(1));

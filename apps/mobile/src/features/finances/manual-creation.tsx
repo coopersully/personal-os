@@ -1,5 +1,6 @@
 import { deriveFinanceOnboardingReadiness } from "@personal-os/domain";
 import { type PropsWithChildren, useEffect, useRef } from "react";
+import { inOwnApp } from "../../navigation/app-words";
 import { useFinance, useFinanceRead, useFinanceRefresh } from "./data";
 import { Copy, FinanceScreen, ReadState } from "./ui";
 
@@ -46,8 +47,8 @@ export function ManualCreationGate({
         <FinanceScreen editor title="Manual entry">
           <Copy secondary>
             {canAddAccount
-              ? "Finish setting up Finances before adding transactions."
-              : "Manual entry is hidden in Finances settings."}
+              ? `Finish setting up ${inOwnApp("finances", "your accounts", "Finances")} before adding transactions.`
+              : `Manual entry is hidden in ${inOwnApp("finances", "Settings", "Finances settings")}.`}
           </Copy>
         </FinanceScreen>
       )}

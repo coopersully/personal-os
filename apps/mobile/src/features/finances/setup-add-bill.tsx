@@ -12,6 +12,7 @@ import { ActivityIndicator, Pressable, Text, TextInput, View } from "react-nativ
 import { actionToast, dismissToast } from "../../components/action-toast";
 import { Chevron } from "../../components/chevron";
 import { Icon } from "../../components/icons";
+import { inOwnApp } from "../../navigation/app-words";
 import { spacing, useTheme } from "../../theme";
 import { categoryLabel } from "./category-presentation";
 import { useCurrentSession } from "./current-session";
@@ -174,10 +175,10 @@ export function AddBillStep({
     } catch (error) {
       actionToast(
         error instanceof NeedsReview
-          ? "Not undone. It needs your review in Finances."
+          ? `Not undone. It needs your review${inOwnApp("finances", "", " in Finances")}.`
           : confirmedRejection(error)
             ? `Not undone.${rejectionReason(error)}`
-            : "Couldn’t confirm it was undone. Check Settings › Finances.",
+            : `Couldn’t confirm it was undone. Check ${inOwnApp("finances", "Settings", "Settings › Finances")}.`,
       ).error({ id });
     } finally {
       // This page has closed by now; the flow re-reads the draft whatever the outcome.

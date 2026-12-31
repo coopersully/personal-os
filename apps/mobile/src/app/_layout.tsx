@@ -16,6 +16,7 @@ import { NotificationProvider } from "../features/notifications/provider";
 import { PermissionPrompt } from "../features/permissions/prompt";
 import { MobileDataProvider } from "../features/tasks/data";
 import { grantedScreens } from "../navigation/access";
+import { inOwnApp } from "../navigation/app-words";
 import {
   budgetPlanOptions,
   cashflowOptions,
@@ -143,13 +144,22 @@ function AppRoutes() {
               name="calendar/decisions"
               options={{ title: "Decisions", ...sideSwipes }}
             />
-            <Stack.Screen name="calendar/agent" options={{ title: "Calendar agent" }} />
+            <Stack.Screen
+              name="calendar/agent"
+              options={{ title: inOwnApp("calendar", "Agent", "Calendar agent") }}
+            />
             <Stack.Screen
               name="tasks/plan"
               options={pictureOptions({ title: "Your week", ...sideSwipes })}
             />
-            <Stack.Screen name="tasks/agent" options={{ title: "Tasks agent", ...sideSwipes }} />
-            <Stack.Screen name="mail/managed" options={{ title: "Mail" }} />
+            <Stack.Screen
+              name="tasks/agent"
+              options={{ title: inOwnApp("tasks", "Agent", "Tasks agent"), ...sideSwipes }}
+            />
+            <Stack.Screen
+              name="mail/managed"
+              options={{ title: inOwnApp("mail", "Agent", "Mail") }}
+            />
             <Stack.Screen name="mail/decisions" options={{ title: "Decisions", ...sideSwipes }} />
             <Stack.Screen name="messages" options={{ title: "Messages", ...sideSwipes }} />
             <Stack.Screen name="agent-chat" options={{ title: "Coordinator", ...sideSwipes }} />

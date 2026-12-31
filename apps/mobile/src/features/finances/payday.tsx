@@ -9,6 +9,7 @@ import { Action } from "../../components/forms/form-rows";
 import type { PictureProps } from "../../components/picture";
 import { picturePalette } from "../../components/picture-palette";
 import { hasPictures } from "../../components/picture-screen";
+import { inOwnApp } from "../../navigation/app-words";
 import {
   type DecisionResult,
   type DecisionSide,
@@ -51,8 +52,7 @@ const waitingWords = (data: FinancePayday, nextPayday: string) => {
     ? `Your next paycheck is due ${next}. It lands in savings, so nohmi doesn’t count it as money to spend. Move some to checking to cover bills after that day.`
     : `Your next paycheck is due ${next}. Once it arrives, nohmi asks which goals should get some of it.`;
 };
-const unavailableWords =
-  "nohmi can’t tell what’s left until payday yet. Check your accounts, pay and bills in Finances.";
+const unavailableWords = `nohmi can’t tell what’s left until payday yet. Check your accounts, pay and bills${inOwnApp("finances", "", " in Finances")}.`;
 
 /** The top of the payday page on iPhone: the sun comes up when the paycheck has really arrived. */
 export function paydayPicture(data: FinancePayday | undefined, failed: boolean): PictureProps {

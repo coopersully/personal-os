@@ -12,6 +12,7 @@ import { type ReactNode, useEffect } from "react";
 import { Linking, Text, View } from "react-native";
 import { actionToast } from "../../components/action-toast";
 import { Icon } from "../../components/icons";
+import { inOwnApp } from "../../navigation/app-words";
 import { spacing, useTheme } from "../../theme";
 import { useFinanceRead } from "./data";
 import { formatMoney } from "./presentation";
@@ -471,7 +472,7 @@ export function BudgetRulesStep({ common, next }: { common: Common; next: () => 
           ).map((row) => <Line key={row.title} {...row} />)}
       </Stack>
       <Hint>Never borrows from next month. Bills and set-asides never cover an overspend.</Hint>
-      <Hint>Change any of these in Settings › Finances.</Hint>
+      <Hint>Change any of these in {inOwnApp("finances", "Settings", "Settings › Finances")}.</Hint>
     </Page>
   );
 }

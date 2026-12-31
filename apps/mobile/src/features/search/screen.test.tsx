@@ -338,6 +338,8 @@ it("stays inside an app that is one workspace", () => {
   render(<Search />);
   expect(h.scope).toEqual(["mail"]);
   expect(h.memoryQuery.enabled).toBe(false);
-  expect(screen.getByRole("button", { name: /^Mail settings/ })).toBeVisible();
+  expect(screen.getByRole("button", { name: /^Settings/ })).toBeVisible();
+  // Its own name goes without saying.
+  expect(screen.queryByText(/Mail/)).toBeNull();
   expect(screen.queryByRole("button", { name: /Notifications|Add task/ })).toBeNull();
 });

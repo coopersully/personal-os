@@ -27,6 +27,7 @@ import { Icon } from "../../components/icons";
 import { RowPressable } from "../../components/row-pressable";
 import { relativeTime } from "../../components/when";
 import { useWorkspaceAccess } from "../../navigation/access";
+import { inOwnApp } from "../../navigation/app-words";
 import { spacing, useTheme } from "../../theme";
 import { useFinancePush } from "../notifications/finance-push-provider";
 import { Field } from "../tasks/ui";
@@ -917,7 +918,8 @@ export function FinanceSetupFlow({ payOnly = false }: { payOnly?: boolean } = {}
         <Hint>
           A transfer moves money between your own accounts. A card payment pays for things nohmi
           already counted when you bought them. A refund is money back. Check that nothing here is
-          something you bought. You can fix one later from its page in Finances.
+          something you bought. You can fix one later from its page
+          {inOwnApp("finances", "", " in Finances")}.
         </Hint>
         <Stack>
           {counts.items.map((item) => (
@@ -1298,8 +1300,8 @@ function PlanStep({
             ? "Wait for your bank to finish syncing."
             : draft.unavailableReason === "mixed_currency" ||
                 draft.unavailableReason === "unsupported_currency"
-              ? "Choose accounts and charges in US dollars in Finances settings."
-              : "Check missing dates, ownership and payment details in Finances."}
+              ? `Choose accounts and charges in US dollars in ${inOwnApp("finances", "Settings", "Finances settings")}.`
+              : `Check missing dates, ownership and payment details${inOwnApp("finances", "", " in Finances")}.`}
         </Hint>
       </Page>
     );

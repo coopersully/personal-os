@@ -1,5 +1,6 @@
 import { ApiClientError } from "@personal-os/api-client";
 import { isReadFailureOwned } from "../../components/read-feedback-scope";
+import { workspaceApp } from "../../navigation/workspace-app";
 import { nameList } from "../search/failure";
 
 export type DecisionSource = {
@@ -8,6 +9,12 @@ export type DecisionSource = {
   error: unknown;
   errorUpdatedAt: number;
 };
+
+/** "Tasks and Calendar decisions", or plain "decisions" in an app that asks only its own. */
+const decisionsOf = (sources: readonly DecisionSource[]) =>
+  sources.every(({ workspace }) => workspace === workspaceApp)
+    ? "decisions"
+    : `${nameList(sources.map(({ workspace }) => workspace))} decisions`;
 
 /** The account may not read this workspace's decisions; asking again cannot change that. */
 export const deniedSource = (error: unknown) =>
@@ -24,12 +31,8 @@ export function decisionSourceFailure(sources: readonly DecisionSource[]) {
   const denied = failed.filter((source) => deniedSource(source.error));
   const newest = Math.max(...failed.map((source) => source.errorUpdatedAt));
   const parts: string[] = [];
-  if (retryable.length)
-    parts.push(`Couldn’t load ${nameList(retryable.map((source) => source.workspace))} decisions.`);
-  if (denied.length)
-    parts.push(
-      `This account doesn’t have access to ${nameList(denied.map((source) => source.workspace))} decisions.`,
-    );
+  if (retryable.length) parts.push(`Couldn’t load ${decisionsOf(retryable)}.`);
+  if (denied.length) parts.push(`This account doesn’t have access to ${decisionsOf(denied)}.`);
   return {
     /** A pull to refresh announced the newest failure; any older one was reported when it happened. */
     announced: failed.some(

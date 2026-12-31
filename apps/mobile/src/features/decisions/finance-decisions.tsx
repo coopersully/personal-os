@@ -27,6 +27,7 @@ import { isReadFailureOwned } from "../../components/read-feedback-scope";
 import type { RowAction } from "../../components/row-action-button";
 import { dayAndTimeInSentence } from "../../components/when";
 import { useShown, useShownInterval } from "../../navigation/shown";
+import { workspaceApp } from "../../navigation/workspace-app";
 import { useTheme, workspaceColor } from "../../theme";
 import { categoryLabel } from "../finances/category-presentation";
 import { useFinance } from "../finances/data";
@@ -615,7 +616,9 @@ function QueueCard({
       else if (outcome === "denied")
         actionToast("Decision access required").error({
           id,
-          description: "Check your signed-in account and workspace permissions.",
+          description: workspaceApp
+            ? "Check your signed-in account and its permissions."
+            : "Check your signed-in account and workspace permissions.",
         });
       else if (outcome === "stale")
         actionToast("The decision changed. Check the latest proposal.").info({ id });

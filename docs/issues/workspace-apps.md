@@ -9,8 +9,10 @@ and told which one it is ([script](../../apps/mobile/scripts/workspace-apps.mjs)
 
 ## What a workspace app does
 
-- [x] Starts on its workspace. Its header shows the name with no switcher; another workspace or page
-  opened from it has Back.
+- [x] Starts on its workspace. Its header has no name and no switcher, only search and “…”; another
+  workspace or page opened from it has Back.
+- [x] Reads as an app of its own: “Settings”, not “Mail settings”, and no “workspace” in its wording.
+  Screens use `inOwnApp` for words that differ ([source](../../apps/mobile/src/navigation/app-words.ts)).
 - [x] Search and the settings in “…” stay on that workspace. “Open nohmi” in “…” opens the full app.
 - [x] Shares nohmi's sign-in through the main app's Keychain group. A sign-in from any of them is taken
   up by the others and never erased by one holding an older session.
@@ -27,7 +29,8 @@ and told which one it is ([script](../../apps/mobile/scripts/workspace-apps.mjs)
   deleted
 - [x] A Mail copy of the December 30 build signs with the shared Keychain group, using the team's
   wildcard development profile
-- [ ] On Cooper's iPhone: five icons, each signed in and opening on its workspace
+- [x] On Cooper's iPhone: all five installed on December 30, 2026
+- [ ] Each opens signed in on its workspace, confirmed on the iPhone
 - [ ] The MacBook job keeps them updated
 
 ## Limits

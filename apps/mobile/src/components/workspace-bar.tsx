@@ -13,6 +13,7 @@ import {
 } from "react-native";
 import { workspaceSettingsPath } from "../features/settings/navigation";
 import { useWorkspaceAccess } from "../navigation/access";
+import { inOwnApp } from "../navigation/app-words";
 import { leaveTo } from "../navigation/leave-to";
 import { useStablePan } from "../navigation/use-stable-pan";
 import { workspaceApp } from "../navigation/workspace-app";
@@ -50,20 +51,21 @@ import { useLogout } from "./use-logout";
 import { useWorkspaceMenu } from "./workspace-menu";
 import { type ItemPlace, WorkspacePicker } from "./workspace-picker";
 
+const askFinances = inOwnApp("finances", "Ask your agent", "Ask Finances");
 /** Pages inside a workspace that are opened from another one, so they go back instead. */
 const detailPages: Readonly<Record<string, { title: string; parent: Href }>> = {
   "/tasks/habits": { title: "Habits", parent: "/tasks/views" },
   "/tasks/goals": { title: "Goals", parent: "/tasks/views" },
-  "/finances/assistant": { title: "Ask Finances", parent: "/finances" },
-  "/finances/chat": { title: "Ask Finances", parent: "/finances" },
+  "/finances/assistant": { title: askFinances, parent: "/finances" },
+  "/finances/chat": { title: askFinances, parent: "/finances" },
 };
 
 /**
  * The iPhone header: where you are, search and "…". The name opens the menu of workspaces;
  * holding it and sliding jumps straight to one. A page adds to it with `useWorkspaceHeader`.
  *
- * An app that is one workspace has nowhere to switch to: its own pages show the name alone, and
- * every other place has Back.
+ * An app that is one workspace has nowhere to switch to: its own pages show no name, which the
+ * Home Screen already gives, and every other place has Back.
  */
 export function WorkspaceBar({ sky, place }: { sky: HeaderSky; place?: HeaderPlace }) {
   const t = useTheme();
@@ -85,6 +87,10 @@ export function WorkspaceBar({ sky, place }: { sky: HeaderSky; place?: HeaderPla
     menuWorkspaces,
   );
   const search = usePageSearch(path, current, !!place);
+  const searchLabel =
+    search.noun === current.label
+      ? inOwnApp(current.id, "Search", `Search ${search.noun}`)
+      : `Search ${search.noun}`;
   const filtering = !place && !!search.text;
   // Emptying the field must not take it away while the person is still in it.
   const [editing, setEditing] = useState(false);
@@ -120,7 +126,10 @@ export function WorkspaceBar({ sky, place }: { sky: HeaderSky; place?: HeaderPla
       : []),
     {
       id: "header-settings",
-      label: settings === "/settings" ? "Settings" : `${current.label} settings`,
+      label:
+        settings === "/settings"
+          ? "Settings"
+          : inOwnApp(current.id, "Settings", `${current.label} settings`),
       icon: "settings" as const,
       onPress: () => router.push(settings as Href),
     },
@@ -171,8 +180,8 @@ export function WorkspaceBar({ sky, place }: { sky: HeaderSky; place?: HeaderPla
             onFocus={() => setEditing(true)}
             onBlur={() => setEditing(false)}
             editable={search.editable}
-            accessibilityLabel={`Search ${search.noun}`}
-            placeholder={`Search ${search.noun}`}
+            accessibilityLabel={searchLabel}
+            placeholder={searchLabel}
             placeholderTextColor={tone.ink}
             returnKeyType="search"
             maxLength={200}
@@ -195,15 +204,17 @@ export function WorkspaceBar({ sky, place }: { sky: HeaderSky; place?: HeaderPla
         </View>
       ) : (
         <>
-          <PlacePill
-            tone={tone}
-            label={name}
-            icon={place ? headerPlaces[place].icon : current.icon}
-            current={place ?? current.id}
-            onPick={(id) =>
-              motion ? motion.switchWorkspace(id) : router.dismissTo(workspaceHref(id))
-            }
-          />
+          {!workspaceApp && (
+            <PlacePill
+              tone={tone}
+              label={name}
+              icon={place ? headerPlaces[place].icon : current.icon}
+              current={place ?? current.id}
+              onPick={(id) =>
+                motion ? motion.switchWorkspace(id) : router.dismissTo(workspaceHref(id))
+              }
+            />
+          )}
           <View style={styles.space} />
           <HeaderCircle
             icon="search"
@@ -390,20 +401,6 @@ function PlacePill({
     onPanResponderTerminate: close,
     onPanResponderTerminationRequest: () => false,
   });
-  if (workspaceApp)
-    return (
-      <View style={[styles.pillArea, styles.pill, { backgroundColor: tone.fill }]}>
-        <Icon name={icon} size={20} filled color={tone.ink} />
-        <Text
-          accessibilityRole="header"
-          numberOfLines={1}
-          maxFontSizeMultiplier={1.3}
-          style={[styles.name, { color: tone.ink }]}
-        >
-          {label}
-        </Text>
-      </View>
-    );
   return (
     <View style={styles.pillArea}>
       <View {...pan.panHandlers}>

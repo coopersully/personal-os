@@ -30,6 +30,7 @@ import { SettingsAccentProvider, useSettingsAccent } from "../../components/sett
 import { SettingDetail } from "../../components/settings-row-content";
 import { SetupAvatarMotion } from "../../components/setup-avatar";
 import { relativeTime } from "../../components/when";
+import { inOwnApp } from "../../navigation/app-words";
 import { spacing, useTheme } from "../../theme";
 import { useLooks } from "../appearance/data";
 import { lookIcon } from "../appearance/record-icon";
@@ -46,6 +47,8 @@ import {
 import { MailLearningSections } from "./learning";
 import { MailListEditor } from "./list-controls";
 import { MailReader } from "./reader";
+
+const mailSettings = inOwnApp("mail", "settings", "Mail settings");
 
 function leaveSetup() {
   if (router.canGoBack()) router.back();
@@ -116,14 +119,20 @@ function ManagedWorkspace() {
     if (lock.current) return;
     lock.current = true;
     setBusy(true);
-    const id = actionToast("Saving Mail changes…").loading();
+    const id = actionToast(inOwnApp("mail", "Saving changes…", "Saving Mail changes…")).loading();
     try {
       await operation();
       await client.invalidateQueries({ queryKey: ["mail", owner] });
       await client.invalidateQueries({ queryKey: ["decisions", owner] });
       actionToast(success).success({ id });
     } catch {
-      actionToast("Couldn’t confirm the Mail change. Refresh and try again.").error({ id });
+      actionToast(
+        inOwnApp(
+          "mail",
+          "Couldn’t confirm the change. Refresh and try again.",
+          "Couldn’t confirm the Mail change. Refresh and try again.",
+        ),
+      ).error({ id });
     } finally {
       lock.current = false;
       setBusy(false);
@@ -158,10 +167,17 @@ function ManagedWorkspace() {
     if (state.data) setInterrupt(state.data.profile.interrupt);
   }, [state.data]);
   function finishSetup() {
-    void act(async () => {
-      await api.updateManagedMailProfile({ interrupt, calibration: answers, setupComplete: true });
-      router.replace("/mail/decisions");
-    }, "Mail agent ready");
+    void act(
+      async () => {
+        await api.updateManagedMailProfile({
+          interrupt,
+          calibration: answers,
+          setupComplete: true,
+        });
+        router.replace("/mail/decisions");
+      },
+      inOwnApp("mail", "Agent ready", "Mail agent ready"),
+    );
   }
   const setup = settings || state.data?.profile.setupComplete === false;
   const Container = installing ? SetupAvatarMotion : Screen;
@@ -185,7 +201,7 @@ function ManagedWorkspace() {
                     ["reply", "Drafts replies you approve before anything is sent."],
                     [
                       "comment",
-                      "Answers in Mail chat. If it's away, it replies at its next check.",
+                      `Answers in ${inOwnApp("mail", "chat", "Mail chat")}. If it's away, it replies at its next check.`,
                     ],
                   ] as const
                 ).map(([icon, label]) => (
@@ -218,14 +234,14 @@ function ManagedWorkspace() {
               next={() => void retryMailRead(() => state.refetch())}
             >
               {state.isFetching ? (
-                <Placeholder label="Loading Mail settings" />
+                <Placeholder label={`Loading ${mailSettings}`} />
               ) : (
                 <SectionNote>
                   {state.error instanceof ApiClientError &&
                   state.error.status === 404 &&
                   state.error.code === "not_found"
-                    ? "Mail agents aren’t available on this server yet."
-                    : "Your Mail settings couldn’t be loaded."}
+                    ? `${inOwnApp("mail", "Agents", "Mail agents")} aren’t available on this server yet.`
+                    : `Your ${mailSettings} couldn’t be loaded.`}
                 </SectionNote>
               )}
             </MailSetupPage>
@@ -248,12 +264,12 @@ function ManagedWorkspace() {
               <InterruptChoice value={interrupt} onChange={setInterrupt} />
             </MailSetupPage>
           ) : state.isPending ? (
-            <Placeholder label="Loading Mail settings" />
+            <Placeholder label={`Loading ${mailSettings}`} />
           ) : !state.data ? (
-            <Section title="Mail settings unavailable">
+            <Section title={inOwnApp("mail", "Settings unavailable", "Mail settings unavailable")}>
               <SectionNote>Your settings could not be loaded. You can try again here.</SectionNote>
               <Action
-                label="Retry loading Mail settings"
+                label={`Retry loading ${mailSettings}`}
                 onPress={() => void retryMailRead(() => state.refetch())}
               />
             </Section>
@@ -265,16 +281,19 @@ function ManagedWorkspace() {
                 void act(() => api.removeManagedMailPreference(id), "Preference removed")
               }
               save={(profile, ids) =>
-                void act(async () => {
-                  await api.updateManagedMailProfile({
-                    interrupt: profile.interrupt,
-                    goal: profile.goal,
-                    instructions: profile.instructions,
-                    enabledListIds: ids,
-                    setupComplete: true,
-                  });
-                  setSettings(false);
-                }, "Mail settings saved")
+                void act(
+                  async () => {
+                    await api.updateManagedMailProfile({
+                      interrupt: profile.interrupt,
+                      goal: profile.goal,
+                      instructions: profile.instructions,
+                      enabledListIds: ids,
+                      setupComplete: true,
+                    });
+                    setSettings(false);
+                  },
+                  inOwnApp("mail", "Settings saved", "Mail settings saved"),
+                )
               }
             />
           ) : list ? (
@@ -368,7 +387,7 @@ function ManagedWorkspace() {
                 />
               )}
               <NavigationRow
-                label="Mail settings"
+                label={inOwnApp("mail", "Settings", "Mail settings")}
                 icon="settings"
                 onPress={() => setSettings(true)}
               />
@@ -668,12 +687,16 @@ function HostSetup() {
                 <Action
                   label="Disconnect this agent"
                   onPress={() => {
-                    const id = actionToast("Disconnecting Mail agent…").loading();
+                    const id = actionToast(
+                      inOwnApp("mail", "Disconnecting agent…", "Disconnecting Mail agent…"),
+                    ).loading();
                     void api
                       .cancelManagedMailHost(s.id, s.version)
                       .then(async () => {
                         await q.refetch();
-                        actionToast("Mail agent disconnected").success({ id });
+                        actionToast(
+                          inOwnApp("mail", "Agent disconnected", "Mail agent disconnected"),
+                        ).success({ id });
                       })
                       .catch(() =>
                         actionToast("Couldn’t disconnect this agent. Refresh and try again.").error(
@@ -689,14 +712,14 @@ function HostSetup() {
           ))}
           <SectionNote>
             {q.data.schedules.some((s) => s.state === "active")
-              ? "Your Mail agent is connected. It reviews the inbox on its schedule."
+              ? `Your ${inOwnApp("mail", "agent", "Mail agent")} is connected. It reviews the inbox on its schedule.`
               : "Turn it on and it works in your own Claude or Codex. After its first run, Decisions and Inbox summary appear here."}
           </SectionNote>
           <Action
             label={
               q.data.schedules.some((s) => s.state === "active")
                 ? "Change how often it runs"
-                : "Turn on the Mail agent"
+                : inOwnApp("mail", "Turn on the agent", "Turn on the Mail agent")
             }
             onPress={() => router.push(turnOnPath(["mail"]))}
           />

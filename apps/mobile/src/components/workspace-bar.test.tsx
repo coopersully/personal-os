@@ -592,13 +592,14 @@ it("shows an X in the place of the menu while something lies over the page", () 
   expect(menu()).toContain("Agent chat");
 });
 
-it("has no switcher in an app that is one workspace", async () => {
+it("has no switcher or name in an app that is one workspace", async () => {
   h.workspaceApp = "tasks";
   const view = render(<WorkspaceBar sky={null} />);
-  expect(screen.getByText("Tasks")).toBeVisible();
+  expect(screen.queryByText("Tasks")).toBeNull();
   expect(screen.queryByRole("button", { name: /go to another workspace/ })).toBeNull();
+  expect(screen.getByRole("button", { name: "Search" })).toBeVisible();
   expect(screen.queryByRole("button", { name: "Back" })).toBeNull();
-  expect(menu()).toEqual(["Agent chat", "Tasks settings", "Open nohmi"]);
+  expect(menu()).toEqual(["Agent chat", "Settings", "Open nohmi"]);
   await act(async () => press("Open nohmi"));
   expect(h.openMainApp).toHaveBeenCalledOnce();
   expect(h.toast.error).not.toHaveBeenCalled();

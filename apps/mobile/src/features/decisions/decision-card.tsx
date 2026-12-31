@@ -8,7 +8,7 @@ import { mixed, spacing, tabular, useTheme, withAlpha } from "../../theme";
 import type { CardSwipe } from "./card-swipe";
 import { usePointerSwipe } from "./pointer-swipe";
 
-export type DecisionWorkspace = WorkspaceDecisionRef["workspace"];
+export type DecisionWorkspace = WorkspaceDecisionRef["workspace"] | "notes";
 export type DecisionSide = "yes" | "no";
 /** Who asks, for a question that no workspace owns. Its card is drawn in ink. */
 export type DecisionAsker = { label: string; icon: IconName };
@@ -63,6 +63,7 @@ const workspaceName: Record<DecisionWorkspace, string> = {
   calendar: "Calendar",
   mail: "Mail",
   finances: "Finances",
+  notes: "Notes",
 };
 
 /** Every card is this tall at the usual text size, so the buttons never move between answers. */
@@ -386,7 +387,11 @@ function CardFront({
             backgroundColor: fill,
           }}
         >
-          <Icon name={face.from?.icon ?? face.workspace} color={onFill} size={15} />
+          <Icon
+            name={face.from?.icon ?? (face.workspace === "notes" ? "note" : face.workspace)}
+            color={onFill}
+            size={15}
+          />
         </View>
         <Text
           numberOfLines={2}

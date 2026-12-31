@@ -173,6 +173,15 @@ describe("whole lines", () => {
   it("pastes several lines in the middle of one, and before a rule", () => {
     open([line("a", "OneTwo"), divider]);
     at("a", 3);
+    const shot = new Clip();
+    shot.files = [new Blob(["x"], { type: "image/png" })];
+    clip("paste", shot);
+    expect(needs.onPictures).toHaveBeenCalledExactlyOnceWith(shot.files);
+    // A spreadsheet copies its cells and a picture of them. The cells are meant.
+    shot.setData("text/plain", "cells");
+    clip("paste", shot);
+    page.undo("undo");
+    expect(needs.onPictures).toHaveBeenCalledOnce();
     clip("paste", "# Head\n\n- item\n\n---");
     expect(now()[0]).toBe("text:One");
     expect(now().at(-2)).toBe("text:Two");

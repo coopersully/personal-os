@@ -18,6 +18,9 @@ export function DateField({
   onChange,
   onValidityChange,
   dateOnly = false,
+  onClose,
+  bare = false,
+  leaves = false,
 }: DateFieldProps) {
   const t = useTheme();
   const timezone = useAuth().state.user?.planningTimezone;
@@ -38,10 +41,21 @@ export function DateField({
   };
   return (
     // On a narrow phone the date goes under its label instead of squeezing it.
-    <View style={[formRow, { flexWrap: "wrap" }]}>
-      <SettingLabel style={{ flex: 0, flexGrow: 1, flexBasis: "auto" }}>{label}</SettingLabel>
+    <View style={bare ? { alignItems: "flex-start" } : [formRow, { flexWrap: "wrap" }]}>
+      {!bare && (
+        <SettingLabel style={{ flex: 0, flexGrow: 1, flexBasis: "auto" }}>{label}</SettingLabel>
+      )}
       <input
         key={attempt}
+        // biome-ignore lint/a11y/noAutofocus: the person just asked for this field.
+        autoFocus={leaves}
+        onKeyDown={(event) => {
+          if (leaves && (event.key === "Enter" || event.key === "Escape")) {
+            event.preventDefault();
+            event.stopPropagation();
+            onClose?.();
+          }
+        }}
         aria-label={label}
         aria-invalid={skipped || undefined}
         type={dateOnly ? "date" : "datetime-local"}
@@ -67,6 +81,7 @@ export function DateField({
           }
           // A date left without its time counts as empty, though the browser keeps showing it.
           if (event.currentTarget.validity.badInput) setAttempt((count) => count + 1);
+          if (leaves) onClose?.();
         }}
         style={{
           background: "transparent",
@@ -74,8 +89,9 @@ export function DateField({
           color: t.ink,
           colorScheme: t.dark ? "dark" : "light",
           fontFamily: "inherit",
-          fontSize: 17,
-          marginLeft: "auto",
+          fontSize: bare ? 15 : 17,
+          marginLeft: bare ? 0 : "auto",
+          padding: bare ? 0 : undefined,
           minHeight: 32,
           minWidth: 0,
           textAlign: "right",

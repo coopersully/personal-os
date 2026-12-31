@@ -19,11 +19,13 @@ import { useKeptDrafts } from "./data";
 import { useOpenToday } from "./days";
 import { byDay, changedLabel, columns, sortByChange } from "./home-logic";
 import { type LastPage, LastPageBanner, lastPagePicture, useLastPage } from "./home-picture";
+import { importAction } from "./import-page";
 import { NoteRow, TrashedRow } from "./note-rows";
 import { newNote, openNotes } from "./open";
 import { useNotes } from "./queries";
 import { useNoteSearch } from "./search";
 import { TreeRow } from "./tree";
+import { NoteDecisions, TidiedPages, useNoteUpkeep } from "./upkeep";
 import { useSettled } from "./use-settled";
 
 /** Asks for the next hundred when there are more. */
@@ -149,6 +151,7 @@ function useHomeMenu(): RowAction[] {
     },
     collectionAction,
     templatesAction,
+    ...(importAction ? [importAction] : []),
     trashAction,
   ];
 }
@@ -181,13 +184,16 @@ function PicturedHome({
   const wide = useWindowDimensions().width >= 1200;
   useKeptDrafts();
   const menu = useHomeMenu();
+  const upkeep = useNoteUpkeep().data;
   useWorkspaceHeader({ menu });
   const titled = useShellTitle();
   const sidebar = useShellSidebar();
   const days = list.data && (
     <>
+      <NoteDecisions upkeep={upkeep} />
       <Days pages={list.pages} wide={!hasPictures && wide} />
       {list.more && <Action label="Show more" onPress={list.more} />}
+      <TidiedPages upkeep={upkeep} />
     </>
   );
   if (hasPictures)

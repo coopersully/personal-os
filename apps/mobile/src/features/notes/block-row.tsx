@@ -1,13 +1,15 @@
 import {
   hasBlockText,
+  mainTab,
   type NoteBlock,
   type NoteExample,
   type NoteRecord,
   noteRecordHref,
   plainInline,
 } from "@personal-os/domain";
-import { memo, type ReactNode, useLayoutEffect, useRef } from "react";
+import { memo, type ReactNode, type RefObject, useLayoutEffect, useRef, useState } from "react";
 import {
+  type LayoutChangeEvent,
   Pressable,
   type StyleProp,
   Text,
@@ -27,10 +29,12 @@ import { RowActions } from "../../components/row-actions";
 import { tabular, touchTarget, useTheme, withAlpha, workspaceColor } from "../../theme";
 import { indentWidth, lookOf, space, styleOf } from "./block-look";
 import { CodeFoot, codeText, HighlightedCode } from "./code-block";
+import { CollectionOnPage } from "./collection";
 import type { Caret, Selection } from "./editing";
 import { type FieldKeys, fieldKeys } from "./field-keys";
 import { InlineText } from "./inline-text";
-import { RecordCard } from "./record-block";
+import { PictureBlock } from "./picture";
+import { isCollection, RecordCard } from "./record-block";
 import { TableBlockView } from "./table-block";
 import { tappedCharacter } from "./tap";
 
@@ -45,6 +49,9 @@ export type BlockHost = FieldKeys & {
   fold: (id: string) => void;
   language: (id: string, language: string) => void;
   table: (id: string, rows: string[][]) => void;
+  caption: (id: string, caption: string) => void;
+  /** Shows a collection's pages in one of its views, or null for one row. */
+  show: (id: string, view: string | null) => void;
   pick: (id: string) => void;
   menu: (block: NoteBlock) => RowAction[];
   save: () => Promise<unknown>;
@@ -52,7 +59,13 @@ export type BlockHost = FieldKeys & {
 
 /** A line as it is read aloud, without its Markdown marks. */
 const plainWords = (block: NoteBlock) =>
-  !hasBlockText(block) ? "" : block.type === "code" ? block.text : plainInline(block.text);
+  block.type === "image"
+    ? block.caption
+    : !hasBlockText(block)
+      ? ""
+      : block.type === "code"
+        ? block.text
+        : plainInline(block.text);
 const hints: Partial<Record<NoteBlock["type"], string>> = {
   heading: "Heading",
   todo: "To-do",
@@ -225,6 +238,8 @@ export type BlockRowProps = {
   records: ReadonlyMap<string, NoteRecord> | undefined;
   readOnly: boolean;
   host: BlockHost;
+  /** How far down the page each heading is, for the list of them. */
+  tops?: RefObject<Map<string, number>>;
 };
 
 export const BlockRow = memo(function BlockRow({
@@ -240,28 +255,61 @@ export const BlockRow = memo(function BlockRow({
   records,
   readOnly,
   host,
+  tops,
 }: BlockRowProps) {
   const t = useTheme();
   const lines = useRef<TextLayoutEvent["nativeEvent"]["lines"] | null>(null);
   const selecting = picked !== null;
   const words = plainWords(block);
   const name = words || hints[block.type] || "Line";
-  const actions = readOnly || selecting ? undefined : host.menu(block);
+  const record = block.type === "record" ? records?.get(noteRecordHref(block.record)) : undefined;
+  const shown = block.type === "record" && isCollection(record) ? (block.show ?? null) : undefined;
+  const [captioning, setCaptioning] = useState(false);
+  const actions =
+    readOnly || selecting
+      ? undefined
+      : [
+          ...(shown === undefined
+            ? []
+            : [
+                {
+                  id: "show",
+                  label: shown ? "Show as one line" : "Show its pages",
+                  icon: shown ? ("divider" as const) : ("grid" as const),
+                  onPress: () => host.show(block.id, shown ? null : mainTab),
+                },
+              ]),
+          ...(block.type === "image" && !block.caption
+            ? [
+                {
+                  id: "caption",
+                  label: "Add caption",
+                  icon: "text" as const,
+                  onPress: () => setCaptioning(true),
+                },
+              ]
+            : []),
+          ...host.menu(block),
+        ];
   const { props: holding, menu, held } = useHoldMenu(name.slice(0, 60), actions);
-  const more = actions && (block.type === "record" || block.type === "divider") && (
+  const more = actions && ["record", "divider", "image"].includes(block.type) && (
     <RowActions label="Actions" placement="header" color={t.secondary} actions={actions} />
   );
 
   let body: ReactNode;
   if (!hasBlockText(block)) {
     body =
-      block.type === "record" ? (
+      block.type === "record" && shown ? (
+        <CollectionOnPage
+          id={block.record.id}
+          name={record?.state === "ok" ? record.title : ""}
+          show={shown}
+          readOnly={readOnly || selecting}
+          onShow={(view) => host.show(block.id, view)}
+        />
+      ) : block.type === "record" ? (
         <Pressable {...holding} disabled={!actions} accessible={false} style={{ flex: 1 }}>
-          <RecordCard
-            reference={block.record}
-            record={records?.get(noteRecordHref(block.record))}
-            disabled={selecting}
-          />
+          <RecordCard reference={block.record} record={record} disabled={selecting} />
         </Pressable>
       ) : block.type === "table" ? (
         <TableBlockView
@@ -270,6 +318,16 @@ export const BlockRow = memo(function BlockRow({
           actions={actions ?? []}
           onChange={(rows) => host.table(block.id, rows)}
         />
+      ) : block.type === "image" ? (
+        <Pressable {...holding} disabled={!actions} accessible={false} style={{ flex: 1 }}>
+          <PictureBlock
+            block={block}
+            readOnly={readOnly || selecting}
+            captioning={captioning}
+            onCaption={(caption) => host.caption(block.id, caption)}
+            onDone={() => setCaptioning(false)}
+          />
+        </Pressable>
       ) : (
         <Pressable
           {...holding}
@@ -357,6 +415,11 @@ export const BlockRow = memo(function BlockRow({
   const row = (
     <View
       pointerEvents={selecting ? "none" : "auto"}
+      {...(tops &&
+        block.type === "heading" && {
+          onLayout: ({ nativeEvent }: LayoutChangeEvent) =>
+            tops.current.set(block.id, nativeEvent.layout.y),
+        })}
       style={{
         flex: selecting ? 1 : undefined,
         flexDirection: "row",

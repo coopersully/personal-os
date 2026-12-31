@@ -25,9 +25,11 @@ const icons: Record<string, IconName> = {
   Account: "wallet",
   Category: "categoryTags",
   Plan: "target",
+  Page: "note",
+  Collection: "grid",
 };
 export function searchResultIcon(workspace: SearchableWorkspace, kind: string): IconName {
-  return icons[kind] ?? workspace;
+  return icons[kind] ?? (workspace === "notes" ? "note" : workspace);
 }
 
 const isoDay = /^\d{4}-\d\d-\d\d$/;
@@ -188,6 +190,9 @@ function nearestScreen(
       return detail(workspaceSettingsPath("finances"));
     case "Plan":
       return page("/finances/plan");
+    case "Page":
+    case "Collection":
+      return detail({ pathname: "/notes/page", params: { id } });
     default:
       return page(`/${workspace}`);
   }

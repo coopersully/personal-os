@@ -11,6 +11,8 @@ import {
   noteRecordHref,
   noteRecordRefSchema,
   noteRecords,
+  noteUpkeepChangeSchema,
+  noteUpkeepWorkQuerySchema,
   updateNoteInputSchema,
 } from "@personal-os/domain";
 import { z } from "zod";
@@ -31,7 +33,7 @@ const createInput = z
   .object({
     ...createNoteInputSchema.shape,
     markdown: createNoteInputSchema.shape.markdown.describe(
-      "The page in Markdown. A first `# Heading` becomes the title when title is left out. A line with only [Title](nohmi:task/<id>) shows that live record; kinds are page, task, project, goal, event, mail and account.",
+      "The page in Markdown. A first `# Heading` becomes the title when title is left out. A line with only [Title](nohmi:task/<id>) shows that live record; kinds are page, task, project, goal, event, mail and account. A line with only ![Title](nohmi:page/<collection id>#main) shows that collection’s pages there, in its first view or the view whose id stands after #.",
     ),
     html: createNoteInputSchema.shape.html.describe(
       "The page in HTML instead. Scripts, styles and forms are dropped. To show code, use a fenced code block in Markdown.",
@@ -113,6 +115,47 @@ export function registerNoteTools(server: McpServer, api: PersonalOsApiClient): 
           leads: leads.map(listed),
         };
       }),
+  );
+
+  server.registerTool(
+    "get_notes_upkeep",
+    {
+      description: `What there is to tidy in Notes: pages without a title, pages that name another without linking it, empty fields in collections and the pages that changed since a moment, a day ago when left out. Also what was done and asked lately. ${reading}`,
+      inputSchema: noteUpkeepWorkQuerySchema.strict(),
+      title: "What to tidy in Notes",
+    },
+    async ({ since }) =>
+      apiResult(async () => {
+        const [work, { questions, done }] = await Promise.all([
+          api.getNoteUpkeepWork(since),
+          api.getNoteUpkeep(),
+        ]);
+        return { ...work, questions, done: done.slice(0, 25) };
+      }),
+  );
+
+  server.registerTool(
+    "tidy_notes",
+    {
+      description:
+        "Tidy one thing without touching the person’s words. title names an untitled page, link links the first place a page writes another’s title, fill sets one empty field from what the page says: each happens at once with Undo. group and merge only ask the person, at most three a day. undo puts one back by the id it was given. skipped means nothing changed.",
+      inputSchema: z
+        .object({
+          change: noteUpkeepChangeSchema.optional(),
+          undo: idSchema.optional().describe("The id of something done, to put it back"),
+        })
+        .strict()
+        .refine(({ change, undo }) => !change !== !undo, "Give a change or undo, not both."),
+      title: "Tidy notes",
+    },
+    async ({ change, undo }) =>
+      apiResult(
+        async (): Promise<unknown> =>
+          change
+            ? api.tidyNotes(change)
+            : // Refusals come back as errors, so what returns here was put back.
+              { state: "undone", item: await api.undoNoteUpkeep(undo as string) },
+      ),
   );
 
   server.registerTool(

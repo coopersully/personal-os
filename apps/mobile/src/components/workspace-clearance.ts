@@ -32,7 +32,7 @@ export function nativePageClearance(path: string, bottom: number) {
   const [, workspace, page] = path.split("/");
   const capture =
     (workspace === "tasks" && page !== "views") ||
-    (workspace === "notes" && page !== "trash" && page !== "templates") ||
+    (workspace === "notes" && !["trash", "templates", "import"].includes(page ?? "")) ||
     (workspace === "mail" && dockOverlap(path) > 0)
       ? captureSize + captureGap
       : 0;

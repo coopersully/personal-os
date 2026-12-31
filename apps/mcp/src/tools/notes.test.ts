@@ -77,6 +77,25 @@ it("reads a page as Markdown with each record's title, and never a title it may 
   expect(withIds).not.toContain("markdown");
 });
 
+it("lists what to tidy, tidies one thing, and puts it back", async () => {
+  const change = { kind: "title", pageId: id, title: "Packing" };
+  const api = {
+    ...notesApi(),
+    getNoteUpkeep: vi.fn(async () => ({ questions: [], done: [] })),
+    getNoteUpkeepWork: vi.fn(async () => ({ untitled: [{ id, begins: "Socks" }] })),
+    tidyNotes: vi.fn(async () => ({ state: "done" })),
+    undoNoteUpkeep: vi.fn(async () => null),
+  };
+  const call = await connect(api, both);
+  expect(text(await call("get_notes_upkeep"))).toContain("Socks");
+  expect(text(await call("tidy_notes", { change }))).toContain("done");
+  expect(api.tidyNotes).toHaveBeenCalledWith(change);
+  expect(text(await call("tidy_notes", { undo: taskId }))).toContain("undone");
+  expect(api.undoNoteUpkeep).toHaveBeenCalledWith(taskId);
+  expect((await call("tidy_notes", { change, undo: taskId })).isError).toBe(true);
+  expect((await call("tidy_notes")).isError).toBe(true);
+});
+
 it("finds pages by words and by the record they are about", async () => {
   const api = notesApi();
   const call = await connect(api, both);

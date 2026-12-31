@@ -45,6 +45,7 @@ import type {
   WeatherSnapshot,
   WeeklyPreference,
   WeeklyReview,
+  Workspace,
   WorkspaceDecisionRef,
   WorkspaceSearchPage,
   WorkspaceSettings,
@@ -715,12 +716,10 @@ export function createApiClient(options: ClientOptions) {
     ): Promise<TodayDashboard> {
       return request("/v1/today/preferences", { method: "PATCH", body: JSON.stringify(input) });
     },
-    async getWorkspaceSettings<W extends SearchableWorkspace>(
-      workspace: W,
-    ): Promise<WorkspaceSettings<W>> {
+    async getWorkspaceSettings<W extends Workspace>(workspace: W): Promise<WorkspaceSettings<W>> {
       return request(`/v1/workspaces/${workspace}/settings`);
     },
-    async updateWorkspaceSettings<W extends SearchableWorkspace>(
+    async updateWorkspaceSettings<W extends Workspace>(
       workspace: W,
       input: UpdateWorkspaceSettings<NoInfer<W>>,
     ): Promise<WorkspaceSettings<W>> {

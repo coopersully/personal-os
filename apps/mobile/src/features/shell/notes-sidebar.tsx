@@ -52,6 +52,7 @@ export function NotesSidebarFoot() {
     <SidebarFoot>
       <SidebarRow owner="notes" label="Collections" icon="grid" href="/notes/collections" />
       <SidebarRow owner="notes" label="Templates" icon="categoryLayers" href="/notes/templates" />
+      <SidebarRow owner="notes" label="Import" icon="inbox" href="/notes/import" />
       <SidebarRow owner="notes" label="Trash" icon="trash" href="/notes/trash" />
     </SidebarFoot>
   );

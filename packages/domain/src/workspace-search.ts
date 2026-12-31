@@ -1,7 +1,8 @@
 import { z } from "zod";
 import { workspaceSchema } from "./workspace-settings.js";
 
-export const searchableWorkspaceSchema = workspaceSchema;
+/** Notes has no agent and no settings of its own, but its pages are found like everything else. */
+export const searchableWorkspaceSchema = z.enum([...workspaceSchema.options, "notes"]);
 export type SearchableWorkspace = z.infer<typeof searchableWorkspaceSchema>;
 export const workspaceSearchQuerySchema = z.object({
   kind: z.enum(["all", "content", "reviews"]).default("all"),

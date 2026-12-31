@@ -29,6 +29,9 @@ const owners: Record<NoteRecordKind, string> = {
   account: "finances",
 };
 
+export const isCollection = (record: NoteRecord | undefined) =>
+  record?.state === "ok" && record.kind === "page" && record.detail === "Collection";
+
 /** Its workspace's color with a light glyph, or a page's own tile. */
 function RecordPicture({ record, size = 32 }: { record: NoteRecord; size?: number }) {
   const t = useTheme();
@@ -38,7 +41,7 @@ function RecordPicture({ record, size = 32 }: { record: NoteRecord; size?: numbe
         size={size}
         page={{
           title: record.title,
-          kind: record.detail === "Collection" ? "collection" : "page",
+          kind: isCollection(record) ? "collection" : "page",
           icon: record.icon,
           color: record.color as never,
         }}

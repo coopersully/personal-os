@@ -25,6 +25,7 @@ import {
   parseInline,
   parseNoteRecordHref,
   plainInline,
+  readImage,
   sameBlocks,
   takeTitle,
 } from "./index.js";
@@ -413,7 +414,7 @@ describe("HTML", () => {
     const kinds = (list: readonly NoteBlock[]) =>
       list.map(({ type, indent }) => `${type}${indent}`);
     expect(kinds(htmlToBlocks(html)).filter((kind) => kind !== "text0")).toEqual(
-      kinds(blocks).filter((kind) => kind !== "text0" && kind !== "record0"),
+      kinds(blocks).filter((kind) => kind !== "text0"),
     );
   });
 });
@@ -826,4 +827,81 @@ it("carries rare marks, code with ticks in it and checks through HTML", () => {
   expect(markdownToBlocks("---\n\ntext\n---")).toHaveLength(2);
   expect(markdownToBlocks("| a |")).toHaveLength(1);
   expect(markdownToBlocks("<details>")).not.toHaveLength(0);
+});
+
+describe("pictures", () => {
+  const file = "11111111-1111-4111-8111-111111111111";
+  const picture = (caption: string): NoteBlock => ({
+    id: "p",
+    indent: 0,
+    type: "image",
+    file,
+    width: 1200,
+    height: 800,
+    caption,
+  });
+
+  it("reads and writes one in Markdown and HTML", () => {
+    for (const caption of ["", "A view of the [old] town \\ river", 'Two "quotes" & <b>']) {
+      const page = [picture(caption)];
+      expect(bare(markdownToBlocks(blocksToMarkdown(page)))).toEqual(bare(page));
+      expect(bare(htmlToBlocks(blocksToHtml(page)))).toEqual(bare(page));
+    }
+    expect(blocksToMarkdown([picture("Alfama")])).toBe(`![Alfama](nohmi:file/${file}#1200x800)\n`);
+    // Words that only look like one stay words.
+    const words = {
+      id: "a",
+      indent: 0,
+      type: "text",
+      text: `![x](nohmi:file/${file}#1x1)`,
+    } as const;
+    expect(bare(markdownToBlocks(blocksToMarkdown([words])))).toEqual(bare([words]));
+    for (const href of [`nohmi:file/${file}`, `nohmi:file/${file}#0x5`, "nohmi:file/x#1x1"])
+      expect(markdownToBlocks(`![x](${href})`)[0]).toMatchObject({ type: "text" });
+    expect(noteText([picture("Alfama")])).toBe("Alfama");
+    expect(noteRecords([picture(`[a](nohmi:page/${file})`)])).toEqual([]);
+  });
+
+  it("knows what a picture is from its bytes", () => {
+    const bytes = (...parts: (string | number[])[]) => {
+      const all = parts.flatMap((part) =>
+        typeof part === "string" ? [...part].map((char) => char.charCodeAt(0)) : part,
+      );
+      return Uint8Array.from([...all, ...Array(Math.max(0, 40 - all.length)).fill(0)]);
+    };
+    const png = (width: number[]) =>
+      bytes([0x89], "PNG", [13, 10, 26, 10, 0, 0, 0, 13], "IHDR", width, [0, 0, 3, 32]);
+    expect(readImage(png([0, 0, 4, 176]))).toEqual({ type: "image/png", width: 1200, height: 800 });
+    expect(readImage(png([0, 0, 0, 0]))).toBeNull();
+    expect(readImage(png([9, 0, 0, 0]))).toBeNull();
+    // Small to send, but too large to unfold.
+    expect(readImage(png([0, 0, 0x27, 0x10]))).toBeNull();
+    expect(readImage(bytes("GIF89a", [176, 4, 32, 3]))).toEqual({
+      type: "image/gif",
+      width: 1200,
+      height: 800,
+    });
+    const webp = (kind: string, rest: number[]) =>
+      readImage(bytes("RIFF", [0, 0, 0, 0], "WEBP", kind, rest));
+    const size = { type: "image/webp", width: 1200, height: 800 };
+    expect(webp("VP8 ", [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 176, 4, 32, 3])).toEqual(size);
+    expect(webp("VP8X", [0, 0, 0, 0, 0, 0, 0, 0, 175, 4, 0, 31, 3, 0])).toEqual(size);
+    // 1199 and 799, fourteen bits each.
+    const packed = 1199 | (799 << 14);
+    const four = [0, 8, 16, 24].map((by) => (packed >>> by) & 0xff);
+    expect(webp("VP8L", [0, 0, 0, 0, 0x2f, ...four])).toEqual(size);
+    expect(webp("ICCP", [])).toBeNull();
+    // A JPEG with a comment, a stray fill byte and a mark on its own before its size.
+    const jpeg = (...rest: number[]) => readImage(bytes([0xff, 0xd8, ...rest]));
+    const frame = [0xff, 0xc2, 0, 17, 8, 3, 32, 4, 176];
+    expect(jpeg(0xff, 0xfe, 0, 4, 1, 2, 0xff, 0xff, 0x01, ...frame)).toEqual({
+      type: "image/jpeg",
+      width: 1200,
+      height: 800,
+    });
+    expect(jpeg(0xff, 0xc4, 0, 3, 0, 7)).toBeNull();
+    expect(jpeg(0xff, 0xfe, 0, 200)).toBeNull();
+    expect(readImage(bytes("<svg>"))).toBeNull();
+    expect(readImage(new Uint8Array(4))).toBeNull();
+  });
 });

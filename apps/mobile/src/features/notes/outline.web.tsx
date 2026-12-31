@@ -1,37 +1,19 @@
-import { type NoteBlock, namedInline } from "@personal-os/domain";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { useTheme } from "../../theme";
-import { foldedBlocks } from "./editing";
-import type { OutlineProps } from "./outline";
-import { recordName } from "./record-title";
+import type { GoToHeading, OutlineProps } from "./outline";
 
 /** The page's column, and a margin wide enough for headings to be read in. */
 const roomFor = 720 + 2 * 200;
-/** With fewer, the page is its own outline. */
-const fewest = 3;
 /** A heading this far from the top is the one being read under. */
 const reading = 150;
 
-/** Every heading that shows, so none inside a folded section. */
-export const headingsOf = (
-  blocks: readonly NoteBlock[],
-  folded: OutlineProps["folded"],
-  records: OutlineProps["records"],
-) => {
-  const hidden = foldedBlocks(blocks, folded);
-  return blocks.flatMap((block) => {
-    if (block.type !== "heading" || hidden.has(block.id)) return [];
-    const title = namedInline(block.text, recordName(records)).trim();
-    return title ? [{ id: block.id, title, level: block.level }] : [];
-  });
-};
+export const hasRoom = (width: number) => width >= roomFor;
 
 /** The page's headings in the margin beside it. A press goes to one, and the one in view is ink. */
-export function Outline({ blocks, folded, records, root, width }: OutlineProps) {
+export function Outline({ headings, root, width }: OutlineProps) {
   const t = useTheme();
-  const headings = useMemo(() => headingsOf(blocks, folded, records), [blocks, folded, records]);
-  const shown = width >= roomFor && headings.length >= fewest;
+  const shown = hasRoom(width) && headings.length > 0;
   const names = headings.map(({ id }) => id).join();
   const [at, setAt] = useState<string | null>(null);
   useEffect(() => {
@@ -80,15 +62,7 @@ export function Outline({ blocks, folded, records, root, width }: OutlineProps) 
           accessibilityRole="link"
           accessibilityLabel={title}
           aria-current={at === id ? "location" : undefined}
-          onPress={() => {
-            const page = root.current as unknown as HTMLElement | null;
-            const still = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-            if (page)
-              place(page, id)?.scrollIntoView({
-                block: "start",
-                behavior: still ? "auto" : "smooth",
-              });
-          }}
+          onPress={() => goToHeading({ id, root })}
           style={{ paddingVertical: 4, paddingLeft: (level - least) * 12 }}
         >
           <Text
@@ -101,6 +75,12 @@ export function Outline({ blocks, folded, records, root, width }: OutlineProps) 
       ))}
     </View>
   );
+}
+export function goToHeading({ id, root }: Pick<GoToHeading, "id" | "root">) {
+  const page = root.current as unknown as HTMLElement | null;
+  const still = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+  if (page)
+    place(page, id)?.scrollIntoView({ block: "start", behavior: still ? "auto" : "smooth" });
 }
 const place = (page: HTMLElement, id: string) =>
   page.querySelector<HTMLElement>(`[data-block="${CSS.escape(id)}"]`);

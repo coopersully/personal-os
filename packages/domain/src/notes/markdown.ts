@@ -4,15 +4,18 @@ import {
   type NoteRecordRef,
   newBlockId,
   normalizeBlocks,
+  noteImageHref,
   noteLimits,
   noteRecordHref,
   noteRecordKindLabels,
+  parseNoteImageHref,
   parseNoteRecordHref,
   storable,
 } from "./blocks.js";
 import { fitBlocks } from "./fit.js";
 import { htmlToBlocks } from "./html.js";
 import { plainInline } from "./inline.js";
+import { mainTab } from "./views.js";
 
 // Each of these can match a line in only one way, so a line made to be slow is read like any other.
 const heading = /^(#{1,6})(?:[ \t]+([^ \t\n][^\n]*)?)?$/;
@@ -25,7 +28,26 @@ const detailsOpen = /^<details(?:\s+open)?>(?:\s*<summary>(.*?)<\/summary>)?\s*$
 const detailsClose = /^<\/details>$/i;
 const htmlBlock =
   /^<\/?(?:address|article|aside|blockquote|body|center|dd|div|dl|dt|fieldset|figcaption|figure|footer|form|h[1-6]|header|hr|html|iframe|img|li|link|main|meta|nav|ol|p|pre|script|section|style|summary|table|tbody|td|tfoot|th|thead|title|tr|ul|video)(?:[\s/>]|$)/i;
-const recordLine = /^\[((?:\\.|[^\]\\])*)\]\((nohmi:[^)\s]+)\)$/;
+/** `[Title](nohmi:task/…)`, or `![Title](nohmi:page/…#view)` to show a collection's pages. */
+const recordLine = /^(!?)\[(?:\\.|[^\]\\])*\]\((nohmi:[^)\s#]+)(?:#([A-Za-z0-9_-]{1,40}))?\)$/;
+function recordOf(line: string): { record: NoteRecordRef; show?: string } | null {
+  const [, shows, href = "", view] = recordLine.exec(line) ?? [];
+  const record = parseNoteRecordHref(href);
+  if (!record || (!shows && view)) return null;
+  return { record, ...(shows && record.kind === "page" && { show: view ?? mainTab }) };
+}
+/** `![Caption](nohmi:file/…#1200x800)`, a picture on its own line. */
+const imageLine = /^!\[((?:\\.|[^\]\\])*)\]\((nohmi:file\/[^)\s]+)\)$/;
+function imageOf(line: string) {
+  const [, caption = "", href = ""] = imageLine.exec(line) ?? [];
+  const image = parseNoteImageHref(href);
+  return (
+    image && {
+      ...image,
+      caption: caption.replace(/\\([[\]\\])/g, "$1").slice(0, noteLimits.imageText),
+    }
+  );
+}
 const tableRow = /^\|.*\|$/;
 const tableRule = /^\|(?:\s*:?-+:?\s*\|)+$/;
 
@@ -41,7 +63,8 @@ const startsBlock = (line: string) =>
   htmlBlock.test(line) ||
   tableRow.test(line) ||
   /^(?:=+|-{2,})$/.test(line) ||
-  parseNoteRecordHref(recordLine.exec(line)?.[2] ?? "") !== null;
+  recordOf(line) !== null ||
+  imageOf(line) !== null;
 
 /** `\` before a line that only looks like a block. Both directions keep earlier ones. */
 const shield = (line: string, looks: (line: string) => boolean) =>
@@ -244,10 +267,14 @@ export function markdownToBlocks(source: string): NoteBlock[] {
       push({ type: "table", rows: evenRows(rows), indent: indent() });
       continue;
     }
-    const record = recordLine.exec(line);
-    const ref = record && parseNoteRecordHref(record[2] as string);
-    if (ref) {
-      push({ type: "record", record: ref, indent: indent() });
+    const record = recordOf(line);
+    if (record) {
+      push({ type: "record", ...record, indent: indent() });
+      continue;
+    }
+    const image = imageOf(line);
+    if (image) {
+      push({ type: "image", ...image, indent: indent() });
       continue;
     }
     if (htmlBlock.test(line)) {
@@ -392,10 +419,17 @@ export function blocksToMarkdown(
         write([line(head), line(head.map(() => "---")), ...body.map(line)].join("\n"), column);
         break;
       }
+      case "image":
+        write(
+          `![${block.caption.replace(/[[\]\\]/g, "\\$&").trim()}](${noteImageHref(block)})`,
+          column,
+        );
+        break;
       case "record": {
         const title = options.title?.(block.record) || noteRecordKindLabels[block.record.kind];
         const label = title.replace(/\s+/g, " ").replace(/[[\]\\]/g, "\\$&");
-        write(`[${label}](${noteRecordHref(block.record)})`, column);
+        const href = noteRecordHref(block.record);
+        write(block.show ? `![${label}](${href}#${block.show})` : `[${label}](${href})`, column);
         break;
       }
     }

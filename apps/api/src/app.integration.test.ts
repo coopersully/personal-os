@@ -1116,7 +1116,14 @@ describe.sequential("Personal OS API", () => {
     // A brand-new account: only the nohmi calendar and an empty Tasks, so not set up yet.
     expect(await read()).toEqual({
       agentOrderAskedAt: null,
-      agents: { finances: false, mail: false, tasks: false, calendar: false, coordinator: false },
+      agents: {
+        finances: false,
+        mail: false,
+        tasks: false,
+        calendar: false,
+        notes: false,
+        coordinator: false,
+      },
       morningBriefing: { enabled: true, minute: 450 },
       decisionAlerts: { enabled: false },
       status: "not_started",

@@ -58,6 +58,7 @@ const areaTile = {
   tasks: "tasks",
   calendar: "calendar",
   finances: "finances",
+  notes: "note",
   memory: "memory",
   other: "history",
 } as const;

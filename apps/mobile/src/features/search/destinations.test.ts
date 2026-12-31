@@ -50,6 +50,8 @@ it.each([
   ["finances", "Transaction", "push", { pathname: "/finance-transaction", params: { id: "r1" } }],
   ["finances", "Account", "push", { pathname: "/finance-account", params: { id: "r1" } }],
   ["finances", "Category", "push", "/settings/finances"],
+  ["notes", "Page", "push", { pathname: "/notes/page", params: { id: "r1" } }],
+  ["notes", "Collection", "push", { pathname: "/notes/page", params: { id: "r1" } }],
   ["finances", "Plan", "navigate", "/finances/plan"],
   ["calendar", "Something new", "navigate", "/calendar"],
 ] as const)("opens a %s %s result with %s", (workspace, kind, open, href) => {

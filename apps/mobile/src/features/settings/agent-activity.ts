@@ -8,10 +8,11 @@ export const agentNames: Record<WorkspaceAgentKey, string> = {
   mail: "Mail",
   tasks: "Tasks",
   calendar: "Calendar",
+  notes: "Notes",
   coordinator: "Coordinator",
 };
 /** The order the night is drawn and listed in. */
-export const upkeepAgents = ["mail", "tasks", "calendar", "finances"] as const;
+export const upkeepAgents = ["mail", "tasks", "calendar", "finances", "notes"] as const;
 export type UpkeepAgent = (typeof upkeepAgents)[number];
 export const surfaceNames = { claude_code_routine: "Claude", codex_desktop: "Codex" } as const;
 
@@ -207,6 +208,7 @@ export function activityArea(name: string): ActivityGroup["area"] {
   if (/^(task|reminder|active_reminder|habit|goal|motive|week_plan|shared_project)/.test(name))
     return "tasks";
   if (/^knowledge/.test(name)) return "memory";
+  if (/^note/.test(name)) return "notes";
   return /^calendar/.test(name) ? "calendar" : "other";
 }
 /** What each area is called in a row. Work outside them says whose it is instead. */
@@ -215,6 +217,7 @@ export const areaNames = {
   tasks: "Tasks",
   calendar: "Calendar",
   finances: "Finances",
+  notes: "Notes",
   memory: "Memory",
 } as const satisfies Record<Exclude<ActivityGroup["area"], "other">, string>;
 const handSorted =

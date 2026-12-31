@@ -1,15 +1,24 @@
 import {
+  type CreateNoteFileInput,
   type CreateNoteInput,
   type EditNoteInput,
   type Note,
   type NoteAbout,
   type NoteConnections,
   type NoteDay,
+  type NoteFile,
+  type NoteFileContent,
   type NoteList,
   type NoteListQuery,
   type NoteRecord,
   type NoteRecordKind,
   type NoteRecordRef,
+  type NotesToday,
+  type NoteUpkeep,
+  type NoteUpkeepChange,
+  type NoteUpkeepItem,
+  type NoteUpkeepResult,
+  type NoteUpkeepWork,
   type NoteVersion,
   type NoteVersionPage,
   noteLimits,
@@ -42,6 +51,28 @@ export function createNotesApiClient(request: NotesApiRequest) {
     /** The page for a day, and what it starts with while there is none. */
     getNoteDay: async (day: string): Promise<NoteDay> =>
       (await request<{ day: NoteDay }>(`/v1/notes/days/${day}`)).day,
+    /** What Notes has for Today. */
+    getNotesToday: (day: string) => request<NotesToday>(`/v1/notes/today/${day}`),
+    getNoteUpkeep: () => request<NoteUpkeep>("/v1/notes/upkeep"),
+    getNoteUpkeepWork: (since?: string) =>
+      request<NoteUpkeepWork>(`/v1/notes/upkeep/work${search({ since })}`),
+    tidyNotes: (change: NoteUpkeepChange) =>
+      request<NoteUpkeepResult>("/v1/notes/upkeep", send("POST", change)),
+    answerNoteUpkeep: async (id: string, yes: boolean) =>
+      (
+        await request<{ item: NoteUpkeepItem | null }>(
+          `/v1/notes/upkeep/${id}/answer`,
+          send("POST", { yes }),
+        )
+      ).item,
+    undoNoteUpkeep: async (id: string) =>
+      (await request<{ item: NoteUpkeepItem | null }>(`/v1/notes/upkeep/${id}/undo`, send("POST")))
+        .item,
+    /** Keeps a picture. It is on a page once a block or the page's cover names it. */
+    addNoteFile: async (input: CreateNoteFileInput): Promise<NoteFile> =>
+      (await request<{ file: NoteFile }>("/v1/notes/files", send("POST", input))).file,
+    getNoteFile: async (id: string): Promise<NoteFileContent> =>
+      (await request<{ file: NoteFileContent }>(`/v1/notes/files/${id}`)).file,
     createNote: (input: CreateNoteInput) => page(pages, send("POST", input)),
     /** Fails with `conflict` when the page changed since `baseRevision`. */
     saveNote: (id: string, input: SaveNoteInput) =>

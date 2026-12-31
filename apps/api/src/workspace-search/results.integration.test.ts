@@ -9,6 +9,7 @@ import {
   mailboxes,
   mailThreads,
   migrateDatabase,
+  notePages,
   reminders,
   taskLists,
   users,
@@ -85,6 +86,43 @@ describe.sequential("workspace search results", () => {
     expect(byName?.preview).toContain(" · 2026-12-01 · ");
     // The bank's own text still finds it.
     expect((await find("finances", "crnr bkry"))[0]?.id).toBe(byName?.id);
+  });
+
+  it("finds pages by their words, says what they are in, and keeps hidden ones from agents", async () => {
+    const [trip] = await database.db
+      .insert(notePages)
+      .values({ userId, title: "Lisbon trip", kind: "collection" })
+      .returning();
+    if (!trip) throw new Error("Missing test page");
+    const page = (title: string, more: Partial<typeof notePages.$inferInsert> = {}) => ({
+      userId,
+      title,
+      searchText: "Take the tram to the castle",
+      ...more,
+    });
+    await database.db
+      .insert(notePages)
+      .values([
+        page("Day one", { parentId: trip.id }),
+        page("Hidden day", { private: true }),
+        page("Old day", { trashedAt: new Date() }),
+        page("Any day", { template: true }),
+      ]);
+    expect(await find("notes", "lisbon")).toMatchObject([{ kind: "Collection", id: trip.id }]);
+    const ask = async (byPerson: boolean) =>
+      (
+        await createWorkspaceSearchService(database.db).search(
+          userId,
+          "notes",
+          workspaceSearchQuerySchema.parse({ q: "castle tram" }),
+          [],
+          byPerson,
+        )
+      ).items;
+    expect(await ask(false)).toMatchObject([
+      { title: "Day one", kind: "Page", preview: "Lisbon trip · Take the tram to the castle" },
+    ]);
+    expect((await ask(true)).map(({ title }) => title).sort()).toEqual(["Day one", "Hidden day"]);
   });
 
   it("marks money spent with a minus, so it doesn't read like money received", async () => {

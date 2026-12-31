@@ -1138,6 +1138,40 @@ it("asks about a computer in the same stack, and keeps the day's own title when 
   expect(await screen.findByRole("heading", { name: "Nothing needs you today." })).toBeVisible();
 });
 
+it("asks about notes, and leads to the day's page and pages about today", async () => {
+  const id = "11111111-1111-4111-8111-111111111111";
+  const question = (n: number) => ({
+    id: `q${n}`,
+    kind: "group",
+    state: "waiting",
+    pages: [{ id, title: "Soup" }],
+    text: `Put these 2 pages in “Recipes ${n}”?`,
+    reason: "Both are recipes.",
+    at: "2026-12-07T03:35:00Z",
+  });
+  h.api.getNoteUpkeep = vi.fn(async () => ({ questions: [question(1)], done: [] }));
+  h.api.getNotesToday = vi.fn(async () => ({
+    day: { id, made: false },
+    about: [{ id, title: "Lease", icon: null, color: null, about: "Call the landlord" }],
+  }));
+  h.data = data(glance());
+  mount();
+  expect(
+    await screen.findByRole("heading", { name: "One question, about your notes." }),
+  ).toBeVisible();
+  expect(screen.getByRole("button", { name: /^Put together: / })).toBeVisible();
+  expect(await screen.findByText("Not started yet")).toBeVisible();
+  expect(screen.getByText("About Call the landlord")).toBeVisible();
+  cleanup();
+  h.api.getNoteUpkeep = vi.fn(async () => ({ questions: [question(1), question(2)], done: [] }));
+  h.api.getNotesToday = vi.fn(async () => ({ day: null, about: [] }));
+  mount();
+  expect(
+    await screen.findByRole("heading", { name: "2 questions, about your notes." }),
+  ).toBeVisible();
+  expect(screen.queryByText("Today’s page")).toBeNull();
+});
+
 it("asks about cloud storage last, and names what a quiet day is about", async () => {
   const question = (kind: "empty_trash" | "stop_paying", provider: "google" | "dropbox") => ({
     accountId: provider,

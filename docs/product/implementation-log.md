@@ -1,5 +1,21 @@
 # nohmi — Implementation Log
 
+## 2026-12-31 — Pictures, import and upkeep in Notes
+
+- Pages hold pictures and have covers. Migration `0303` adds `note_files`.
+- A Notion export or a folder of Markdown can be imported on the Mac and in a browser.
+- A Notes agent names, links and fills in pages at night with Undo, and asks before pages move or combine.
+  Migration `0304` adds `note_upkeep`; `get_notes_upkeep` and `tidy_notes` are new for agents.
+- Notes are in the search that covers every workspace, and on Today. See the
+  [checklist](../issues/notes-power.md).
+
+## 2026-12-31 — Collections in Notes have views
+
+- A collection keeps several views, each a list, a table, a board, a shelf or a calendar with its own order
+  and filters. Finding looks in titles, values and the words inside the pages.
+- Values are changed in the table, and cards are dragged on the board with a mouse.
+- Another page can show a collection in one of its views. See the [checklist](../issues/notes-power.md).
+
 ## 2026-12-31 — What is around a page in Notes
 
 - A page shows what links to it with the sentence around the link, and which pages name it without one. One

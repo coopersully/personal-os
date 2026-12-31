@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { PropsWithChildren, ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { MobileDataProvider } from "../tasks/data";
@@ -198,6 +198,75 @@ it("keeps the pinned pages and the menu in the page when there is no sidebar", a
   h.titled = false;
   show(<RecentPage />);
   expect(await screen.findByRole("heading", { name: /Lisbon/ })).toBeVisible();
+});
+
+const asked = (id: string, kind: "group" | "merge", text: string) => ({
+  id,
+  kind,
+  state: "waiting" as const,
+  pages: [
+    { id: uuid(1), title: "Lisbon trip" },
+    { id: uuid(2), title: "Books" },
+  ],
+  text,
+  reason: "Both plan April.",
+  at: "2026-12-24T03:35:00.000Z",
+});
+
+it("asks what the agent asks, and carries out the answer and its Undo", async () => {
+  days();
+  h.server.upkeep.questions.push(
+    asked("q1", "group", "Put these 2 pages in “Spring”?"),
+    asked("q2", "merge", "Combine “Books” into “Lisbon trip”?"),
+  );
+  show(<RecentPage />);
+  expect(await screen.findByText("Put these 2 pages in “Spring”?")).toBeVisible();
+  expect(screen.getByRole("heading", { name: "Decisions" })).toBeVisible();
+  await press("Put together: Put these 2 pages in “Spring”?");
+  expect(h.server.api.answerNoteUpkeep).toHaveBeenCalledWith("q1", true);
+  await press("Keep both: Combine “Books” into “Lisbon trip”?");
+  await waitFor(() => expect(h.server.api.answerNoteUpkeep).toHaveBeenLastCalledWith("q2", false));
+  await waitFor(() => expect(screen.queryByRole("heading", { name: "Decisions" })).toBeNull());
+});
+
+it("lists what the agent tidied in one folded line, each with Undo", async () => {
+  days();
+  h.server.upkeep.done.push(
+    {
+      ...asked("d1", "merge", "Combine?"),
+      state: "done" as const,
+      kind: "title" as const,
+      text: "Named it “Lisbon trip”",
+    },
+    { ...asked("d2", "group", "Put these 2 pages in “Spring”?"), state: "done" as const },
+    { ...asked("d3", "merge", "Combine?"), state: "done" as const },
+  );
+  show(<RecentPage />);
+  await press(/Tidied by your agent/);
+  expect(await screen.findByText("Named it “Lisbon trip”")).toBeVisible();
+  expect(screen.getByText(/Put these 2 pages in “Spring” ·/)).toBeVisible();
+  expect(screen.getByText(/Combined with “Books” ·/)).toBeVisible();
+  await press("Undo: Named it “Lisbon trip”");
+  expect(h.server.api.undoNoteUpkeep).toHaveBeenCalledWith("d1");
+  await waitFor(() => expect(screen.queryByText("Named it “Lisbon trip”")).toBeNull());
+});
+
+it("shows twenty of what was tidied, and the rest when asked", async () => {
+  days();
+  for (let n = 1; n <= 21; n += 1)
+    h.server.upkeep.done.push({
+      ...asked(`t${n}`, "merge", "Combine?"),
+      state: "done" as const,
+      kind: "title" as const,
+      text: `Named ${n}`,
+    });
+  show(<RecentPage />);
+  await press(/Tidied by your agent/);
+  expect(await screen.findByText("Named 20")).toBeVisible();
+  expect(screen.queryByText("Named 21")).toBeNull();
+  await press("Show more");
+  expect(screen.getByText("Named 21")).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
 });
 
 it("says how to begin, and tries again when the list can't be read", async () => {

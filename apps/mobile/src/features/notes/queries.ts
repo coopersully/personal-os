@@ -1,6 +1,7 @@
 import { workspaceAccess } from "@personal-os/client-features/navigation";
 import {
   type NoteBlock,
+  type NoteList,
   type NoteListQuery,
   type NoteRecord,
   type NoteRecordKind,
@@ -29,7 +30,14 @@ export function useNotes(query: NoteListQuery, enabled = true) {
     placeholderData: keepPreviousData,
     enabled,
   });
-  const { refetch, isStale } = list;
+  useReadAgain(list, enabled);
+  return list;
+}
+/** Reads something again when the person comes back to it and it may have changed. */
+function useReadAgain(
+  { refetch, isStale }: { refetch: () => unknown; isStale: boolean },
+  enabled: boolean,
+) {
   const stale = useRef(isStale);
   stale.current = isStale;
   useFocusEffect(
@@ -37,8 +45,20 @@ export function useNotes(query: NoteListQuery, enabled = true) {
       if (stale.current && enabled) void refetch();
     }, [refetch, enabled]),
   );
-  return list;
 }
+
+type Listed = { pages: NoteSummary[] };
+/** Shows a change to a page in every list that has it, until the lists are read again. */
+export const showInLists = (
+  client: QueryClient,
+  id: string,
+  change: (page: NoteSummary) => NoteSummary,
+) =>
+  client.setQueriesData<Listed>({ queryKey: ["notes", "list"] }, (list) =>
+    list?.pages.some((page) => page.id === id)
+      ? { ...list, pages: list.pages.map((page) => (page.id === id ? change(page) : page)) }
+      : list,
+  );
 
 /** The page for a day, and what it starts with while there is none. */
 export function useNoteDay(day: string | undefined) {
@@ -116,4 +136,32 @@ export function useNoteConnections(id: string) {
     // The page itself stands without them.
     meta: { scopedReadFeedback: true },
   });
+}
+
+/** A collection is drawn whole, up to this many pages. */
+const wholeLimit = 2000;
+/** Every page in a collection, however many requests that takes. */
+export function useCollectionPages(id: string, enabled = true) {
+  const api = useAuth().session.api();
+  const list = useQuery({
+    queryKey: ["notes", "list", { parentId: id, whole: true }],
+    queryFn: async () => {
+      const pages = new Map<string, NoteSummary>();
+      let offset: number | null = 0;
+      while (offset !== null && offset < wholeLimit) {
+        const part: NoteList = await api.listNotes({
+          parentId: id,
+          view: "all",
+          limit: 500,
+          offset,
+        });
+        for (const page of part.pages) pages.set(page.id, page);
+        offset = part.nextOffset;
+      }
+      return { pages: [...pages.values()], more: offset !== null };
+    },
+    enabled,
+  });
+  useReadAgain(list, enabled);
+  return list;
 }

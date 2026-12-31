@@ -610,6 +610,20 @@
       "when": 1798700168895,
       "tag": "0302_notes_days_and_templates",
       "breakpoints": true
+    },
+    {
+      "idx": 87,
+      "version": "7",
+      "when": 1798711958185,
+      "tag": "0303_notes_pictures",
+      "breakpoints": true
+    },
+    {
+      "idx": 88,
+      "version": "7",
+      "when": 1798713944024,
+      "tag": "0304_notes_upkeep",
+      "breakpoints": true
     }
   ]
 }

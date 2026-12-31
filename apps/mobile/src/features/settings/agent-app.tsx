@@ -22,6 +22,7 @@ import { PageRow, PageTitle, RowGroup, SectionTitle } from "../tasks/page-parts"
 import { confirm } from "../tasks/ui";
 import { AccessRow, accessAreas } from "./access-row";
 import { agentNames } from "./agent-activity";
+import { agentColor, agentIcon } from "./agent-look";
 import { nightPalette } from "./agents-night";
 import { upkeepPath } from "./agents-overview";
 import { AgentWires, oneAppWires, wiresHeight, wiresLabel } from "./agents-wires";
@@ -178,12 +179,7 @@ function App({ app, refetch }: { app: ConnectedApp; refetch: () => Promise<unkno
             {app.agents.map((key) => (
               <PageRow
                 key={key}
-                leading={
-                  <RowTile
-                    icon={key === "coordinator" ? "memory" : key}
-                    color={key === "coordinator" ? rowTone.ink : t[key]}
-                  />
-                }
+                leading={<RowTile icon={agentIcon(key)} color={agentColor(key, t)} />}
                 title={agentNames[key]}
                 onPress={() => router.push(upkeepPath(key))}
               />
@@ -227,12 +223,7 @@ function App({ app, refetch }: { app: ConnectedApp; refetch: () => Promise<unkno
             {app.agents.map((key) => (
               <PageRow
                 key={key}
-                leading={
-                  <RowTile
-                    icon={key === "coordinator" ? "memory" : key}
-                    color={key === "coordinator" ? rowTone.ink : t[key]}
-                  />
-                }
+                leading={<RowTile icon={agentIcon(key)} color={agentColor(key, t)} />}
                 title={agentNames[key]}
                 onPress={() => router.push(upkeepPath(key))}
               />

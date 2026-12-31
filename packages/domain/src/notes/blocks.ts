@@ -14,6 +14,7 @@ export const noteLimits = {
   fields: 50,
   options: 100,
   recordsAtOnce: 500,
+  imageText: 500,
 } as const;
 
 /** A record another workspace owns, or another page. A page points at it and never copies it. */
@@ -95,7 +96,30 @@ export const noteBlockSchema = z.discriminatedUnion("type", [
       .min(1)
       .max(noteLimits.tableRows, "A table has up to 200 rows."),
   }),
-  z.object({ ...base, type: z.literal("record"), record: noteRecordRefSchema }),
+  z.object({
+    ...base,
+    type: z.literal("record"),
+    record: noteRecordRefSchema,
+    /** For a collection, the view whose pages stand here. Without it the collection is one row. */
+    show: z
+      .string()
+      .regex(/^[A-Za-z0-9_-]{1,40}$/)
+      .optional(),
+  }),
+  z.object({
+    ...base,
+    type: z.literal("image"),
+    file: idSchema,
+    /** Its size in pixels, so the page keeps its place while the picture loads. */
+    width: z.int().min(1).max(20_000),
+    height: z.int().min(1).max(20_000),
+    /** What it shows, in plain words. It stands under the picture. */
+    caption: z
+      .string()
+      .max(noteLimits.imageText, "A caption holds up to 500 characters.")
+      .overwrite((words) => storable(words).replace(/\s+/g, " "))
+      .default(""),
+  }),
 ]);
 export type NoteBlock = z.infer<typeof noteBlockSchema>;
 export type NoteBlockType = NoteBlock["type"];
@@ -162,7 +186,13 @@ export function blockEnd(blocks: readonly NoteBlock[], index: number): number {
 }
 
 const blockWords = (block: NoteBlock) =>
-  hasBlockText(block) ? block.text : block.type === "table" ? block.rows.flat().join(" ") : "";
+  hasBlockText(block)
+    ? block.text
+    : block.type === "table"
+      ? block.rows.flat().join(" ")
+      : block.type === "image"
+        ? block.caption
+        : "";
 
 /** Every word on the page, for search and for the size limit. */
 export const noteText = (blocks: readonly NoteBlock[]) =>
@@ -193,13 +223,24 @@ export function parseNoteRecordHref(href: string): NoteRecordRef | null {
     : null;
 }
 
+type NoteImage = Pick<Extract<NoteBlock, { type: "image" }>, "file" | "width" | "height">;
+const imageHref = new RegExp(`^nohmi:file/(${uuid})#(\\d{1,5})x(\\d{1,5})$`);
+export const noteImageHref = ({ file, width, height }: NoteImage) =>
+  `nohmi:file/${file}#${width}x${height}`;
+export function parseNoteImageHref(href: string): NoteImage | null {
+  const [, file, width, height] = imageHref.exec(href) ?? [];
+  const size = [Number(width), Number(height)] as const;
+  if (!file || size.some((side) => side < 1 || side > 20_000)) return null;
+  return { file: file.toLowerCase(), width: size[0], height: size[1] };
+}
+
 /** Every record a page points at, once each: its record blocks, and links inside its words. */
 export function noteRecords(blocks: readonly NoteBlock[]): NoteRecordRef[] {
   const found = new Map<string, NoteRecordRef>();
   const add = (ref: NoteRecordRef) => found.set(noteRecordHref(ref), ref);
   for (const block of blocks) {
     if (block.type === "record") add(block.record);
-    else if (block.type !== "code")
+    else if (block.type !== "code" && block.type !== "image")
       for (const match of blockWords(block).matchAll(recordLink))
         add({ kind: match[1] as NoteRecordKind, id: (match[2] as string).toLowerCase() });
   }

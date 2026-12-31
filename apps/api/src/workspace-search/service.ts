@@ -26,6 +26,7 @@ export function createWorkspaceSearchService(db: Database) {
       workspace: SearchableWorkspace,
       query: WorkspaceSearchQuery,
       reviews: AgentAccessWorkItem[] = [],
+      byPerson = false,
     ): Promise<WorkspaceSearchPage> {
       const literal = query.q.replace(/[\\%_]/g, "\\$&");
       const terms = [...new Set(query.q.toLocaleLowerCase("en-US").split(/\s+/).filter(Boolean))];
@@ -63,6 +64,7 @@ export function createWorkspaceSearchService(db: Database) {
           ${sql.raw(source.state)} AS state, ${sql.raw(source.startsAt ?? "NULL::text")} AS starts_at,
           ${sql.raw(source.at ?? "NULL::timestamptz")} AS at
         FROM ${sql.raw(source.from)} WHERE t.user_id = ${userId}::uuid AND (${sql.raw(source.where)})
+          ${sql.raw(byPerson || !source.personOnly ? "" : `AND NOT (${source.personOnly})`)}
           AND (${matches(sql.raw(source.text), deep ? source.deep : undefined)})
       `,
         );

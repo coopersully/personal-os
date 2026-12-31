@@ -25,6 +25,7 @@ export function open(blocks: NoteBlock[]) {
     records: undefined,
     onRecord: vi.fn(),
     onNewPage: vi.fn(),
+    onPictures: vi.fn(),
     onLinkedPage: vi.fn(async () => ({ kind: "page" as const, id: pageId })),
     onTask: vi.fn(async () => pageId),
   };
@@ -74,6 +75,7 @@ export const command = { ctrlKey: true };
 /** The clipboard, which jsdom does not have. */
 export class Clip {
   kept = new Map<string, string>();
+  files: Blob[] = [];
   getData = (kind: string) => this.kept.get(kind) ?? "";
   setData = (kind: string, text: string) => void this.kept.set(kind, text);
 }

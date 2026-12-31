@@ -13,7 +13,7 @@ export type AddChoice = {
   words: string;
 } & (
   | { shape: BlockShape }
-  | { object: "divider" | "table" | "newPage" }
+  | { object: "divider" | "table" | "picture" | "newPage" }
   | { record: NoteRecordKind }
 );
 const shape = (id: BlockShape, label: string, icon: IconName, words = ""): AddChoice => ({
@@ -45,6 +45,13 @@ export const shapeChoices: readonly AddChoice[] = [
 ];
 export const objectChoices: readonly AddChoice[] = [
   { id: "newPage", label: "New page", icon: "note", words: "subpage inside", object: "newPage" },
+  {
+    id: "picture",
+    label: "Picture",
+    icon: "fileImage",
+    words: "image photo",
+    object: "picture",
+  },
   { id: "table", label: "Table", icon: "grid", words: "columns rows", object: "table" },
   { id: "divider", label: "Divider", icon: "divider", words: "line rule", object: "divider" },
 ];

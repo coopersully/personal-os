@@ -662,9 +662,9 @@ describe("Agents", () => {
     show(<AgentsOverviewScreen />);
     fireEvent.click(await row("Turn on Tasks"));
     expect(h.router.push).toHaveBeenLastCalledWith("/settings/agents/turn-on?agents=tasks");
-    fireEvent.click(await row("Turn on all 4"));
+    fireEvent.click(await row("Turn on all 5"));
     expect(h.router.push).toHaveBeenLastCalledWith(
-      "/settings/agents/turn-on?agents=coordinator,mail,tasks,calendar",
+      "/settings/agents/turn-on?agents=coordinator,mail,tasks,calendar,notes",
     );
     // Money needs its own rules first, so Finances opens its page.
     expect(within(await row("Finances")).getByText("Turn on")).toBeVisible();

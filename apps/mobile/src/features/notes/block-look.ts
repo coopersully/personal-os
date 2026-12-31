@@ -25,5 +25,5 @@ export function space(look: Look): readonly [number, number] {
   if (look === "quote") return [14, 14];
   // Records in a row share their line, so they read as one list.
   if (look === "record" || look === "divider") return [0, 0];
-  return look === "code" || look === "table" ? [8, 8] : [3, 3];
+  return look === "code" || look === "table" || look === "image" ? [8, 8] : [3, 3];
 }

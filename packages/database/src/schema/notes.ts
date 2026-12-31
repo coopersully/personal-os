@@ -2,15 +2,19 @@ import type {
   NoteBlock,
   NoteColor,
   NoteField,
+  NoteFileType,
   NoteKind,
   NoteProperties,
   NoteRecordKind,
+  NoteUpkeepChange,
+  NoteUpkeepState,
   NoteView,
 } from "@personal-os/domain";
 import { sql } from "drizzle-orm";
 import {
   boolean,
   check,
+  customType,
   date,
   foreignKey,
   index,
@@ -42,6 +46,8 @@ export const notePages = pgTable(
     title: text("title").notNull().default(""),
     icon: text("icon"),
     color: text("color").$type<NoteColor>(),
+    /** A picture in `note_files`. One that is gone is drawn as no cover. */
+    cover: uuid("cover"),
     /** Agents never see this page: it is hidden itself, or a page above it is. */
     private: boolean("private").notNull().default(false),
     /** The person hid this page itself. Showing the page above does not show this one. */
@@ -128,5 +134,60 @@ export const noteVersions = pgTable(
       foreignColumns: [notePages.userId, notePages.id],
     }).onDelete("cascade"),
     check("note_versions_edited_by_check", sql`${table.editedBy} in ('user', 'agent')`),
+  ],
+);
+
+const bytes = customType<{ data: Buffer; driverData: Buffer }>({ dataType: () => "bytea" });
+/**
+ * The pictures in a person's pages. They are kept here and not in a folder, so a backup, a restore
+ * and a deleted account cover them with everything else.
+ */
+export const noteFiles = pgTable(
+  "note_files",
+  {
+    id: uuid("id").primaryKey(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    type: text("type").$type<NoteFileType>().notNull(),
+    width: integer("width").notNull(),
+    height: integer("height").notNull(),
+    size: integer("size").notNull(),
+    data: bytes("data").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index("note_files_user_created_idx").on(table.userId, table.createdAt),
+    check(
+      "note_files_type_check",
+      sql`${table.type} in ('image/jpeg', 'image/png', 'image/webp', 'image/gif')`,
+    ),
+    check(
+      "note_files_size_check",
+      sql`${table.size} = octet_length(${table.data}) and ${table.width} > 0 and ${table.height} > 0`,
+    ),
+  ],
+);
+
+/** What the Notes agent did to a page or asks to do. The key keeps it from doing or asking twice. */
+export const noteUpkeep = pgTable(
+  "note_upkeep",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    key: text("key").notNull(),
+    change: jsonb("change").$type<NoteUpkeepChange>().notNull(),
+    state: text("state").$type<NoteUpkeepState>().notNull(),
+    /** What Undo needs to put back. */
+    before: jsonb("before").$type<Record<string, unknown>>().notNull().default({}),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    settledAt: timestamp("settled_at", { withTimezone: true }),
+  },
+  (table) => [
+    unique("note_upkeep_user_key_unique").on(table.userId, table.key),
+    index("note_upkeep_user_created_idx").on(table.userId, table.createdAt),
+    check("note_upkeep_state_check", sql`${table.state} in ('done', 'undone', 'waiting', 'kept')`),
   ],
 );

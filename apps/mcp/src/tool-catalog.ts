@@ -544,6 +544,8 @@ export const personalOsToolCatalog = {
   search_notes: read("notes", ["notes:read"]),
   get_note: read("notes", ["notes:read"]),
   list_notes_about: read("notes", ["notes:read"]),
+  get_notes_upkeep: read("notes", ["notes:read"]),
+  tidy_notes: write("notes", ["notes:write"]),
   create_note: write("notes", ["notes:write"]),
   edit_note: write("notes", ["notes:write"]),
   update_note: write("notes", ["notes:write"], { destructive: true }),

@@ -46,6 +46,7 @@ const parentPages: Record<string, string> = {
   "notes/page": "pages",
   "notes/templates": "pages",
   "notes/trash": "pages",
+  "notes/import": "pages",
 };
 /** The page to show as selected for a path such as "/tasks/habits". */
 export function selectedPage(path: string) {

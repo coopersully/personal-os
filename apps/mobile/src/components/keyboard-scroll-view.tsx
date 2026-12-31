@@ -1,4 +1,11 @@
-import { type ComponentRef, useCallback, useEffect, useRef } from "react";
+import {
+  type ComponentRef,
+  type RefObject,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useRef,
+} from "react";
 import {
   Keyboard,
   KeyboardAvoidingView,
@@ -31,18 +38,26 @@ export function KeyboardScrollView({
   onBlur,
   held = false,
   page,
+  scrollRef,
   ...props
 }: ScrollViewProps & {
   /** Something lies over the page: it goes to its top and stays there. */
   held?: boolean;
   /** Names what the view holds. A new page starts at its top. */
   page?: string;
+  /** Set to what goes to a place in the view. */
+  scrollRef?: RefObject<((y: number) => void) | null>;
 }) {
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const focused = useRef<ReturnType<typeof TextInput.State.currentlyFocusedInput>>(null);
   const offset = useRef(0);
   const measured = useRef(0);
   const settle = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useImperativeHandle(
+    scrollRef,
+    () => (y: number) => scroll.current?.scrollTo({ y: Math.max(0, y), animated: true }),
+    [],
+  );
   useEffect(() => {
     if (held && offset.current > 0) scroll.current?.scrollTo({ y: 0, animated: false });
   }, [held]);

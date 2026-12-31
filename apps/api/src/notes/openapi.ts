@@ -1,10 +1,14 @@
 import {
+  createNoteFileInputSchema,
   createNoteInputSchema,
   editNoteInputSchema,
   noteListQuerySchema,
   noteRecordKindSchema,
   noteRecordSearchSchema,
   noteRecordsInputSchema,
+  noteUpkeepAnswerSchema,
+  noteUpkeepChangeSchema,
+  noteUpkeepWorkQuerySchema,
   saveNoteInputSchema,
   updateNoteInputSchema,
 } from "@personal-os/domain";
@@ -47,6 +51,69 @@ export function notesOpenApiPaths(security: readonly object[]) {
           "Make a page from blocks, Markdown or HTML. Repeating a client-made id returns the page already made.",
         requestBody: body(createNoteInputSchema),
         responses: { 201: { description: "The page" } },
+      },
+    },
+    "/v1/notes/files": {
+      post: {
+        security,
+        description:
+          "Keep a picture, as base64: a JPEG, PNG, WebP or GIF. A page shows it with an image block or as its cover. One no page shows is deleted after 30 days. The person only.",
+        requestBody: body(createNoteFileInputSchema),
+        responses: { 201: { description: "Its id, type and size" } },
+      },
+    },
+    "/v1/notes/files/{id}": {
+      parameters: [id("id")],
+      get: { security, responses: { 200: { description: "The picture, as base64" } } },
+    },
+    "/v1/notes/upkeep": {
+      get: {
+        security,
+        description: "What the Notes agent asks, and what it did in the last 30 days.",
+        responses: { 200: { description: "questions and done" } },
+      },
+      post: {
+        security,
+        description:
+          "Tidy one thing. title, link and fill happen at once and can be undone. group and merge ask the person, at most three a day. Anything done, asked or put back before is skipped.",
+        requestBody: body(noteUpkeepChangeSchema),
+        responses: { 200: { description: "done, waiting or skipped, and why" } },
+      },
+    },
+    "/v1/notes/upkeep/work": {
+      get: {
+        security,
+        description: "What there is to tidy: no private page is in it, whoever asks.",
+        parameters: query(noteUpkeepWorkQuerySchema),
+        responses: { 200: { description: "Untitled pages, mentions, empty fields and changes" } },
+      },
+    },
+    "/v1/notes/upkeep/{id}/answer": {
+      parameters: [id("id")],
+      post: {
+        security,
+        description: "Answer a question. The person only. A no is never asked again.",
+        requestBody: body(noteUpkeepAnswerSchema),
+        responses: { 200: { description: "The question, answered" } },
+      },
+    },
+    "/v1/notes/upkeep/{id}/undo": {
+      parameters: [id("id")],
+      post: {
+        security,
+        description:
+          "Put a page back as it was. Refused when someone changed the same thing since.",
+        responses: { 200: { description: "What was undone" } },
+      },
+    },
+    "/v1/notes/today/{day}": {
+      parameters: [
+        { in: "path", name: "day", required: true, schema: { type: "string", format: "date" } },
+      ],
+      get: {
+        security,
+        description: "The person only: the day's page, and pages about its events and tasks.",
+        responses: { 200: { description: "day and about" } },
       },
     },
     "/v1/notes/days/{day}": {

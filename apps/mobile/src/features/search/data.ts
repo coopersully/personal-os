@@ -20,6 +20,7 @@ export const searchWorkspaces = [
   "mail",
   "finances",
   "calendar",
+  "notes",
 ] as const satisfies readonly SearchableWorkspace[];
 
 export type WorkspaceSearchGroup = {
@@ -54,11 +55,13 @@ function useWorkspaceResults(
   const owner = state.user?.id;
   const q = searchedWords(term);
   const active = on && !!owner && q.length > 0;
+  // Notes keeps no archive, so there is nothing to ask about.
+  const asks = active && archiveOverride === null && workspace !== "notes";
   // The preference is re-read for each search session so a change made in Settings applies at once.
   const settings = useQuery({
     queryKey: ["workspace-search", owner, "settings", workspace],
-    queryFn: () => api.getWorkspaceSettings(workspace),
-    enabled: active && archiveOverride === null,
+    queryFn: () => api.getWorkspaceSettings(workspace as Exclude<typeof workspace, "notes">),
+    enabled: asks,
     staleTime: 0,
     meta,
   });
@@ -69,7 +72,7 @@ function useWorkspaceResults(
     queryKey: ["workspace-search", owner, workspace, q, limit, includeArchived],
     queryFn: ({ signal }) =>
       api.searchWorkspace(workspace, { q, kind: "content", limit, includeArchived }, signal),
-    enabled: active && turn && (archiveOverride !== null || !settings.isPending),
+    enabled: active && turn && !(asks && settings.isPending),
     // Private previews are not kept after the search surface lets go of them.
     staleTime: 0,
     gcTime: 0,
@@ -131,16 +134,24 @@ export function useWorkspaceSearch(
     limit,
     archiveOverride,
   );
+  const notes = useWorkspaceResults(
+    "notes",
+    term,
+    has("notes"),
+    tasks.settled && finances.settled && calendar.settled,
+    limit,
+    archiveOverride,
+  );
   // Mail holds the most text, so it is asked last and never holds up the others.
   const mail = useWorkspaceResults(
     "mail",
     term,
     has("mail"),
-    tasks.settled && finances.settled && calendar.settled,
+    tasks.settled && finances.settled && calendar.settled && notes.settled,
     limit,
     archiveOverride,
   );
-  const slots = [tasks, mail, finances, calendar].filter((slot) => slot.on);
+  const slots = [tasks, mail, finances, calendar, notes].filter((slot) => slot.on);
   // A term still inside the debounce window has no results of its own yet.
   const current = term === text;
   const groups: WorkspaceSearchGroup[] = slots.map((slot) => ({

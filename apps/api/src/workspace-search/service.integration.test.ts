@@ -26,8 +26,8 @@ import {
   agentAccessWorkItemSchema,
   featureAccessPolicies,
   getDefaultWorkspacePreferences,
-  type SearchableWorkspace,
   updateWorkspaceSettingsSchema,
+  type Workspace,
   workspaceSearchQuerySchema,
 } from "@personal-os/domain";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
@@ -404,7 +404,7 @@ describe.sequential("workspace discovery and account preferences", () => {
     });
   });
 
-  it.each(["calendar", "tasks", "mail", "finances"] as SearchableWorkspace[])(
+  it.each(["calendar", "tasks", "mail", "finances"] as Workspace[])(
     "finds %s records outside the visible view with bounded previews",
     async (workspace) => {
       const page = await search.search(
@@ -566,7 +566,7 @@ describe.sequential("workspace discovery and account preferences", () => {
     expect(second.nextOffset).toBeNull();
     expect(first.items[0]?.id).not.toBe(second.items[0]?.id);
   });
-  it.each(["calendar", "tasks", "mail", "finances"] as SearchableWorkspace[])(
+  it.each(["calendar", "tasks", "mail", "finances"] as Workspace[])(
     "persists %s preferences without overwriting account defaults",
     async (workspace) => {
       expect((await settings.get(userId, workspace)).revision).toBe(0);

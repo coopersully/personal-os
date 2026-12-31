@@ -29,6 +29,7 @@ import {
   troubleTitle,
   upkeepAgents,
 } from "./agent-activity";
+import { agentColor, agentIcon, opensAgent } from "./agent-look";
 import { agentPitch, isHosted, TurnOnChip } from "./agent-turn-on";
 import { nightPalette } from "./agents-night";
 import {
@@ -441,7 +442,7 @@ function Upkeep({ home: { access, data, now, apps } }: { home: Home }) {
   const byKey = new Map(data.agents.map((agent) => [agent.agent, agent]));
   const agents = (["coordinator", ...upkeepAgents] as const).flatMap((key) => {
     const agent = byKey.get(key);
-    return agent && (key === "coordinator" ? access.full : access.includes(key)) ? [agent] : [];
+    return agent && opensAgent(key, access) ? [agent] : [];
   });
   if (!agents.length) return null;
   // Finances turns on from its own page, where its rules about money are set too.
@@ -455,12 +456,7 @@ function Upkeep({ home: { access, data, now, apps } }: { home: Home }) {
     return (
       <PageRow
         key={key}
-        leading={
-          <RowTile
-            icon={key === "coordinator" ? "memory" : key}
-            color={key === "coordinator" ? rowTone.ink : t[key]}
-          />
-        }
+        leading={<RowTile icon={agentIcon(key)} color={agentColor(key, t)} />}
         title={agentNames[key]}
         detail={
           offered

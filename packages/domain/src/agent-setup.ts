@@ -15,7 +15,7 @@ import { wordList } from "./word-list.js";
  */
 
 /** Finances turns on through its own page, which also sets what it may do with money. */
-export const hostedAgentKeys = ["coordinator", "mail", "tasks", "calendar"] as const;
+export const hostedAgentKeys = ["coordinator", "mail", "tasks", "calendar", "notes"] as const;
 export type HostedAgentKey = (typeof hostedAgentKeys)[number];
 export const hostedAgentKeySchema = z.enum(hostedAgentKeys);
 
@@ -28,6 +28,7 @@ const agentMinutes: Record<HostedAgentKey, number> = {
   mail: 5,
   tasks: 15,
   calendar: 25,
+  notes: 35,
   coordinator: 45,
 };
 const cadenceHours: Record<AgentCadence, readonly number[]> = {
@@ -35,6 +36,8 @@ const cadenceHours: Record<AgentCadence, readonly number[]> = {
   three_daily: [7, 12, 17],
   daily: [7],
 };
+/** Notes is tidied while the person sleeps, so nothing moves under their hands. */
+const nightHour = 3;
 const cadenceMinutes: Record<AgentCadence, number> = {
   hourly: 60,
   three_daily: 480,
@@ -42,21 +45,22 @@ const cadenceMinutes: Record<AgentCadence, number> = {
 };
 const twoDigits = (value: number) => String(value).padStart(2, "0");
 
-/** Codex repeats on an interval; Claude runs at local times. */
+/** Codex repeats on an interval; Claude runs at local times. Notes is always once a day. */
 export function agentCadenceTrigger(
   agent: HostedAgentKey,
   cadence: AgentCadence,
   surface: AutomationHostSurface,
   timeZone: string,
 ): AutomationHostTrigger {
+  const often = agent === "notes" ? "daily" : cadence;
   if (surface === "codex_desktop")
     return {
       type: "recurring",
-      recurrence: { type: "interval", everyMinutes: cadenceMinutes[cadence], timeZone },
+      recurrence: { type: "interval", everyMinutes: cadenceMinutes[often], timeZone },
     };
   return {
     type: "scheduled",
-    localTimes: cadenceHours[cadence].map(
+    localTimes: (agent === "notes" ? [nightHour] : cadenceHours[often]).map(
       (hour) => `${twoDigits(hour)}:${twoDigits(agentMinutes[agent])}`,
     ),
     timeZone,
@@ -68,6 +72,7 @@ export const agentTaskNames: Record<HostedAgentKey, string> = {
   mail: "nohmi Mail",
   tasks: "nohmi Tasks",
   calendar: "nohmi Calendar",
+  notes: "nohmi Notes",
   coordinator: "nohmi Coordinator",
 };
 

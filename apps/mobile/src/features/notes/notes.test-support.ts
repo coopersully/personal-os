@@ -1,20 +1,30 @@
 import { ApiClientError } from "@personal-os/api-client";
 import type {
+  CreateNoteFileInput,
   CreateNoteInput,
   Note,
   NoteBlock,
   NoteDay,
+  NoteFile,
+  NoteFileContent,
   NoteListQuery,
   NotePlace,
   NoteRecord,
   NoteRecordKind,
   NoteRecordRef,
   NoteSummary,
+  NoteUpkeep,
   NoteVersionPage,
   SaveNoteInput,
   UpdateNoteInput,
 } from "@personal-os/domain";
-import { noteLinkPlaces, noteMentionPlaces, noteRecords, noteText } from "@personal-os/domain";
+import {
+  changeNoteView,
+  noteLinkPlaces,
+  noteMentionPlaces,
+  noteRecords,
+  noteText,
+} from "@personal-os/domain";
 import { vi } from "vitest";
 
 const now = "2026-12-24T12:00:00.000Z";
@@ -31,6 +41,7 @@ export const notePage = (n: number, more: Partial<Note> = {}): Note => ({
   title: `Page ${n}`,
   icon: null,
   color: null,
+  cover: null,
   private: false,
   pinnedAt: null,
   preview: "",
@@ -44,7 +55,14 @@ export const notePage = (n: number, more: Partial<Note> = {}): Note => ({
   updatedAt: now,
   blocks: [],
   fields: [],
-  view: { layout: "list", groupBy: null, sortBy: "edited", descending: true },
+  view: {
+    layout: "list",
+    groupBy: null,
+    dateBy: null,
+    sortBy: "edited",
+    descending: true,
+    filters: [],
+  },
   revision: 1,
   path: [],
   ...more,
@@ -54,6 +72,7 @@ export const notePage = (n: number, more: Partial<Note> = {}): Note => ({
 export function notesServer() {
   const pages = new Map<string, Note>();
   const versions = new Map<string, NoteVersionPage[]>();
+  const files = new Map<string, NoteFileContent>();
   const records: NoteRecord[] = [];
   const about = new Map<string, string[]>();
   /** What a day that is not written on yet starts with. */
@@ -71,7 +90,16 @@ export function notesServer() {
     pages.set(id, { ...(pages.get(id) as Note), ...change });
     return get(id);
   };
+  const upkeep: NoteUpkeep = { questions: [], done: [] };
+  const settle = (id: string) => {
+    for (const list of [upkeep.questions, upkeep.done])
+      list.splice(0, list.length, ...list.filter((item) => item.id !== id));
+    return null;
+  };
   const api = {
+    getNoteUpkeep: vi.fn(async () => structuredClone(upkeep)),
+    answerNoteUpkeep: vi.fn(async (id: string, _yes: boolean) => settle(id)),
+    undoNoteUpkeep: vi.fn(async (id: string) => settle(id)),
     listNotes: vi.fn(async (query: NoteListQuery) => {
       const { view = "recent", q, parentId } = query;
       const limit = Number(query.limit ?? 100);
@@ -114,16 +142,29 @@ export function notesServer() {
       if (get(id).revision !== baseRevision) throw refused(409);
       return put(id, { ...(words as Partial<Note>), revision: baseRevision + 1 });
     }),
-    updateNote: vi.fn(async (id: string, { pinned, properties, ...input }: UpdateNoteInput) => {
-      const values = { ...get(id).properties };
-      for (const [field, value] of Object.entries(properties ?? {}))
-        if (value === null) delete values[field];
-        else values[field] = value;
-      return put(id, {
-        ...(input as Partial<Note>),
-        properties: values,
-        ...(pinned !== undefined && { pinnedAt: pinned ? now : null }),
-      });
+    updateNote: vi.fn(
+      async (id: string, { pinned, properties, view, ...input }: UpdateNoteInput) => {
+        const values = { ...get(id).properties };
+        for (const [field, value] of Object.entries(properties ?? {}))
+          if (value === null) delete values[field];
+          else values[field] = value;
+        return put(id, {
+          ...(input as Partial<Note>),
+          properties: values,
+          ...(view && { view: changeNoteView(get(id).view, view) }),
+          ...(pinned !== undefined && { pinnedAt: pinned ? now : null }),
+        });
+      },
+    ),
+    addNoteFile: vi.fn(async ({ id, data }: CreateNoteFileInput): Promise<NoteFile> => {
+      const file = { id, type: "image/png" as const, width: 1200, height: 800 };
+      files.set(id, { ...file, data });
+      return file;
+    }),
+    getNoteFile: vi.fn(async (id: string) => {
+      const file = files.get(id);
+      if (!file) throw refused(404);
+      return file;
     }),
     trashNote: vi.fn(async (id: string) => put(id, { trashedAt: now })),
     restoreNote: vi.fn(async (id: string) => put(id, { trashedAt: null })),
@@ -182,8 +223,10 @@ export function notesServer() {
     }),
   };
   return {
+    upkeep,
     api,
     pages,
+    files,
     versions,
     records,
     about,

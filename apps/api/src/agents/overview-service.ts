@@ -20,6 +20,7 @@ import { getAccountEntitlements } from "../auth/account-entitlements.js";
 import { calendarAgentSteps } from "../calendar/agent-instructions.js";
 import { readFinanceAgentStepOverlay } from "../finance/agent-steps-service.js";
 import { describeFinanceAgentSteps } from "../finance/automation-prompts.js";
+import { notesAgentSteps } from "../notes/agent-instructions.js";
 import { tasksAgentSteps } from "../tasks/agent-instructions.js";
 import { activeHostConnectionGrant } from "./automation-host-grant.js";
 import { summarizeAgentRuns, visibleAgents } from "./overview.js";
@@ -32,6 +33,7 @@ const agentHosts: Record<string, WorkspaceAgentKey> = {
   mail_host: "mail",
   tasks_host: "tasks",
   calendar_host: "calendar",
+  notes_host: "notes",
   coordinator_host: "coordinator",
 };
 
@@ -240,6 +242,12 @@ export function createAgentOverviewService(db: Database, now: () => Date) {
           enabled: true,
         })),
         calendar: calendarAgentSteps.map(({ id, title }) => ({
+          id,
+          title,
+          owner: "nohmi",
+          enabled: true,
+        })),
+        notes: notesAgentSteps.map(({ id, title }) => ({
           id,
           title,
           owner: "nohmi",

@@ -364,3 +364,89 @@ test("a slow final Docker response cannot extend the worker deadline", async () 
     /still draining/,
   );
 });
+
+test("finishes the observed 16-minute drain only after the retiring worker disappears", async () => {
+  let elapsed = 0;
+  let probes = 0;
+  const runtime = {
+    docker: async (args) => {
+      if (args.includes("ps"))
+        return (
+          (elapsed < 982_000 ? "  21 nginx: worker process is shutting down\n" : "") +
+          "  31 nginx: worker process\n  32 nginx: worker process"
+        );
+      assert.ok(args.includes("wget"));
+      assert.ok(elapsed >= 982_000);
+      probes++;
+    },
+  };
+  await drainAndVerify(
+    runtime,
+    ["21", "22"],
+    async (ms) => {
+      elapsed += ms;
+    },
+    () => elapsed,
+  );
+  assert.equal(probes, 3);
+  assert.ok(elapsed < 985_000);
+});
+
+test("limits extra time to observed drains with an active replacement", async () => {
+  const retiring = "  21 nginx: worker process is shutting down\n";
+  const replacement = "  31 nginx: worker process";
+  for (const [listing, limit] of [
+    [retiring + replacement, 1_800_000],
+    [retiring, 900_000],
+    [`${retiring}  22 nginx: worker process\n${replacement}`, 900_000],
+    [`${retiring + replacement} is shutting down`, 900_000],
+    [`${replacement} is shutting down`, 900_000],
+    ["", 900_000],
+  ]) {
+    let elapsed = 0;
+    const runtime = {
+      docker: async (args, { timeout }) => {
+        assert.ok(args.includes("ps"));
+        assert.ok(timeout > 0 && timeout <= Math.min(120_000, limit - elapsed));
+        return listing;
+      },
+    };
+    await assert.rejects(
+      drainAndVerify(
+        runtime,
+        ["21", "22"],
+        async (ms) => {
+          elapsed += ms;
+        },
+        () => elapsed,
+      ),
+      /still draining/,
+    );
+    assert.equal(elapsed, limit);
+  }
+});
+
+test("withdraws the drain extension if the replacement stops serving", async () => {
+  let elapsed = 0;
+  const runtime = {
+    docker: async (args) => {
+      assert.ok(args.includes("ps"));
+      return (
+        "   21 nginx: worker process is shutting down\n" +
+        (elapsed < 915_000 ? "  31 nginx: worker process" : "")
+      );
+    },
+  };
+  await assert.rejects(
+    drainAndVerify(
+      runtime,
+      ["21"],
+      async (ms) => {
+        elapsed += ms;
+      },
+      () => elapsed,
+    ),
+    /still draining/,
+  );
+  assert.equal(elapsed, 915_000);
+});

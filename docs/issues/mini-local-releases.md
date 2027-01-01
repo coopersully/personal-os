@@ -15,3 +15,19 @@ After merge, verify the installed controller, local image provenance, backup and
 - [x] Separate the request-only API from scheduler and migration ownership.
 - [x] Take the normal encrypted snapshot online and an additional recovery point after activation.
 - [x] Stop automatic promotion on unreviewed migration changes or ambiguous routing.
+
+## Long requests during gateway reloads
+
+A request kept an old worker open for 16 minutes and 22 seconds. The worker exited
+cleanly after the 15-minute controller deadline. The deployment owner verified both
+origins and the pre-switch snapshot, completed the handoff, checked the second
+encrypted snapshot and observed 360 successful public probes through the recovery.
+
+- [x] Reproduce the missed drain, retain the normal deadline on uncertain state and cap
+  an observed graceful drain at 30 minutes from the same start time.
+- [x] Confirm a late response cannot prematurely retire an origin and a lost replacement
+  revokes extra time. Exercise a real nginx reload and an intact transfer on an
+  isolated instance with an accelerated controller clock.
+- [ ] Deployment owner to install the verified controller and check release state, public
+  probes and backup receipts after rollout. A main merge alone leaves the installed
+  controller unchanged.

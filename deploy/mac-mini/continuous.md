@@ -100,9 +100,15 @@ serving schema. Never assert compatibility by advancing the deployment receipt.
    throughout the transaction. The temporary MCP connects to the temporary API.
 3. Keep PostgreSQL, gateway and tunnel running. Update the mounted file in place, check its
    contents inside the container and test nginx configuration. Gracefully reload, wait for
-   every old worker to drain and probe the three routed hosts. Allow 15 minutes of drain wait
-   per reload for streaming MCP responses. If workers persist, keep both origins and
-   inspect worker PIDs and connection counts without logging payloads or forcing disconnects. Replace only API, MCP and web.
+   every old worker to drain and probe the three routed hosts. Allow 15 minutes per reload.
+   When at least one new worker is running and every remaining old worker reports
+   `is shutting down`, allow up to 30 minutes from the start of that same drain.
+   Recheck these conditions on every sample. Loss of that evidence restores the original
+   deadline. Neither limit slides. A late Docker reply cannot authorize the switch.
+   The controller keeps the shared release slot during the wait. A slow response can delay
+   other projects. A timeout preserves both origins for inspection. Check worker PIDs and
+   connection counts without logging payloads or forcing disconnects. Replace only API,
+   MCP and web.
    Verify their IDs and health. Repeat the reload and drain before removing the handoff.
 4. Capture an additional encrypted snapshot in `handoff-backups/` after activation so
    writes during the first dump are included. Only the latest successful extra pair is

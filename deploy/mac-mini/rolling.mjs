@@ -99,7 +99,9 @@ export async function retire(runtime) {
 
 async function workers(runtime, timeout) {
   const ps = await runtime.docker(["exec", gateway, "ps", "-o", "pid,args"], { timeout });
-  return [...ps.matchAll(/^\s*(\d+) nginx: worker process/gm)].map((m) => m[1]);
+  return [...ps.matchAll(/^[ \t]*(\d+) nginx: worker process([^\r\n]*)/gm)].map(
+    ([, pid, status]) => ({ pid, status: status.trim() }),
+  );
 }
 
 // The gateway bind mount follows an inode. Rename would leave Nginx reading the old file.
@@ -123,7 +125,7 @@ export async function route(runtime, temporary) {
   const after = temporary ? temporaryRoute : original;
   if (readFileSync(path, "utf8") !== before || before === after)
     throw new Error("Unexpected gateway state");
-  const old = await workers(runtime);
+  const old = (await workers(runtime)).map(({ pid }) => pid);
   if (!old.length) throw new Error("No active workers");
 
   function write(text) {
@@ -157,14 +159,18 @@ export async function route(runtime, temporary) {
 // still using the old origin even when new requests already reach the next.
 export async function drainAndVerify(runtime, old, sleep = delay, now = () => performance.now()) {
   const start = now();
-  const deadline = start + 900_000;
+  const normalDeadline = start + 15 * 60_000;
+  const drainDeadline = start + 30 * 60_000;
+  let deadline = normalDeadline;
   while (now() < deadline) {
     await sleep(Math.min(now() - start < 10_000 ? 500 : 2500, deadline - now()));
     const remaining = Math.floor(deadline - now());
     if (remaining < 1) break;
     const current = await workers(runtime, Math.min(remaining, 120_000));
     if (now() >= deadline) break;
-    if (current.length && current.every((pid) => !old.includes(pid))) {
+    const previous = current.filter(({ pid }) => old.includes(pid));
+    const replacement = current.some(({ pid, status }) => !old.includes(pid) && status === "");
+    if (replacement && previous.length === 0) {
       for (const [host, path] of [
         ["api.nohmi.xyz", "/health/ready"],
         ["mcp.nohmi.xyz", "/health/live"],
@@ -184,6 +190,14 @@ export async function drainAndVerify(runtime, old, sleep = delay, now = () => pe
         ]);
       return;
     }
+    // A long request can outlive the normal wait. Recheck both generations
+    // on every sample. No observation may move the absolute deadline.
+    deadline =
+      replacement &&
+      previous.length > 0 &&
+      previous.every(({ status }) => status === "is shutting down")
+        ? drainDeadline
+        : normalDeadline;
   }
   throw new Error("Gateway still draining");
 }

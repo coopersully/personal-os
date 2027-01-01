@@ -4,8 +4,8 @@ import { readFileSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
 import { DocsHub, ResearchArticlePage } from "./docs-hub.js";
+import { docsPages } from "./docs-pages.js";
 import { PublicDocument } from "./document.js";
-import { guideChapters } from "./guide-pages.js";
 import { publicDocuments } from "./layout.js";
 import type { ResearchArticle } from "./research.js";
 
@@ -99,63 +99,6 @@ it("renders the manifesto as one centered column with linked notes", () => {
   expect(document.querySelector("#note-1")?.textContent).toBe("A source.");
 });
 
-const guide = `<!-- chapter:start:Start here --><h2>Start here</h2><p>Lead sentence.</p><h3>Set up &amp; go</h3><p>setup steps</p>${[
-  "mail",
-  "tasks",
-  "calendar",
-  "finances",
-]
-  .map(
-    (workspace) =>
-      `<!-- chapter:${workspace}:${workspace} --><h2>${workspace}</h2><p>about ${workspace}</p><!-- guide:screenshot:${workspace} --><h3>What you can do</h3><p>manual</p><!-- guide:manual:${workspace} --><h3>What it asks you</h3><!-- guide:agent:${workspace} -->`,
-  )
-  .join("")}`;
-
-it("splits guide content into linkable chapters and sections", () => {
-  const chapters = guideChapters(guide);
-  expect(chapters.map(({ id, label }) => [id, label])).toEqual([
-    ["start", "Start here"],
-    ["mail", "mail"],
-    ["tasks", "tasks"],
-    ["calendar", "calendar"],
-    ["finances", "finances"],
-  ]);
-  expect(chapters[0]?.html).toBe(
-    '<p class="guide-lead">Lead sentence.</p><h3 id="start-set-up-go">Set up &amp; go</h3><p>setup steps</p>',
-  );
-});
-
-it("renders the guide as one page with contents, hidden search and examples in each chapter", () => {
-  const html = renderToStaticMarkup(
-    <PublicDocument
-      slug="docs/guide"
-      title="The nohmi guide."
-      intro="intro"
-      eyebrow="nohmi / guide"
-      content={guide}
-    />,
-  );
-  const doc = new DOMParser().parseFromString(html, "text/html");
-  expect(
-    Array.from(doc.querySelectorAll('nav[aria-label="Guide contents"] a'), (link) =>
-      link.getAttribute("href"),
-    ),
-  ).toEqual(["#start", "#mail", "#tasks", "#calendar", "#finances"]);
-  expect(doc.querySelector("form.guide-search")?.hasAttribute("hidden")).toBe(true);
-  expect(doc.querySelectorAll("section.guide-chapter")).toHaveLength(5);
-  expect(doc.querySelector("#start h2")?.textContent).toBe("Start here");
-  for (const workspace of ["mail", "tasks", "calendar", "finances"]) {
-    const chapter = doc.querySelector(`#${workspace}`);
-    expect(chapter?.querySelector(".public-guide-screenshot img")?.getAttribute("src")).toContain(
-      `/brand/screens/${workspace}.webp`,
-    );
-    expect(chapter?.querySelectorAll(".public-guide-example")).toHaveLength(2);
-    expect(chapter?.querySelectorAll('[data-slot="message-bubble"]')).toHaveLength(2);
-    expect(chapter?.querySelector(`#${workspace}-what-you-can-do`)).not.toBeNull();
-  }
-  expect(doc.querySelector("main")?.textContent).not.toMatch(/Alder|Rowan|Olive|Ash\b/);
-});
-
 const article = (
   slug: string,
   number: number | null,
@@ -177,11 +120,6 @@ function hub(articles: ResearchArticle[]) {
       eyebrow="nohmi / docs"
       title="The nohmi docs."
       intro="intro"
-      guide={{ title: "The nohmi guide.", intro: "Everything." }}
-      chapters={[
-        { id: "start", label: "Start here" },
-        { id: "mail", label: "Mail" },
-      ]}
       manifesto={{ title: "manifesto", intro: "Your life does not fit in your head." }}
       articles={articles}
     />,
@@ -189,14 +127,12 @@ function hub(articles: ResearchArticle[]) {
   return new DOMParser().parseFromString(html, "text/html");
 }
 
-it("gathers the guide, manifesto, research and policies on the docs hub", () => {
+it("gathers every docs page, the manifesto, research and policies on the docs hub", () => {
   const doc = hub([article("calm", 4), article("loose", null)]);
   expect(doc.querySelector("h1")?.textContent).toBe("The nohmi docs.");
-  expect(
-    Array.from(doc.querySelectorAll('[aria-label="Guide chapters"] a'), (a) =>
-      a.getAttribute("href"),
-    ),
-  ).toEqual(["/docs/guide/#start", "/docs/guide/#mail"]);
+  for (const { slug } of docsPages)
+    expect(doc.querySelectorAll(`main a[href="/docs/${slug}/"]`), slug).toHaveLength(1);
+  expect(doc.querySelector("main [data-docs-search]")?.hasAttribute("hidden")).toBe(true);
   expect(doc.querySelector('main a[href="/manifesto/"]')).not.toBeNull();
   const essays = doc.querySelectorAll(".public-docs-essay");
   expect(Array.from(essays, (a) => a.getAttribute("href"))).toEqual([

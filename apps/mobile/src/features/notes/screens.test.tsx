@@ -190,6 +190,8 @@ const leave = async (view: ReturnType<typeof render>) => {
 };
 beforeEach(() => {
   vi.clearAllMocks();
+  // Dates in this file are written for 2026, where they read without a year.
+  vi.setSystemTime(new Date("2026-12-31T15:00:00Z"));
   localStorage.clear();
   owner += 1;
   h.auth = { status: "signedIn", user: { id: `user-${owner}`, planningTimezone: "UTC" } };
@@ -208,6 +210,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 
 describe("a page", () => {

@@ -231,6 +231,8 @@ const openAccount = (list: unknown[], duplicates?: string[]) => {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  // Dates in this file are written for 2026, where they read without a year.
+  vi.setSystemTime(new Date("2026-12-31T15:00:00Z"));
   h.canLink = true;
   h.canShare = true;
   h.timezone = "America/New_York";
@@ -251,7 +253,10 @@ beforeEach(() => {
     getFinanceConversationMessageContext: vi.fn(),
   };
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
 
 // An account
 

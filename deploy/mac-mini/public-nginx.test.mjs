@@ -27,7 +27,7 @@ test("production nginx keeps public directory redirects on the visitor's HTTPS o
     "support",
     "home-screen",
     "open/mail",
-    ...["today", "mail", "tasks", "calendar", "finances", "agents"].map((slug) => `docs/${slug}`),
+    ...["today", "mail", "install", "data-model", "self-hosting"].map((slug) => `docs/${slug}`),
   ];
   writeFileSync(join(directory, "index.html"), "app shell");
   mkdirSync(join(directory, "welcome"));

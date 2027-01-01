@@ -4,7 +4,7 @@
  */
 export const publicSiteOrigin = "https://nohmi.xyz";
 
-/** The public address of a static document such as `privacy` or `/docs/guide/`. */
+/** The public address of a static document such as `privacy` or `/docs/mail/`. */
 export function publicDocumentUrl(path: string): string {
   const trimmed = path.replace(/^\/+|\/+$/g, "");
   return `${publicSiteOrigin}/${trimmed}/`;

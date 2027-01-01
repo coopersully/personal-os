@@ -2019,8 +2019,8 @@ html.pet-window #root {
 }
 :is(button, [role="button"], [role="tab"], [role="radio"], [role^="menuitem"], [role="option"]),
 :is(button, [role="button"], [role="tab"], [role="radio"], [role^="menuitem"], [role="option"]) *,
-a:not([rel~="external"]):not(p a):not([data-slot$="description"] a),
-a:not([rel~="external"]):not(p a):not([data-slot$="description"] a) * {
+a:not([rel~="external"]):not(p a):not([data-slot$="description"] a):not(.public-prose a),
+a:not([rel~="external"]):not(p a):not([data-slot$="description"] a):not(.public-prose a) * {
   text-decoration: none !important;
 }
 [data-completed="true"] [data-slot="commitment-item-title"] {

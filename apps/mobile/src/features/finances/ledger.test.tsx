@@ -183,6 +183,8 @@ const lastHref = () => h.navigate.mock.lastCall?.[0];
 
 beforeEach(() => {
   vi.clearAllMocks();
+  // Dates in this file are written for 2026, where they read without a year.
+  vi.setSystemTime(new Date("2026-12-31T15:00:00Z"));
   h.search = "";
   h.width = 1280;
   h.api.getFinanceOnboarding.mockResolvedValue(onboardingFixture("show"));

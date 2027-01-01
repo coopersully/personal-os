@@ -235,7 +235,8 @@ export const docsGroups: readonly DocsGroup[] = [
         slug: "self-hosting",
         label: "Run it yourself",
         about: "Your computer, your database.",
-        keywords: "self host docker install server local development open source license agpl",
+        keywords:
+          "self host selfhosted docker install server local development open source license agpl",
       },
     ],
   },
@@ -269,6 +270,32 @@ export const chapterPages: Readonly<Record<string, string>> = {
   texting: "texting",
   help: "help",
   ...formerChapters,
+};
+
+const withAgent = (workspace: string) => ({
+  [`${workspace}-what-upkeep-does`]: `${workspace}/#with-an-agent`,
+  [`${workspace}-what-it-asks-you`]: `${workspace}/#with-an-agent`,
+});
+
+/** Sections of the former guide that are now on another page, or under another heading. */
+export const movedSections: Readonly<Record<string, string>> = {
+  "start-set-up-in-three-steps": "setup/#three-steps",
+  "start-get-around": "navigate/",
+  "asks-undo-and-skip": "decisions/#what-happens-after-you-answer",
+  "rituals-ritual-or-habit": "rituals/#ritual-habit-or-automation",
+  ...withAgent("mail"),
+  ...withAgent("tasks"),
+  ...withAgent("calendar"),
+  ...withAgent("finances"),
+  "finances-good-to-know": "finances/#how-the-numbers-work",
+  "agents-off-read-or-change": "access/#off-read-or-change",
+  "agents-what-still-asks-you": "access/#what-still-asks-you",
+  "agents-what-only-you-can-do": "access/#what-only-you-can-do",
+  "agents-see-what-it-did": "access/#see-what-it-did",
+  "devices-widgets": "widgets/",
+  "devices-siri": "widgets/#ask-siri",
+  "devices-when-your-iphone-is-locked": "widgets/#when-your-iphone-is-locked",
+  "devices-notifications": "notifications/",
 };
 
 /** Gives headings their anchors in document order, so a repeated heading still has its own. */

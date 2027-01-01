@@ -45,8 +45,15 @@
         if (from === 0 || !/[\p{L}\p{N}]/u.test(text[from - 1])) return from;
       return -1;
     };
-    // "subscriptions" should find "subscription", and "syncing" "sync".
-    const stem = (word) => (word.length > 4 ? word.replace(/(?:ies|ing|es|s|ed)$/, "") : word);
+    // "subscriptions" should find "subscription", and "syncing" "sync". What is left has to be long
+    // enough to still mean the word: "notes" becomes "note", never "not".
+    const stem = (word) => {
+      for (const ending of [/ies$/, /(?:ing|ed)$/, /(?<=s|x|z|ch|sh)es$/, /s$/]) {
+        const short = word.replace(ending, "");
+        if (short !== word && short.length >= 4) return short;
+      }
+      return word;
+    };
 
     function score(entry, terms, every) {
       let total = 0;
@@ -64,7 +71,7 @@
     }
 
     function find(query) {
-      const words = fold(query).match(/[\p{L}\p{N}][\p{L}\p{N}'_.-]*/gu) ?? [];
+      const words = fold(query).match(/[\p{L}\p{N}][\p{L}\p{N}'_.]*/gu) ?? [];
       const useful = words.filter((word) => !fillers.has(word));
       const terms = (useful.length ? useful : words).map(stem);
       if (!terms.length) return { terms, found: [] };

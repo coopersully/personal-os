@@ -15,10 +15,21 @@ nohmi is open source. You can run the whole thing on your own computer, with you
 git clone https://github.com/coopersully/personal-os.git
 cd personal-os
 bash ./.codex/scripts/environment.sh setup
+```
+
+Setup makes a `.env` file. Put your own email in it, in lowercase, so you can create the first account. Everyone else needs an invite code.
+
+```
+OWNER_EMAILS=you@example.com
+```
+
+Then start it:
+
+```
 pnpm env:start
 ```
 
-The last command builds everything, starts it, and prints the address to open. It stays in the foreground so you can see problems.
+This builds everything, starts it, and prints the address to open. It stays in the foreground so you can see problems.
 
 ::diagram host
 
@@ -48,8 +59,7 @@ Workspaces work by hand with no keys. To connect accounts, put the provider’s 
 | `TWILIO_*` | Texting |
 | `RESEND_API_KEY` | Email from nohmi, such as sign-in codes |
 | `APP_ENCRYPTION_KEY` | Encrypts connected accounts. 32 random bytes in base64 |
-| `OWNER_EMAILS` | Who can send invites |
-| `REGISTRATION_MODE` | `invite` keeps strangers out |
+| `OWNER_EMAILS` | Who can join without a code, and send invites |
 
 Each provider needs the exact callback address that `pnpm env:start` prints. `.env.example` lists every setting.
 

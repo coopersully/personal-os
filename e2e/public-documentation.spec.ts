@@ -348,6 +348,7 @@ test("links into the former guide reach the page that replaced the chapter", asy
     ["/docs/guide/#help", "/docs/help/"],
     ["/docs/guide/#data", "/docs/your-data/"],
     ["/docs/guide/#mail-what-you-can-do", "/docs/mail/#what-you-can-do"],
+    ["/docs/guide/#devices-siri", "/docs/widgets/#ask-siri"],
     ["/docs/guide/", "/docs/"],
     ["/docs/#research", "/docs/#research"],
   ] as const) {
@@ -372,6 +373,13 @@ test("docs search finds a section from any page and opens it from the keyboard",
   const options = page.getByRole("option");
   await input.fill("refund");
   await expect(options.first()).toContainText("Finances");
+  await input.fill("notes");
+  await expect(options.first()).toContainText("Notes");
+  await expect(options.filter({ hasText: "Notifications" })).toHaveCount(0);
+  await input.fill("self-hosting");
+  await expect(options.first()).toContainText("Run it yourself");
+  await input.fill("waitlist");
+  await expect(options.filter({ hasText: "Install nohmi" }).first()).toBeVisible();
   await input.fill("how do I delete my account");
   await expect(options.first()).toContainText("Your data");
   await input.fill("zzzz");

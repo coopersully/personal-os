@@ -24,6 +24,7 @@ import {
   docsPages,
   docsSource,
   formerGuidePath,
+  movedSections,
   type SearchEntry,
   searchSections,
   searchText,
@@ -148,7 +149,9 @@ const read = (path: string) => readFile(new URL(path, root), "utf8");
 /** Sends links into the former one-page guide to the page that replaced each chapter. */
 export async function formerGuideScript(): Promise<string> {
   const source = await read("content/public/docs-former-guide.js");
-  return source.replace("__CHAPTERS__", JSON.stringify(chapterPages));
+  return source
+    .replace("__CHAPTERS__", JSON.stringify(chapterPages))
+    .replace("__SECTIONS__", JSON.stringify(movedSections));
 }
 
 export type DocsPageContent = { slug: string; markdown: string; source: DocsSource };
@@ -178,7 +181,14 @@ export function searchIndex(
   const split = (base: Omit<SearchEntry, "t">, markdown: string, intro: string) =>
     searchSections(markdown).flatMap(({ id, heading, text }): SearchEntry[] => {
       const { k: keywords, ...page } = base;
-      if (!id || !heading) return [{ ...page, t: intro, ...(keywords ? { k: keywords } : {}) }];
+      if (!id || !heading)
+        return [
+          {
+            ...page,
+            t: text.startsWith(intro) ? text : `${intro} ${text}`.trim(),
+            ...(keywords ? { k: keywords } : {}),
+          },
+        ];
       return [{ ...page, u: `${base.u}#${id}`, h: heading, t: text }];
     });
   return [

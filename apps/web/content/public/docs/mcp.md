@@ -94,9 +94,9 @@ Creating something takes an id you choose. Use the same id when you retry and yo
 An agent on the same machine can use standard input and output instead of HTTP:
 
 ```
-PERSONAL_OS_API_URL=http://127.0.0.1:8787 \
+PERSONAL_OS_API_URL=http://127.0.0.1:PORT \
 PERSONAL_OS_TOKEN=pos_... \
 node apps/mcp/dist/stdio.js
 ```
 
-Make the key on the Agents page. Treat it like a password.
+Use the address `pnpm env:start` printed, without `/mcp`. Make the key on the Agents page. Treat it like a password.

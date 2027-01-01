@@ -10,6 +10,7 @@ import {
   docsPages,
   docsSource,
   headingAnchors,
+  movedSections,
   searchSections,
   searchText,
 } from "./docs-pages.js";
@@ -29,6 +30,15 @@ describe("the docs pages", () => {
       readdirSync(`${root}/content/public/docs`).sort(),
     );
     for (const slug of Object.values(chapterPages)) expect(pages.has(slug), slug).toBe(true);
+  });
+
+  it("sends every section that moved out of the former guide to a heading that exists", () => {
+    for (const target of Object.values(movedSections)) {
+      const [slug = "", id] = target.split("/#");
+      const page = pages.get(slug.replace("/", ""));
+      expect(page, target).toBeDefined();
+      if (id) expect(page?.getElementById(id), target).not.toBeNull();
+    }
   });
 
   it.each([...pages.keys()])("%s has pictures that exist and links that land", (slug) => {

@@ -1,5 +1,13 @@
 # nohmi — Implementation Log
 
+## 2027-01-01 — Public docs with a page for each subject
+
+- nohmi.xyz/docs has 31 pages in place of one long guide: install and setup, each workspace, agents, the
+  everyday parts, reference, and a technical spec (architecture, data, MCP, security, running it yourself).
+- The pictures are captures of the app with the demo account. One search covers the docs, the essays and the
+  policies, and opens with `/`. Links into the former guide reach the page that replaced the chapter.
+- See the [checklist](../issues/public-docs.md).
+
 ## 2026-12-31 — noMail, noTasks, noCalendar, noFinances and noNotes
 
 - The workspaces' own iPhone apps have names of their own and show their own notifications. All but noNotes,

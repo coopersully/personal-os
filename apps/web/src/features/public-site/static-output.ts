@@ -2,7 +2,7 @@
 // public generator owns, and how a static host must answer each request. The
 // Expo export, the export test host (e2e/export-host.ts) and the release wiring (NOH-164) all
 // read it from here, so production nginx can be checked against one list.
-import { legacyGuideChapters } from "./guide-pages.js";
+import { docsPagePaths, formerGuidePath } from "./docs-pages.js";
 import { homeScreenPaths } from "./home-screen.js";
 
 /**
@@ -16,7 +16,6 @@ export const publicDocumentSlugs = [
   "about",
   "manifesto",
   "docs",
-  "docs/guide",
   "privacy",
   "terms",
   "data-use",
@@ -25,19 +24,20 @@ export const publicDocumentSlugs = [
   "home-screen",
 ] as const;
 
-/** Former per-workspace guide addresses; each is a static redirect page into the one guide. */
-export const legacyGuidePaths = legacyGuideChapters.map((chapter) => `docs/${chapter}`);
-
 /**
- * Every fixed directory page the generator writes: documents, legacy redirects and the pages
- * behind the workspace icons.
+ * Every fixed directory page the generator writes: documents, docs pages, the former
+ * guide's forwarding page and the pages behind the workspace icons.
  * Design research essays (`docs/research/<slug>`) are added from content/public/research.json.
  */
 export const publicDirectoryPaths = [
   ...publicDocumentSlugs,
-  ...legacyGuidePaths,
+  ...docsPagePaths,
+  formerGuidePath,
   ...homeScreenPaths,
 ];
+
+/** The words docs search looks through, fetched when a person opens it. */
+export const docsSearchIndexPath = "/docs/search-index.json";
 
 export const immutableCacheControl = "public, max-age=31536000, immutable";
 export const revalidateCacheControl = "no-cache";
@@ -214,7 +214,7 @@ export function ownerOf(path: string): StaticOwner | null {
   if (iconFile.test(path)) return "icon";
   if (activeCardPreviewFiles.includes(path)) return "public-preview";
   if (path.startsWith("/brand/")) return "public-media";
-  if (path === "/robots.txt" || path === "/sitemap.xml") return "search";
+  if (["/robots.txt", "/sitemap.xml", docsSearchIndexPath].includes(path)) return "search";
   if (path === staticOutputManifestPath || path === "/metadata.json" || path === releaseStampPath)
     return "release-metadata";
   if (
@@ -266,6 +266,7 @@ export function canonicalRoutes(files: readonly string[]): string[] {
     "/settings",
     "/robots.txt",
     "/sitemap.xml",
+    docsSearchIndexPath,
     associationPath,
     "/icon.svg",
     "/favicon-32.png",

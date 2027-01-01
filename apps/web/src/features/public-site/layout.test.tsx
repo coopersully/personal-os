@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { GuideVisuals } from "./guide-visuals.js";
 import { PublicSiteLayout } from "./layout.js";
 
 describe("PublicSiteLayout", () => {
@@ -23,12 +22,5 @@ describe("PublicSiteLayout", () => {
     const { container } = render(<PublicSiteLayout contentId="main">Body</PublicSiteLayout>);
     expect((container.querySelector("header") as HTMLElement).dataset.docked).toBeUndefined();
     expect(screen.getByRole("link", { name: /skip/i })).toHaveAttribute("href", "#main");
-  });
-});
-
-describe("GuideVisuals", () => {
-  it("renders nothing for a workspace without guide examples", () => {
-    const { container } = render(<GuideVisuals workspace="unknown" kind="manual" />);
-    expect(container).toBeEmptyDOMElement();
   });
 });

@@ -138,7 +138,7 @@ function ManifestoClosing() {
           <a href="/#waitlist">join the waitlist</a>
         </Button>
         <Button asChild variant="ghost">
-          <a href="/docs/">read the guide</a>
+          <a href="/docs/">read the docs</a>
         </Button>
       </div>
     </section>

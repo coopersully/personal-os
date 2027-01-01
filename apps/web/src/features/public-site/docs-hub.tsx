@@ -2,9 +2,10 @@ import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import type { GuideChapter } from "./guide-pages.js";
+import { DocsPhone, DocsSearchButton, DocsSearchDialog, headingText } from "./docs-page.js";
+import { type DocsGroup, docsGroups, headingAnchors } from "./docs-pages.js";
 import { PublicSiteLayout, publicContainer } from "./layout.js";
-import { headingId, type ResearchArticle, researchHref } from "./research.js";
+import { type ResearchArticle, researchHref } from "./research.js";
 
 type DocumentSummary = { title: string; intro: string };
 
@@ -16,9 +17,6 @@ const helpLinks = [
   { href: "/terms/", label: "terms", description: "The agreement for using nohmi." },
   { href: "/sms/", label: "texting terms", description: "Texting consent and commands." },
 ];
-
-/** Hub section anchors. Guide chapter anchors that land here move on to the guide. */
-export const docsHubSections = ["library", "research", "policies"] as const;
 
 function seriesNumber(number: number | null) {
   return number === null ? null : String(number).padStart(2, "0");
@@ -53,61 +51,120 @@ function EditorialHero({
   );
 }
 
-/** `/docs/`: the guide, the manifesto, the design research and the policies, in that order. */
+const tiles = [
+  { slug: "today", screen: "today" },
+  { slug: "mail", screen: "mail" },
+  { slug: "tasks", screen: "tasks" },
+  { slug: "calendar", screen: "calendar" },
+  { slug: "finances", screen: "finances" },
+  { slug: "notes", screen: "note" },
+] as const;
+
+const group = (id: string) => docsGroups.find((entry) => entry.id === id) as DocsGroup;
+
+function PageLinks({ pages }: { pages: DocsGroup["pages"] }) {
+  return (
+    <ul className="docs-index">
+      {pages.map(({ slug, label, about }) => (
+        <li key={slug}>
+          <a href={`/docs/${slug}/`}>
+            <span>{label}</span>
+            <span>{about}</span>
+          </a>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** `/docs/`: search, where to start, the workspaces, every other page, then the background. */
 export function DocsHub({
   eyebrow,
   title,
   intro,
-  guide,
-  chapters,
   manifesto,
   articles,
 }: DocumentSummary & {
   eyebrow: string;
-  guide: DocumentSummary;
-  chapters: readonly Pick<GuideChapter, "id" | "label">[];
   manifesto: DocumentSummary;
   articles: readonly ResearchArticle[];
 }) {
+  const start = group("getting-started");
+  const workspaces = group("workspaces");
+  const spec = group("technical-spec");
   return (
     <PublicSiteLayout>
-      <main
-        id="content"
-        tabIndex={-1}
-        className="public-editorial public-docs"
-        data-guide-chapters={chapters.map(({ id }) => id).join(" ")}
-        data-hub-sections={docsHubSections.join(" ")}
-      >
-        <EditorialHero eyebrow={eyebrow} title={title} intro={intro} />
+      <main id="content" tabIndex={-1} className="public-editorial public-docs">
+        <EditorialHero eyebrow={eyebrow} title={title} intro={intro}>
+          <DocsSearchButton large />
+        </EditorialHero>
         <div className="public-docs-body">
-          <section aria-labelledby="library" className="public-docs-section">
-            <h2 id="library">start here</h2>
-            <div className="public-docs-pair">
-              <article className="site-tile public-docs-tile">
-                <p className="site-label">{`guide · ${chapters.length} chapters`}</p>
-                <h3>
-                  <a href="/docs/guide/">{guide.title.replace(/\.$/, "")}</a>
-                </h3>
-                <p>{guide.intro}</p>
-                <ol aria-label="Guide chapters" className="public-docs-chapters">
-                  {chapters.map(({ id, label }) => (
-                    <li key={id}>
-                      <a href={`/docs/guide/#${id}`}>{label}</a>
-                    </li>
-                  ))}
-                </ol>
-              </article>
-              <article className="site-tile site-tile--ink public-docs-tile">
-                <p className="site-label">manifesto</p>
-                <h3>
-                  <a href="/manifesto/">why nohmi exists</a>
-                </h3>
-                <p>{manifesto.intro}</p>
-                <a className="site-link" href="/manifesto/">
-                  read the manifesto
-                </a>
-              </article>
+          <section aria-labelledby={start.id} className="public-docs-section">
+            <h2 id={start.id}>start here</h2>
+            <ol className="docs-start">
+              {start.pages.map(({ slug, label, about }) => (
+                <li key={slug}>
+                  <a href={`/docs/${slug}/`} className="site-tile">
+                    <span>{label}</span>
+                    <span>{about}</span>
+                  </a>
+                </li>
+              ))}
+            </ol>
+          </section>
+          <section aria-labelledby={workspaces.id} className="public-docs-section">
+            <div className="public-docs-section__intro">
+              <h2 id={workspaces.id}>the workspaces</h2>
+              <p>{workspaces.intro}</p>
             </div>
+            <ul className="docs-workspaces">
+              {tiles.map(({ slug, screen }) => {
+                const page = workspaces.pages.find((entry) => entry.slug === slug);
+                return (
+                  <li key={slug}>
+                    <a href={`/docs/${slug}/`} data-workspace={slug}>
+                      <span className="docs-workspaces__words">
+                        <span>{page?.label}</span>
+                        <span>{page?.about}</span>
+                      </span>
+                      <DocsPhone screen={screen} alt="" />
+                    </a>
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+          {["your-agents", "everyday", "reference"]
+            .map(group)
+            .map(({ id, title, intro, pages }) => (
+              <section key={id} aria-labelledby={id} className="public-docs-section docs-shelf">
+                <div className="public-docs-section__intro">
+                  <h2 id={id}>{title.toLowerCase()}</h2>
+                  <p>{intro}</p>
+                </div>
+                <PageLinks pages={pages} />
+              </section>
+            ))}
+          <section aria-labelledby={spec.id} className="public-docs-section">
+            <div className="site-tile site-tile--ink docs-spec">
+              <div className="public-docs-section__intro">
+                <h2 id={spec.id}>technical spec</h2>
+                <p>{spec.intro}</p>
+              </div>
+              <PageLinks pages={spec.pages} />
+            </div>
+          </section>
+          <section aria-labelledby="manifesto" className="public-docs-section">
+            <article className="site-tile public-docs-tile">
+              <p className="site-label">manifesto</p>
+              <h2 id="manifesto">
+                <a href="/manifesto/">why nohmi exists</a>
+              </h2>
+              <p>{manifesto.intro}</p>
+              <a className="site-link" href="/manifesto/">
+                read the manifesto
+              </a>
+            </article>
           </section>
           <section aria-labelledby="research" className="public-docs-section">
             <div className="public-docs-section__intro">
@@ -151,16 +208,9 @@ export function DocsHub({
           </section>
         </div>
       </main>
+      <DocsSearchDialog />
     </PublicSiteLayout>
   );
-}
-
-function headingText(children: ReactNode): string {
-  if (typeof children === "string" || typeof children === "number") return String(children);
-  if (Array.isArray(children)) return children.map(headingText).join("");
-  if (children && typeof children === "object" && "props" in children)
-    return headingText((children.props as { children?: ReactNode }).children);
-  return "";
 }
 
 /** One essay rendered from Markdown. Raw HTML in the source is dropped, never rendered. */
@@ -174,14 +224,7 @@ export function ResearchMarkdown({
   onHeading?: (heading: { id: string; text: string }) => void;
 }) {
   // Both static renders (contents and body) allocate anchors in document order.
-  const used = new Set(["content"]);
-  function anchor(text: string) {
-    const base = headingId(text) || "section";
-    let id = base;
-    for (let suffix = 1; used.has(id); suffix++) id = `${base}-${suffix}`;
-    used.add(id);
-    return id;
-  }
+  const anchor = headingAnchors();
   return (
     <div className="public-prose public-editorial-prose public-research-prose">
       <ReactMarkdown
@@ -263,6 +306,7 @@ export function ResearchArticlePage({
         </EditorialHero>
         <div className={`${publicContainer} public-editorial-body`}>
           <aside className="public-research-aside">
+            <DocsSearchButton />
             <a className="site-link" href="/docs/#research">
               all research
             </a>
@@ -298,6 +342,7 @@ export function ResearchArticlePage({
           </div>
         </div>
       </main>
+      <DocsSearchDialog />
     </PublicSiteLayout>
   );
 }

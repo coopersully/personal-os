@@ -31,10 +31,11 @@ entry remains the application. Public page headers link home and to `/login`.
 | --- | --- |
 | `/about/` | Product identity, mission, workspaces, operator |
 | `/manifesto/` | Why nohmi exists, in Cooper's voice, with sources |
-| `/docs/` | Docs hub: the guide and its chapters, the manifesto, design research and policies |
-| `/docs/guide/` | The guide: getting started, connections, delegation, help |
+| `/docs/` | Docs front page: search, every docs page, the manifesto, design research and policies |
+| `/docs/<page>/` | One subject: getting started, each workspace, agents, everyday parts, reference, technical spec |
+| `/docs/guide/` | The former one-page guide; forwards each chapter to the page that replaced it |
+| `/docs/search-index.json` | The words docs search looks through |
 | `/docs/research/<essay>/` | A published design research essay, rendered from `docs/design/research/<essay>.md` |
-| `/docs/{today,mail,tasks,calendar,finances,agents}/` | Former per-workspace addresses; each redirects to its chapter of `/docs/guide/` |
 | `/privacy/` | Collection, use, sharing, SMS consent, retention, rights requests |
 | `/terms/` | Service agreement, acceptable use, agents, SMS, limitations |
 | `/data-use/` | Plain-language data and agent-access explanation |
@@ -43,8 +44,8 @@ entry remains the application. Public page headers link home and to `/login`.
 
 Use the **actual deployed APP_BASE_URL** plus these paths for submission; do not substitute an API
 origin, localhost, or an unverified product domain. The documentation has no JavaScript or account
-requirement. Edit reviewed content in `apps/web/content/public`; the web export's public site step renders nine documents, the published research essays and six redirects for the former nested guides
-through the shared public shell, editorial guide navigation and plain legal layout, linked to the export's compiled stylesheets; nginx serves directory indexes before the app
+requirement. Edit reviewed content in `apps/web/content/public`; the web export's public site step renders nine documents, the docs pages, the published research essays and the former guide's
+forwarding page through the shared public shell, linked to the export's compiled stylesheets; nginx serves directory indexes before the app
 fallback. Extensionless public URLs redirect to a relative trailing-slash path, preserving the
 visitor's HTTPS origin behind the gateway rather than exposing the container's HTTP port.
 `deploy/mac-mini/public-nginx.test.mjs` exercises the document redirects and directory indexes using
@@ -55,16 +56,27 @@ The landing is rendered from `LandingPage` in the same step into `welcome/index.
 its policy links stay readable without JavaScript. `landing-entry.tsx` is its own small browser
 bundle: it hydrates that markup and loads none of the signed-in app. Edit the React component
 rather than a second copy of the landing text. Browser acceptance
-covers the landing, the nine documents, the docs hub, the guide chapters and the six former guide addresses
+covers the landing, the nine documents, every docs page and the former guide address
 with JavaScript disabled on desktop and mobile. The nginx route test separately covers the document paths, a guide and an essay path included.
 
-The docs hub (`/docs/`, December 10, 2026) gathers the guide, the manifesto, the design research
-and the policies. Its title, eyebrow and intro live in `content/public/docs.html`; `DocsHub` in
-`docs-hub.tsx` lays out the rest from the guide's chapters, the manifesto's intro and the published
-essays. The guide moved from `/docs/` to `/docs/guide/`. Old links keep working: the
-`/docs/<chapter>/` redirect pages point at `/docs/guide/#<chapter>`, and a small inline script on the
-hub forwards `/docs/#<chapter>` and its section fragments there on load or hash change.
-Without JavaScript, use the chapter links on the hub. Malformed fragments stay on the hub.
+The docs (January 1, 2027) replaced the one long guide with a page for each subject. Each page is
+`content/public/docs/<slug>.md`: a `# Title`, one introducing line, then Markdown. Three kinds of picture
+go on a line of their own: `::phones name: Caption. | name: Caption.`, `::screen name: Caption.` for a
+computer, and `::diagram name` for a drawing from `docs-diagrams.tsx`. Captures live in
+`public/brand/docs/` (see `public/brand/SOURCES.md`) and always use the demo person, never a real account.
+
+`docs-pages.ts` lists the pages in reading order with the words people may search for. The contents,
+previous and next, the front page, the sitemap and the static delivery contract all follow that list, so a
+new page needs a Markdown file and one entry. `docs-page.test.tsx` fails on an unlisted page, a missing
+picture, a link that lands nowhere, or an anchor search and the page disagree about.
+
+Search covers every docs page by section, the published essays and the policies. The generator writes
+`/docs/search-index.json`, and `content/public/docs.js` (inlined into the docs and essays) fetches it when
+someone opens search. Without JavaScript the search button stays hidden and every page reads the same.
+
+Links into the former guide keep working. `content/public/docs-former-guide.js` runs on `/docs/guide/` and
+`/docs/` and sends `#<chapter>` and `#<chapter>-<section>` to the page in `chapterPages`. Without
+JavaScript `/docs/guide/` continues to `/docs/`.
 
 Design research essays are written in `docs/design/research/` and published by name in
 `content/public/research.json`, in series order. Publishing is deliberate: an essay reaches the site
@@ -78,14 +90,9 @@ Each published name adds a desktop and mobile case to `e2e/public-documentation.
 These cases follow the hub link with JavaScript disabled, verify metadata and navigation,
 and return to the research shelf. Repeated headings share a base slug with numbered suffixes.
 
-The guide is one continuous page. `content/public/docs/guide.html` marks each chapter with
-`<!-- chapter:<id>:<Label> -->`; the generator turns chapters into numbered sections with stable
-anchors and a contents list. Search and the contents highlight come from `content/public/guide.js`,
-which the generator inlines into `/docs/guide/` only; without JavaScript the search field stays hidden and
-the page reads the same. The guide describes the app as it
-ships (rewritten December 25, 2026) and must stay consistent with the short pages people and agents read
-inside nohmi, `packages/domain/src/guide.ts`: change both when behavior changes. Its alpha note says that
-some parts reach the website before the iPhone and Mac apps.
+The docs describe the app as it ships and must stay consistent with the short pages people and agents read
+inside nohmi, `packages/domain/src/guide.ts`: change both when behavior changes. Say what is not there yet
+on the page where someone would look for it.
 
 Every generated document carries a canonical URL, Open Graph and Twitter card tags and JSON-LD,
 using the production origin. `public/robots.txt` is maintained by hand; `sitemap.xml` is generated

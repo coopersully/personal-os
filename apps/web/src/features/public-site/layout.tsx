@@ -13,7 +13,6 @@ export const publicDocuments = [
   { slug: "about", label: "about" },
   { slug: "manifesto", label: "manifesto" },
   { slug: "docs", label: "docs" },
-  { slug: "docs/guide", label: "guide" },
   { slug: "privacy", label: "privacy" },
   { slug: "terms", label: "terms" },
   { slug: "data-use", label: "data use" },
@@ -28,7 +27,7 @@ const footerGroups = [
     links: [
       { href: "/about/", label: "about" },
       { href: "/docs/", label: "docs" },
-      { href: "/docs/guide/", label: "guide" },
+      { href: "/docs/install/", label: "install" },
       { href: "/manifesto/", label: "manifesto" },
       { href: "/support/", label: "support" },
       { href: "/home-screen/", label: "home screen icons" },

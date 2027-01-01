@@ -1,5 +1,5 @@
 import { readdirSync, readFileSync } from "node:fs";
-import { legacyGuideChapters } from "./guide-pages.js";
+import { docsPages } from "./docs-pages.js";
 import { homeScreenPages } from "./home-screen.js";
 import { publicDocuments } from "./layout.js";
 import {
@@ -39,11 +39,12 @@ const files = [
 const lookup = lookupIn(files);
 
 describe("static delivery contract", () => {
-  it("lists exactly the documents and legacy guide pages the site renders", () => {
+  it("lists exactly the documents and docs pages the site renders", () => {
     expect(publicDocumentSlugs).toEqual(publicDocuments.map(({ slug }) => slug));
     expect(publicDirectoryPaths).toEqual([
       ...publicDocumentSlugs,
-      ...legacyGuideChapters.map((chapter) => `docs/${chapter}`),
+      ...docsPages.map(({ slug }) => `docs/${slug}`),
+      "docs/guide",
       ...homeScreenPages.map(({ page }) => `open/${page}`),
     ]);
   });
@@ -177,6 +178,8 @@ describe("static delivery contract", () => {
           ...files,
           "/fonts/geist/a.woff2",
           "/sitemap.xml",
+          "/docs/search-index.json",
+          "/docs/other.json",
           "/static-output.json",
           "/unexpected.bin",
           "/about/extra.html",
@@ -203,6 +206,8 @@ describe("static delivery contract", () => {
       "/welcome/index.html": "public-document",
       "/fonts/geist/a.woff2": "font",
       "/sitemap.xml": "search",
+      "/docs/search-index.json": "search",
+      "/docs/other.json": null,
       "/static-output.json": "release-metadata",
       "/unexpected.bin": null,
       "/about/extra.html": null,

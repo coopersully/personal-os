@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
+import { docsPages } from "../apps/web/src/features/public-site/docs-pages.js";
 import { submitSignIn } from "./session.js";
 
 const { published }: { published: string[] } = JSON.parse(
@@ -11,7 +12,6 @@ const pages = [
   ["about", "a personal harness."],
   ["manifesto", "manifesto"],
   ["docs", "The nohmi docs."],
-  ["docs/guide", "The nohmi guide."],
   ["privacy", "Privacy policy"],
   ["terms", "Terms of use"],
   ["data-use", "Your data and agent access"],
@@ -52,7 +52,7 @@ test.describe("public documentation without JavaScript or a session", () => {
       await expect(page.getByRole("heading", { level: 1 })).toHaveText(title);
       await expect(page.getByRole("navigation", { name: "public documentation" })).toBeVisible();
       await expect(page.locator('header [data-slot="navigation-menu"]')).toBeVisible();
-      if (["about", "manifesto", "docs", "docs/guide", "support", "home-screen"].includes(path)) {
+      if (["about", "manifesto", "docs", "support", "home-screen"].includes(path)) {
         await expect(page.locator("main.public-editorial")).toBeVisible();
       } else {
         await expect(page.locator('main [data-slot="card"]')).toBeVisible();
@@ -88,57 +88,58 @@ test.describe("public documentation without JavaScript or a session", () => {
     });
   }
 
-  test("the guide is one continuous page with every chapter and its examples", async ({ page }) => {
-    const response = await page.goto("/docs/guide/");
-    expect(response?.status()).toBe(200);
-    const contents = page.getByRole("navigation", { name: "Guide contents" });
-    await expect(contents.getByRole("link")).toHaveCount(15);
-    await expect(page.locator(".guide-chapter")).toHaveCount(15);
-    // Search needs the page's script, so the form stays out of the way without it.
-    await expect(page.locator(".guide-search")).toBeHidden();
-    for (const workspace of ["mail", "tasks", "calendar", "finances"]) {
-      const chapter = page.locator(`#${workspace}`);
-      await expect(
-        chapter.locator(".public-guide-screenshot .device-screen__capture"),
-      ).toHaveAttribute("src", `/brand/screens/${workspace}.webp`);
-      await expect(chapter.locator(".public-guide-example")).toHaveCount(2);
-    }
-    for (const chapter of ["today", "agents"])
-      await expect(page.locator(`#${chapter} .device-screen__capture`)).toHaveAttribute(
-        "src",
-        `/brand/screens/${chapter}.webp`,
-      );
-    await contents.getByRole("link", { name: "Finances", exact: true }).click();
-    await expect(page).toHaveURL(/\/docs\/guide\/#finances$/);
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
-      true,
-    );
-  });
-
-  for (const chapter of ["today", "mail", "tasks", "calendar", "finances", "agents"]) {
-    test(`the former ${chapter} guide address continues to its chapter`, async ({ page }) => {
-      await page.goto(`/docs/${chapter}/`);
-      await expect(page).toHaveURL(new RegExp(`/docs/guide/#${chapter}$`));
-      await expect(page.getByRole("heading", { level: 1 })).toHaveText("The nohmi guide.");
-    });
-  }
-
-  test("the docs hub links the guide chapters, manifesto, research and policies", async ({
+  test("the docs hub leads to every page, and the pages lead on to each other", async ({
     page,
   }) => {
     const response = await page.goto("/docs/");
     expect(response?.status()).toBe(200);
-    const chapters = page.getByRole("list", { name: "Guide chapters" }).getByRole("link");
-    await expect(chapters).toHaveCount(15);
+    // Search needs the page's script, so its button stays out of the way without it.
+    await expect(page.locator("main [data-docs-search]")).toBeHidden();
+    await expect(page.getByRole("heading", { name: "technical spec" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "design research" })).toBeVisible();
     await expect(
       page.locator("main").getByRole("link", { name: "read the manifesto" }),
     ).toHaveAttribute("href", "/manifesto/");
     await expect(page.locator(".public-docs-essay")).toHaveCount(published.length);
     if (!published.length) await expect(page.locator(".public-docs-empty")).toBeVisible();
-    await chapters.filter({ hasText: "Finances" }).click();
-    await expect(page).toHaveURL(/\/docs\/guide\/#finances$/);
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText("The nohmi guide.");
+    for (const { slug } of docsPages)
+      await expect(page.locator(`main a[href="/docs/${slug}/"]`)).toHaveCount(1);
+    await page.locator('main a[href="/docs/why/"]').click();
+    for (const [index, { slug }] of docsPages.entries()) {
+      await expect(page).toHaveURL(new RegExp(`/docs/${slug}/$`));
+      await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+      await expect(page.locator('link[rel="canonical"]')).toHaveAttribute(
+        "href",
+        `https://nohmi.xyz/docs/${slug}/`,
+      );
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+        slug,
+      ).toBe(true);
+      // Every picture exists, and every contents link has its heading.
+      for (const source of await page
+        .locator(".docs-prose img")
+        .evaluateAll((images) => images.map((image) => (image as HTMLImageElement).src)))
+        expect((await page.request.head(source)).status(), source).toBe(200);
+      expect(
+        await page
+          .locator(".docs-rail a")
+          .evaluateAll((links) =>
+            links.every((link) =>
+              document.getElementById((link as HTMLAnchorElement).hash.slice(1)),
+            ),
+          ),
+      ).toBe(true);
+      const next = page.locator('.public-research-pager a[rel="next"]');
+      if (index < docsPages.length - 1) await next.click();
+      else await expect(next).toHaveCount(0);
+    }
+  });
+
+  test("the former guide address continues to the docs", async ({ page }) => {
+    await page.goto("/docs/guide/");
+    await expect(page).toHaveURL(/\/docs\/$/);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("The nohmi docs.");
   });
 
   for (const [index, slug] of published.entries()) {
@@ -341,42 +342,51 @@ for (const path of ["/welcome/", "/docs/"]) {
   });
 }
 
-test("a guide chapter link from before the guide moved still reaches the chapter", async ({
-  page,
-}) => {
-  await page.goto("/docs/#finances");
-  await expect(page).toHaveURL(/\/docs\/guide\/#finances$/);
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("The nohmi guide.");
-  await page.goto("/docs/#help");
-  await expect(page).toHaveURL(/\/docs\/guide\/#help$/);
-  await page.goto("/docs/#mail-what-you-can-do");
-  await expect(page).toHaveURL(/\/docs\/guide\/#mail-what-you-can-do$/);
+test("links into the former guide reach the page that replaced the chapter", async ({ page }) => {
+  for (const [from, to] of [
+    ["/docs/#finances", "/docs/finances/"],
+    ["/docs/guide/#help", "/docs/help/"],
+    ["/docs/guide/#data", "/docs/your-data/"],
+    ["/docs/guide/#mail-what-you-can-do", "/docs/mail/#what-you-can-do"],
+    ["/docs/guide/", "/docs/"],
+    ["/docs/#research", "/docs/#research"],
+  ] as const) {
+    await page.goto(from);
+    await expect(page).toHaveURL(to);
+  }
   await page.goto("/docs/#%");
   await page.evaluate(() => {
     location.hash = "mail";
   });
-  await expect(page).toHaveURL(/\/docs\/guide\/#mail$/);
-  await page.goto("/docs/#research");
-  await expect(page).toHaveURL(/\/docs\/#research$/);
+  await expect(page).toHaveURL("/docs/mail/");
 });
 
-test("guide search finds a section, jumps to it and clears", async ({ page }) => {
-  await page.goto("/docs/guide/");
-  const input = page.getByRole("searchbox", { name: "Search the guide" });
-  await expect(input).toBeVisible();
+test("docs search finds a section from any page and opens it from the keyboard", async ({
+  page,
+}) => {
+  await page.goto("/docs/today/");
+  await expect(page.locator(".docs-side [data-docs-search]")).toBeVisible();
   await page.keyboard.press("/");
+  const input = page.getByRole("combobox", { name: "Search the docs" });
   await expect(input).toBeFocused();
+  const options = page.getByRole("option");
   await input.fill("refund");
-  const results = page.locator("#guide-search-results");
-  await expect(results.getByRole("link").first()).toContainText("Finances");
-  await expect(page.getByRole("navigation", { name: "Guide contents" })).toBeHidden();
+  await expect(options.first()).toContainText("Finances");
+  await input.fill("how do I delete my account");
+  await expect(options.first()).toContainText("Your data");
   await input.fill("zzzz");
-  await expect(results).toContainText("Nothing in the guide matches that.");
-  await input.fill("undo");
-  await results.getByRole("link").first().click();
-  await expect(page).toHaveURL(/\/docs\/guide\/#[a-z-]+$/);
-  await expect(input).toHaveValue("");
-  await expect(page.getByRole("navigation", { name: "Guide contents" })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "Nothing matches" })).toBeVisible();
+  await input.fill("claude code");
+  await expect(options.first()).toHaveAttribute("aria-selected", "true");
+  await page.keyboard.press("ArrowDown");
+  await expect(options.nth(1)).toHaveAttribute("aria-selected", "true");
+  await page.keyboard.press("ArrowUp");
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\/docs\/agents\/#claude-code$/);
+  await page.keyboard.press("ControlOrMeta+k");
+  await expect(input).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(input).toBeHidden();
 });
 
 test("public button highlights retain readable labels in dark system appearance", async ({

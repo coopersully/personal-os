@@ -41,8 +41,8 @@ import {
   TextButton,
 } from "./setup-pieces";
 
-/** The Finances chapter of the nohmi guide on the web. */
-export const financeGuideUrl = "https://nohmi.xyz/docs/guide/#finances";
+/** The Finances page of the nohmi docs on the web. */
+export const financeGuideUrl = "https://nohmi.xyz/docs/finances/";
 
 type Common = Omit<PageProps, "title" | "next" | "nextLabel" | "children">;
 

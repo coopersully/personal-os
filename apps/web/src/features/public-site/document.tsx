@@ -1,6 +1,5 @@
 import { Card, CardContent, CardDescription, CardHeader } from "../../components/ui/card.js";
-import { guideChapters } from "./guide-pages.js";
-import { GuideChapters, GuideContent, GuideNavigation } from "./guide-visuals.js";
+import { GuideContent } from "./guide-visuals.js";
 import { PublicSiteLayout, publicContainer, publicDocuments } from "./layout.js";
 
 import { ManifestoContent } from "./manifesto-figures.js";
@@ -18,17 +17,15 @@ export function PublicDocument({
   eyebrow: string;
   content: string;
 }) {
-  const guide = slug === "docs/guide";
-  const chapters = guide ? guideChapters(content) : [];
   const manifesto = slug === "manifesto";
-  const editorial = guide || manifesto || ["about", "support", "home-screen"].includes(slug);
+  const editorial = manifesto || ["about", "support", "home-screen"].includes(slug);
   if (editorial) {
     return (
       <PublicSiteLayout>
         <main
           id="content"
           tabIndex={-1}
-          className={`public-editorial${manifesto ? " public-manifesto" : ""}${guide ? " public-guide" : ""}`}
+          className={`public-editorial${manifesto ? " public-manifesto" : ""}`}
         >
           <header className="public-editorial-hero">
             <div className={publicContainer}>
@@ -40,9 +37,7 @@ export function PublicDocument({
             </div>
           </header>
           <div className={`${publicContainer} public-editorial-body`}>
-            {manifesto ? null : guide ? (
-              <GuideNavigation chapters={chapters} />
-            ) : (
+            {manifesto ? null : (
               <nav aria-label="document navigation" className="public-editorial-nav">
                 {publicDocuments
                   .filter(({ slug: path }) =>
@@ -62,8 +57,6 @@ export function PublicDocument({
             <div className="min-w-0">
               {manifesto ? (
                 <ManifestoContent content={content} />
-              ) : guide ? (
-                <GuideChapters chapters={chapters} />
               ) : (
                 <GuideContent content={content} />
               )}

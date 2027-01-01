@@ -31,8 +31,12 @@ These assets belonged to the earlier animated landing hero.
 
 ## App screens
 
-`screens/` holds the phone screens on the landing page and in the guide, exported from the approved
+`screens/` holds the phone screens on the landing page, exported from the approved
 app drawings of December 22 to 25, 2026 (Today at a glance, the workspace skies and the decision
 stack). Names, places and amounts in them are invented. Each is 640 px wide, with the phone frame
 drawn in CSS (`.device-screen` in `documents.css`). `finances-sky.webp` is the top of `finances.webp`,
 used behind the live question. Replace them when the app's screens change.
+
+`docs/` holds the pictures in the docs: captures of the web build of main `220a1835`, taken January 1, 2027
+with Playwright from the seeded demo account (Alex Morgan). Everyone and every amount in them is invented.
+Phone captures are 640 by 1391 and have no frame or status bar; `*-desktop.webp` are 1680 by 1050.

@@ -1,5 +1,5 @@
-// The public site generator. It renders the landing page, the public documents and the
-// legacy guide redirects from repository-owned content, independent of any bundler.
+// The public site generator. It renders the landing page, the public documents and
+// the docs from repository-owned content, independent of any bundler.
 //
 //   tsx scripts/generate-public-documents.tsx --export <dir>
 //     Completes a built web output (the Expo export): documents linked to that output's own
@@ -17,8 +17,18 @@ import { build, type Plugin } from "esbuild";
 import type { ReactElement } from "react";
 import { renderToStaticMarkup, renderToString } from "react-dom/server";
 import { DocsHub, ResearchArticlePage } from "../src/features/public-site/docs-hub.js";
+import { DocsArticle } from "../src/features/public-site/docs-page.js";
+import {
+  chapterPages,
+  type DocsSource,
+  docsPages,
+  docsSource,
+  formerGuidePath,
+  type SearchEntry,
+  searchSections,
+  searchText,
+} from "../src/features/public-site/docs-pages.js";
 import { PublicDocument } from "../src/features/public-site/document.js";
-import { guideChapters, legacyGuideChapters } from "../src/features/public-site/guide-pages.js";
 import {
   homeScreenAsset,
   homeScreenPage,
@@ -35,6 +45,7 @@ import {
 import {
   activeCardPreviewFiles,
   associationPath,
+  docsSearchIndexPath,
   landingSlug,
 } from "../src/features/public-site/static-output.js";
 import { writeStaticOutputManifest } from "./static-output-files.js";
@@ -132,38 +143,97 @@ export async function loadResearchArticles(): Promise<ResearchArticle[]> {
   return researchArticles(published, (slug) => sources.get(slug) as string, readme);
 }
 
-/**
- * The hub forwards a guide link from before the guide moved: a chapter (`/docs/#mail`) or one of
- * its sections (`/docs/#mail-what-you-can-do`), on load and on a later hash change. The chapter
- * ids come from the page's `data-guide-chapters`; the hub's own section anchors stay put.
- */
-export const hubScript = `(() => {
-  const main = document.querySelector("[data-guide-chapters]");
-  if (!main) return;
-  const chapters = main.dataset.guideChapters.split(" ");
-  const hub = main.dataset.hubSections.split(" ");
-  function forward() {
-    let id;
-    try {
-      id = decodeURIComponent(location.hash.slice(1));
-    } catch {
-      return;
-    }
-    if (id && !hub.includes(id) && chapters.some(c => id === c || id.startsWith(c + "-"))) {
-      location.replace("/docs/guide/#" + encodeURIComponent(id));
-    }
-  }
-  forward();
-  addEventListener("hashchange", forward);
-})();`;
+const read = (path: string) => readFile(new URL(path, root), "utf8");
 
-/** Root-relative directory paths (`privacy`, `docs/mail`) mapped to complete HTML documents. */
-export async function renderPublicDocuments(stylesheets: string[]): Promise<Map<string, string>> {
+/** Sends links into the former one-page guide to the page that replaced each chapter. */
+export async function formerGuideScript(): Promise<string> {
+  const source = await read("content/public/docs-former-guide.js");
+  return source.replace("__CHAPTERS__", JSON.stringify(chapterPages));
+}
+
+export type DocsPageContent = { slug: string; markdown: string; source: DocsSource };
+
+/** Every docs page in reading order, read from content/public/docs. */
+export async function loadDocsPages(): Promise<DocsPageContent[]> {
+  return Promise.all(
+    docsPages.map(async ({ slug }) => {
+      const markdown = await read(`content/public/docs/${slug}.md`);
+      try {
+        return { slug, markdown, source: docsSource(markdown) };
+      } catch (error) {
+        throw new Error(`${slug}.md: ${(error as Error).message}`);
+      }
+    }),
+  );
+}
+
+type PublicText = { title: string; intro: string; content: string };
+
+/** What docs search looks through: each section of each page and essay, then the policies. */
+export function searchIndex(
+  docs: readonly DocsPageContent[],
+  articles: readonly ResearchArticle[],
+  documents: ReadonlyMap<string, PublicText>,
+): SearchEntry[] {
+  const split = (base: Omit<SearchEntry, "t">, markdown: string, intro: string) =>
+    searchSections(markdown).flatMap(({ id, heading, text }): SearchEntry[] => {
+      const { k: keywords, ...page } = base;
+      if (!id || !heading) return [{ ...page, t: intro, ...(keywords ? { k: keywords } : {}) }];
+      return [{ ...page, u: `${base.u}#${id}`, h: heading, t: text }];
+    });
+  return [
+    ...docs.flatMap(({ slug, markdown, source }) => {
+      const page = docsPages.find((entry) => entry.slug === slug);
+      if (!page) return [];
+      const base = { u: `/docs/${slug}/`, p: page.label, g: page.group.title, k: page.keywords };
+      return split(base, markdown, source.intro);
+    }),
+    ...articles.flatMap(({ slug, title, summary, sources, markdown }) =>
+      split(
+        {
+          u: `/docs/research/${slug}/`,
+          p: title,
+          g: "Design research",
+          k: sources ?? undefined,
+          r: 1,
+        },
+        markdown,
+        summary,
+      ),
+    ),
+    ...[...documents].flatMap(([slug, { title, intro, content }]): SearchEntry[] =>
+      slug === "docs"
+        ? []
+        : [
+            {
+              u: `/${slug}/`,
+              p: title.replace(/\.$/, ""),
+              g: "About and policies",
+              t: `${intro} ${searchText(decodeEntities(content.replace(/<!--.*?-->|<[^>]+>/g, " ")))}`,
+              r: 1,
+            },
+          ],
+    ),
+  ];
+}
+
+const entities: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', nbsp: " " };
+const decodeEntities = (text: string) =>
+  text.replace(/&(amp|lt|gt|quot|nbsp);/g, (_, name: string) => entities[name] as string);
+
+/**
+ * Root-relative directory paths (`privacy`, `docs/mail`) mapped to complete HTML documents, and the
+ * words docs search looks through.
+ */
+export async function renderPublicDocuments(
+  stylesheets: string[],
+): Promise<{ pages: Map<string, string>; search: SearchEntry[] }> {
   const theme = await readFile(new URL("src/styles.css", root), "utf8");
   const darkTokens = theme.match(/^\.dark \{([\s\S]*?)^\}/m)?.[1];
   if (!darkTokens) throw new Error("Missing shared dark theme tokens.");
-  const guideScript = await readFile(new URL("content/public/guide.js", root), "utf8");
-  const manifestoScript = await readFile(new URL("content/public/manifesto.js", root), "utf8");
+  const docsScript = await read("content/public/docs.js");
+  const formerGuide = await formerGuideScript();
+  const manifestoScript = await read("content/public/manifesto.js");
   const documents = new Map<
     string,
     { eyebrow: string; title: string; intro: string; content: string }
@@ -186,8 +256,7 @@ export async function renderPublicDocuments(stylesheets: string[]): Promise<Map<
     if (!found) throw new Error(`Missing public document: ${slug}`);
     return found;
   };
-  const guide = document("docs/guide");
-  const chapters = guideChapters(guide.content).map(({ id, label }) => ({ id, label }));
+  const docs = await loadDocsPages();
   const articles = await loadResearchArticles();
   const pages = new Map<string, string>();
   for (const [slug, { eyebrow, title, intro, content }] of documents) {
@@ -196,25 +265,19 @@ export async function renderPublicDocuments(stylesheets: string[]): Promise<Map<
       path: slug,
       title,
       intro,
-      type: hub ? "CollectionPage" : slug === "docs/guide" ? "TechArticle" : "WebPage",
+      type: hub ? "CollectionPage" : "WebPage",
       ogType: "article",
     };
     const body = hub ? (
-      <DocsHub
-        {...{ eyebrow, title, intro, chapters, articles }}
-        guide={guide}
-        manifesto={document("manifesto")}
-      />
+      <DocsHub {...{ eyebrow, title, intro, articles }} manifesto={document("manifesto")} />
     ) : (
       <PublicDocument {...{ slug, title, intro, eyebrow, content }} />
     );
     const script = hub
-      ? hubScript
-      : slug === "docs/guide"
-        ? guideScript
-        : slug === "manifesto"
-          ? manifestoScript
-          : undefined;
+      ? `${formerGuide}\n${docsScript}`
+      : slug === "manifesto"
+        ? manifestoScript
+        : undefined;
     pages.set(slug, htmlDocument(metadata, stylesheets, darkTokens, body, script));
   }
   for (const article of articles) {
@@ -226,27 +289,41 @@ export async function renderPublicDocuments(stylesheets: string[]): Promise<Map<
         stylesheets,
         darkTokens,
         <ResearchArticlePage article={article} articles={articles} />,
+        docsScript,
       ),
     );
   }
-  // Former guide addresses keep working and point search engines at the guide.
-  for (const chapter of legacyGuideChapters) {
-    const target = `/docs/guide/#${chapter}`;
+  for (const { slug, markdown, source } of docs) {
+    const path = `docs/${slug}`;
     pages.set(
-      `docs/${chapter}`,
-      `<!doctype html>\n<html lang="en"><head><meta charset="utf-8"><title>The nohmi guide · nohmi</title><meta name="robots" content="noindex"><link rel="canonical" href="${origin}/docs/guide/"><meta http-equiv="refresh" content="0; url=${target}"></head><body><p><a href="${target}">This guide moved. Continue to the nohmi guide.</a></p></body></html>\n`,
+      path,
+      htmlDocument(
+        {
+          path,
+          title: source.title,
+          intro: source.intro,
+          type: "TechArticle",
+          ogType: "article",
+        },
+        stylesheets,
+        darkTokens,
+        <DocsArticle {...{ slug, markdown, source }} />,
+        docsScript,
+      ),
     );
   }
+  // The one long guide became a page for each subject. Its address forwards to them.
+  pages.set(
+    formerGuidePath,
+    `<!doctype html>\n<html lang="en"><head><meta charset="utf-8"><title>The nohmi docs · nohmi</title><meta name="robots" content="noindex"><link rel="canonical" href="${origin}/docs/"><script>${formerGuide}</script><noscript><meta http-equiv="refresh" content="0; url=/docs/"></noscript></head><body><p><a href="/docs/">The guide is now the nohmi docs. Continue.</a></p></body></html>\n`,
+  );
   for (const entry of homeScreenPages) pages.set(`open/${entry.page}`, homeScreenPage(entry));
-  return pages;
+  return { pages, search: searchIndex(docs, articles, documents) };
 }
 
-/** Every indexable public page, for /sitemap.xml. Legacy redirects and icon pages stay out. */
+/** Every indexable public page, for /sitemap.xml. The former guide and icon pages stay out. */
 export function sitemap(pages: Iterable<string>): string {
-  const unlisted = new Set([
-    ...legacyGuideChapters.map((chapter) => `docs/${chapter}`),
-    ...homeScreenPaths,
-  ]);
+  const unlisted = new Set<string>([formerGuidePath, ...homeScreenPaths]);
   const paths = ["", ...[...pages].filter((path) => !unlisted.has(path)).map((path) => `${path}/`)];
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${paths
     .map((path) => `  <url><loc>${origin}/${path}</loc></url>`)
@@ -345,6 +422,7 @@ async function requiredStaticFiles(): Promise<string[]> {
     associationPath,
     "/robots.txt",
     "/sitemap.xml",
+    docsSearchIndexPath,
     "/manifest.webmanifest",
     "/apple-touch-icon.png",
     "/favicon-32.png",
@@ -378,8 +456,9 @@ export async function completeExport(output: string): Promise<void> {
   const shell = await readFile(join(output, "index.html"), "utf8");
   const stylesheets = stylesheetLinks(shell);
   if (stylesheets.length === 0) throw new Error(`No compiled stylesheet in ${output}/index.html.`);
-  const pages = await renderPublicDocuments(stylesheets);
+  const { pages, search } = await renderPublicDocuments(stylesheets);
   await writePages(output, pages);
+  await writeFile(join(output, docsSearchIndexPath), JSON.stringify(search));
   await mkdir(join(output, landingSlug), { recursive: true });
   await writeFile(
     join(output, landingSlug, "index.html"),

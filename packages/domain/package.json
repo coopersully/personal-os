@@ -17,7 +17,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "libphonenumber-js": "^1.13.18",
+    "libphonenumber-js": "^1.13.19",
     "tldts": "6.1.86",
     "zod": "4.6.7"
   }

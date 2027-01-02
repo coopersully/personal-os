@@ -1,5 +1,6 @@
 <?xml version="1.0"?>
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <title>noCalendar</title>
   <defs>
     <linearGradient id="tile" x2="0" y2="1">
       <stop offset="0" stop-color="#55c8ff" stop-opacity="1"/>

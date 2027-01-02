@@ -10,8 +10,9 @@ import { useShownInterval } from "../../navigation/shown";
 import { useAuth } from "../auth/context";
 import { PairPicture, ThingPicture } from "../decisions/decision-pictures";
 import { DecisionStack, decideOwn, type OwnDecision } from "../decisions/decision-stack";
+import { titled } from "../decisions/titled";
 import { undoOutcome } from "../decisions/undo-outcome";
-import { PageRow, RowButton, RowGroup, SectionTitle } from "../tasks/page-parts";
+import { PageRow, RowButton, RowGroup } from "../tasks/page-parts";
 import { Action } from "../tasks/ui";
 import { openNote } from "./open";
 
@@ -124,11 +125,8 @@ export function useNoteQuestions(upkeep: NoteUpkeep | undefined): OwnDecision[] 
 export function NoteDecisions({ upkeep }: { upkeep: NoteUpkeep | undefined }) {
   const decisions = useNoteQuestions(upkeep);
   return (
-    <>
-      {decisions.length > 0 && <SectionTitle title="Decisions" />}
-      {/* Kept while empty, so the last answer's Undo still works. */}
-      <DecisionStack decisions={decisions} decide={decideOwn} />
-    </>
+    // Kept while empty, so the last answer's Undo still works.
+    <DecisionStack decisions={decisions} decide={decideOwn} frame={titled} />
   );
 }
 

@@ -389,15 +389,15 @@ it.each(["receipt", "refresh", "unchanged"])(
     if (phase !== "unchanged") h.epoch++;
     await act(async () => {
       release();
-      expect(await response).toBe(phase === "unchanged" ? "applied" : "unconfirmed");
+      expect(await response).toBe(phase === "receipt" ? "unconfirmed" : "applied");
     });
     if (phase === "unchanged") {
       await waitFor(() => expect(ref.current).toBeNull());
       expect(h.success).toHaveBeenCalledWith("Filed under Groceries", { id: "toast" });
     } else {
-      expect(h.dismiss).toHaveBeenCalledWith("toast");
       expect(await captured?.run("accept")).toBe("unconfirmed");
       if (phase === "receipt") {
+        expect(h.dismiss).toHaveBeenCalledWith("toast");
         expect(h.success).not.toHaveBeenCalled();
         expect(h.getFinanceInbox).toHaveBeenCalledTimes(1);
       }
@@ -511,7 +511,8 @@ it("swipes a task proposal and advances a calendar card, deferring it only after
   h.listScheduleProposals.mockResolvedValue([task]);
   mountWorkspace("tasks");
   await screen.findByText(/Do “Plan weekend” on/);
-  fireEvent.click(btn("Measure card"));
+  for (const measure of screen.getAllByRole("button", { name: "Measure card" }))
+    fireEvent.click(measure);
   fireEvent.click(btn("Short swipe"));
   expect(h.answerScheduleProposal).not.toHaveBeenCalled();
   h.getScheduleProposal

@@ -755,6 +755,24 @@ describe.sequential("Mail follow-up and correction", () => {
     await service.keepInInbox(owner.userId, thread.id, { kept: true });
     expect(await inbox(thread.id)).toBe(false);
   });
+  it("names the senders waiting after the first, so several can be answered in a row", async () => {
+    const before = await service.senderScreening(owner.userId);
+    for (const address of ["one@new.example", "two@new.example", "three@new.example"]) {
+      const { thread } = await fixture(address);
+      await client.db
+        .update(mailThreads)
+        .set({ receivedAt: current })
+        .where(eq(mailThreads.id, thread.id));
+    }
+    const { next, after, upcoming, pending } = await service.senderScreening(owner.userId);
+    expect(pending).toBe(before.pending + 3);
+    expect(upcoming).toHaveLength(pending);
+    expect(upcoming?.slice(0, 2)).toEqual([next, after]);
+    await service.screenSender(context(), { address: "two@new.example", decision: "allowed" });
+    const rest = await service.senderScreening(owner.userId);
+    expect(rest.pending).toBe(pending - 1);
+    expect(rest.upcoming?.map(({ address }) => address)).not.toContain("two@new.example");
+  });
   it("shows filed, listed and waiting mail under All, screened-out senders included", async () => {
     const all = async (threadId: string) =>
       (

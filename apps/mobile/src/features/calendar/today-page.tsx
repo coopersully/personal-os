@@ -11,7 +11,7 @@ import { Placeholder } from "../../components/placeholder";
 import type { RowAction } from "../../components/row-action-button";
 import { useAuth } from "../auth/context";
 import { DecisionStack } from "../decisions/decision-stack";
-import { SectionTitle } from "../tasks/page-parts";
+import { titled } from "../decisions/titled";
 import { useAttendance } from "./attendance";
 import { shortZoneName, shownIn } from "./away";
 import { AwayPicture, awayPalette, awayPictureHeight } from "./away-picture";
@@ -200,10 +200,10 @@ export function TodayPage({
         )}
       </>
     );
-    body = first ? (
+    body = (
       <>
-        <SectionTitle title="Decisions" />
         <DecisionStack
+          frame={titled}
           // The last answer takes the stack away with it; its Undo stays good for this sign-in.
           current={() => session.epoch() === epoch}
           decisions={questions.map((item) => ({
@@ -219,19 +219,15 @@ export function TodayPage({
           }))}
           decide={(decision, side) => answer(decision.item, side)}
         />
-        {first.kind === "away" && (
+        {first?.kind === "away" && (
           <AwayRows home={first.events} events={events.events ?? []} calendars={calendars} />
         )}
-        {first.kind === "pair" && (
+        {first?.kind === "pair" && (
           <MergedForYou groups={events.groups} events={events.events ?? []} calendars={calendars} />
         )}
-        <AddedForYou calendars={calendars} />
+        {first && <AddedForYou calendars={calendars} />}
         {rest}
-      </>
-    ) : (
-      <>
-        {rest}
-        <AddedForYou calendars={calendars} />
+        {!first && <AddedForYou calendars={calendars} />}
       </>
     );
   } else if (read.isPending || (outdated && read.fetchStatus === "fetching")) {

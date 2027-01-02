@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import type { PropsWithChildren, Ref } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { lastAnnouncement } from "../../components/feedback-store";
+import { setMotionStill } from "../../components/motion";
 import { type DecisionResult, DecisionStack, type StackDecision } from "./decision-stack";
 
 vi.mock("../../components/dropdown", () => import("../../../test/dropdown"));
@@ -19,7 +20,11 @@ vi.mock("react-native", async () => {
     ...native,
     useColorScheme: () => h.scheme,
     Pressable: (props: Parameters<typeof native.Pressable>[0]) => (
-      <div style={props.style as { backgroundColor?: string }}>
+      // biome-ignore lint/a11y/noStaticElementInteractions: the touch the native button reports.
+      <div
+        style={props.style as { backgroundColor?: string }}
+        onMouseDown={(props as { onPressIn?: () => void }).onPressIn}
+      >
         <native.Pressable {...props} />
       </div>
     ),
@@ -27,6 +32,7 @@ vi.mock("react-native", async () => {
       isReduceMotionEnabled: async () => h.reduceMotion,
       addEventListener: () => ({ remove: () => {} }),
       sendAccessibilityEvent: h.focus,
+      announceForAccessibility: h.done,
     },
     Animated: {
       ...native.Animated,
@@ -60,6 +66,8 @@ vi.mock("react-native", async () => {
       ),
       spring: () => ({ start: h.spring }),
       timing: () => ({ start: h.animate, stop: h.stop }),
+      sequence: () => ({ start: () => {}, stop: () => {} }),
+      delay: () => ({}),
     },
     PanResponder: {
       create: (handlers: Handlers) => ({
@@ -110,6 +118,7 @@ const h = vi.hoisted(() => ({
   spring: vi.fn(),
   focus: vi.fn(),
   stop: vi.fn(),
+  done: vi.fn(),
   animate: vi.fn((done: (result: { finished: boolean }) => void) => done({ finished: true })),
   toast: {
     loading: vi.fn(() => "toast-1"),
@@ -150,7 +159,7 @@ it("answers the top card with Yes and No buttons and counts the cards waiting be
   render(<DecisionStack decisions={[card(1), card(2), card(3)]} decide={decide} />);
   expect(screen.getByText("Use Groceries 1?")).toBeVisible();
   expect(screen.getByText("Every Market charge 1 was groceries")).toBeVisible();
-  expect(screen.getByText("1 of 3")).toBeVisible();
+  expect(screen.getByText("3 left")).toBeVisible();
   // The next card is drawn whole under this one, but nothing on it can be read or pressed yet.
   expect(within(screen.getByTestId("next-decision")).getByText("Use Groceries 2?")).toBeVisible();
   expect(screen.queryByRole("heading", { name: "Use Groceries 2?" })).toBeNull();
@@ -161,13 +170,13 @@ it("answers the top card with Yes and No buttons and counts the cards waiting be
   await screen.findByRole("heading", { name: "Use Groceries 2?" });
   expect(h.toast.loading).toHaveBeenCalledWith("Saving decision…");
   expect(h.toast.success).toHaveBeenCalledWith("Category accepted", { id: "toast-1" });
-  expect(screen.getByText("1 of 2")).toBeVisible();
+  expect(screen.getByText("2 left")).toBeVisible();
 
   fireEvent.click(button("No: Use Groceries 2?"));
   expect(decide).toHaveBeenLastCalledWith(card(2), "no");
   await screen.findByText("Use Groceries 3?");
   expect(h.toast.success).toHaveBeenLastCalledWith("Proposal declined", { id: "toast-1" });
-  expect(screen.queryByText(/of \d/)).toBeNull();
+  expect(screen.queryByText(/\d left/)).toBeNull();
   expect(screen.queryByText(inlineResults)).toBeNull();
 });
 
@@ -415,7 +424,6 @@ it("draws a question no workspace owns in ink, under the name of who asks", () =
     <DecisionStack
       decisions={[card(1, { from: { label: "From a chat", icon: "comment" }, helper: "Tasks" })]}
       decide={vi.fn()}
-      count={null}
     />,
   );
   expect(screen.getByText("From a chat · Tasks")).toBeVisible();
@@ -439,6 +447,8 @@ it("answers a button at once, and keeps the next card coming when a refresh foll
   fireEvent.click(button("Yes: Use Groceries 1?"));
   fireEvent.click(button("Yes: Use Groceries 1?"));
   expect(decide).toHaveBeenCalledOnce();
+  expect(screen.getByRole("heading", { name: "Use Groceries 1?" })).toBeVisible();
+  await act(async () => h.animate.mock.calls[0]?.[0]({ finished: true }));
   await screen.findByRole("heading", { name: "Use Groceries 2?" });
   // It was already in sight under the first, so nothing brings it forward a second time.
   const started = h.animate.mock.calls.length;
@@ -451,7 +461,8 @@ it("answers a button at once, and keeps the next card coming when a refresh foll
   view.rerender(<DecisionStack decisions={[card(3)]} decide={decide} />);
   fireEvent.click(button("No: Use Groceries 3?"));
   expect(decide).toHaveBeenLastCalledWith(expect.objectContaining({ key: "finances:3:1" }), "no");
-  await waitFor(() => expect(screen.queryByText("Use Groceries 3?")).toBeNull());
+  await act(async () => h.animate.mock.calls.at(-1)?.[0]({ finished: true }));
+  expect(screen.queryByText("Use Groceries 3?")).toBeNull();
   h.animate.mockImplementation((done) => done({ finished: true }));
 });
 
@@ -460,11 +471,13 @@ it("moves VoiceOver to the next question after an answer, and only then", async 
     .fn<() => Promise<DecisionResult>>()
     .mockResolvedValueOnce({ outcome: "unconfirmed" })
     .mockResolvedValue({ outcome: "applied", title: "Saved" });
-  const view = render(<DecisionStack decisions={[card(1), card(2)]} decide={decide} />);
+  const view = render(<DecisionStack decisions={[card(1)]} decide={decide} />);
   // An answer from the test before this one may still count as just given.
   h.focus.mockClear();
   await act(async () => fireEvent.click(button("Yes: Use Groceries 1?")));
-  expect(h.focus).not.toHaveBeenCalled();
+  // It came back, and it is the one to read.
+  h.focus.mockClear();
+  view.rerender(<DecisionStack decisions={[card(1), card(2)]} decide={decide} />);
   await act(async () => fireEvent.click(button("Yes: Use Groceries 1?")));
   expect(h.focus).toHaveBeenCalledExactlyOnceWith(
     expect.objectContaining({ textContent: "Use Groceries 2?" }),
@@ -504,7 +517,7 @@ it("counts questions another owner asks next, and settles a swiped card that ope
       enters
     />,
   );
-  expect(screen.getByText("1 of 3")).toBeVisible();
+  expect(screen.getByText("3 left")).toBeVisible();
   await act(async () => {});
   await act(async () => fireEvent.click(button("Swipe right")));
   expect(decide).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ still: true }), "yes");
@@ -599,4 +612,98 @@ it("shows another owner's next question under its last card", () => {
   );
   expect(within(screen.getByTestId("next-decision")).getByText("Let Pat in?")).toBeVisible();
   expect(screen.queryByRole("heading", { name: "Let Pat in?" })).toBeNull();
+});
+
+const held = () => {
+  const settle: ((result: DecisionResult) => void)[] = [];
+  return {
+    settle,
+    decide: vi.fn(
+      (_: StackDecision, _side: "yes" | "no") =>
+        new Promise<DecisionResult>((resolve) => settle.push(resolve)),
+    ),
+  };
+};
+const applied: DecisionResult = { outcome: "applied", title: "Saved" };
+
+it("lets the next card be answered while the one before it is still being saved", async () => {
+  const { decide, settle } = held();
+  render(<DecisionStack decisions={[card(1), card(2), card(3)]} decide={decide} />);
+  await act(async () => fireEvent.click(button("Yes: Use Groceries 1?")));
+  await act(async () => fireEvent.click(button("No: Use Groceries 2?")));
+  expect(screen.getByRole("heading", { name: "Use Groceries 3?" })).toBeVisible();
+  // They are saved one after another, in the order they were given.
+  expect(decide).toHaveBeenCalledExactlyOnceWith(card(1), "yes");
+  await act(async () => settle[0]?.(applied));
+  expect(decide).toHaveBeenLastCalledWith(card(2), "no");
+  await act(async () => settle[1]?.(applied));
+  expect(h.toast.success).toHaveBeenCalledTimes(2);
+});
+
+it("puts a card that wasn't saved right behind the one being read, and says so", async () => {
+  const { decide, settle } = held();
+  render(<DecisionStack decisions={[card(1), card(2), card(3)]} decide={decide} />);
+  await act(async () => fireEvent.click(button("Yes: Use Groceries 1?")));
+  await act(async () => settle[0]?.({ outcome: "unconfirmed" }));
+  expect(screen.getByRole("heading", { name: "Use Groceries 2?" })).toBeVisible();
+  expect(within(screen.getByTestId("next-decision")).getByText("Use Groceries 1?")).toBeVisible();
+  expect(screen.getByText("3 left")).toBeVisible();
+  expect(h.toast.error).toHaveBeenCalledWith("Couldn’t confirm this decision. You can retry.", {
+    id: "toast-1",
+    description: "It comes next: Use Groceries 1?",
+  });
+});
+
+it("ignores the second tap of two, which was meant for the card before", async () => {
+  const { decide } = held();
+  render(<DecisionStack decisions={[card(1), card(2)]} decide={decide} />);
+  const tap = (name: string) => {
+    fireEvent.mouseDown(button(name));
+    fireEvent.click(button(name));
+  };
+  const now = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 5_000);
+  await act(async () => tap("Yes: Use Groceries 1?"));
+  await act(async () => tap("Yes: Use Groceries 2?"));
+  now.mockRestore();
+  expect(screen.getByRole("heading", { name: "Use Groceries 2?" })).toBeVisible();
+  expect(decide).toHaveBeenCalledOnce();
+});
+
+it("tells its page what is left, and shows that more are on their way", async () => {
+  const onWaiting = vi.fn();
+  const { decide } = held();
+  render(
+    <DecisionStack
+      decisions={[card(1)]}
+      total={3}
+      decide={decide}
+      onWaiting={onWaiting}
+      frame={(cards) => <section aria-label="Decisions">{cards}</section>}
+    />,
+  );
+  expect(screen.getByText("3 left")).toBeVisible();
+  expect(onWaiting).toHaveBeenLastCalledWith(1);
+  await act(async () => fireEvent.click(button("Yes: Use Groceries 1?")));
+  expect(onWaiting).toHaveBeenLastCalledWith(0);
+  const section = screen.getByRole("region", { name: "Decisions" });
+  expect(within(section).getByLabelText("Loading the next decision")).toBeVisible();
+});
+
+it("says that the last one was answered, but not when a refresh took it away", async () => {
+  h.reduceMotion = false;
+  setMotionStill(false);
+  const { decide } = held();
+  const view = render(<DecisionStack decisions={[card(1)]} decide={decide} />);
+  await act(async () => {});
+  await act(async () => fireEvent.click(button("Yes: Use Groceries 1?")));
+  expect(h.done).toHaveBeenCalled();
+  h.done.mockClear();
+  view.unmount();
+  const later = Date.now() + 5_000;
+  vi.spyOn(Date, "now").mockReturnValue(later);
+  const other = render(<DecisionStack decisions={[card(2)]} decide={decide} />);
+  other.rerender(<DecisionStack decisions={[]} decide={decide} />);
+  expect(h.done).not.toHaveBeenCalled();
+  vi.restoreAllMocks();
+  setMotionStill(true);
 });

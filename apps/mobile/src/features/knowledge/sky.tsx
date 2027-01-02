@@ -22,6 +22,7 @@ import {
   DecisionStack,
   type StackDecision,
 } from "../decisions/decision-stack";
+import { titled } from "../decisions/titled";
 import { SettingsActionRow } from "../settings/settings-row";
 import { PageRow, PageTitle, Patch, RowGroup, SectionTitle } from "../tasks/page-parts";
 import {
@@ -323,20 +324,10 @@ function MemoryQuestions({
   otherwise: ReactNode;
 }) {
   const [current] = useState(() => access.capture());
-  const [answered, setAnswered] = useState<ReadonlySet<string>>(() => new Set());
   const decisions = questions.map((ask) => toDecision(ask, open));
-  const left = waiting - decisions.filter(({ key }) => answered.has(key)).length;
+  const [asking, setAsking] = useState(decisions.length);
+  const left = waiting - decisions.length + asking;
   const reread = () => void refresh().catch(() => {});
-
-  function mark(key: string, done: boolean) {
-    setAnswered((keys) => {
-      const next = new Set(keys);
-      if (done) next.add(key);
-      else next.delete(key);
-      return next;
-    });
-    reread();
-  }
 
   async function decide(decision: Question, side: DecisionSide): Promise<DecisionResult> {
     const { record, target } = decision.ask;
@@ -367,7 +358,7 @@ function MemoryQuestions({
       return { outcome: status === 401 || status === 403 ? "denied" : "unconfirmed" };
     }
     if (!current()) return { outcome: "abandoned" };
-    mark(decision.key, true);
+    reread();
     if (target) return { outcome: "applied", title: yes ? "Memory changed" : "Kept yours" };
     if (yes) return { outcome: "applied", title: "Memory confirmed" };
     return {
@@ -380,23 +371,24 @@ function MemoryQuestions({
         } catch (error) {
           return statusOf(error) === 409 ? "changed" : "failed";
         }
-        if (current()) mark(decision.key, false);
+        if (current()) reread();
         return "undone";
       },
     };
   }
 
-  if (left <= 0 || decisions.length === 0) return otherwise;
   return (
     <>
-      <SectionTitle title="Decisions" />
       <DecisionStack
         decisions={decisions}
         decide={decide}
         current={current}
         // Every question counts, including those past the ones sent.
-        count={answered.size + left > 1 ? `${answered.size + 1} of ${answered.size + left}` : null}
+        total={waiting}
+        onWaiting={setAsking}
+        frame={titled}
       />
+      {left <= 0 && otherwise}
     </>
   );
 }

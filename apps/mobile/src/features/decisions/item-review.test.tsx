@@ -747,7 +747,7 @@ it("shows filing questions as one card at a time and saves the suggested place",
   expect(next.getByText("Subject 2")).toBeInTheDocument();
   expect(next.getByText("It came from an automated address.")).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: /Subject 2/ })).toBeNull();
-  expect(screen.getByText("1 of 3")).toBeVisible();
+  expect(screen.getByText("3 left")).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: /Read it$/ }));
   expect(h.push).toHaveBeenCalledWith(`/mail?thread=${filing(1).threadId}`);
   fireEvent.click(screen.getByRole("button", { name: "Keep for reference: Keep for reference?" }));
@@ -905,26 +905,22 @@ it("reports a changed or unconfirmed card, and stays quiet after the account cha
       return {};
     });
   show(<MailQuestionsReview />);
-  const yes = await screen.findByRole("button", {
-    name: "Keep for reference: Keep for reference?",
-  });
-  fireEvent.click(yes);
+  const yes = { name: "Keep for reference: Keep for reference?" };
+  fireEvent.click(await screen.findByRole("button", yes));
   await waitFor(() =>
     expect(h.toast.info).toHaveBeenCalledWith(
       "The decision changed. Check the latest proposal.",
       expect.objectContaining({ id: "toast" }),
     ),
   );
-  await waitFor(() => expect(yes).toBeEnabled());
-  fireEvent.click(yes);
+  fireEvent.click(await screen.findByRole("button", yes));
   await waitFor(() =>
     expect(h.toast.error).toHaveBeenCalledWith(
       "Couldn’t confirm this decision. You can retry.",
       expect.objectContaining({ id: "toast" }),
     ),
   );
-  await waitFor(() => expect(yes).toBeEnabled());
-  fireEvent.click(yes);
+  fireEvent.click(await screen.findByRole("button", yes));
   await waitFor(() => expect(h.toast.dismiss).toHaveBeenCalledWith("toast"));
   expect(h.toast.success).not.toHaveBeenCalled();
 });

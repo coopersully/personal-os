@@ -68,6 +68,8 @@ type Props = {
   empty?: string;
   /** How many cards wait, once every source has answered or as soon as there is one. */
   onWaiting?: (count: number) => void;
+  /** False when the page says itself that the last question is answered. */
+  finishes?: boolean;
 };
 
 /**
@@ -88,6 +90,7 @@ function Inbox({
   title,
   empty,
   onWaiting,
+  finishes = true,
 }: Props) {
   const { api, owner, currentSession } = useFinance();
   const client = useQueryClient();
@@ -269,9 +272,11 @@ function Inbox({
       side === "yes" ? "accept" : "decline",
     );
     if (!current()) return { outcome: "abandoned" };
-    await refresh();
-    if (!current()) return { outcome: "abandoned" };
-    if (outcome !== "applied") return { outcome };
+    if (outcome !== "applied") {
+      await refresh();
+      return current() ? { outcome } : { outcome: "abandoned" };
+    }
+    void refresh();
     return {
       outcome,
       title: side === "yes" ? "Schedule updated" : "Proposal declined",
@@ -287,25 +292,34 @@ function Inbox({
     !decisions.length &&
     deferrals.isSuccess &&
     workspaces.every((workspace) => queries[workspace].every(sourceSettled));
-  const waiting = decisions.length || (settled ? 0 : undefined);
+  // What was just answered no longer waits, whatever the last read still says.
+  const [left, setLeft] = useState(0);
+  const waiting = decisions.length ? left : settled ? 0 : undefined;
   useEffect(() => {
     if (waiting !== undefined) onWaiting?.(waiting);
   }, [waiting, onWaiting]);
   const stack = (
-    // Kept mounted when the last card leaves, so its Undo still works.
-    <View
-      style={!hidden && (decisions.length || (settled && empty)) ? { gap: 8 } : { display: "none" }}
-    >
-      {!!title && decisions.length > 0 && <SectionTitle title={title} />}
+    <>
+      {/* Kept when the last card leaves, so its Undo still works. */}
       <DecisionStack
         decisions={decisions}
         behind={behind}
         enters={enters}
+        finishes={finishes}
         decide={decideOwn}
         current={current}
+        onWaiting={setLeft}
+        frame={(cards) => (
+          <View style={hidden ? { display: "none" } : { gap: 8 }}>
+            {!!title && <SectionTitle title={title} />}
+            {cards}
+          </View>
+        )}
       />
-      {settled && !!empty && <Text style={{ color: t.secondary, padding: 8 }}>{empty}</Text>}
-    </View>
+      {settled && !hidden && !!empty && (
+        <Text style={{ color: t.secondary, padding: 8 }}>{empty}</Text>
+      )}
+    </>
   );
   // Without copy for the empty state the stack is a guest on another screen: it adds no
   // loading or failure state of its own beyond the source error above.

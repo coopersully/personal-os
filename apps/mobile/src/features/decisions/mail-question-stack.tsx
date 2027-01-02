@@ -52,6 +52,9 @@ export function useQuestionVisit() {
     leave: (id: string) => setLater((current) => new Set(current).add(id)),
     settle: (revisions: readonly string[]) =>
       setAnswered((current) => new Set([...current, ...revisions])),
+    /** Asks one again whose answer wasn't saved. */
+    unsettle: (gone: string) =>
+      setAnswered((current) => new Set([...current].filter((key) => key !== gone))),
     /** Asks again what was left for later. */
     reopen: () => setLater(new Set()),
   };
@@ -80,6 +83,7 @@ export function MailQuestionStack({
   openConversation,
   behind,
   enters,
+  finishes = false,
   visit: shared,
 }: {
   /** The question a link asked for; it shows on top. */
@@ -90,6 +94,7 @@ export function MailQuestionStack({
   /** Questions another owner asks after these. */
   behind?: readonly WaitingCard[];
   enters?: boolean;
+  finishes?: boolean;
   /** The page's own record of this visit, when it outlives this stack. */
   visit?: QuestionVisit;
 }) {
@@ -103,7 +108,7 @@ export function MailQuestionStack({
   const [choosing, setChoosing] = useState<string>();
   const own = useQuestionVisit();
   const visit = shared ?? own;
-  const { leave, settle } = visit;
+  const { leave, settle, unsettle } = visit;
   const [saving, setSaving] = useState(false);
   const [answering, setAnswering] = useState(0);
   const busy = useRef(false);
@@ -126,7 +131,12 @@ export function MailQuestionStack({
   const ready = waiting.filter((question) => isFiling(question) && place(question));
 
   const empty =
-    query.isSuccess && query.isFetchedAfterMount && !query.isFetching && !waiting.length;
+    query.isSuccess &&
+    query.isFetchedAfterMount &&
+    !query.isFetching &&
+    !waiting.length &&
+    // An answer that isn't saved brings its question back.
+    answering === 0;
   const report = useRef(onEmpty);
   report.current = onEmpty;
   useEffect(() => {
@@ -293,10 +303,16 @@ export function MailQuestionStack({
           current={currentSession}
           {...(behind ? { behind } : {})}
           {...(enters ? { enters } : {})}
+          finishes={finishes}
+          onLeave={(key, side) => {
+            const source = waiting.find((question) => revision(question) === key);
+            if (source && side === "no" && !twoAnswers(source)) leave(source.id);
+            else settle([key]);
+          }}
+          onReturn={(key) => unsettle(key)}
           decide={async ({ source }, side) => {
             const pair = twoAnswers(source);
             if (side === "no" && !pair) {
-              leave(source.id);
               return { outcome: "applied", title: "Left for later" };
             }
             const chosen = pair ? pair[side] : answerTo(source);
@@ -310,6 +326,7 @@ export function MailQuestionStack({
                 generalize: false,
               });
             } catch (error) {
+              unsettle(revision(source));
               if (!currentSession()) return { outcome: "abandoned" };
               void refresh();
               const stale =
@@ -318,8 +335,10 @@ export function MailQuestionStack({
             } finally {
               setAnswering((count) => count - 1);
             }
-            if (!currentSession()) return { outcome: "abandoned" };
-            settle([revision(source)]);
+            if (!currentSession()) {
+              unsettle(revision(source));
+              return { outcome: "abandoned" };
+            }
             void refresh();
             return { outcome: "applied", title: isFiling(source) ? chosen.label : "Answer sent" };
           }}

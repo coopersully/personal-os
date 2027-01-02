@@ -37,13 +37,13 @@ export const swipeReach = (width: number) => Math.min(100, width * 0.28);
 export function useCardSwipe({
   can,
   busy,
-  still = false,
+  still = () => false,
   grab,
 }: {
   can: Record<DecisionSide, boolean>;
   busy: () => boolean;
-  /** The answer opens something first, so the card settles back as it opens. */
-  still?: boolean;
+  /** Whether that answer opens something first, so the card settles back as it opens. */
+  still?: (side: DecisionSide) => boolean;
   /** Taken as the swipe begins, so it can only ever answer the card it began on. */
   grab: () => { answer: (side: DecisionSide) => void; leaving?: () => void };
 }) {
@@ -73,6 +73,24 @@ export function useCardSwipe({
       useNativeDriver: false,
     }).start();
   }
+  /** Brings a card back from the side it was answered on, because that answer didn't hold. */
+  const comeBack = useCallback(
+    (side: DecisionSide) => {
+      leaving.current = false;
+      if (reduceMotion) return drag.setValue(0);
+      drag.setValue((side === "yes" ? 1 : -1) * exit);
+      playMotion(
+        Animated.timing(drag, {
+          toValue: 0,
+          duration: motion.arrive,
+          easing: settle,
+          useNativeDriver: false,
+        }),
+        () => drag.setValue(0),
+      );
+    },
+    [drag, exit, reduceMotion],
+  );
   /** Moves the card off to the side it was answered on, no slower than it was thrown. */
   function leave(side: DecisionSide, then?: () => void, from = 0, speed = 0) {
     const toValue = (side === "yes" ? 1 : -1) * exit;
@@ -132,7 +150,7 @@ export function useCardSwipe({
           restore(can[side] ? speed : 0);
           return false;
         }
-        if (still || reduceMotion) {
+        if (still(side) || reduceMotion) {
           restore();
           card.answer(side);
         } else {
@@ -165,5 +183,5 @@ export function useCardSwipe({
     // A hidden page measures nothing, and a card is never that narrow.
     onWidth: (measured) => measured > 100 && setWidth(measured),
   };
-  return { swipe, place, restore, leave, reduceMotion };
+  return { swipe, place, restore, leave, comeBack, reduceMotion };
 }

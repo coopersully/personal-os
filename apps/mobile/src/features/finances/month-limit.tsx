@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import type { UndoOutcome } from "../../components/action-toast";
 import { getItemAsync, setItemAsync } from "../../components/device-storage";
 import { DecisionStack, decideOwn, type OwnDecision } from "../decisions/decision-stack";
-import { SectionTitle } from "../tasks/page-parts";
+import { titled } from "../decisions/titled";
 import { writeFailure } from "./budget-write";
 import { useFinance, useFinanceRead, useRefreshTransactions } from "./data";
 import { betterLimit } from "./months-shapes";
@@ -80,7 +80,7 @@ export function MonthLimitDecision({
         if (!currentSession()) return { outcome: "abandoned" };
         if ("status" in result && result.status !== "applied")
           return { outcome: "refused", title: "Submitted for approval. The limit hasn’t changed." };
-        await refresh();
+        void refresh();
         return {
           outcome: "applied",
           title: `${name} is now ${financeMonthMoney(better.cents)} a month`,
@@ -106,9 +106,11 @@ export function MonthLimitDecision({
     },
   };
   return (
-    <>
-      <SectionTitle title="Decisions" />
-      <DecisionStack decisions={[decision]} decide={decideOwn} current={currentSession} />
-    </>
+    <DecisionStack
+      decisions={[decision]}
+      decide={decideOwn}
+      current={currentSession}
+      frame={titled}
+    />
   );
 }

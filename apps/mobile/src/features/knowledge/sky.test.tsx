@@ -353,7 +353,7 @@ it("private_notes_are_named_by_what_they_hold", async () => {
 it("a_guess_is_confirmed_or_moved_to_trash_with_undo", async () => {
   render(<MemoryScreen />);
   await screen.findByRole("heading", { name: "Sam is your roommate?" });
-  expect(screen.getByText("1 of 2")).toBeTruthy();
+  expect(screen.getByText("2 left")).toBeTruthy();
   expect(screen.getByText("From a chat · Finances")).toBeTruthy();
   expect(screen.getByText("“You split January’s rent.”")).toBeTruthy();
   press("Forget it: Sam is your roommate?");
@@ -362,11 +362,13 @@ it("a_guess_is_confirmed_or_moved_to_trash_with_undo", async () => {
   );
   expect(lastUpdate()).toMatchObject({ action: "trash", recordId: sam, expectedRevision: 3 });
   expect(screen.queryByText("Moved to Trash")).toBeNull();
-  await screen.findByText("2 of 2");
+  // The next question takes its place at once, and is the only one left.
+  expect(screen.queryByRole("heading", { name: "Sam is your roommate?" })).toBeNull();
+  expect(screen.queryByText("2 left")).toBeNull();
   const undo = h.toast.success.mock.calls.at(-1)?.[1].action.onClick;
   await act(async () => undo());
   expect(lastUpdate()).toMatchObject({ action: "restore", recordId: sam, expectedRevision: 3 });
-  await screen.findByText("1 of 2");
+  await screen.findByText("2 left");
   press("That’s right: Sam is your roommate?");
   await told("success", "Memory confirmed");
   expect(lastUpdate()).toMatchObject({ action: "confirm", recordId: sam });
@@ -417,6 +419,7 @@ it("an_agents_change_keeps_or_replaces_what_the_person_said", async () => {
 });
 
 it("a_refused_answer_keeps_the_question", async () => {
+  h.api.getKnowledgeOverview.mockResolvedValue(overview({ questions: [guess], questionCount: 1 }));
   render(<MemoryScreen />);
   await screen.findByRole("heading", { name: "Sam is your roommate?" });
   for (const [status, kind, message] of [
@@ -427,7 +430,7 @@ it("a_refused_answer_keeps_the_question", async () => {
     h.api.updateKnowledge.mockRejectedValueOnce(failure(status));
     press("That’s right: Sam is your roommate?");
     await told(kind, message);
-    expect(screen.getByText("1 of 2")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Sam is your roommate?" })).toBeTruthy();
   }
 });
 

@@ -54,19 +54,38 @@ A person who reads only the two buttons knows what each one does.
 | Part | Rule |
 | --- | --- |
 | Size | At least 300 points tall, so the buttons stay in place from card to card. Larger text makes it taller. It never scrolls inside itself. |
-| Top line | The workspace's filled mark and name, “1 of 3”, and “…” for anything beyond the two answers. |
+| Top line | The workspace's filled mark and name, “3 left”, and “…” for anything beyond the two answers. |
 | Picture | One white strip with the thing itself: the letter, the amount, the day, the week. Tapping it shows the rest. |
 | Words | One question, then one reason. |
 | Buttons | Two, of equal size. The plain answer is on the left and the main one on the right, in the workspace's color, or red when it removes something. Two to four words that name the result. |
 | Behind it | The next question itself, drawn whole under the front card, so it is in sight as soon as the front one moves. It grows into place with the drag, takes no touches and is hidden from VoiceOver until it is in front. Up to two edges show below, in the colors of the questions that follow. No extra borders and no colored left edge. |
 | Swipe | Every card swipes, with a finger, two fingers on a trackpad or a held mouse. Right is the right button and left is the left one. The card follows, tilts a little and shows the button's words. Let go past about a quarter of its width, or flick it, and it leaves that way. Let go sooner, or pull it back, and it settles in place without a bounce. A side with no answer barely gives. A card whose answers open something first settles back as that opens. |
 
+Everything in the stack keeps the height of its tallest card (up to 360 points), so the buttons and the
+page below hold still from one card to the next.
+
 A reply names everyone it goes to, on the card and while it waits to leave.
 
+## Answering
+
+An answer never makes the person wait, and never makes a question they haven't seen disappear.
+
+- **The card leaves at once** and the next one can be answered straight away. Answers are saved behind
+  it, one after another, in the order they were given. A second tap within a quarter of a second was
+  meant for the card before, so it answers nothing.
+- **An answer that wasn't saved brings its card back.** It returns from the side it left on when nothing
+  else is in front. Otherwise it waits right behind the card being read, and the toast says “It comes
+  next”. Undo brings its card back to the front.
+- **The count is what is left**: “3 left”, and nothing on the last one. It counts questions that are
+  known to wait but weren't sent yet; those show a card's shape until they arrive.
+- **After the last one** the same place says “That was the last one” for a second and then closes. Only an
+  answer earns it. A question that a refresh takes away leaves without a word.
+- **A read that failed changes nothing.** The questions already known stay until a read that worked says
+  otherwise.
+
 After an answer the next card is already there. It comes forward ([motion](loading-and-motion.md)) only
-when it couldn't be shown under the last one. VoiceOver moves to its
-question, and Undo shows wherever the answer can be reversed. A card that leaves before its answer is
-saved still says what happened. While the next question loads, its place on the page stays.
+when it couldn't be shown under the last one. VoiceOver moves to its question, and Undo shows wherever
+the answer can be reversed.
 
 ## In code
 
@@ -84,7 +103,14 @@ saved still says what happened. While the next question loads, its place on the 
 - `yesLabel` and `noLabel` are required. There is no default to fall back on.
 - A pushed iPhone page with a stack spreads `sideSwipes` into its screen options. Otherwise iOS takes the
   swipe to the right as a swipe back.
-- Keep the stack mounted while it is empty, or the last answer loses its Undo.
+- Keep the stack mounted while it is empty, or the last answer loses its Undo and its ending. Draw the
+  title around it with `frame`, which isn't called while there is nothing to show.
+- `decide` settles when the server has answered. Don't wait for a refetch after an applied answer: start
+  it and return. Count what waits with `onWaiting`, which already leaves out answered cards.
+- An owner that hides answered questions itself does so in `onLeave` and shows them again in `onReturn`,
+  never when the button is pressed: the card is still on its way out.
+- `total`: how many wait when fewer were sent. Send several at a time, so the next is always there.
+- A page with several stacks passes `finishes={false}` and says the ending itself with `useFinish`.
 - A picture is never the only place something is said. `detail` says it to VoiceOver.
 
 ## On a widget

@@ -172,12 +172,15 @@ export async function decideFinanceCard(
       saved.push({ id: review.id, ...(undoRevision ? { undoRevision } : {}) });
     else missed ??= outcome;
   }
-  await refresh();
-  if (!current()) return { outcome: "abandoned" };
-  if (missed)
+  if (missed) {
+    // What is left of it comes back as a question of its own.
+    await refresh();
+    if (!current()) return { outcome: "abandoned" };
     return saved.length
       ? { outcome: "partial", title: `${saved.length} of ${included.length} saved` }
       : { outcome: missed };
+  }
+  void refresh();
   const undoable = saved.flatMap(({ id, undoRevision }) =>
     undoRevision ? [{ id, undoRevision }] : [],
   );

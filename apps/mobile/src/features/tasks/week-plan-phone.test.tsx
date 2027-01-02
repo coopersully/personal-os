@@ -191,7 +191,8 @@ it("draws the week and asks one question at a time", async () => {
     // Clocks change on the Sunday.
     to: "2026-03-09T04:00:00.000Z",
   });
-  expect(screen.getByText("2 of 2")).toBeTruthy();
+  // One question alone needs no count.
+  expect(screen.queryByText(/^\d+ left$/)).toBeNull();
   expect(screen.getByText(/Call the dentist on Tuesday at 9:00\sAM\?/)).toBeTruthy();
   expect(screen.getByText("Due Thursday. Takes 1 hr.")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "More decision actions" }));

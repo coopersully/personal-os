@@ -8,9 +8,12 @@ import { DecisionCard, type DecisionSide } from "./decision-card";
  */
 export function SwipeCard({
   onAnswer,
+  onLeave,
   ...card
 }: Omit<ComponentProps<typeof DecisionCard>, "swipe" | "forward" | "heading" | "onAnswer"> & {
   onAnswer: (side: DecisionSide) => unknown;
+  /** The card is out of sight, while its answer is still being saved. */
+  onLeave?: (() => void) | undefined;
 }) {
   const { face, disabled = false } = card;
   const mounted = useRef(true);
@@ -23,8 +26,10 @@ export function SwipeCard({
       return {
         answer: (side) => {
           // The page may have moved on to another question while this card was leaving.
-          if (presented.current === question) void answer(side);
-          else restore();
+          if (presented.current === question) {
+            onLeave?.();
+            void answer(side);
+          } else restore();
         },
       };
     },
@@ -52,7 +57,8 @@ export function SwipeCard({
       {...card}
       swipe={swipe}
       onAnswer={(side) => {
-        if (!reduceMotion) leave(side);
+        if (reduceMotion) onLeave?.();
+        else leave(side, onLeave);
         void answer(side);
       }}
     />

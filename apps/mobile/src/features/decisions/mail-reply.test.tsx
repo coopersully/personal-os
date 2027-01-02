@@ -227,7 +227,7 @@ it("saves the exact words, holds them for ten seconds and sends that revision", 
   serve(jo, { ...repair, threadId: "second" });
   mount();
   await screen.findByRole("heading", { name: ask });
-  expect(screen.getByText("1 of 2")).toBeVisible();
+  expect(screen.getByText("2 left")).toBeVisible();
   expect(screen.getByText(/needs your availability\. Reply by Dec 18.*9:00 AM/)).toBeVisible();
   expect(button(letter)).toBeEnabled();
   await press(/^Send: /);
@@ -347,7 +347,7 @@ it("asks for only the blanks, keeps each draft and sends the filled one", async 
   // Another card and back: the unsent words stay.
   await menu("Next one");
   expect(await screen.findByText(/Confirm pickup/)).toBeVisible();
-  expect(screen.getByText("2 of 2")).toBeVisible();
+  expect(screen.getByText("2 left")).toBeVisible();
   await menu("Next one");
   expect(await screen.findByRole("heading", { name: /^Send this reply to office/ })).toBeVisible();
   expect(h.updateManagedMailDecision).not.toHaveBeenCalled();
@@ -843,7 +843,7 @@ it("opens on the preferred thread and reports the shown decision", async () => {
   const onDecision = vi.fn();
   const view = mount({ preferredMailThread: "second", onDecision });
   expect(await screen.findByText(/Confirm pickup/)).toBeVisible();
-  expect(screen.getByText("2 of 2")).toBeVisible();
+  expect(screen.getByText("2 left")).toBeVisible();
   await waitFor(() =>
     expect(onDecision).toHaveBeenLastCalledWith(
       expect.objectContaining({ label: "Confirm pickup", count: 2 }),
@@ -860,7 +860,7 @@ it("puts a reply the person already wrote first, and counts it", async () => {
   const onDecision = vi.fn();
   mount({ onDecision });
   expect(await screen.findByText(/Lease for Jo/)).toBeVisible();
-  expect(screen.getByText("1 of 2")).toBeVisible();
+  expect(screen.getByText("2 left")).toBeVisible();
   expect(onDecision).toHaveBeenLastCalledWith(expect.objectContaining({ count: 2 }));
 });
 
@@ -870,7 +870,7 @@ it("shows only the reply a link asked for, then says everything is decided", asy
   mount({ requestedMailReply: { thread: "thread", revision: "1" } });
   const card = await screen.findByRole("heading", { name: ask });
   expect(card).toBeVisible();
-  expect(screen.queryByText("1 of 2")).toBeNull();
+  expect(screen.queryByText("2 left")).toBeNull();
   await press("More decision actions");
   expect(screen.queryByRole("button", { name: "Next one" })).toBeNull();
   h.getManagedMailState.mockResolvedValue({ decisions: [] });

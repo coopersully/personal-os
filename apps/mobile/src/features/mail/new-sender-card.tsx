@@ -32,23 +32,21 @@ export function senderFace(
 }
 
 /**
- * One yes/no question for the first mail from someone the person has never corresponded with. Yes
+ * One yes/no question for each first mail from someone the person has never corresponded with. Yes
  * lets them in; No keeps their mail out of the inbox and deletes nothing. `screen` says what
  * happened and holds the Undo.
  */
 export function NewSenderStack({
-  sender,
-  after,
+  senders,
   pending,
   screen,
   open,
   enters,
-  behind: others = [],
+  behind = [],
 }: {
-  sender: MailSenderScreenCandidate;
-  /** Who is asked about next, when that is known. */
-  after?: MailSenderScreenCandidate | null | undefined;
-  /** Every sender who waits, this one included. */
+  /** The next ones to ask about, in order. */
+  senders: readonly MailSenderScreenCandidate[];
+  /** Every sender who waits, those included. */
   pending: number;
   screen: ReturnType<typeof useScreenSender>;
   /** Shows the first message, for someone the name says nothing about. */
@@ -57,24 +55,24 @@ export function NewSenderStack({
   /** What Mail asks besides new senders. */
   behind?: readonly WaitingCard[];
 }) {
-  const behind: WaitingCard[] = [
-    ...Array.from({ length: Math.max(0, pending - 1) }, (_, index) => ({
-      key: `waiting-sender-${index}`,
-      workspace: "mail" as const,
-      ...(index === 0 && after && { face: senderFace(after, open) }),
-    })),
-    ...others,
-  ];
   return (
     <DecisionStack
-      decisions={[{ ...senderFace(sender, open), key: `sender:${sender.address}`, quiet: true }]}
+      decisions={senders.map((sender) => ({
+        ...senderFace(sender, open),
+        key: `sender:${sender.address}`,
+        quiet: true,
+        sender,
+      }))}
+      total={pending}
       behind={behind}
       enters={enters}
-      decide={async (_, side) => {
-        await screen(sender.address, side === "yes" ? "allowed" : "blocked");
-        // The queue drops an answered sender itself, so one that didn't save comes back.
-        return { outcome: "abandoned" };
-      }}
+      finishes={false}
+      onLeave={(key) => screen.leave(key.slice("sender:".length))}
+      decide={async ({ sender }, side) =>
+        (await screen.answer(sender.address, side === "yes" ? "allowed" : "blocked"))
+          ? { outcome: "applied", title: "" }
+          : { outcome: "abandoned" }
+      }
     />
   );
 }

@@ -178,8 +178,11 @@ export function WeekPlanScreen() {
       side === "yes" ? "accept" : "decline",
     );
     if (scope.current !== started) return { outcome: "abandoned" };
-    await settle();
-    if (outcome !== "applied") return { outcome };
+    if (outcome !== "applied") {
+      await settle();
+      return { outcome };
+    }
+    void settle();
     return {
       outcome,
       title: side === "yes" ? "Added to your week" : "Left out this week",
@@ -394,7 +397,6 @@ export function WeekPlanScreen() {
               ]
             : []),
         ];
-    const answered = data.cards.length - decisions.length;
     return (
       <WorkspaceChrome detail={{ title: screenTitle, menu, onBack: back }}>
         <PictureScreen
@@ -423,13 +425,7 @@ export function WeekPlanScreen() {
             artLabel: unread || !data.calendarReady ? undefined : weekWords(days),
           }}
         >
-          {decisions.length > 0 && !data.skipped && (
-            <DecisionStack
-              decisions={decisions}
-              decide={decide}
-              count={data.cards.length > 1 ? `${answered + 1} of ${data.cards.length}` : null}
-            />
-          )}
+          {!data.skipped && <DecisionStack decisions={decisions} decide={decide} />}
           {!decisions.length && lengthQuestion}
           <RowGroup>
             {data.skipped && (

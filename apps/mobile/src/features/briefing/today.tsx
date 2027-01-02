@@ -16,7 +16,7 @@ import {
 } from "@personal-os/domain";
 import { useQueryClient } from "@tanstack/react-query";
 import { router, Stack } from "expo-router";
-import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { Platform, Pressable, Text, useWindowDimensions, View } from "react-native";
 import { ConnectionAlert } from "../../components/connection-alert";
 import { useConnectionProblems } from "../../components/connection-problems";
@@ -37,7 +37,12 @@ import { spacing, useTheme } from "../../theme";
 import { lookIcon } from "../appearance/record-icon";
 import { useAuth } from "../auth/context";
 import { RestOfToday } from "../calendar/rest-of-today";
-import { type DecisionSide, DecisionStack, type OwnDecision } from "../decisions/decision-stack";
+import {
+  type DecisionSide,
+  DecisionStack,
+  decideOwn,
+  type OwnDecision,
+} from "../decisions/decision-stack";
 import { useReadyReplies } from "../decisions/ready-replies";
 import { scheduleFace } from "../decisions/schedule-card";
 import { openMonths, useMonthFinished } from "../finances/months-data";
@@ -155,30 +160,19 @@ function Decisions({
       decide: (side: DecisionSide) => answerCloud(question, side),
     })),
   ];
-  const keys = decisions.map((card) => card.key).join("\n");
-  // A gesture may finish after a refresh has removed or reopened this choice.
-  const offered = useRef<Set<string>>(new Set());
-  useLayoutEffect(() => {
-    offered.current = new Set(keys.split("\n"));
-    return () => {
-      offered.current.clear();
-    };
-  }, [keys]);
-  // A refresh can empty the queue or lose agent access while a human answer settles.
-  // Hide all offers but keep the same account's Undo alive.
+  // A refresh can empty the queue or lose agent access while a human answer settles. The stack
+  // stays, so the same account's Undo does too.
   return (
-    <View style={decisions.length ? undefined : { display: "none" }}>
-      <TodaySection plain title={decisions.length ? "Decisions" : ""}>
-        <DecisionStack
-          key={`board-${data.owner}`}
-          decisions={decisions}
-          decide={async (card, side) => {
-            if (!offered.current.has(card.key)) return { outcome: "abandoned" };
-            return card.decide(side);
-          }}
-        />
-      </TodaySection>
-    </View>
+    <DecisionStack
+      key={`board-${data.owner}`}
+      decisions={decisions}
+      decide={decideOwn}
+      frame={(cards) => (
+        <TodaySection plain title="Decisions">
+          {cards}
+        </TodaySection>
+      )}
+    />
   );
 }
 

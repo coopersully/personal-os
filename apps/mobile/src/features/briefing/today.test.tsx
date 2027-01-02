@@ -1101,7 +1101,7 @@ it("counts a stack of decisions and shows only the top one's own words", () => {
   h.data = data(glance({ needsYou: [decision(1), decision(2)], agentConnected: true }));
   mount();
   expect(screen.getByRole("heading", { name: "Decisions" })).toBeVisible();
-  expect(screen.getByText("1 of 2")).toBeVisible();
+  expect(screen.getByText("2 left")).toBeVisible();
   expect(screen.getByRole("button", { name: /^Accept: Proposal 1/ })).toBeVisible();
   expect(screen.queryByRole("button", { name: /^Accept: Proposal 2/ })).toBeNull();
 });
@@ -1241,7 +1241,7 @@ it("stacks decisions beyond the first five needs and counts only what is left ou
   );
   mount();
   expect(screen.getByRole("heading", { name: "Decisions" })).toBeVisible();
-  expect(screen.getByText("1 of 2")).toBeVisible();
+  expect(screen.getByText("2 left")).toBeVisible();
   expect(screen.getByRole("button", { name: /^Accept: Proposal 6/ })).toBeVisible();
   expect(screen.getByText("2 more in your workspaces")).toBeVisible();
 });

@@ -60,7 +60,7 @@ export function DecisionsHeading({ count, later }: { count: number; later: numbe
         Decisions
       </Text>
       <Text maxFontSizeMultiplier={1.6} style={[tabular, { color: t.secondary, fontSize: 15 }]}>
-        {count || `${later} left for later`}
+        {count || (later ? `${later} left for later` : null)}
       </Text>
     </View>
   );

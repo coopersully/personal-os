@@ -614,7 +614,7 @@ it("asks about one account the bank stopped sharing at a time", async () => {
   });
   mount(<FinanceOverviewScreen />);
   await screen.findByText("Did you close Closing A?");
-  expect(screen.getByText("1 of 2")).toBeTruthy();
+  expect(screen.getByText("2 left")).toBeTruthy();
   // The next one lies under it, and only the one in front can be answered.
   expect(screen.getAllByRole("button", { name: /Did you close/ })).toHaveLength(1);
   expect(screen.queryByText("Did you close Closing C?")).toBeNull();

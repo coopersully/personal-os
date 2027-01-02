@@ -1,11 +1,12 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useState } from "react";
 import { View } from "react-native";
 import { Action } from "../../components/forms/form-rows";
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { useFinance } from "../finances/data";
 import { NewSenderStack, senderFace } from "../mail/new-sender-card";
-import { useMailSenderScreening, useScreenSender } from "../mail/rules";
+import { upcomingSenders, useMailSenderScreening, useScreenSender } from "../mail/rules";
 import type { DecisionFace, WaitingCard } from "./decision-card";
+import { DecisionsDone, useFinish } from "./decision-finish";
 import { DecisionsHeading, DecisionsTitle } from "./decisions-page";
 import { type DecisionContext, type QueueState, WorkspaceDecisions } from "./finance-decisions";
 import { useFrontOwner } from "./front-owner";
@@ -53,40 +54,36 @@ export function MailDecisions({
   const asked = agent.active ? questions.data : undefined;
   const asking = openQuestions(asked, visit).length;
   const later = asked?.filter(({ id }) => visit.later.has(id)).length ?? 0;
-  const next = screening.data?.next;
-  // The one after takes over at once, while the answer about the first is still being saved.
-  const [sender, following] = [next, screening.data?.after].flatMap((candidate) =>
-    candidate && !screen.busy(candidate.address) ? [candidate] : [],
-  );
+  // Those whose answer is being saved no longer wait; the rest do.
+  const named = upcomingSenders(screening.data);
+  const newcomers = named.filter(({ address }) => !screen.busy(address));
+  const [sender] = newcomers;
   const face = sender && senderFace(sender, openConversation);
-  // One whose answer is being saved no longer waits; the rest do.
-  const senders = Math.max(0, (screening.data?.pending ?? 0) - (next && sender !== next ? 1 : 0));
+  const senders = Math.max(0, (screening.data?.pending ?? 0) - (named.length - newcomers.length));
   const { front, enters } = useFrontOwner(
     [
       ...(queues && queued ? ["queue" as const] : []),
       ...(asking ? ["questions" as const] : []),
-      ...(sender ? ["senders" as const] : []),
+      ...(senders ? ["senders" as const] : []),
     ],
     !agent.pending &&
       (queued > 0 ||
         ((!queues || state === "empty" || state === "failed") && !questions.isLoading)),
   );
-  // While an answer saves, the one after that isn't known yet. Its place stays, so the page
-  // below doesn't jump up and back down.
-  const senderHeight = useRef(0);
-  const arriving = !!next && !sender && senders > 0 && front === undefined;
   const total = (queues ? queued : 0) + asking + senders;
+  // A page of decisions says it in its title instead.
+  const finish = useFinish(total, section);
   // An all-clear needs every answer; a count needs only one question.
   const clear =
     agent.query.isSuccess &&
     screening.isSuccess &&
-    !next &&
+    !senders &&
     (!queues || state === "empty") &&
     (!agent.active || questions.isSuccess);
   const stack = (
     <>
       {section
-        ? total + later > 0 && <DecisionsHeading count={total} later={later} />
+        ? (total + later > 0 || finish.showing) && <DecisionsHeading count={total} later={later} />
         : (total > 0 || clear) && <DecisionsTitle count={total} later={later} />}
       {total === 0 && clear && later > 0 && (
         <SettingsAccentProvider workspace="mail">
@@ -97,6 +94,7 @@ export function MailDecisions({
         <WorkspaceDecisions
           workspace="mail"
           quietEmpty
+          finishes={false}
           hidden={front !== undefined && front !== "queue"}
           requestedMailRule={rule}
           onDecision={report}
@@ -114,30 +112,24 @@ export function MailDecisions({
           enters={enters}
         />
       )}
-      {front === "senders" && sender && (
-        <View
-          onLayout={({ nativeEvent }) => {
-            senderHeight.current = nativeEvent.layout.height;
-          }}
-        >
-          <NewSenderStack
-            key={sender.address}
-            sender={sender}
-            after={following}
-            pending={senders}
-            screen={screen}
-            open={openConversation}
-            enters={enters}
-            behind={[...cards(queued, "queued"), ...cards(asking, "question")]}
-          />
-        </View>
+      {front === "senders" && (
+        <NewSenderStack
+          senders={newcomers}
+          pending={senders}
+          screen={screen}
+          open={openConversation}
+          enters={enters}
+          behind={[...cards(queued, "queued"), ...cards(asking, "question")]}
+        />
       )}
-      {arriving && <View testID="next-sender" style={{ height: senderHeight.current }} />}
+      {finish.showing && <DecisionsDone {...finish} />}
     </>
   );
   // Out of sight rather than gone, so its reads go on and its last Undo still works.
   return section ? (
-    <View style={total + later > 0 ? { gap: 12 } : { display: "none" }}>{stack}</View>
+    <View style={total + later > 0 || finish.showing ? { gap: 12 } : { display: "none" }}>
+      {stack}
+    </View>
   ) : (
     stack
   );

@@ -1,6 +1,8 @@
 import { useState } from "react";
+import { DecisionsDone, useFinish } from "../decisions/decision-finish";
 import { useFrontOwner } from "../decisions/front-owner";
 import { InboxStack } from "../decisions/inbox-stack";
+import { titled } from "../decisions/titled";
 import { SectionTitle } from "../tasks/page-parts";
 import { useFinanceRead } from "./data";
 import { droppedAccounts, useDroppedDecisions } from "./dropped-account";
@@ -24,7 +26,9 @@ export function OverviewDecisions() {
   const lead = first ? pay : dropped;
   const filing = !first && !!(glance.data?.openQuestions || payday.data?.decisions.length);
   const [others, setOthers] = useState(0);
-  const approving = !first && approvals.waiting.length > 0;
+  // As the stack counts them: one that was just answered no longer waits.
+  const [asked, setAsked] = useState<number>();
+  const approving = !first && approvals.waiting.length > 0 && asked !== 0;
   // A question nobody can answer yet never holds up one that can be.
   const stuck = approvals.waiting.every(
     (item) => "question" in item && unanswerable(item.question),
@@ -34,17 +38,20 @@ export function OverviewDecisions() {
     ...(others ? ["others" as const] : []),
     ...(approving && stuck ? ["approvals" as const] : []),
   ];
+  const finish = useFinish(others + (approving ? (asked ?? approvals.waiting.length) : 0));
   const { front, enters, pass } = useFrontOwner(asking, approvals.settled && !payday.isLoading);
   const unread = [approvals.approvals, approvals.questions].find((query) => query.isError);
   return (
     <>
       <PaydayUnread />
       {unread && <ReadState query={unread}>{null}</ReadState>}
-      {front === "approvals" && (
+      {!first && (front === "approvals" || asked === 0) && (
         <>
-          <SectionTitle title="Decisions" />
+          {front === "approvals" && <SectionTitle title="Decisions" />}
           <FinanceApprovalStack
             source={approvals}
+            onWaiting={setAsked}
+            finishes={false}
             behind={Array.from({ length: others }, (_, index) => ({
               key: `other-${index}`,
               workspace: "finances",
@@ -62,7 +69,9 @@ export function OverviewDecisions() {
         enters={enters}
         hidden={front !== "others"}
         onWaiting={setOthers}
+        finishes={false}
       />
+      {finish.showing && titled(<DecisionsDone {...finish} />)}
     </>
   );
 }

@@ -222,6 +222,20 @@ describe("a workspace's Progress page", () => {
     expect(screen.getAllByText("Too early to compare").length).toBeGreaterThan(0);
   });
 
+  it("opens on its words alone while nothing is known", async () => {
+    const measures = progressFixture.notes.measures.map((measure) => ({
+      ...measure,
+      values: measure.values.map(() => null),
+      recent: null,
+    }));
+    open("notes", {}, { measures });
+    await heading("Too early to tell");
+    expect(screen.queryByLabelText(/^Notes written\. Nov/)).toBeNull();
+    cleanup();
+    open("notes", { measure: "written" }, { measures });
+    await screen.findByRole("heading", { level: 2, name: "Notes written" });
+  });
+
   it("offers to try again when it can't be read", async () => {
     h.api.getWorkspaceProgress?.mockRejectedValueOnce(new Error("offline"));
     open("mail");

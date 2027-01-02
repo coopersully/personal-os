@@ -59,13 +59,14 @@ export function MeasureRecordsPage({
   const weeks = useProgressRecords(query.data, measure);
   const counted = measure && howCounted[measure.key];
   const title = measure?.label ?? "Progress";
-  const value = measure && progressValue(shownValue(measure), measure.unit);
+  const shown = measure ? shownValue(measure) : null;
+  const value = measure && progressValue(shown, measure.unit);
   return (
     <ProgressSubpage
       title={title}
       parent={`/${workspace}/progress` as Href}
       heading={
-        measure
+        measure && shown !== null
           ? measure.key === "old_open"
             ? `${value} ${value === "1" ? "has" : "have"} waited over ${PROGRESS_OLD_TASK_DAYS} days`
             : `${title}: ${value}${perPeriod(measure, "week")} lately`

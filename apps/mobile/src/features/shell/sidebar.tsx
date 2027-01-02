@@ -147,8 +147,10 @@ function MailSidebar() {
         <SidebarRow owner="mail" label="Sent" icon="send" href="/mail?view=sent" />
         <SidebarRow owner="mail" label="Drafts" icon="edit" href="/mail?view=drafts" />
       </SidebarGroup>
-      <SidebarGroup title="Agent">
+      <SidebarGroup title="More">
         <SidebarRow owner="mail" label="Progress" icon="history" href="/mail/progress" />
+      </SidebarGroup>
+      <SidebarGroup title="Agent">
         <SidebarRow owner="mail" label="Chat" icon="comment" href="/mail/chat" />
       </SidebarGroup>
     </>

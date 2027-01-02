@@ -26,7 +26,7 @@ import { ProgressFrame } from "./frame";
 import { HabitProgressPage } from "./habits-page";
 import { ProgressBars, progressArtHeight, progressBarsWords } from "./pictures";
 import { MeasureRecordsPage } from "./records-page";
-import { perPeriod, shownValue } from "./shapes";
+import { mainMeasure, perPeriod, shownValue } from "./shapes";
 import { SortOldTasksPage } from "./sort-page";
 
 const palettes = {
@@ -184,6 +184,8 @@ function WorkspacePage({ workspace }: { workspace: ProgressWorkspace }) {
   const query = useWorkspaceProgress(workspace);
   const view = query.data;
   const failed = query.isError && !view;
+  // A new workspace has nothing to draw yet, so the page opens on its words alone.
+  const drawn = !view || !!mainMeasure(view)?.values.some((value) => value !== null);
   return (
     <ProgressFrame
       title="Progress"
@@ -199,10 +201,11 @@ function WorkspacePage({ workspace }: { workspace: ProgressWorkspace }) {
           view && workspace === "tasks" && view.state !== "unknown"
             ? `Solid is finished, dashed is added. ${view.detail}`
             : view?.detail,
-        artHeight: progressArtHeight,
-        artLabel: view && progressBarsWords(view),
+        artHeight: drawn ? progressArtHeight : 32,
+        artLabel: view && drawn ? progressBarsWords(view) : undefined,
         art: (height, width) =>
-          view && <ProgressBars view={view} height={height} {...(width ? { width } : {})} />,
+          view &&
+          drawn && <ProgressBars view={view} height={height} {...(width ? { width } : {})} />,
       }}
     >
       {view && (

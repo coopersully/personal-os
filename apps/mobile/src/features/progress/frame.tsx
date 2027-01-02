@@ -28,6 +28,7 @@ function Hero({ palette, title, detail, waiting, art, artLabel }: ProgressPictur
   const [width, setWidth] = useState(0);
   const wide = width >= sideBySide;
   const chart = Math.max(0, wide ? width - 360 : width);
+  const drawing = chart > 0 && art(wideArtHeight, chart);
   return (
     <View
       onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
@@ -39,7 +40,7 @@ function Hero({ palette, title, detail, waiting, art, artLabel }: ProgressPictur
           width: wide ? 360 : "100%",
           minHeight: 120,
           padding: 28,
-          paddingBottom: wide ? 28 : 0,
+          paddingBottom: wide || !drawing ? 28 : 0,
         }}
       >
         <Text
@@ -61,7 +62,7 @@ function Hero({ palette, title, detail, waiting, art, artLabel }: ProgressPictur
           </Text>
         )}
       </View>
-      {chart > 0 && (
+      {!!drawing && (
         <View
           accessible={!!artLabel}
           accessibilityRole="image"
@@ -69,7 +70,7 @@ function Hero({ palette, title, detail, waiting, art, artLabel }: ProgressPictur
           style={{ width: chart, height: wideArtHeight }}
         >
           <Svg width={chart} height={wideArtHeight} viewBox={`0 0 ${chart} ${wideArtHeight}`}>
-            {art(wideArtHeight, chart)}
+            {drawing}
           </Svg>
         </View>
       )}

@@ -255,9 +255,13 @@ async function signArchive(config, waiting, archive, name) {
   } catch (error) {
     if (!error.appleUnreachable) throw error;
     Object.assign(waiting, recordLostConnection(waiting, Date.now()));
-    say(`${name}: can't reach Apple to sign it (${waiting.lost}). Keeping the build.`);
+    say(
+      `${name}: can't sign it (${waiting.lost}): Apple is out of reach, or this Mac is locked. Keeping the build.`,
+    );
     if (waiting.lost === 5)
-      notify(`${name} is built, but Apple can't sign it. Check that Xcode is still signed in.`);
+      notify(
+        `${name} is built, but can't be signed. Unlock this Mac, and check that Xcode is still signed in.`,
+      );
     return null;
   }
   const staged = join(home, `waiting/${archive}.ipa`);
@@ -349,15 +353,15 @@ function phoneLocked(config) {
 }
 
 /**
- * Once an install has needed the phone unlocked, each pass waits for that and then has the Mac load
- * Apple's support files, which closes nothing on the phone. Installs work on a locked phone after.
+ * After an install needed the phone unlocked: watches for that until the next pass is due, and then
+ * has the Mac load Apple's support files, which closes nothing on the phone. The next pass installs
+ * as usual, on a locked phone too.
  */
-function supportLoaded(config, waiting, locked) {
-  if (!waiting.needsUnlock) return true;
-  if (locked) return false;
-  devicectl("device", "info", "processes", "--device", config.phone);
+async function loadSupport(config, waiting) {
+  const unlocked = () => phoneLocked(config) === false;
+  if (!(await eventually(unlocked, { tries: 15, waitMs: 10_000 }))) return;
+  phoneBuild(config);
   waiting.needsUnlock = false;
-  return true;
 }
 
 /** Keeps a finished build whose install lost the phone. Any other error is thrown again. */
@@ -386,7 +390,10 @@ async function installPhone(config, waiting) {
   const locked = phoneLocked(config);
   if (locked === null) return false;
   try {
-    if (!supportLoaded(config, waiting, locked)) return false;
+    if (waiting.needsUnlock) {
+      await loadSupport(config, waiting);
+      return false;
+    }
     // An install whose connection dropped may have finished on the phone anyway.
     if (waiting.lost && phoneBuild(config) === waiting.buildNumber) return true;
     if (!canInstallPhone({ locked, waitingMs: Date.now() - waiting.since })) return false;
@@ -414,7 +421,10 @@ async function installWorkspaces(config, waiting, app) {
   if (locked === null) return false;
   const id = (workspace) => `app.personal-os.${workspace}`;
   try {
-    if (!supportLoaded(config, waiting, locked)) return false;
+    if (waiting.needsUnlock) {
+      await loadSupport(config, waiting);
+      return false;
+    }
     const builds = Object.fromEntries(
       waiting.apps.map(({ workspace }) => [workspace, phoneBuild(config, id(workspace))]),
     );

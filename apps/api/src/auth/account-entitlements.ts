@@ -164,7 +164,7 @@ const financeRoutes: readonly RegExp[] = [
   /^\/v1\/decisions\/(?:deferred|open)$/,
 ];
 /** Finance alerts on the person's own iPhone; Today and Mail alerts are never queued for them. */
-const devicePath = /^\/v1\/native-push\/(?:devices|events)\/[^/]+$/;
+const devicePath = /^\/v1\/native-push\/(?:(?:devices|events|alerts)\/[^/]+|alerts|badge)$/;
 
 /** Icons and colors a person picks. The service returns and changes only kinds in their scopes. */
 const lookPath = /^\/v1\/appearances(?:\/|$)/;

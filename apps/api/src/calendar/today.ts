@@ -509,6 +509,71 @@ export function applyCalendarTodayPrivacy(
   };
 }
 
+/** What `span` holds on the shown calendars, with each linked block told once by its source. */
+function shownOccurrences(
+  input: Pick<
+    CalendarTodayInput,
+    "calendars" | "events" | "calendarEmails" | "icloudSeries" | "timeZone"
+  >,
+  span: Range,
+) {
+  const own = new Set(input.calendars.filter(isOwnCalendar).map((calendar) => calendar.id));
+  const shown = new Set(input.calendars.map((calendar) => calendar.id));
+  // An event also found on one of the person's own calendars is theirs, whichever copy is shown.
+  const isOwn = (event: CalendarEvent) =>
+    own.has(event.calendarId) || !!event.sourceCalendarIds?.some((id) => own.has(id));
+  const { occurrences, unexpanded } = expandOccurrences(
+    input.events
+      .filter(
+        (event) =>
+          shown.has(event.calendarId) && !declinedByCalendarAccount(event, input.calendarEmails),
+      )
+      .map(({ sourceCalendarIds, blocks, ...event }) => {
+        // Calendar editing keeps source and mirror links across hidden calendars.
+        // Today only needs references that are part of its display selection.
+        const visibleSources = sourceCalendarIds?.filter((id) => shown.has(id));
+        return {
+          ...event,
+          blocks: blocks
+            .filter((block) => shown.has(block.calendarId))
+            .map(({ sourceEventId: _sourceEventId, ...block }) => block),
+          ...(visibleSources?.length ? { sourceCalendarIds: visibleSources } : {}),
+        };
+      }),
+    span,
+    input.timeZone,
+    input.icloudSeries,
+  );
+  // A linked block mirrors its source event on another calendar; the source speaks for both.
+  const sources = new Set(occurrences.map(({ event }) => event.id));
+  const listed = occurrences.flatMap((occurrence) => {
+    const { event } = occurrence;
+    if (event.blockSourceEventId && sources.has(event.blockSourceEventId)) return [];
+    if (event.blockSourceEventId || event.blockMode)
+      return [{ ...occurrence, event: mirrorTime(event) }];
+    return [occurrence];
+  });
+  return { occurrences, unexpanded, listed, own, isOwn };
+}
+
+/** The person's own commitments that start after `after` and by `until`, as Calendar shows them. */
+export function commitmentsStarting(
+  input: Parameters<typeof shownOccurrences>[0],
+  after: Date,
+  until: Date,
+) {
+  const range = { from: after.getTime(), to: until.getTime() + 1 };
+  const { listed, isOwn } = shownOccurrences(input, range);
+  return listed.flatMap(({ event, startsAt }) => {
+    const start = Date.parse(startsAt);
+    return start > range.from &&
+      start < range.to &&
+      calendarCommitment(event, { own: isOwn(event) })
+      ? [{ id: event.id, startsAt: new Date(start).toISOString() }]
+      : [];
+  });
+}
+
 /** Whether the calendar's own account declined this invitation; it then holds no time. */
 export function declinedByCalendarAccount(
   event: CalendarEvent,
@@ -563,42 +628,7 @@ export function buildCalendarToday(input: CalendarTodayInput): CalendarToday {
     from: Date.parse(todayRange.from),
     to: calendarTodayEnd(now, aheadRange.to).getTime(),
   };
-  const own = new Set(input.calendars.filter(isOwnCalendar).map((calendar) => calendar.id));
-  const shown = new Set(input.calendars.map((calendar) => calendar.id));
-  // An event also found on one of the person's own calendars is theirs, whichever copy is shown.
-  const isOwn = (event: CalendarEvent) =>
-    own.has(event.calendarId) || !!event.sourceCalendarIds?.some((id) => own.has(id));
-  const { occurrences, unexpanded } = expandOccurrences(
-    input.events
-      .filter(
-        (event) =>
-          shown.has(event.calendarId) && !declinedByCalendarAccount(event, input.calendarEmails),
-      )
-      .map(({ sourceCalendarIds, blocks, ...event }) => {
-        // Calendar editing keeps source and mirror links across hidden calendars.
-        // Today only needs references that are part of its display selection.
-        const visibleSources = sourceCalendarIds?.filter((id) => shown.has(id));
-        return {
-          ...event,
-          blocks: blocks
-            .filter((block) => shown.has(block.calendarId))
-            .map(({ sourceEventId: _sourceEventId, ...block }) => block),
-          ...(visibleSources?.length ? { sourceCalendarIds: visibleSources } : {}),
-        };
-      }),
-    span,
-    timeZone,
-    input.icloudSeries,
-  );
-  // A linked block mirrors its source event on another calendar; the source speaks for both.
-  const sources = new Set(occurrences.map(({ event }) => event.id));
-  const listed = occurrences.flatMap((occurrence) => {
-    const { event } = occurrence;
-    if (event.blockSourceEventId && sources.has(event.blockSourceEventId)) return [];
-    if (event.blockSourceEventId || event.blockMode)
-      return [{ ...occurrence, event: mirrorTime(event) }];
-    return [occurrence];
-  });
+  const { occurrences, unexpanded, listed, own, isOwn } = shownOccurrences(input, span);
   const todayIso = localDateToIso(today);
   const isToday = (occurrence: CalendarOccurrence) => {
     if (!occurrence.event.allDay)

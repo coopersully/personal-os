@@ -24,6 +24,7 @@ import {
   connectionAlertBody,
   decisionAlertBody,
   defaultNotificationPreferences,
+  eventAlertBody,
   hasFullAccess,
   morningBriefingDueDate,
   type NativePushDeviceInput,
@@ -34,7 +35,9 @@ import {
   type NativePushPhoneInput,
   nativePushDeviceInputSchema,
   TODAY_MORNING_DEFAULT_MINUTE,
+  type WorkspaceAlerts,
   type WorkspaceAppId,
+  waitingDecisionsBody,
   workspaceAppNames,
 } from "@personal-os/domain";
 import { and, asc, desc, eq, gt, gte, inArray, lte, ne, notInArray, sql } from "drizzle-orm";
@@ -59,10 +62,21 @@ import {
 } from "./native-push-apps.js";
 import type {
   ApnsConfig,
+  NativePushBadgeTransport,
   NativePushFilterCriteria,
   NativePushTransport,
   NativePushWorkspace,
 } from "./native-push-transport.js";
+import {
+  alertChosen,
+  DECISION_ALERT_GAP_MS,
+  type DecisionSource,
+  decisionsWorkspace,
+  deviceBadge,
+  readWorkspaceAlerts,
+  waitingDecisions,
+  workspaceOpen,
+} from "./workspace-alerts.js";
 
 type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
 type Store = Pick<Database, "delete" | "insert" | "select" | "execute">;
@@ -122,13 +136,38 @@ const isConnection = (source?: string) => source === CONNECTION;
  */
 const TASK_DUE = "task_due";
 const isTaskDue = (source?: string) => source === TASK_DUE;
+/**
+ * An event about to start. Its source is the event and its revision when this occurrence starts. Only
+ * the Calendar app gets these.
+ */
+const EVENT_SOON = "event_soon";
+const isEvent = (source?: string) => source === EVENT_SOON;
+/** An alert at a time the person chose, so neither quiet hours nor a busy day holds it back. */
+const isTimed = (source?: string) => isTaskDue(source) || isEvent(source);
 const isBriefing = (source?: string) => source === TODAY_BRIEFING;
 const isToday = (source?: string) => isBriefing(source) || source === TODAY_DECISION;
 /** How long after one alert the next of its kind may follow on the same iPhone. */
 export const FINANCE_ALERT_GAP_MS = 60 * 60_000;
 export const TODAY_ALERT_GAP_MS = 15 * 60_000;
 export const CONNECTION_ALERT_GAP_MS = 15 * 60_000;
-function alertGroup(event: { kind: string; sourceType: string }) {
+/** nohmi speaks for every workspace without an app of its own, so its alerts about them gather. */
+export const NOHMI_DECISION_ALERT_GAP_MS = 4 * 60 * 60_000;
+const decisionSources = [
+  "mail_decisions",
+  "tasks_decisions",
+  "calendar_decisions",
+  "notes_decisions",
+] as const satisfies readonly DecisionSource[];
+function alertGroup(
+  event: { kind: string; sourceType: string },
+  device: Pick<PushDevice, "app">,
+  finances: WorkspaceAlerts,
+) {
+  if (decisionsWorkspace(event.sourceType))
+    return {
+      gap: device.app === "nohmi" ? NOHMI_DECISION_ALERT_GAP_MS : DECISION_ALERT_GAP_MS.soon,
+      match: inArray(nativePushEvents.sourceType, decisionSources),
+    };
   if (isConnection(event.sourceType))
     return {
       gap: CONNECTION_ALERT_GAP_MS,
@@ -139,12 +178,18 @@ function alertGroup(event: { kind: string; sourceType: string }) {
       gap: TODAY_ALERT_GAP_MS,
       match: inArray(nativePushEvents.sourceType, [TODAY_DECISION, TODAY_BRIEFING]),
     };
-  if (event.kind === "attention" && !mailAlert(event.sourceType) && !isTaskDue(event.sourceType))
+  if (event.kind === "attention" && !mailAlert(event.sourceType) && !isTimed(event.sourceType))
     return {
-      gap: FINANCE_ALERT_GAP_MS,
+      gap: finances.decisions === "daily" ? DECISION_ALERT_GAP_MS.daily : FINANCE_ALERT_GAP_MS,
       match: and(
         eq(nativePushEvents.kind, "attention"),
-        notInArray(nativePushEvents.sourceType, [TODAY_DECISION, CONNECTION, TASK_DUE]),
+        notInArray(nativePushEvents.sourceType, [
+          TODAY_DECISION,
+          CONNECTION,
+          TASK_DUE,
+          EVENT_SOON,
+          ...decisionSources,
+        ]),
       ),
     };
   return undefined;
@@ -158,10 +203,11 @@ function alertGroup(event: { kind: string; sourceType: string }) {
 async function earlierAlert(
   tx: Store,
   event: typeof nativePushEvents.$inferSelect,
-  deviceId: string,
+  device: PushDevice,
+  finances: WorkspaceAlerts,
   at: Date,
 ): Promise<"covered" | "wait" | null> {
-  const group = alertGroup(event);
+  const group = alertGroup(event, device, finances);
   if (!group) return null;
   const since = new Date(Math.min(event.createdAt.getTime(), at.getTime() - group.gap));
   const sent = await tx
@@ -170,7 +216,7 @@ async function earlierAlert(
     .innerJoin(nativePushEvents, eq(nativePushEvents.id, nativePushDeliveries.eventId))
     .where(
       and(
-        eq(nativePushDeliveries.deviceId, deviceId),
+        eq(nativePushDeliveries.deviceId, device.id),
         ne(nativePushDeliveries.eventId, event.id),
         // An unknown outcome may have reached the phone, so it counts as sent.
         inArray(nativePushDeliveries.state, ["accepted", "uncertain"]),
@@ -210,13 +256,19 @@ const workspaceNames: Record<NativePushWorkspace, string> = {
   calendar: "Calendar",
   finances: "Finances",
   mail: "Mail",
+  notes: "Notes",
   tasks: "Tasks",
   today: "Today",
 };
 function alertWorkspace(source: string): NativePushWorkspace {
   if (isToday(source)) return "today";
+  return sourceWorkspace(source);
+}
+/** The workspace of an alert that is not Today's or about a connection, which may touch several. */
+function sourceWorkspace(source: string | undefined): WorkspaceAppId {
   if (isTaskDue(source)) return "tasks";
-  return mailAlert(source) ? "mail" : "finances";
+  if (isEvent(source)) return "calendar";
+  return decisionsWorkspace(source) ?? (mailAlert(source) ? "mail" : "finances");
 }
 /**
  * Who wrote the email a new-mail alert is about, or null when the alert should not name anyone:
@@ -277,23 +329,26 @@ export function quietHoursHold(
   sourceType: string | undefined,
   morningBriefing: "exempt" | "wait" = MORNING_BRIEFING_QUIET_HOURS,
 ) {
-  // The person chose the time a task is due, like the briefing's.
-  if (isTaskDue(sourceType)) return false;
+  // The person chose the time a task is due or an event starts, like the briefing's.
+  if (isTimed(sourceType)) return false;
   return !isBriefing(sourceType) || morningBriefing === "wait";
 }
 /** Any registered device (Finance or Mail opted in) has notifications allowed on that iPhone. */
 function deviceAllows(source: string | undefined, device: PushDevice) {
   if (device.app !== "nohmi") return ownAlertsOn(device);
-  if (isTaskDue(source)) return false;
-  if (isToday(source) || isConnection(source)) return device.financeEnabled || device.mailEnabled;
-  return mailAlert(source) ? device.mailEnabled : device.financeEnabled;
+  if (isTimed(source)) return false;
+  const workspace = sourceWorkspace(source);
+  // Only Mail and Finances have a switch of their own in nohmi; any other needs just iOS's yes.
+  if (isToday(source) || isConnection(source) || (workspace !== "mail" && workspace !== "finances"))
+    return device.financeEnabled || device.mailEnabled;
+  return workspace === "mail" ? device.mailEnabled : device.financeEnabled;
 }
 /**
- * What a device may show of the alerts already made out to it. A due alert reaches nohmi only when
- * noTasks couldn't show it, so any registered nohmi may.
+ * What a device may show of the alerts already made out to it. A due alert or one for an event
+ * reaches nohmi only when noTasks or noCalendar couldn't show it, so any registered nohmi may.
  */
 const handedAllows = (source: string | undefined, device: PushDevice) =>
-  device.app === "nohmi" && isTaskDue(source)
+  device.app === "nohmi" && isTimed(source)
     ? device.financeEnabled || device.mailEnabled
     : deviceAllows(source, device);
 /**
@@ -337,8 +392,7 @@ async function workspaceGranted(tx: Store, userId: string, source: string | unde
   // The problems themselves are read only for the workspaces the account can open.
   if (isConnection(source)) return true;
   if (isToday(source)) return hasFullAccess(owner.workspaces);
-  if (isTaskDue(source)) return owner.workspaces.includes("tasks");
-  return owner.workspaces.includes(mailAlert(source) ? "mail" : "finances");
+  return workspaceOpen(owner.workspaces, sourceWorkspace(source));
 }
 /** The person's morning setting; an account without a settings row has the default (on). */
 async function morningEnabled(tx: Store, userId: string) {
@@ -374,8 +428,7 @@ function alertApp(
 ): WorkspaceAppId | null {
   if (isConnection(source)) return connectionApp(affected);
   if (isToday(source)) return null;
-  if (isTaskDue(source)) return "tasks";
-  return mailAlert(source) ? "mail" : "finances";
+  return sourceWorkspace(source);
 }
 /**
  * The broken connections this app speaks for: its own, or for nohmi all that no other app does, and
@@ -423,6 +476,52 @@ async function taskDueAlert(
     .where(eq(reminders.id, event.sourceId));
   return { body: record?.kind === "task" ? "A task is due." : "A reminder is due.", covers };
 }
+/** The other events that start at the same time and still wait for this iPhone. */
+async function eventAlert(
+  tx: Store,
+  event: typeof nativePushEvents.$inferSelect,
+  deviceId: string,
+  at: Date,
+) {
+  const waiting = await tx
+    .select({ id: nativePushDeliveries.id })
+    .from(nativePushDeliveries)
+    .innerJoin(nativePushEvents, eq(nativePushEvents.id, nativePushDeliveries.eventId))
+    .where(
+      and(
+        eq(nativePushDeliveries.deviceId, deviceId),
+        eq(nativePushDeliveries.state, "pending"),
+        ne(nativePushDeliveries.eventId, event.id),
+        eq(nativePushEvents.sourceType, EVENT_SOON),
+        eq(nativePushEvents.sourceRevision, event.sourceRevision),
+      ),
+    );
+  return {
+    body: eventAlertBody(event.sourceRevision, at, waiting.length + 1),
+    covers: waiting.map(({ id }) => id),
+  };
+}
+/**
+ * The waiting decisions this app speaks for in an alert about `asks`: its own, or for nohmi those no
+ * other app there does. nohmi also gets the alert that `asks`' own app could not show.
+ */
+async function decisionsFor(tx: Store, device: PushDevice, asks: WorkspaceAppId) {
+  const choices = await readWorkspaceAlerts(tx, device.userId);
+  const own = new Set<string>(
+    device.app === "nohmi"
+      ? (await appsOnPhone(tx, device.userId, device.installationId)).map(({ app }) => app)
+      : [],
+  );
+  return waitingDecisions(tx, device.userId, (workspace) =>
+    device.app === "nohmi"
+      ? workspace === asks ||
+        (workspace !== "finances" &&
+          choices[workspace].decisions !== "off" &&
+          !own.has(workspace) &&
+          deviceAllows(`${workspace}_decisions`, device))
+      : workspace === device.app,
+  );
+}
 /** What a due alert that spoke for others is recorded under, so its tap opens the whole list. */
 const coveredByTask = (eventId: string) => `covered_by_${eventId}`;
 /** Caller supplies its transaction: a rolled-back reply cannot leave an orphan notification. */
@@ -442,7 +541,9 @@ export async function enqueueNativePushEvent(
       | typeof TODAY_BRIEFING
       | typeof TODAY_DECISION
       | typeof CONNECTION
-      | typeof TASK_DUE;
+      | typeof TASK_DUE
+      | typeof EVENT_SOON
+      | DecisionSource;
     sourceRevision: string;
     createdAt: Date;
   },
@@ -455,9 +556,12 @@ export async function enqueueNativePushEvent(
   if (isBriefing(input.sourceType) && !(await morningEnabled(tx, input.userId))) return;
   if (input.sourceType === TODAY_DECISION && !(await decisionAlertsEnabled(tx, input.userId)))
     return;
+  const sourceType = input.sourceType ?? "conversation_message";
+  if (!alertChosen({ kind: input.kind, sourceType }, await readWorkspaceAlerts(tx, input.userId)))
+    return;
   const [inserted] = await tx
     .insert(nativePushEvents)
-    .values({ ...input, sourceType: input.sourceType ?? "conversation_message" })
+    .values({ ...input, sourceType })
     .onConflictDoNothing()
     .returning();
   if (!inserted) return;
@@ -507,10 +611,13 @@ export const NATIVE_PUSH_DAILY_LIMIT = 12;
 export const CONNECTION_ALERT_DAILY_LIMIT = 4;
 /** Due alerts come at times the person chose, so they have a ceiling of their own as well. */
 export const TASK_ALERT_DAILY_LIMIT = 30;
+export const EVENT_ALERT_DAILY_LIMIT = 30;
+/** How late an event's alert may still be sent after it started. */
+export const EVENT_ALERT_GRACE_MS = 5 * 60_000;
 
 async function alertsToday(
   tx: Store,
-  source: typeof CONNECTION | typeof TASK_DUE,
+  source: typeof CONNECTION | typeof TASK_DUE | typeof EVENT_SOON,
   userId: string,
   excludeEventId: string,
   at: Date,
@@ -546,7 +653,7 @@ async function recentPushCounts(tx: Store, userId: string, excludeEventId: strin
     FROM native_push_charges c
     WHERE user_id = ${userId} AND event_id <> ${excludeEventId}
       AND charged_at >= ${dayAgo}::timestamptz
-      AND NOT EXISTS(SELECT 1 FROM native_push_events e WHERE e.id = c.event_id AND e.source_type = ${TASK_DUE})
+      AND NOT EXISTS(SELECT 1 FROM native_push_events e WHERE e.id = c.event_id AND e.source_type IN (${TASK_DUE}, ${EVENT_SOON}))
   `);
   const [row] = result.rows;
   return { lastHour: Number(row?.lastHour ?? 0), lastDay: Number(row?.lastDay ?? 0) };
@@ -564,6 +671,8 @@ export function createNativePushService(options: {
   encryptionKey: string;
   config: ApnsConfig;
   transport: NativePushTransport;
+  /** Sends the number for an app's icon; without it only alerts carry one. */
+  badgeTransport?: NativePushBadgeTransport;
   now?: () => Date;
   /**
    * The morning briefing from the person's current Today glance, read at submission so the
@@ -578,6 +687,8 @@ export function createNativePushService(options: {
   ) => Promise<TodayBriefingRead>;
   /** IDs of the person's choices that still close soon, read again just before an alert goes out. */
   closingChoices?: (userId: string, zone: string) => Promise<string[]>;
+  /** Whether an event still starts then, read again just before its alert goes out. */
+  eventStarts?: (userId: string, eventId: string, startsAt: string) => Promise<boolean>;
   /** Records a briefing read that ran out of time. */
   log?: ((entry: RequestLog) => void) | undefined;
   /** Overrides MORNING_BRIEFING_READ_TIMEOUT_MS; tests shorten it. */
@@ -664,6 +775,18 @@ export function createNativePushService(options: {
       return null;
     }
   }
+  /** Whether an event's alert still holds, or null when Calendar could not be read. */
+  async function readEvent(userId: string, eventId: string): Promise<boolean | null> {
+    try {
+      const [event] = await db
+        .select({ id: nativePushEvents.sourceId, startsAt: nativePushEvents.sourceRevision })
+        .from(nativePushEvents)
+        .where(eq(nativePushEvents.id, eventId));
+      return !!event && !!(await options.eventStarts?.(userId, event.id, event.startsAt));
+    } catch {
+      return null;
+    }
+  }
   async function sourceCurrent(tx: Store, event: typeof nativePushEvents.$inferSelect) {
     if (!(await workspaceGranted(tx, event.userId, event.sourceType))) return false;
     if (isConnection(event.sourceType))
@@ -674,6 +797,14 @@ export function createNativePushService(options: {
     if (isTaskDue(event.sourceType)) {
       return stillDue(tx, event.userId, event.sourceId, event.sourceRevision);
     }
+    // Late is worse than never: by then the person is there or has missed it.
+    if (isEvent(event.sourceType))
+      return now().getTime() - Date.parse(event.sourceRevision) < EVENT_ALERT_GRACE_MS;
+    const asks = decisionsWorkspace(event.sourceType);
+    if (asks)
+      return (
+        (await waitingDecisions(tx, event.userId, (workspace) => workspace === asks)).length > 0
+      );
     if (isBriefing(event.sourceType)) {
       // Only this morning's briefing, while the person still wants it and inside the same grace
       // window discovery uses: a held or retried briefing never goes out in the afternoon.
@@ -862,6 +993,51 @@ export function createNativePushService(options: {
     return { title, summary, status, webPath, webUrl: new URL(webPath, options.appBaseUrl).href };
   }
   return {
+    /** Puts the number of waiting decisions on each of a person's app icons where it changed. */
+    async badges(userId: string) {
+      const send = options.badgeTransport;
+      if (!options.config.enabled || !send) return;
+      const devices = await db
+        .select({ device: nativePushDevices })
+        .from(nativePushDevices)
+        .innerJoin(sessions, eq(sessions.id, nativePushDevices.sessionId))
+        .where(
+          and(
+            eq(nativePushDevices.userId, userId),
+            eq(nativePushDevices.environment, options.config.environment),
+            gt(sessions.expiresAt, now()),
+          ),
+        );
+      for (const { device } of devices) {
+        // nohmi's row stays when iOS keeps it quiet; with both switches off nothing may reach it.
+        if (device.app === "nohmi" && !device.financeEnabled && !device.mailEnabled) continue;
+        const badge = await deviceBadge(db, device);
+        if (badge === null || badge === device.badge) continue;
+        const { token } = decryptJson<{ token: string }>(
+          device.encryptedToken,
+          options.encryptionKey,
+        );
+        const result = await send({
+          token,
+          id: randomUUID(),
+          topic: pushTopic(options.config.topic, device.app),
+          lifetimeSeconds: 86_400,
+          payload: { aps: { badge } },
+        });
+        // A refusal is kept too, so Apple isn't asked again until the number changes. A dead
+        // address is cleaned up by the next alert.
+        if (result !== "retryable" && result !== "uncertain")
+          await db
+            .update(nativePushDevices)
+            .set({ badge })
+            .where(
+              and(
+                eq(nativePushDevices.id, device.id),
+                eq(nativePushDevices.revision, device.revision),
+              ),
+            );
+      }
+    },
     async register(
       principal: Principal,
       raw: NativePushDeviceInput,
@@ -917,6 +1093,8 @@ export function createNativePushService(options: {
           tasksEnabled: input.tasksEnabled ?? false,
           app: input.app ?? ("nohmi" as const),
           phoneId: input.phoneId ?? null,
+          // Another account's number says nothing about this one's.
+          ...(old && old.userId !== principal.userId ? { badge: null } : {}),
           revision: same ? old.revision : (old?.revision ?? 0) + 1,
           audience: same ? old.audience : randomUUID(),
           // A new address from Apple doesn't change since when a workspace's app has alerted.
@@ -1049,7 +1227,9 @@ export function createNativePushService(options: {
           !(
             isToday(row.event.sourceType) ||
             isConnection(row.event.sourceType) ||
-            isTaskDue(row.event.sourceType) ||
+            isTimed(row.event.sourceType) ||
+            // Answered elsewhere by now, its workspace still opens.
+            decisionsWorkspace(row.event.sourceType) ||
             (await sourceCurrent(tx, row.event))
           )
         )
@@ -1078,6 +1258,23 @@ export function createNativePushService(options: {
           return {
             audience: row.device.audience,
             ...(record ? { destination: "task", task: record } : { destination: "tasks" }),
+          };
+        }
+        if (isEvent(row.event.sourceType))
+          return {
+            audience: row.device.audience,
+            destination: "event",
+            event: { id: row.event.sourceId, startsAt: row.event.sourceRevision },
+          };
+        const asks = decisionsWorkspace(row.event.sourceType);
+        if (asks) {
+          // Today holds every workspace's; an app from before these alerts knows only that.
+          const waiting = await decisionsFor(tx, row.device, asks);
+          const only = waiting.length > 1 ? null : (waiting[0]?.workspace ?? asks);
+          return {
+            audience: row.device.audience,
+            destination: "today",
+            ...(only ? { decisions: only } : {}),
           };
         }
         if (isConnection(row.event.sourceType)) {
@@ -1194,6 +1391,9 @@ export function createNativePushService(options: {
         let briefing: TodayBriefingRead | null = null;
         const closing =
           item.sourceType === TODAY_DECISION ? await readClosing(item.userId) : undefined;
+        const starts = isEvent(item.sourceType)
+          ? await readEvent(item.userId, item.eventId)
+          : undefined;
         if (isBriefing(item.sourceType)) {
           let read = briefings.get(item.eventId);
           if (!read) {
@@ -1295,6 +1495,19 @@ export function createNativePushService(options: {
             await finish("suppressed", "already_handled");
             return;
           }
+          if (starts === null) {
+            await finish(claimed.attempts < 3 ? "pending" : "suppressed", "event_unknown");
+            return;
+          }
+          if (starts === false) {
+            await finish("suppressed", "event_changed");
+            return;
+          }
+          const choices = await readWorkspaceAlerts(tx, row.event.userId);
+          if (!alertChosen(row.event, choices)) {
+            await finish("suppressed", "preferences_disabled");
+            return;
+          }
           if (closing === null) {
             // Unread is not "still open": try again shortly, then give up quietly.
             await finish(claimed.attempts < 3 ? "pending" : "suppressed", "closing_unknown");
@@ -1315,7 +1528,8 @@ export function createNativePushService(options: {
                   mailAlert(row.event.sourceType) ||
                     isToday(row.event.sourceType) ||
                     isConnection(row.event.sourceType) ||
-                    isTaskDue(row.event.sourceType)
+                    isTimed(row.event.sourceType) ||
+                    decisionsWorkspace(row.event.sourceType)
                     ? ["global"]
                     : ["global", "finances"],
                 ),
@@ -1363,7 +1577,7 @@ export function createNativePushService(options: {
             await finish("pending", "quiet_hours");
             return;
           }
-          const earlier = await earlierAlert(tx, row.event, row.device.id, now());
+          const earlier = await earlierAlert(tx, row.event, row.device, choices.finances, now());
           if (earlier === "covered") {
             await finish("suppressed", "covered_by_earlier_alert");
             return;
@@ -1401,7 +1615,9 @@ export function createNativePushService(options: {
                 ? (await alertsToday(tx, CONNECTION, ...counted)) >= CONNECTION_ALERT_DAILY_LIMIT
                 : isTaskDue(row.event.sourceType)
                   ? (await alertsToday(tx, TASK_DUE, ...counted)) >= TASK_ALERT_DAILY_LIMIT
-                  : pushBudgetExceeded(await recentPushCounts(tx, ...counted))
+                  : isEvent(row.event.sourceType)
+                    ? (await alertsToday(tx, EVENT_SOON, ...counted)) >= EVENT_ALERT_DAILY_LIMIT
+                    : pushBudgetExceeded(await recentPushCounts(tx, ...counted))
             ) {
               await finish("suppressed", "push_budget_exhausted");
               return;
@@ -1420,6 +1636,12 @@ export function createNativePushService(options: {
             : (mailAlert(row.event.sourceType)?.body ?? "You have a Finance update.");
           if (isTaskDue(row.event.sourceType))
             ({ body, covers } = await taskDueAlert(tx, row.event, row.device.id));
+          if (isEvent(row.event.sourceType))
+            ({ body, covers } = await eventAlert(tx, row.event, row.device.id, now()));
+          const asks = decisionsWorkspace(row.event.sourceType);
+          const asking = asks ? await decisionsFor(tx, row.device, asks) : [];
+          if (asking.length)
+            body = waitingDecisionsBody(asking.reduce((sum, { count }) => sum + count, 0));
           if (closing) body = decisionAlertBody(closing.length);
           let broken: FoundConnectionProblem[] = [];
           if (isConnection(row.event.sourceType)) {
@@ -1448,6 +1670,7 @@ export function createNativePushService(options: {
               return;
             }
           }
+          const badge = await deviceBadge(tx, row.device);
           let result: Awaited<ReturnType<NativePushTransport>>;
           try {
             const { token, alertKey } = decryptJson<{ token: string; alertKey?: string }>(
@@ -1460,7 +1683,11 @@ export function createNativePushService(options: {
               ? broken.length === 1 || affected.size === 1
                 ? first
                 : "today"
-              : alertWorkspace(row.event.sourceType);
+              : asking.length > 1
+                ? "today"
+                : alertWorkspace(row.event.sourceType);
+            const sound =
+              workspace === "today" || choices[own ?? (workspace satisfies WorkspaceAppId)].sound;
             // In a savepoint, because an alert that can't say who wrote still has to go out.
             const from = alertKey
               ? await tx
@@ -1490,13 +1717,16 @@ export function createNativePushService(options: {
               ...(broken.length || isTaskDue(row.event.sourceType)
                 ? { lifetimeSeconds: 86_400 }
                 : {}),
+              // A phone that is off until later has missed it.
+              ...(isEvent(row.event.sourceType) ? { lifetimeSeconds: 900 } : {}),
               payload: {
                 aps: {
                   alert: {
                     title: own ? workspaceAppNames[own] : workspaceNames[workspace],
                     body,
                   },
-                  sound: "default",
+                  ...(sound ? { sound: "default" as const } : {}),
+                  ...(badge === null ? {} : { badge }),
                   ...(broken.length ? { "interruption-level": "time-sensitive" as const } : {}),
                   "filter-criteria": mailAlert(row.event.sourceType)?.criteria ?? "finance",
                   "thread-id": `personal-os-${workspace}`,
@@ -1521,6 +1751,11 @@ export function createNativePushService(options: {
             else await handToNohmi(tx, row.device, now(), handedAllows, { also: row.event.id });
             return;
           }
+          if (result === "accepted" && badge !== null)
+            await tx
+              .update(nativePushDevices)
+              .set({ badge })
+              .where(eq(nativePushDevices.id, row.device.id));
           if (result === "invalid_token")
             await tx
               .update(nativePushDevices)
@@ -1535,8 +1770,8 @@ export function createNativePushService(options: {
           // One Mail alert speaks for every other that reads the same and was already waiting for
           // this iPhone, so a night of new mail is one alert in the morning. An unknown outcome
           // may have reached the phone, so it counts as sent.
-          // Due tasks do the same.
-          const due = isTaskDue(row.event.sourceType);
+          // Due tasks and events that start together do the same.
+          const due = isTimed(row.event.sourceType);
           if (
             (due || mailAlert(row.event.sourceType)) &&
             (result === "accepted" || result === "uncertain")

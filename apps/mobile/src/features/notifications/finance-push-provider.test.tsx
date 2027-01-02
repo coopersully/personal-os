@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { noteAnswer } from "../decisions/decision-finish";
 import { syncNotice } from "./events";
 import {
   FinancePushProvider,
@@ -33,7 +34,9 @@ const h = vi.hoisted(() => ({
   ),
   token: vi.fn(async () => ({ type: "ios", data: "apple-token" })),
   permission: vi.fn(async () => ({ granted: true, canAskAgain: true })),
-  request: vi.fn(),
+  request: vi.fn(async (_options?: unknown) => ({})),
+  badge: vi.fn(async (_input: unknown) => ({ badge: 4 })),
+  setBadge: vi.fn(async (_count: number) => true),
   dismiss: vi.fn(),
   clearLast: vi.fn(),
   lastResponse: vi.fn(async (): Promise<unknown> => null),
@@ -45,6 +48,7 @@ const h = vi.hoisted(() => ({
   toastDismiss: vi.fn(),
   removes: [] as ReturnType<typeof vi.fn>[],
   app: undefined as undefined | ((value: string) => void),
+  apps: [] as ((value: string) => void)[],
   response: undefined as undefined | ((value: unknown) => void),
   rotate: undefined as undefined | ((value: unknown) => void),
 }));
@@ -53,6 +57,7 @@ vi.mock("react-native", async () => ({
   AppState: {
     addEventListener: (_name: string, listener: (value: string) => void) => {
       h.app = listener;
+      h.apps.push(listener);
       const remove = vi.fn();
       h.removes.push(remove);
       return { remove };
@@ -84,6 +89,7 @@ const session = {
     registerNativePushDevice: h.register,
     disableNativePushDevice: h.disable,
     getNativePushEvent: h.target,
+    refreshAppBadge: h.badge,
   }),
 };
 vi.mock("../auth/context", () => ({
@@ -101,6 +107,7 @@ vi.mock("expo-notifications", () => ({
   IosAuthorizationStatus: { PROVISIONAL: 3 },
   getPermissionsAsync: h.permission,
   requestPermissionsAsync: h.request,
+  setBadgeCountAsync: h.setBadge,
   getDevicePushTokenAsync: h.token,
   getPresentedNotificationsAsync: async () => [
     {
@@ -147,6 +154,7 @@ beforeEach(() => {
   h.enabled = false;
   h.mailEnabled = false;
   h.removes = [];
+  h.apps = [];
   h.lastResponse.mockResolvedValue(null);
   h.register.mockResolvedValue({ audience: "audience" });
   h.permission.mockResolvedValue({ granted: true, canAskAgain: true });
@@ -179,7 +187,7 @@ it("keeps auto-sync silent and uses the rotation event token without another APN
 });
 it("clears only presented Finance notifications and removes listeners on logout", async () => {
   const view = render(<Settings />);
-  await waitFor(() => expect(h.removes).toHaveLength(3));
+  await waitFor(() => expect(h.removes).toHaveLength(4));
   const removes = [...h.removes];
   h.owner = "";
   h.epoch += 1;
@@ -187,6 +195,73 @@ it("clears only presented Finance notifications and removes listeners on logout"
   await waitFor(() => expect(removes.every((remove) => remove.mock.calls.length === 1)).toBe(true));
   expect(h.dismiss).toHaveBeenCalledWith("finance");
   expect(h.dismiss).not.toHaveBeenCalledWith("task");
+  expect(h.setBadge).toHaveBeenLastCalledWith(0);
+});
+it("counts on the icon when opened, after an answer and on leaving with one uncounted", async () => {
+  render(<Settings />);
+  await waitFor(() => expect(h.setBadge).toHaveBeenLastCalledWith(4));
+  expect(h.badge).toHaveBeenCalledExactlyOnceWith({ installationId: "installation" });
+  vi.useFakeTimers();
+  try {
+    h.badge.mockResolvedValue({ badge: 2 });
+    act(noteAnswer);
+    act(noteAnswer);
+    expect(h.badge).toHaveBeenCalledTimes(1);
+    await act(async () => vi.advanceTimersByTimeAsync(4_000));
+    expect(h.badge).toHaveBeenCalledTimes(2);
+    expect(h.setBadge).toHaveBeenLastCalledWith(2);
+    // Nothing left to count on leaving, then one answer that is.
+    await act(async () => h.apps.forEach((tell) => void tell("background")));
+    expect(h.badge).toHaveBeenCalledTimes(2);
+    act(noteAnswer);
+    await act(async () => h.apps.forEach((tell) => void tell("background")));
+    expect(h.badge).toHaveBeenCalledTimes(3);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+it("adds the number to what iOS already allowed, once it can", async () => {
+  h.enabled = true;
+  h.permission.mockResolvedValue({
+    granted: true,
+    canAskAgain: false,
+    ios: { status: 2, allowsBadge: null },
+  } as never);
+  render(<Settings />);
+  await waitFor(() =>
+    expect(h.request).toHaveBeenCalledWith({
+      ios: { allowAlert: true, allowSound: true, allowBadge: true },
+    }),
+  );
+  await waitFor(() => expect(h.register).toHaveBeenCalled());
+});
+it.each([
+  [{ destination: "today", decisions: "mail" }, "/mail/decisions", undefined],
+  [{ destination: "today" }, "/", undefined],
+  [
+    { destination: "event", event: { id: "event-id", startsAt: "2027-01-02T15:00:00.000Z" } },
+    "/calendar",
+    { pathname: "/calendar-event", params: { id: "event-id" } },
+  ],
+])("opens what the alert was about: %j", async (target, page, record) => {
+  h.enabled = true;
+  h.target.mockResolvedValue({ audience: "audience", ...target });
+  render(<Settings />);
+  await waitFor(() => expect(h.register).toHaveBeenCalled());
+  await act(async () =>
+    h.response?.({
+      notification: {
+        request: {
+          content: {
+            data: { version: 1, kind: "today", eventId: "event", audience: "audience" },
+          },
+        },
+      },
+    }),
+  );
+  await waitFor(() => expect(h.navigate).toHaveBeenCalledWith(page));
+  if (record) expect(h.push).toHaveBeenCalledWith(record);
+  else expect(h.push).not.toHaveBeenCalled();
 });
 it("reports permission denial through Sonner without inline action-result copy", async () => {
   h.permission.mockResolvedValue({ granted: false, canAskAgain: false });

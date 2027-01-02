@@ -49,7 +49,7 @@ export async function pendingPermissions(): Promise<PendingPermissions> {
 }
 export async function requestNotifications() {
   const answer = await Notifications.requestPermissionsAsync({
-    ios: { allowAlert: true, allowSound: true, allowBadge: false },
+    ios: { allowAlert: true, allowSound: true, allowBadge: true },
   });
   return answer.granted;
 }

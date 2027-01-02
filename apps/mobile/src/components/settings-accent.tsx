@@ -30,7 +30,7 @@ export function settingsWorkspaceForRoute(
 ): SettingsWorkspace | null {
   if (path === "/settings" || path === "/settings/") return null;
   const isWorkspace = (value: unknown): value is SettingsWorkspace =>
-    typeof value === "string" && ["tasks", "mail", "calendar", "finances"].includes(value);
+    typeof value === "string" && ["tasks", "mail", "calendar", "finances", "notes"].includes(value);
   const segment = path.split("/")[2];
   if (isWorkspace(segment)) return segment;
   const explicit = Array.isArray(params.workspace) ? params.workspace[0] : params.workspace;

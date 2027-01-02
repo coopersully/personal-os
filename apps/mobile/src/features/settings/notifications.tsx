@@ -14,6 +14,7 @@ import { wordLabel } from "../../presentation-words";
 import { useAuth } from "../auth/context";
 import { DecisionAlertSettings, MorningBriefingSettings } from "../briefing/morning-settings";
 import { NotificationSettings } from "../notifications/provider";
+import { WorkspaceAlertRows } from "../notifications/workspace-alerts";
 import { Choice, confirm, Field, FormBody, Section, State, ToggleRow } from "../tasks/ui";
 import { useSettingsAction, useSettingsResource } from "./data";
 import { TextPreview } from "./previews";
@@ -42,12 +43,14 @@ function Notifications() {
       <FormBody>
         <Stack.Screen options={{ title: "Notifications" }} />
         <NotificationSettings />
+        <WorkspaceAlertRows />
       </FormBody>
     );
   return (
     <DetailsBody refreshScope={["settings", "today"]}>
       <Stack.Screen options={{ title: "Notifications" }} />
       <NotificationSettings />
+      <WorkspaceAlertRows />
       <MorningBriefingSettings />
       <DecisionAlertSettings />
       <Section title="Quiet hours and texts">

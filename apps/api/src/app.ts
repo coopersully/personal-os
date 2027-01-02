@@ -151,6 +151,7 @@ import { createNativePushRuntime } from "./notifications/native-push-runtime.js"
 import { createNativePushService } from "./notifications/native-push-service.js";
 import { createApnsTransport } from "./notifications/native-push-transport.js";
 import { createNotificationService } from "./notifications/service.js";
+import { createWorkspaceAlerts } from "./notifications/workspace-alerts.js";
 import { createOpenApiDocument } from "./openapi.js";
 import { qaFixtureClockEnabled } from "./qa/fixture-clock.js";
 import { createLocalManagerDemo } from "./qa/local-manager-demo.js";
@@ -1000,28 +1001,42 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
       ? listClosingChoices(dependencies.db, userId, now(), zone)
       : [];
   };
+  const apnsTransport = createApnsTransport(pushConfig, ({ topic, status, reason }) =>
+    dependencies.log?.({
+      event: "native_push_refused",
+      code: reason,
+      source: topic,
+      method: "POST",
+      path: "/3/device",
+      requestId: randomUUID(),
+      durationMs: 0,
+      status,
+    }),
+  );
   const nativePush = createNativePushService({
     appBaseUrl: dependencies.config.appBaseUrl,
     db: dependencies.db,
     encryptionKey: dependencies.config.encryptionKey,
     config: pushConfig,
-    transport: createApnsTransport(pushConfig, ({ topic, status, reason }) =>
-      dependencies.log?.({
-        event: "native_push_refused",
-        code: reason,
-        source: topic,
-        method: "POST",
-        path: "/3/device",
-        requestId: randomUUID(),
-        durationMs: 0,
-        status,
-      }),
-    ),
+    transport: apnsTransport,
+    badgeTransport: apnsTransport,
     ...(dependencies.now ? { now: dependencies.now } : {}),
     log: dependencies.log,
     // The briefing reads the glance as the account owner would see it on Today.
     todayBriefingBody: createTodayBriefingBody(todayGlance),
     closingChoices,
+    eventStarts: async (userId, eventId, startsAt) => {
+      const at = new Date(startsAt);
+      const found = await calendarToday.starting(userId, new Date(at.getTime() - 1), at);
+      return found.some((event) => event.id === eventId);
+    },
+  });
+  const workspaceAlerts = createWorkspaceAlerts({
+    db: dependencies.db,
+    // Both are made further down; by the first count they are there.
+    openDecisions: (principal, requestId) => openDecisions.read(principal, requestId),
+    noteQuestions: async (principal) => (await noteUpkeep.list(principal)).questions.length,
+    now,
   });
   const nativePushRuntime = createNativePushRuntime({
     db: dependencies.db,
@@ -1029,6 +1044,8 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     dispatch: nativePush.dispatch,
     closingChoices,
     dueTasks: createDueTasks(taskWorkspace),
+    startingEvents: calendarToday.starting,
+    decisions: { check: workspaceAlerts.check, badges: nativePush.badges },
     now,
     ...(dependencies.log ? { log: dependencies.log } : {}),
   });
@@ -1529,10 +1546,11 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   });
   registerGoalsRoutes({ app, goals: goalService, mutationContext });
   const notes = createNotesService({ db: dependencies.db, now });
+  const noteUpkeep = createNoteUpkeep({ db: dependencies.db, now });
   registerNotesRoutes({
     app,
     notes,
-    upkeep: createNoteUpkeep({ db: dependencies.db, now }),
+    upkeep: noteUpkeep,
     files: createNoteFiles({ db: dependencies.db, now }),
     records: createNoteRecords(dependencies.db),
     mutationContext,
@@ -1544,23 +1562,21 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     habits,
     mutationContext,
   });
-  registerOpenDecisions(
-    app,
-    createOpenDecisionsService({
-      db: dependencies.db,
-      financeActions,
-      finances,
-      habits,
-      log: dependencies.log,
-      mail,
-      mailHosts: managedMailHosts,
-      mailQuestions: mailStewardship,
-      now,
-      payday: financePayday,
-      sharing,
-      tasksAgent,
-    }),
-  );
+  const openDecisions = createOpenDecisionsService({
+    db: dependencies.db,
+    financeActions,
+    finances,
+    habits,
+    log: dependencies.log,
+    mail,
+    mailHosts: managedMailHosts,
+    mailQuestions: mailStewardship,
+    now,
+    payday: financePayday,
+    sharing,
+    tasksAgent,
+  });
+  registerOpenDecisions(app, openDecisions);
   registerCloudStorageRoutes({
     app,
     changesWaiting: () => kickCloudStorage(cloudFiles.runChanges),
@@ -1763,6 +1779,7 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
   registerNativePushRoutes(
     app,
     nativePush,
+    workspaceAlerts,
     legacyApiBaseUrl && legacyAppBaseUrl
       ? { apiBaseUrl: legacyApiBaseUrl, appBaseUrl: legacyAppBaseUrl }
       : undefined,

@@ -25,6 +25,7 @@ import {
   applyCalendarTodayPrivacy,
   buildCalendarToday,
   calendarTodayEnd,
+  commitmentsStarting,
   nextWeekStart,
 } from "./today.js";
 
@@ -98,7 +99,43 @@ async function icloudSeries(
 /** Calendar's today answer: next commitment, the rest of today, this week's deadlines, free time. */
 export function createCalendarTodayService(options: CalendarTodayServiceOptions) {
   const settings = createWorkspaceSettingsService(options.db, options.now);
+  const calendarEmailsOf = async (userId: string) => {
+    const accounts = await options.db
+      .select({ calendarId: calendarRows.id, email: calendarAccounts.email })
+      .from(calendarRows)
+      .innerJoin(calendarAccounts, eq(calendarAccounts.id, calendarRows.accountId))
+      .where(eq(calendarRows.userId, userId));
+    return new Map(
+      accounts.flatMap(({ calendarId, email }) => (email ? [[calendarId, email] as const] : [])),
+    );
+  };
   return {
+    /** The person's own commitments that start after one instant and by another, for an alert. */
+    async starting(userId: string, after: Date, until: Date) {
+      const range = { from: after.toISOString(), to: new Date(until.getTime() + 1).toISOString() };
+      const events = await options.listEvents(userId, range, { asSeries: true });
+      if (!events.length) return [];
+      const [[user], calendars, calendarEmails] = await Promise.all([
+        options.db
+          .select({ timeZone: users.planningTimezone })
+          .from(users)
+          .where(eq(users.id, userId)),
+        options.listCalendars(userId),
+        calendarEmailsOf(userId),
+      ]);
+      if (!user) return [];
+      return commitmentsStarting(
+        {
+          timeZone: user.timeZone,
+          calendars: calendars.filter((calendar) => calendar.isSelected),
+          events,
+          calendarEmails,
+          icloudSeries: await icloudSeries(options.db, userId, events, range, user.timeZone),
+        },
+        after,
+        until,
+      );
+    },
     async timeCheck(
       userId: string,
       input: { startsAt: string; endsAt: string; excludeEventId?: string },
@@ -154,15 +191,11 @@ export function createCalendarTodayService(options: CalendarTodayServiceOptions)
       };
       const canReadTasks = scopes?.has("tasks:read") ?? true;
       const day = localDateRange(today, addLocalDays(today, 1), user.timeZone);
-      const [calendars, events, tasks, accountEmails, occupancy] = await Promise.all([
+      const [calendars, events, tasks, calendarEmails, occupancy] = await Promise.all([
         options.listCalendars(userId),
         options.listEvents(userId, eventRange, { asSeries: true }),
         canReadTasks ? openTasksDue(options, userId, range.from, range.to) : Promise.resolve(null),
-        options.db
-          .select({ calendarId: calendarRows.id, email: calendarAccounts.email })
-          .from(calendarRows)
-          .innerJoin(calendarAccounts, eq(calendarAccounts.id, calendarRows.accountId))
-          .where(eq(calendarRows.userId, userId)),
+        calendarEmailsOf(userId),
         readCalendarAvailability(options.db, {
           userId,
           now,
@@ -170,9 +203,6 @@ export function createCalendarTodayService(options: CalendarTodayServiceOptions)
           to: new Date(day.to),
         }),
       ]);
-      const calendarEmails = new Map(
-        accountEmails.flatMap(({ calendarId, email }) => (email ? [[calendarId, email]] : [])),
-      );
       const series = await icloudSeries(options.db, userId, events, eventRange, user.timeZone);
       const answer = buildCalendarToday({
         now,

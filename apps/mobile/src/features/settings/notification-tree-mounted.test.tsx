@@ -39,6 +39,7 @@ const h = vi.hoisted(() => ({
   buttons: [] as { text: string; onPress?: () => void }[],
   api: {
     getNotificationStatus: vi.fn(),
+    getWorkspaceAlerts: vi.fn(),
     saveNotificationPreferences: vi.fn(),
     resetFinanceNotificationPreferences: vi.fn(),
     getTextingConnection: vi.fn(),
@@ -152,6 +153,7 @@ beforeEach(() => {
   h.epoch = 1;
   h.buttons = [];
   h.api.getNotificationStatus.mockResolvedValue(notificationStatus());
+  h.api.getWorkspaceAlerts.mockReturnValue(new Promise(() => {}));
   h.api.getTextingConnection.mockResolvedValue(disconnected);
   h.open.mockResolvedValue(undefined);
   h.api.saveNotificationPreferences.mockImplementation(async (scope, input) => ({
@@ -429,6 +431,10 @@ it("gives a Finances-only account its iPhone alerts and reads no cross-workspace
   h.workspaces = ["finances"];
   render(wrap(<NotificationsSettingsScreen />));
   expect(screen.getByText("iPhone device notifications")).toBeVisible();
-  expect(screen.queryByRole("button", { name: /texts|Finances|Texting/ })).toBeNull();
+  // Of the workspaces, only the one this account opens.
+  expect(screen.getByRole("button", { name: /^Finances/ })).toBeVisible();
+  expect(
+    screen.queryByRole("button", { name: /texts|Only Finances|Texting|Mail|Notes/ }),
+  ).toBeNull();
   expect(h.api.getNotificationStatus).not.toHaveBeenCalled();
 });

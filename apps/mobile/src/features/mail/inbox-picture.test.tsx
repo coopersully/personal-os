@@ -206,7 +206,7 @@ beforeEach(() => {
       checkedAt: null,
     }),
     getMailSenderScreening: vi.fn().mockResolvedValue({ next: null, pending: 0 }),
-    getMailRecap: vi.fn().mockResolvedValue({ items: [] }),
+    getMailRecap: vi.fn().mockResolvedValue({ counts: {}, items: [] }),
     getMailThread: vi.fn(),
     listMailMessages: vi.fn().mockResolvedValue([]),
     listMailDrafts: vi.fn().mockResolvedValue([]),

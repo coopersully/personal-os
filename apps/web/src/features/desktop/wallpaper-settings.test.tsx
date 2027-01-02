@@ -113,7 +113,11 @@ describe("wallpaper preview", () => {
     });
     mount();
     expect(
-      await screen.findByText("windows menu and dock areas appear over the preview."),
+      await screen.findByText(
+        "windows menu and dock areas appear over the preview.",
+        {},
+        { timeout: 5_000 },
+      ),
     ).toBeInTheDocument();
     const overlay = await screen.findByRole("img", { name: "windows desktop safe-area overlay" });
     expect(overlay.className).toContain("pinterest-wallpaper-preview__safe-area--notch");

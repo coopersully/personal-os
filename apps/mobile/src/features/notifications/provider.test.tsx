@@ -121,7 +121,7 @@ const request = (owner: string, suffix = "task.one") => ({
 it("uses quiet foreground presentation and renders nothing without the provider", async () => {
   expect(await h.handler?.handleNotification()).toEqual({
     shouldPlaySound: false,
-    shouldSetBadge: false,
+    shouldSetBadge: true,
     shouldShowBanner: false,
     shouldShowList: true,
   });
@@ -150,7 +150,7 @@ it("requests standard permission only on opt-in and schedules privacy-preserving
   fireEvent.click(toggle());
   await waitFor(() => expect(h.schedule).toHaveBeenCalledTimes(2));
   expect(h.request).toHaveBeenCalledWith({
-    ios: { allowAlert: true, allowSound: true, allowBadge: false },
+    ios: { allowAlert: true, allowSound: true, allowBadge: true },
   });
   expect(h.setItem).toHaveBeenCalledWith("personal-os.due-alerts.v1.owner", "enabled");
   expect(h.schedule.mock.calls.map(([value]) => value.content.body)).toEqual([

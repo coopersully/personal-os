@@ -17,3 +17,8 @@ export const alertsWanted = (saved: string | null) => saved !== "disabled";
 
 /** A push failure that lasts is one piece of news, so each launch says it at most once. */
 export const syncNotice = { shown: false };
+
+/** A workspace's alert choices changed, so what its icon counts may have too. */
+const choices = createListeners();
+export const alertChoicesChanged = choices.notify;
+export const onAlertChoices = choices.subscribe;

@@ -27,6 +27,8 @@ export interface FinancePushApi {
     threadId?: string;
     connection?: NativePushConnection;
     task?: NativePushEventDestination["task"];
+    event?: NativePushEventDestination["event"];
+    decisions?: NativePushEventDestination["decisions"];
   }>;
 }
 export interface FinancePushPorts {
@@ -60,6 +62,10 @@ export interface FinancePushPorts {
       connection?: NativePushConnection;
       /** The one record a due alert was about. */
       task?: NativePushEventDestination["task"];
+      /** The calendar event about to start. */
+      event?: NativePushEventDestination["event"];
+      /** The one workspace whose decisions wait. */
+      decisions?: NativePushEventDestination["decisions"];
     },
   ) => void;
   update: (enabled: boolean) => void;
@@ -229,6 +235,8 @@ export function createFinancePush(ports: FinancePushPorts) {
           ...(target.threadId ? { threadId: target.threadId } : {}),
           ...(target.connection ? { connection: target.connection } : {}),
           ...(target.task ? { task: target.task } : {}),
+          ...(target.event ? { event: target.event } : {}),
+          ...(target.decisions ? { decisions: target.decisions } : {}),
         });
         return true;
       }),

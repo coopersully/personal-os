@@ -6,6 +6,13 @@
   margins, message field and header. Finances' round Ask button is gone. nohmi's chat uses the same frame.
 - See the [checklist](../issues/workspace-chats.md).
 
+## 2027-01-02 — Counts on the icons, and alerts chosen per workspace
+
+- The icons of nohmi and the five workspace apps count the decisions that wait. Each workspace can say so
+  too: never, once a day or as they come. noCalendar alerts before an event.
+- Settings → Notifications has the choices of each workspace, and each app has its own. Migration `0307`
+  adds them. See [workspace alerts](../engineering/workspace-alerts.md).
+
 ## 2027-01-01 — Public docs with a page for each subject
 
 - nohmi.xyz/docs has 31 pages in place of one long guide: install and setup, each workspace, agents, the

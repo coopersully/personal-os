@@ -34,11 +34,6 @@ export async function permissionsToAsk(today: boolean): Promise<PendingPermissio
  * asked again once a main page is clear.
  */
 export function PermissionPrompt() {
-  // Notes has nothing to alert about. Setup and the tour belong to nohmi.
-  return workspaceApp === "notes" ? null : <Prompt />;
-}
-
-function Prompt() {
   const ready = !!useRootNavigationState()?.key;
   const main = useSegments()[0] === "(workspaces)";
   const clear = !useOccupied() && main;

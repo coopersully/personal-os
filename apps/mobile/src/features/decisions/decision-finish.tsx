@@ -2,13 +2,18 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { AccessibilityInfo, Animated, Text, View } from "react-native";
 import { Icon } from "../../components/icons";
 import { playMotion, settle } from "../../components/motion";
+import { createListeners } from "../../lib/listeners";
 import { motion, useReduceMotion, useTheme } from "../../theme";
 import { cardRadius, lastCardHeight } from "./decision-card";
 
 /** When a decision was last answered here, in any stack. */
 let lastAnswer = 0;
+const answers = createListeners();
+/** For what counts waiting decisions elsewhere, such as the number on the app's icon. */
+export const onAnswer = answers.subscribe;
 export const noteAnswer = () => {
   lastAnswer = Date.now();
+  answers.notify();
 };
 export const answeredJustNow = (within: number) => Date.now() - lastAnswer < within;
 const words = "That was the last one";

@@ -114,7 +114,12 @@ export function WorkspaceBar({ sky, place }: { sky: HeaderSky; place?: HeaderPla
   const { logout, signingOut } = useLogout();
   const chat = access.full ? (place ? "/agent-chat" : workspaceChat(current.id)) : "/finances/chat";
   const settings =
-    place || current.id === "index" ? "/settings" : workspaceSettingsPath(current.id);
+    place || current.id === "index"
+      ? "/settings"
+      : // Alerts are all that Notes has to set.
+        workspaceApp === "notes" && current.id === "notes"
+        ? "/settings/notifications/alerts?workspace=notes"
+        : workspaceSettingsPath(current.id);
   const usual = [
     ...(access.opens(chat) && chat !== path
       ? [

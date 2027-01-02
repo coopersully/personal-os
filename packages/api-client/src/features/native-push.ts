@@ -1,9 +1,15 @@
 import type {
+  AllWorkspaceAlerts,
+  AppBadge,
+  AppBadgeInput,
   NativePushDeviceInput,
   NativePushDeviceRegistration,
   NativePushEventDestination,
   NativePushPhone,
   NativePushPhoneInput,
+  WorkspaceAlerts,
+  WorkspaceAlertsUpdate,
+  WorkspaceAppId,
 } from "@personal-os/domain";
 import type { FinanceRequest } from "./finances.js";
 
@@ -26,6 +32,22 @@ export function createNativePushApi(request: FinanceRequest) {
         method: "PUT",
         body: JSON.stringify(input),
       });
+    },
+    getWorkspaceAlerts(): Promise<AllWorkspaceAlerts> {
+      return request("/v1/native-push/alerts");
+    },
+    updateWorkspaceAlerts(
+      workspace: WorkspaceAppId,
+      input: WorkspaceAlertsUpdate,
+    ): Promise<{ alerts: WorkspaceAlerts }> {
+      return request(`/v1/native-push/alerts/${encodeURIComponent(workspace)}`, {
+        method: "PATCH",
+        body: JSON.stringify(input),
+      });
+    },
+    /** Counts what waits now, for the icon of the app that asks. */
+    refreshAppBadge(input: AppBadgeInput): Promise<AppBadge> {
+      return request("/v1/native-push/badge", { method: "POST", body: JSON.stringify(input) });
     },
     getNativePushEvent(
       eventId: string,

@@ -2,6 +2,7 @@ import type { Calendar, CalendarEvent, Task } from "@personal-os/domain";
 import {
   applyCalendarTodayPrivacy,
   buildCalendarToday,
+  commitmentsStarting,
   dayTimes,
   eventOccurrences,
   expandOccurrences,
@@ -431,6 +432,49 @@ describe("free time", () => {
     expect(today.freeTime.blocks).toHaveLength(1);
     expect(today.freeTime.totalMinutes).toBe(7 * 60);
     expect(today.freeTime.othersCalendars).toEqual([{ id: othersId, name: "Sam" }]);
+  });
+
+  it("finds only the person's own commitments that start within the window", () => {
+    const at = (time: string, values: Partial<CalendarEvent> = {}) =>
+      event({
+        startsAt: `2026-12-09T${time}:00.000Z`,
+        endsAt: "2026-12-09T19:00:00.000Z",
+        ...values,
+      });
+    const soon = at("15:05");
+    const last = at("15:10");
+    const weekly = at("15:08", {
+      provider: "local",
+      startsAt: "2026-12-02T15:08:00.000Z",
+      endsAt: "2026-12-02T16:00:00.000Z",
+      recurrence: ["RRULE:FREQ=WEEKLY;BYDAY=WE"],
+    });
+    const starting = commitmentsStarting(
+      {
+        ...base,
+        calendars: [...base.calendars, calendar(othersId, { isWritable: false })],
+        events: [
+          soon,
+          last,
+          weekly,
+          at("15:00"),
+          at("15:11"),
+          at("15:06", { calendarId: othersId }),
+          at("15:06", { status: "cancelled" }),
+          at("15:06", { calendarId: workId, blockSourceEventId: soon.id, blockMode: "busy" }),
+        ],
+      },
+      now,
+      new Date("2026-12-09T15:10:00.000Z"),
+    );
+    expect(starting).toHaveLength(3);
+    expect(starting).toEqual(
+      expect.arrayContaining([
+        { id: soon.id, startsAt: "2026-12-09T15:05:00.000Z" },
+        { id: weekly.id, startsAt: "2026-12-09T15:08:00.000Z" },
+        { id: last.id, startsAt: "2026-12-09T15:10:00.000Z" },
+      ]),
+    );
   });
 
   it("counts a repeating event whose series began weeks ago", () => {

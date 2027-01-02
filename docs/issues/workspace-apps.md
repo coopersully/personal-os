@@ -29,9 +29,10 @@ shows an alert.
 
 - [x] noMail: new mail and what the agent did. noFinances: changes in money. noTasks: due tasks and
   reminders, sent by the server, so noTasks doesn't have to be opened for them to be right. noCalendar:
-  an account that stopped updating, its only alert today. noNotes has none.
+  an account that stopped updating and, since January 2, an event about to start. noNotes: waiting
+  decisions. All five can say that decisions wait and count them on the icon.
 - [x] nohmi keeps the morning briefing, and a broken connection that several workspaces use.
-- [x] noMail, noTasks, noCalendar and noFinances ask iOS for permission the first time they open. noMail,
+- [x] All five ask iOS for permission the first time they open. noMail,
   noTasks and noFinances have one switch in their Settings; noCalendar links to iOS Settings.
   The choice is the same one nohmi had, through the shared Keychain. nohmi's settings open the app's.
 - [x] nohmi sends an alert itself when the app is not installed, may not alert, or Apple refuses its
@@ -63,7 +64,7 @@ shows an alert.
 - Alerts move to an app once it has been opened and allowed to send them.
 - Due alerts nohmi had already scheduled still show until nohmi is next opened, so one can come twice.
 - The Focus filter for Mail in iOS covers nohmi, not noMail.
-- nohmi has no alerts for upcoming events, so noCalendar has none.
+- Alerts before an event come from noCalendar only, so they need it installed and allowed.
 - The signing profiles last a year, until November 2027.
 - Apple's guideline 4.3(a) does not allow several copies of one app in the App Store. This is for
   registered iPhones only.

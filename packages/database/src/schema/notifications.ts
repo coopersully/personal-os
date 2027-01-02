@@ -1,4 +1,5 @@
 import type {
+  DecisionAlertPace,
   FinanceHumanWorkRef,
   NotificationDeliveryState,
   NotificationPreferences,
@@ -15,6 +16,7 @@ import {
   integer,
   jsonb,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   uniqueIndex,
@@ -233,6 +235,8 @@ export const nativePushDevices = pgTable(
     app: text("app").$type<"nohmi" | WorkspaceAppId>().notNull().default("nohmi"),
     /** For a workspace's own app, nohmi's installation on the same iPhone. */
     phoneId: uuid("phone_id"),
+    /** The number last put on this app's icon; null until the first one. */
+    badge: integer("badge"),
     revision: integer("revision").notNull().default(1),
     audience: uuid("audience").notNull().defaultRandom(),
     enrolledAt: timestamp("enrolled_at", { withTimezone: true }).notNull().defaultNow(),
@@ -279,6 +283,13 @@ export const nativePushEvents = pgTable(
         | "connection_problem"
         // A task or reminder whose time came: revision is that time. Only for the Tasks app.
         | "task_due"
+        // An event about to start: source is the event, revision when this occurrence starts.
+        | "event_soon"
+        // Decisions that came up in a workspace: source is the user, revision when it was noticed.
+        | "mail_decisions"
+        | "tasks_decisions"
+        | "calendar_decisions"
+        | "notes_decisions"
       >()
       .notNull()
       .default("conversation_message"),
@@ -345,5 +356,62 @@ export const nativePushDeliveries = pgTable(
       sql`${table.state} IN ('pending','submitting','accepted','uncertain','failed','suppressed')`,
     ),
     check("native_push_deliveries_attempts_check", sql`${table.attempts} BETWEEN 0 AND 3`),
+  ],
+);
+
+const workspaceCheck = (column: AnyPgColumn) =>
+  sql`${column} IN ('mail','tasks','calendar','finances','notes')`;
+
+/** How a workspace may reach the person. No row is the defaults in the domain package. */
+export const workspaceAlertSettings = pgTable(
+  "workspace_alert_settings",
+  {
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    workspace: text("workspace").$type<WorkspaceAppId>().notNull(),
+    badge: boolean("badge").notNull(),
+    sound: boolean("sound").notNull(),
+    decisions: text("decisions").$type<DecisionAlertPace>().notNull(),
+    replies: boolean("replies").notNull(),
+    updates: boolean("updates").notNull(),
+    eventMinutes: integer("event_minutes"),
+    ...timestamps,
+  },
+  (table) => [
+    primaryKey({ columns: [table.userId, table.workspace] }),
+    check("workspace_alert_settings_workspace_check", workspaceCheck(table.workspace)),
+    check(
+      "workspace_alert_settings_decisions_check",
+      sql`${table.decisions} IN ('off','daily','soon')`,
+    ),
+    check(
+      "workspace_alert_settings_event_check",
+      sql`${table.eventMinutes} IS NULL OR ${table.eventMinutes} BETWEEN 0 AND 1440`,
+    ),
+  ],
+);
+
+/** How many decisions wait in each workspace, as last counted, for app icons and alerts. */
+export const workspaceDecisionCounts = pgTable(
+  "workspace_decision_counts",
+  {
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    workspace: text("workspace").$type<WorkspaceAppId>().notNull(),
+    count: integer("count").notNull(),
+    /** How many the person knows of: seen in the app or told of. Never more than `count`. */
+    known: integer("known").notNull(),
+    alertedAt: timestamp("alerted_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (table) => [
+    primaryKey({ columns: [table.userId, table.workspace] }),
+    check("workspace_decision_counts_workspace_check", workspaceCheck(table.workspace)),
+    check(
+      "workspace_decision_counts_count_check",
+      sql`${table.known} >= 0 AND ${table.known} <= ${table.count}`,
+    ),
   ],
 );

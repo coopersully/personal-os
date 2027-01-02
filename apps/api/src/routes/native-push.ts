@@ -1,13 +1,21 @@
-import { nativePushDeviceInputSchema, nativePushPhoneInputSchema } from "@personal-os/domain";
+import {
+  appBadgeInputSchema,
+  nativePushDeviceInputSchema,
+  nativePushPhoneInputSchema,
+  workspaceAlertsUpdateSchema,
+  workspaceAppSchema,
+} from "@personal-os/domain";
 import type { Hono } from "hono";
 import { z } from "zod";
 import { AppError } from "../errors.js";
 import type { createNativePushService } from "../notifications/native-push-service.js";
+import type { WorkspaceAlertsService } from "../notifications/workspace-alerts.js";
 import type { AppEnv } from "../types.js";
 
 export function registerNativePushRoutes(
   app: Hono<AppEnv>,
   service: ReturnType<typeof createNativePushService>,
+  alerts: WorkspaceAlertsService,
   /** Installed apps open only links to the website they were built for. */
   previous?: { apiBaseUrl: string; appBaseUrl: string },
 ) {
@@ -29,6 +37,25 @@ export function registerNativePushRoutes(
     const input = nativePushPhoneInputSchema.parse(await context.req.json());
     context.header("cache-control", "no-store");
     return context.json(await service.phone(context.get("principal"), phoneId, input));
+  });
+  app.get("/v1/native-push/alerts", async (context) => {
+    context.header("cache-control", "no-store");
+    return context.json(await alerts.list(context.get("principal")));
+  });
+  app.patch("/v1/native-push/alerts/:workspace", async (context) => {
+    const workspace = workspaceAppSchema.parse(context.req.param("workspace"));
+    const input = workspaceAlertsUpdateSchema.parse(await context.req.json());
+    context.header("cache-control", "no-store");
+    return context.json({
+      alerts: await alerts.update(context.get("principal"), workspace, input),
+    });
+  });
+  app.post("/v1/native-push/badge", async (context) => {
+    const input = appBadgeInputSchema.parse(await context.req.json());
+    context.header("cache-control", "no-store");
+    return context.json(
+      await alerts.badge(context.get("principal"), input, context.get("requestId")),
+    );
   });
   app.get("/v1/native-push/events/:eventId", async (context) => {
     const eventId = z.uuid().parse(context.req.param("eventId"));

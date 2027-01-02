@@ -638,6 +638,13 @@
       "when": 1798744388261,
       "tag": "0306_workspace_app_alerts",
       "breakpoints": true
+    },
+    {
+      "idx": 91,
+      "version": "7",
+      "when": 1798906428509,
+      "tag": "0307_workspace_alerts",
+      "breakpoints": true
     }
   ]
 }

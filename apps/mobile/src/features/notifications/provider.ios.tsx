@@ -30,11 +30,11 @@ import { OwnAppRow } from "./own-app-row";
 import { OwnAppsProvider, useOwnApps } from "./own-apps";
 import { alertTarget, notificationChanges, notificationPrefix, planAlerts } from "./plan";
 
-// No critical/time-sensitive entitlement, badge inflation, or foreground interruption.
+// No critical/time-sensitive entitlement or foreground interruption.
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
     shouldPlaySound: false,
-    shouldSetBadge: false,
+    shouldSetBadge: true,
     shouldShowBanner: false,
     shouldShowList: true,
   }),
@@ -253,7 +253,7 @@ function DueAlertsProvider({ children }: PropsWithChildren) {
           let p = await Notifications.getPermissionsAsync();
           if (!permitted(p) && p.canAskAgain)
             p = await Notifications.requestPermissionsAsync({
-              ios: { allowAlert: true, allowSound: true, allowBadge: false },
+              ios: { allowAlert: true, allowSound: true, allowBadge: true },
             });
           if (!permitted(p)) {
             setStatus("Not allowed by iOS");

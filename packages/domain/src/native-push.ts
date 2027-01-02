@@ -64,9 +64,14 @@ export type NativePushEventDestination = {
     | "finance_activity"
     | "task"
     | "tasks"
+    | "event"
     | "today";
   /** The record a due alert was about. */
   task?: { id: string; kind: "task" | "reminder" };
+  /** The event an alert was about, and the occurrence of it. */
+  event?: { id: string; startsAt: string };
+  /** The one workspace whose decisions an alert was about. */
+  decisions?: WorkspaceAppId;
   detail?: NativePushEventDetail;
   /** The one broken connection an alert was about, for the page that repairs it. */
   connection?: NativePushConnection;

@@ -28,8 +28,18 @@ The rules are in [decisions](../design/decisions.md#answering).
 
 ## Badges and alerts
 
-- [ ] The icon counts open decisions, per app.
-- [ ] Each app can say that decisions wait, with a setting for each kind.
+Migration `0307`. What the icon and an alert may say is in
+[workspace alerts](../engineering/workspace-alerts.md).
+
+- [x] The icon counts open decisions. A workspace's own app counts its own; nohmi counts all of them.
+- [x] The count changes when the app opens, after an answer, and from the server while the app is closed.
+- [x] Every workspace can say that decisions wait: never, once a day (the default) or as they come.
+- [x] noCalendar alerts before an event, 10 minutes by default. noNotes takes alerts.
+- [x] Settings → Notifications has a page per workspace, and each own app has the same choices in its
+  Settings: the count, sound, decisions, replies, updates, and the time before an event.
+- [ ] Apple accepts alerts for the five apps. It refuses them until the push key covers them, and nohmi
+  shows their alerts meanwhile. Counts on their icons still change while the app itself is open.
+- [ ] See the counts and one alert of each kind on the iPhone.
 
 ## Evidence
 

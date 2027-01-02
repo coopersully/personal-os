@@ -24,4 +24,16 @@ it("uses human device endpoints and supplies installation identity for event res
     method: "PUT",
     body: JSON.stringify({ installed: ["mail"] }),
   });
+  await api.getWorkspaceAlerts();
+  expect(request).toHaveBeenLastCalledWith("/v1/native-push/alerts");
+  await api.updateWorkspaceAlerts("mail", { decisions: "soon" });
+  expect(request).toHaveBeenLastCalledWith("/v1/native-push/alerts/mail", {
+    method: "PATCH",
+    body: JSON.stringify({ decisions: "soon" }),
+  });
+  await api.refreshAppBadge({ installationId: "device", app: "mail" });
+  expect(request).toHaveBeenLastCalledWith("/v1/native-push/badge", {
+    method: "POST",
+    body: JSON.stringify({ installationId: "device", app: "mail" }),
+  });
 });

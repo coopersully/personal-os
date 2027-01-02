@@ -248,7 +248,7 @@ it("noTasks shares nohmi's choice, has one switch, and opens what was due", asyn
   await waitFor(() => expect(h.navigate).toHaveBeenCalledWith("/tasks"));
 });
 
-it("noCalendar has only iOS's switch, and noNotes nothing", async () => {
+it("noCalendar and noNotes leave the whole app to iOS's switch, and both take alerts", async () => {
   h.workspaceApp = "calendar";
   const { unmount } = render(own());
   await waitFor(() => expect(h.register).toHaveBeenCalled());
@@ -258,8 +258,10 @@ it("noCalendar has only iOS's switch, and noNotes nothing", async () => {
   unmount();
   h.register.mockClear();
   h.workspaceApp = "notes";
-  const { container } = render(own());
-  await act(async () => {});
-  expect(container).toBeEmptyDOMElement();
-  expect(h.register).not.toHaveBeenCalled();
+  render(own());
+  await waitFor(() =>
+    expect(h.register).toHaveBeenCalledWith(expect.objectContaining({ app: "notes" })),
+  );
+  expect(screen.queryByRole("switch")).toBeNull();
+  expect(screen.getByText("Notifications in iPhone settings")).toBeVisible();
 });

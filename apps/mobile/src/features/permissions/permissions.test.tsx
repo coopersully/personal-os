@@ -255,7 +255,7 @@ it("asks for both from one button and turns every alert channel on", async () =>
   fireEvent.click(screen.getByRole("button", { name: "Continue" }));
   await waitFor(() => expect(h.router.back).toHaveBeenCalledOnce());
   expect(h.askAlerts).toHaveBeenCalledExactlyOnceWith({
-    ios: { allowAlert: true, allowSound: true, allowBadge: false },
+    ios: { allowAlert: true, allowSound: true, allowBadge: true },
   });
   expect(h.askPlace).toHaveBeenCalledOnce();
   expect(changed).toHaveBeenCalledOnce();

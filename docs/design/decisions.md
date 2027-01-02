@@ -117,7 +117,8 @@ the answer can be reversed.
 
 The Decisions widget counts what every stack asks (`GET /v1/decisions/open`) and shows the card in
 front. A new kind of decision belongs in `apps/api/src/today/open-decisions-service.ts` too, or the
-widget says "All decided" while one waits.
+widget says "All decided" while one waits. The number on the app's icon comes from the same count, so it
+can't differ from the widget. `DecisionStack` reports each answer; a page never sets the icon itself.
 
 ## Left as they are
 

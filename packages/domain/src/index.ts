@@ -117,6 +117,7 @@ export * from "./weather-sky.js";
 export * from "./week-plan.js";
 export * from "./word-list.js";
 export * from "./workspace-agents.js";
+export * from "./workspace-alerts.js";
 export * from "./workspace-apps.js";
 export * from "./workspace-chat.js";
 export * from "./workspace-decision.js";

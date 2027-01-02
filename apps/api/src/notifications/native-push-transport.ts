@@ -4,7 +4,7 @@ import { connect } from "node:http2";
 export type NativePushProviderResult =
   "accepted" | "invalid_token" | "retryable" | "failed" | "uncertain";
 /** The workspace a notification belongs to; the iPhone shows that workspace's icon and name. */
-export type NativePushWorkspace = "calendar" | "finances" | "mail" | "tasks" | "today";
+export type NativePushWorkspace = "calendar" | "finances" | "mail" | "notes" | "tasks" | "today";
 type NativePushRoute = {
   version: 1;
   kind: "finance" | "mail" | "task" | "today";
@@ -14,7 +14,10 @@ type NativePushRoute = {
 export type NativePushPayload = NativePushRoute & {
   aps: {
     alert: { title: string; body: string };
-    sound: "default";
+    /** Left out when the person wants this workspace silent. */
+    sound?: "default";
+    /** The number on the app's icon. Left out when nohmi has never counted. */
+    badge?: number;
     /** Shows at once through a Focus or a scheduled summary, where the person allows it. */
     "interruption-level"?: "time-sensitive";
     /** Matched on the device by the iPhone Mail Focus filter; see MailFocus.swift. */
@@ -30,6 +33,8 @@ export type NativePushPayload = NativePushRoute & {
   /** expo-notifications hands the app only this key of a direct APNs payload when it is tapped. */
   body: NativePushRoute;
 };
+/** Changes only the number on the app's icon; nothing shows or sounds. */
+export type NativePushBadgePayload = { aps: { badge: number } };
 export type NativePushFilterCriteria = "finance" | "mail.agent" | "mail.new" | "mail.summary";
 export type ApnsConfig = {
   enabled: boolean;
@@ -39,15 +44,17 @@ export type ApnsConfig = {
   topic: string;
   environment: "production" | "sandbox";
 };
-export type NativePushTransport = (input: {
+type NativePushSend<Payload> = (input: {
   token: string;
   id: string;
-  payload: NativePushPayload;
+  payload: Payload;
   /** The app it is for; nohmi unless said otherwise. */
   topic?: string;
   /** How long Apple keeps trying a phone that is off. An hour unless said otherwise. */
   lifetimeSeconds?: number;
 }) => Promise<NativePushProviderResult>;
+export type NativePushTransport = NativePushSend<NativePushPayload>;
+export type NativePushBadgeTransport = NativePushSend<NativePushBadgePayload>;
 
 export function classifyApnsResponse(status: number, reason?: string): NativePushProviderResult {
   if (status === 200) return "accepted";
@@ -62,7 +69,7 @@ export function createApnsTransport(
   config: ApnsConfig,
   /** Apple's own reason for a refusal. It holds no token or content. */
   onRefused?: (refusal: { topic: string; status: number; reason: string }) => void,
-): NativePushTransport {
+): NativePushSend<NativePushPayload | NativePushBadgePayload> {
   let cachedJwt: { value: string; created: number } | undefined;
   return async ({ token, id, payload, topic = config.topic, lifetimeSeconds = 3600 }) => {
     if (!config.enabled) return "failed";

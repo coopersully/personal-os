@@ -30,12 +30,15 @@ export function connectionApp(
   return only && !rest.length ? only : null;
 }
 
-/** Whether the person wants alerts from this workspace's app. Calendar's only one has no switch. */
+/**
+ * Whether the person wants alerts from this workspace's app. Calendar and Notes have no switch for
+ * the whole app; each of their alerts has one of its own.
+ */
 export function ownAlertsOn(device: PushDevice): boolean {
   if (device.app === "mail") return device.mailEnabled;
   if (device.app === "finances") return device.financeEnabled;
   if (device.app === "tasks") return device.tasksEnabled;
-  return device.app === "calendar";
+  return device.app === "calendar" || device.app === "notes";
 }
 
 /** The devices of one person an alert goes to. `app` is the workspace whose own app would show it. */

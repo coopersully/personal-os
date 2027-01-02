@@ -16,9 +16,10 @@ import { permissionsToAsk, rememberAsked } from "./prompt";
 const ownAlerts: Record<WorkspaceApp, string> = {
   mail: "New mail and what your agent did with it. At most 4 an hour and 12 a day. Turn them off in Settings.",
   tasks: "When a task or reminder is due. Turn them off in Settings.",
-  calendar: "When an account stops sending events.",
+  calendar:
+    "Before an event, decisions that wait and accounts that stop updating. Choose which in Settings.",
   finances: "Changes in your money. At most 4 an hour and 12 a day. Turn them off in Settings.",
-  notes: "",
+  notes: "Decisions about your notes, once a day at most. Turn them off in Settings.",
 };
 
 /** "Notifications and location are on": one line for one or both answers. */

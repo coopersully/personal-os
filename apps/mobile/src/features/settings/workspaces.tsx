@@ -30,6 +30,7 @@ import { useAuth } from "../auth/context";
 import { CalendarsPage } from "../calendar/calendars-page";
 import { useScreenSender } from "../mail/rules";
 import { MailPushSettings, OwnAlertSettings } from "../notifications/finance-push-provider";
+import { WorkspaceAlertChoices } from "../notifications/workspace-alerts";
 import { TaskPreferencesScreen } from "../tasks/preferences";
 import {
   Action,
@@ -832,7 +833,12 @@ function WorkspaceSettingsScreen({ workspace }: { workspace: Exclude<Workspace, 
     <View style={{ flex: 1 }}>
       <FormBody>
         {workspace === "mail" && !workspaceApp && <MailPushSettings />}
-        {workspace === workspaceApp && <OwnAlertSettings />}
+        {workspace === workspaceApp && (
+          <>
+            <OwnAlertSettings />
+            <WorkspaceAlertChoices workspace={workspace} />
+          </>
+        )}
         {settings.data ? (
           <WorkspacePreferencesEditor key={workspace} initial={settings.data} />
         ) : (
@@ -1203,7 +1209,12 @@ function TaskSettings() {
     <TaskPreferencesScreen
       relatedSettings={
         <>
-          {workspaceApp === "tasks" && <OwnAlertSettings />}
+          {workspaceApp === "tasks" && (
+            <>
+              <OwnAlertSettings />
+              <WorkspaceAlertChoices workspace="tasks" />
+            </>
+          )}
           <Section title="Your agent">
             {guidance.data ? (
               <SettingsRow

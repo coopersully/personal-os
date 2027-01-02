@@ -1,6 +1,7 @@
+import type { WorkspaceAppId } from "@personal-os/domain";
 import Constants from "expo-constants";
 import * as Notifications from "expo-notifications";
-import { router } from "expo-router";
+import { type Href, router } from "expo-router";
 import * as SecureStore from "expo-secure-store";
 import { createContext, type PropsWithChildren, useContext, useEffect, useState } from "react";
 import { AppState, Linking } from "react-native";
@@ -17,6 +18,7 @@ import { createFinancePush, financePushPayload } from "./finance-push";
 import { installationId, phoneId } from "./installation";
 import { OwnAppRow } from "./own-app-row";
 import { useOwnApps } from "./own-apps";
+import { useAppBadge } from "./use-app-badge";
 
 const Context = createContext<{
   enabled: boolean;
@@ -55,6 +57,14 @@ async function nativeToken() {
     clearTimeout(timer);
   }
 }
+/** Where each workspace asks everything it has to ask. */
+const decisionsPath = {
+  mail: "/mail/decisions",
+  tasks: "/tasks",
+  calendar: "/calendar/decisions",
+  finances: "/finances/decisions",
+  notes: "/notes",
+} as const satisfies Record<WorkspaceAppId, Href>;
 const capitalized = (words: string) => words.charAt(0).toUpperCase() + words.slice(1);
 const permitted = (status: Notifications.NotificationPermissionsStatus) =>
   status.granted || status.ios?.status === Notifications.IosAuthorizationStatus.PROVISIONAL;
@@ -70,6 +80,7 @@ export function FinancePushProvider({ children }: PropsWithChildren) {
   const [pending, setPending] = useState(false);
   const [controller, setController] = useState<ReturnType<typeof createFinancePush> | null>(null);
   const signedOut = state.status === "signedOut";
+  useAppBadge(supported ? owner : null, signedOut);
   useEffect(() => {
     if (signedOut) void forgetAlertKey();
   }, [signedOut]);
@@ -85,8 +96,7 @@ export function FinancePushProvider({ children }: PropsWithChildren) {
       return;
     }
     const environment: unknown = Constants.expoConfig?.extra?.apnsEnvironment;
-    // Notes has nothing to alert about.
-    if (workspaceApp === "notes" || (environment !== "sandbox" && environment !== "production")) {
+    if (environment !== "sandbox" && environment !== "production") {
       void cleared.catch(() => {});
       return;
     }
@@ -153,12 +163,27 @@ export function FinancePushProvider({ children }: PropsWithChildren) {
         if (!current()) return false;
         if (request && !permitted(permission) && permission.canAskAgain)
           permission = await Notifications.requestPermissionsAsync({
-            ios: { allowAlert: true, allowSound: true, allowBadge: false },
+            ios: { allowAlert: true, allowSound: true, allowBadge: true },
           });
+        // Allowed before nohmi counted on its icon. iOS adds the number without asking again.
+        if (permitted(permission) && permission.ios?.allowsBadge === null)
+          await Notifications.requestPermissionsAsync({
+            ios: { allowAlert: true, allowSound: true, allowBadge: true },
+          }).catch(() => {});
         return permitted(permission);
       },
       token: nativeToken,
       open: (destination, event) => {
+        if (event.decisions) {
+          router.navigate(decisionsPath[event.decisions]);
+          return;
+        }
+        if (destination === "event") {
+          router.navigate("/calendar");
+          if (event.event)
+            router.push({ pathname: "/calendar-event", params: { id: event.event.id } });
+          return;
+        }
         if (destination === "today") {
           router.navigate("/");
           if (event.connection) router.push(connectionRepair(event.connection));
@@ -323,12 +348,13 @@ export function MailPushSettings() {
 /** In a workspace's own app: whether it may alert this iPhone. */
 export function OwnAlertSettings() {
   const state = useContext(Context);
-  if (!state?.supported || !workspaceApp || workspaceApp === "notes") return null;
+  if (!state?.supported || !workspaceApp) return null;
   const mail = workspaceApp === "mail";
+  const single = mail || workspaceApp === "tasks" || workspaceApp === "finances";
   return (
     <Section title="This iPhone">
-      {/* Calendar's one alert says it stopped updating, so only iOS switches it. */}
-      {workspaceApp !== "calendar" && (
+      {/* Calendar and Notes have a choice for each kind of alert and none for all of them. */}
+      {single && (
         <ToggleRow
           label="Notifications"
           value={mail ? state.mailEnabled : state.enabled}

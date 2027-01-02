@@ -10,8 +10,9 @@ import {
   morningBriefingDueDate,
   TODAY_MORNING_DEFAULT_MINUTE,
   TODAY_MORNING_GRACE_MINUTES,
+  type WorkspaceAppId,
 } from "@personal-os/domain";
-import { and, eq, gt, gte, like, sql } from "drizzle-orm";
+import { and, eq, gt, gte, like, type SQL, sql } from "drizzle-orm";
 import {
   connectionAlertCandidates,
   findConnectionProblems,
@@ -22,16 +23,25 @@ import { agentOnlyQuestion } from "../finance/person-question.js";
 import { createTextingRecoveryRuntime } from "../texting/recovery-runtime.js";
 import { closingAlertCandidates } from "../today/choices.js";
 import type { RequestLog } from "../types.js";
-import { enqueueNativePushEvent, failedRunHandled } from "./native-push-service.js";
+import {
+  EVENT_ALERT_GRACE_MS,
+  enqueueNativePushEvent,
+  failedRunHandled,
+} from "./native-push-service.js";
+import { type DecisionSource, readWorkspaceAlerts } from "./workspace-alerts.js";
 
 /** How late a due alert may still be sent, for example after nohmi was down for a while. */
 const TASK_DUE_GRACE_MS = 60 * 60_000;
+/** How often each person's waiting decisions are counted while no app of theirs is open. */
+export const DECISION_COUNT_EVERY_MS = 10 * 60_000;
 /** Users examined per morning discovery pass. */
 const MORNING_PAGE = 100;
 const discoveryPath = {
   morning: "today-briefing",
   closing: "today-decision",
   tasks: "task-due",
+  events: "event-soon",
+  decisions: "decision-count",
   connection: "connection-problem",
 } as const;
 
@@ -51,6 +61,17 @@ export function createNativePushRuntime(options: {
   closingChoices?: (userId: string, zone: string) => Promise<string[]>;
   /** One person's open tasks and reminders whose time came in between; without it none alert. */
   dueTasks?: (userId: string, after: Date, until: Date) => Promise<{ id: string; dueAt: string }[]>;
+  /** One person's own commitments that start in between; without it no event alerts. */
+  startingEvents?: (
+    userId: string,
+    after: Date,
+    until: Date,
+  ) => Promise<{ id: string; startsAt: string }[]>;
+  /** Counts one person's open decisions: what to alert about, then their app icons. */
+  decisions?: {
+    check: (userId: string, requestId: string) => Promise<DecisionSource[]>;
+    badges: (userId: string) => Promise<void>;
+  };
   now?: () => Date;
   log?: (entry: RequestLog) => void;
 }) {
@@ -59,6 +80,8 @@ export function createNativePushRuntime(options: {
   let closingCursor: string | null = null;
   let morningCursor: string | null = null;
   let connectionCursor: string | null = null;
+  /** When each person's decisions were last counted. A restart counts everyone once more. */
+  const counted = new Map<string, number>();
   const logFailure = (
     error: unknown,
     started: number,
@@ -241,6 +264,99 @@ export function createNativePushRuntime(options: {
       logFailure(error, started, "pass", "connection");
     }
   }
+  /** People whose workspace is an app of its own on some iPhone, and since when. */
+  const appOwners = (at: Date, app: WorkspaceAppId, wanted?: SQL) =>
+    options.db
+      .select({
+        userId: nativePushDevices.userId,
+        since: sql<Date>`min(${nativePushDevices.enrolledAt})`.mapWith(
+          nativePushDevices.enrolledAt,
+        ),
+      })
+      .from(nativePushDevices)
+      .innerJoin(sessions, eq(sessions.id, nativePushDevices.sessionId))
+      .where(and(eq(nativePushDevices.app, app), wanted, gt(sessions.expiresAt, at)))
+      .groupBy(nativePushDevices.userId);
+  /** One alert before each event, as long ahead as the person chose, for noCalendar. */
+  async function discoverEvents(
+    startingEvents: NonNullable<typeof options.startingEvents>,
+    continuing: () => boolean,
+  ) {
+    const started = Date.now();
+    try {
+      const at = now();
+      for (const { userId, since } of await appOwners(at, "calendar")) {
+        if (!continuing()) return;
+        try {
+          const { eventMinutes } = (await readWorkspaceAlerts(options.db, userId)).calendar;
+          if (eventMinutes === null) continue;
+          const lead = eventMinutes * 60_000;
+          // One whose alert was due before the app could show it is left alone.
+          const after = new Date(
+            Math.max(at.getTime() - (lead ? 0 : EVENT_ALERT_GRACE_MS), since.getTime() + lead),
+          );
+          const until = new Date(at.getTime() + lead);
+          if (after >= until) continue;
+          const events = await startingEvents(userId, after, until);
+          await options.db.transaction(async (tx) => {
+            for (const { id, startsAt } of events)
+              await enqueueNativePushEvent(tx, {
+                userId,
+                sourceId: id,
+                kind: "attention",
+                sourceType: "event_soon",
+                sourceRevision: startsAt,
+                createdAt: at,
+              });
+          });
+        } catch (error) {
+          logFailure(error, started, "user", "events");
+        }
+      }
+    } catch (error) {
+      logFailure(error, started, "pass", "events");
+    }
+  }
+  /** Counts what waits for everyone with an app that can show it: its icon, and news of more. */
+  async function countDecisions(
+    decisions: NonNullable<typeof options.decisions>,
+    continuing: () => boolean,
+  ) {
+    const started = Date.now();
+    try {
+      const at = now();
+      const owners = await options.db
+        .selectDistinct({ userId: nativePushDevices.userId })
+        .from(nativePushDevices)
+        .innerJoin(sessions, eq(sessions.id, nativePushDevices.sessionId))
+        .where(gt(sessions.expiresAt, at));
+      for (const { userId } of owners) {
+        if (!continuing()) return;
+        if (at.getTime() - (counted.get(userId) ?? 0) < DECISION_COUNT_EVERY_MS) continue;
+        // Also after a failure, so a broken read is not repeated every pass.
+        counted.set(userId, at.getTime());
+        try {
+          const news = await decisions.check(userId, `decision-count-${randomUUID()}`);
+          await options.db.transaction(async (tx) => {
+            for (const sourceType of news)
+              await enqueueNativePushEvent(tx, {
+                userId,
+                sourceId: userId,
+                kind: "attention",
+                sourceType,
+                sourceRevision: at.toISOString(),
+                createdAt: at,
+              });
+          });
+          await decisions.badges(userId);
+        } catch (error) {
+          logFailure(error, started, "user", "decisions");
+        }
+      }
+    } catch (error) {
+      logFailure(error, started, "pass", "decisions");
+    }
+  }
   /** One alert for each due time of a task or reminder, for people whose Tasks is its own app. */
   async function discoverDueTasks(
     dueTasks: NonNullable<typeof options.dueTasks>,
@@ -249,23 +365,7 @@ export function createNativePushRuntime(options: {
     const started = Date.now();
     try {
       const at = now();
-      const owners = await options.db
-        .select({
-          userId: nativePushDevices.userId,
-          since: sql<Date>`min(${nativePushDevices.enrolledAt})`.mapWith(
-            nativePushDevices.enrolledAt,
-          ),
-        })
-        .from(nativePushDevices)
-        .innerJoin(sessions, eq(sessions.id, nativePushDevices.sessionId))
-        .where(
-          and(
-            eq(nativePushDevices.app, "tasks"),
-            eq(nativePushDevices.tasksEnabled, true),
-            gt(sessions.expiresAt, at),
-          ),
-        )
-        .groupBy(nativePushDevices.userId);
+      const owners = await appOwners(at, "tasks", eq(nativePushDevices.tasksEnabled, true));
       for (const owner of owners) {
         if (!continuing()) return;
         try {
@@ -294,6 +394,8 @@ export function createNativePushRuntime(options: {
   return createTextingRecoveryRuntime(async (continuing) => {
     if (!options.enabled() || !continuing()) return;
     if (options.dueTasks) await discoverDueTasks(options.dueTasks, continuing);
+    if (!continuing()) return;
+    if (options.startingEvents) await discoverEvents(options.startingEvents, continuing);
     if (!continuing()) return;
     await discoverConnectionProblems(continuing);
     if (!continuing()) return;
@@ -349,5 +451,7 @@ export function createNativePushRuntime(options: {
     }
     if (result.rows.length < 25) cursor = null;
     if (continuing()) await options.dispatch(continuing);
+    // Last, because it reads every workspace: an alert that is due never waits for it.
+    if (options.decisions && continuing()) await countDecisions(options.decisions, continuing);
   });
 }

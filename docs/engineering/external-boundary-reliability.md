@@ -516,6 +516,9 @@ verify APNs key authority, host HTTP/2 reachability, signed entitlement/environm
 phone's token registration and visible notification. Missing permission, Focus, device offline state,
 revoked credentials or wrong entitlements can still prevent presentation despite green tests.
 
+Numbers on the app icons and alerts about decisions and events use the same path. Their choices, limits
+and what can still fail are in [workspace alerts](workspace-alerts.md).
+
 ## Today morning briefing push
 
 The daily morning briefing reuses the iOS push path above: the same APNs transport, device

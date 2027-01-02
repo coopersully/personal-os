@@ -1,5 +1,11 @@
 # nohmi — Implementation Log
 
+## 2027-01-02 — Chat is a page in every workspace's bar
+
+- Tasks, Mail, Finances and Calendar open their chat from the last place in the bar, with one frame: the same
+  margins, message field and header. Finances' round Ask button is gone. nohmi's chat uses the same frame.
+- See the [checklist](../issues/workspace-chats.md).
+
 ## 2027-01-01 — Public docs with a page for each subject
 
 - nohmi.xyz/docs has 31 pages in place of one long guide: install and setup, each workspace, agents, the

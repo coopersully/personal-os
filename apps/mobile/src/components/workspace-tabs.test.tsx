@@ -49,19 +49,27 @@ it("brings a page in from its own side of the bar", () => {
     return h.animations;
   };
   // Each page is set before it is tapped, because the path can change after the stack does.
-  expect(h.animations).toEqual({ index: "none", spending: right, plan: right, accounts: right });
+  expect(h.animations).toEqual({
+    index: "none",
+    spending: right,
+    plan: right,
+    accounts: right,
+    chat: right,
+  });
   // The page that opened keeps the way it came, and the others turn to face it.
   expect(go("/finances/plan")).toEqual({
     index: left,
     spending: left,
     plan: right,
     accounts: right,
+    chat: right,
   });
   expect(go("/finances/spending")).toEqual({
     index: left,
     spending: left,
     plan: right,
     accounts: right,
+    chat: right,
   });
   // A page opened above the workspaces changes nothing.
   expect(go("/settings")).toMatchObject({ index: left, spending: left });
@@ -88,7 +96,13 @@ it("comes in over the page on screen when pages are tapped during a slide", () =
 it("starts from the place in the bar that a page inside another belongs to", () => {
   h.path = "/tasks/habits";
   render(<WorkspaceTabs workspace="tasks" />);
-  expect(h.animations).toEqual({ index: left, projects: left, lists: left, views: "none" });
+  expect(h.animations).toEqual({
+    index: left,
+    projects: left,
+    lists: left,
+    views: "none",
+    chat: right,
+  });
 });
 
 it("opens a page at once along with its workspace, or when it has no place in the bar", () => {

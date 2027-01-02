@@ -30,6 +30,9 @@ import { FinanceSpendingScreen } from "./spending";
 import { BucketTile, SpendingClimb, SpendingWater } from "./spending-picture";
 import { SpendingBuckets, SpendingShops, spendingPicture } from "./spending-summary";
 
+vi.mock("../../components/keyboard-avoiding-page", () => ({
+  KeyboardAvoidingPage: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
+}));
 vi.mock("../../components/workspace-chrome", () => import("../../../test/workspace-chrome"));
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");

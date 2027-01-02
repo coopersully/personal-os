@@ -94,11 +94,6 @@ vi.mock("../features/finances/assistant", () => ({
     <h1>Ask Finances {message ?? "latest"}</h1>
   ),
 }));
-vi.mock("../features/finances/ui", () => ({
-  FinanceScreen: ({ title, children }: PropsWithChildren<{ title: string }>) => (
-    <main aria-label={title}>{children}</main>
-  ),
-}));
 vi.mock("../features/finances/conversation", () => ({
   Conversation: () => <h1>Specialist conversation</h1>,
 }));
@@ -123,20 +118,18 @@ it("keeps both manager bookmarks distinct from the Finance specialist and shows 
   view.rerender(<Messages />);
   expect(screen.getByRole("heading", { name: "Manager conversation" })).toBeVisible();
   view.rerender(<Specialist />);
-  expect(screen.getByRole("main", { name: "Finance chat" })).toHaveTextContent(
-    "Specialist conversation",
-  );
+  expect(screen.getByRole("heading", { name: "Specialist conversation" })).toBeVisible();
   view.rerender(<Today />);
   expect(screen.getByRole("region", { name: "Local sky" })).toHaveTextContent("Daily brief");
 });
-it("opens a finance chat link on iPhone as the Ask Finances page, at its message", () => {
+it("opens a finance chat link on iPhone with its reviews, at its message", () => {
   pictures.on = true;
   const view = render(<Specialist />);
   expect(screen.getByRole("heading", { name: "Ask Finances latest" })).toBeVisible();
   params.current = { message: "message-1" };
   view.rerender(<Specialist />);
   expect(screen.getByRole("heading", { name: "Ask Finances message-1" })).toBeVisible();
-  expect(screen.queryByRole("main", { name: "Finance chat" })).toBeNull();
+  expect(screen.queryByRole("heading", { name: "Specialist conversation" })).toBeNull();
 });
 it.each([
   [LegacyManage, "/finances/assistant?view=For+you"],

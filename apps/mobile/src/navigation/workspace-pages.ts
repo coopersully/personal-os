@@ -5,11 +5,11 @@ export type WorkspacePageDefinition = {
   name: string;
   label: string;
   icon: IconName;
-  /** On iPhone, the round button above the bar instead of a place in it. */
-  apart?: boolean;
   /** Not always in the bar, so nothing loads it ahead of time. */
   sometimes?: boolean;
 };
+/** Every workspace's chat is the last page of its bar. */
+const chat = { name: "chat", label: "Chat", icon: "comment", sometimes: true } as const;
 /** Each workspace's bar, in order. A workspace opens on its first page. */
 export const workspacePages = {
   tasks: [
@@ -17,19 +17,21 @@ export const workspacePages = {
     { name: "projects", label: "Projects", icon: "project" },
     { name: "lists", label: "Lists", icon: "views" },
     { name: "views", label: "Browse", icon: "grid" },
+    chat,
   ],
   mail: [
     { name: "overview", label: "Overview", icon: "grid" },
     { name: "index", label: "Inbox", icon: "inbox" },
-    { name: "chat", label: "Chat", icon: "comment", sometimes: true },
+    chat,
   ],
   finances: [
     { name: "index", label: "Overview", icon: "grid" },
     { name: "spending", label: "Spending", icon: "receipt" },
     { name: "plan", label: "Plan", icon: "target" },
     { name: "accounts", label: "Accounts", icon: "wallet" },
-    { name: "assistant", label: "Ask", icon: "comment", apart: true },
+    chat,
   ],
+  calendar: [{ name: "index", label: "Calendar", icon: "calendar" }, chat],
   notes: [
     { name: "index", label: "Recent", icon: "clock" },
     { name: "pages", label: "Pages", icon: "note" },
@@ -40,6 +42,8 @@ export const workspacePages = {
 const parentPages: Record<string, string> = {
   // Where a link to one decision opens.
   "mail/decisions": "overview",
+  // Reviews and what changed open from the chat.
+  "finances/assistant": "chat",
   "tasks/habits": "views",
   "tasks/goals": "views",
   "tasks/project": "projects",

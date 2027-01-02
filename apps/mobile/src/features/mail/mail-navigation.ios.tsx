@@ -4,8 +4,8 @@ import { RoundButton } from "../../components/round-button";
 import { Dock, DockInsets, mailBadges } from "../../components/workspace-dock";
 import { WorkspaceTabs } from "../../components/workspace-tabs";
 import { useMailDecisionCount } from "../decisions/mail-asking";
+import { useRememberedChat } from "../manager/chat-in-bar";
 import { useSettingsResource } from "../settings/data";
-import { useChatInBar } from "./bar-pages";
 import { MailComposer } from "./composer";
 import { useMail, useMailAccounts } from "./data";
 import { newStart } from "./draft-logic";
@@ -37,7 +37,7 @@ function MailPages() {
   const installed = agent.active;
   const mail = useMail();
   const path = usePathname();
-  const chat = useChatInBar(mail.owner, settled, installed);
+  const chat = useRememberedChat("mail", mail.owner, settled, installed);
   const accountQuery = useMailAccounts();
   const accounts = accountQuery.data ?? [];
   const [chosen, setChosen] = useState("all");

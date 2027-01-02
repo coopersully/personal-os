@@ -42,6 +42,9 @@ import { FinanceSpendingScreen, Transactions } from "./spending";
 import { FinanceTransactionEditor } from "./transaction-editor";
 import { FinanceScreen } from "./ui";
 
+vi.mock("../../components/keyboard-avoiding-page", () => ({
+  KeyboardAvoidingPage: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
+}));
 vi.mock("../../components/workspace-chrome", () => import("../../../test/workspace-chrome"));
 vi.mock("../../components/alert", () => ({ Alert: { alert: h.alert } }));
 vi.mock("react-native-svg", () => ({
@@ -1087,7 +1090,7 @@ it("reads user and agent messages from the same ongoing conversation", async () 
       nextCursor: null,
     });
   mount(<FinanceAssistantScreen />);
-  fireEvent.click(await screen.findByRole("button", { name: /Load older messages/ }));
+  fireEvent.click(await screen.findByRole("button", { name: /Earlier messages/ }));
   await screen.findByText("Here are the recorded changes");
   expect(h.api.getFinanceConversationHistory).toHaveBeenLastCalledWith({ before: "12", limit: 50 });
 });
@@ -1104,10 +1107,10 @@ it("keeps the latest reply visible while older messages are loading", async () =
     .mockResolvedValueOnce({ messages: [message], nextCursor: "earlier" })
     .mockReturnValueOnce(older.promise);
   mount(<FinanceAssistantScreen />);
-  fireEvent.click(await screen.findByRole("button", { name: "Load older messages" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Earlier messages" }));
   expect(screen.getByText("Latest reply")).toBeInTheDocument();
   expect(await screen.findByText("Loading…")).toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: "Load older messages" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Earlier messages" })).toBeNull();
   await act(async () =>
     older.resolve({
       messages: [{ ...message, id: "old", text: "Earlier reply" }],
@@ -2599,24 +2602,6 @@ it("sends a null legacy profile revision and dismisses approval failure after cl
   expect(h.dismiss).toHaveBeenCalledWith("save");
   expect(h.error).not.toHaveBeenCalled();
   expect(h.success).not.toHaveBeenCalled();
-});
-
-it("shrinks the chat region above the keyboard and restores it on dismissal", async () => {
-  h.params = { view: "Conversation" };
-  const view = mount(<FinanceAssistantScreen />);
-  await screen.findByLabelText("Message Finances");
-  act(() => h.keyboardListeners.get("keyboardDidShow")?.({ endCoordinates: { screenY: 500 } }));
-  expect(screen.getByTestId("chat-frame").firstElementChild).toHaveAttribute(
-    "data-padding-bottom",
-    "300",
-  );
-  act(() => h.keyboardListeners.get("keyboardDidHide")?.());
-  expect(screen.getByTestId("chat-frame").firstElementChild).toHaveAttribute(
-    "data-padding-bottom",
-    "0",
-  );
-  view.unmount();
-  expect(h.keyboardListeners.has("keyboardDidShow")).toBe(false);
 });
 
 it("keeps the accessible circular Send action inside the message field", async () => {

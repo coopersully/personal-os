@@ -16,6 +16,9 @@ import { FinanceGoalScreen, goalPicture } from "./goals";
 import { netWorthLayers } from "./money-pictures";
 
 // The iPhone pages opened from Finances: an account, a goal, the buckets and the conversation.
+vi.mock("../../components/keyboard-avoiding-page", () => ({
+  KeyboardAvoidingPage: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
+}));
 vi.mock("../../components/workspace-chrome", () => import("../../../test/workspace-chrome"));
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
@@ -666,8 +669,6 @@ it("lets messages scroll away under the header", async () => {
     </WorkspaceHeaderInset.Provider>,
   );
   expect(await screen.findByText("Ask about your money")).toBeTruthy();
-  // The page itself starts at the top of the screen, and only its content is moved down.
-  expect(h.screen).toMatchObject({ edgeToEdge: true, scroll: false });
   expect(h.scroll?.contentContainerStyle?.paddingTop).toBeGreaterThan(109);
   expect(h.scroll?.scrollIndicatorInsets).toEqual({ top: 109 });
 });

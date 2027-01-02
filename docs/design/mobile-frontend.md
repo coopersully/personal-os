@@ -47,8 +47,8 @@ an honest fallback on unsupported platforms/web. The vertical workspace selector
 accepted custom interaction using native glass. Avoid fake glass shaders or custom tab indicator physics.
 
 One round button sits just above the bar at the bottom right. It adds something in Tasks, writes a
-message in Mail, and asks nohmi on Today and Finances. A page never has two. It is absent over a
-conversation, whose own message field takes that place. In the browser Ask stays a page in the bar.
+message in Mail, and asks nohmi on Today. A page never has two. It is absent over a conversation, whose own
+message field takes that place. A workspace's own chat is the last page in its bar ([chat](chat.md)).
 
 ## Shell, navigation and motion
 
@@ -298,10 +298,10 @@ when the action has a more informative name. Do not duplicate the same toast in 
 ### Finance workspace destinations
 
 The approved mobile Finance map uses Overview, Spending, Plan and Accounts
-in the workspace dock, and Ask as the round button on iPhone. Spending owns Summary and Transactions; Plan owns Budget,
+in the workspace dock, and Chat as its last page. Spending owns Summary and Transactions; Plan owns Budget,
 Cash flow, and Wealth. Assistant presents the existing conversation, review queue, approvals,
 review and correction pages, and recorded activity; it does not create a second decision store. Preserve the
-selected workspace tint, filled icons and the Ask unread count on its button.
+selected workspace tint, filled icons and the unread count on Chat.
 
 Finance summaries must preserve the server's currency, contribution basis, coverage,
 and freshness qualifications. Unknown included balances are not zero. Do not display

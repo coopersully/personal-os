@@ -1,17 +1,30 @@
 // @vitest-environment jsdom
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { useChatInBar } from "./bar-pages";
+import { useChatInBar, useRememberedChat } from "./chat-in-bar";
 
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
   return createRequire(`${process.cwd()}/package.json`)("react");
 });
 const device = vi.hoisted(() => ({ getItemAsync: vi.fn(), setItemAsync: vi.fn() }));
+vi.mock("../auth/context", () => ({ useAuth: () => h.auth }));
+vi.mock("../../navigation/access", () => ({
+  useWorkspaceAccess: () => ({ opens: () => true }),
+}));
+vi.mock("./channel", () => ({ readChannel: h.read }));
+vi.mock("@tanstack/react-query", () => ({
+  useQuery: (options: unknown) => h.query(options),
+}));
+const h = vi.hoisted(() => ({
+  auth: { state: { user: { id: "me" } }, session: { api: () => "api" } },
+  read: vi.fn(),
+  query: vi.fn(),
+}));
 vi.mock("../../components/device-storage", () => device);
 const open = async (owner: string | undefined, known: boolean, now: boolean) => {
   const view = renderHook(
-    (props: [string | undefined, boolean, boolean]) => useChatInBar(...props),
+    (props: [string | undefined, boolean, boolean]) => useRememberedChat("mail", ...props),
     { initialProps: [owner, known, now] },
   );
   await act(async () => {});
@@ -67,4 +80,23 @@ it("reads what an older version saved, which had a second digit", async () => {
   expect((await open("me", false, false)).result.current).toBe(false);
   device.getItemAsync.mockResolvedValue("10");
   expect((await open("me", false, false)).result.current).toBe(true);
+});
+
+it("adds Tasks' and Calendar's Chat once an agent answers there", async () => {
+  h.query.mockReturnValue({ isSuccess: true, data: true });
+  const view = renderHook(() => useChatInBar("tasks"));
+  await act(async () => {});
+  expect(view.result.current).toBe(true);
+  const [asked] = h.query.mock.lastCall as [{ queryFn: () => Promise<boolean>; enabled: boolean }];
+  const { queryFn, enabled } = asked;
+  expect(enabled).toBe(true);
+  h.read.mockResolvedValueOnce({ upkeepConnected: true }).mockResolvedValueOnce({});
+  expect(await queryFn()).toBe(true);
+  expect(await queryFn()).toBe(false);
+  expect(h.read).toHaveBeenCalledWith("api", "tasks", "UTC", undefined);
+  h.query.mockReturnValue({ isSuccess: false, data: undefined });
+  const unasked = renderHook(() => useChatInBar("calendar", false));
+  await act(async () => {});
+  expect(unasked.result.current).toBe(false);
+  expect(h.query.mock.calls.at(-1)?.[0]).toMatchObject({ enabled: false });
 });

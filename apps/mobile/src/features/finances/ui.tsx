@@ -312,6 +312,7 @@ export function ReadState({
   query,
   children,
   notifyErrors = true,
+  retryRow,
 }: {
   query: {
     feedbackKey?: string;
@@ -327,6 +328,8 @@ export function ReadState({
   children: ReactNode;
   /** A containing action may already own feedback for this exact read failure. */
   notifyErrors?: boolean;
+  /** The way to try again, where a finance row doesn't fit. */
+  retryRow?: (retry: () => void) => ReactNode;
 }) {
   const instanceId = useId();
   const toastId = query.feedbackKey ?? instanceId;
@@ -400,7 +403,11 @@ export function ReadState({
     );
   if (query.isPending) return <Placeholder label="Loading finance data" />;
   if (!readShown(query))
-    return <FinanceRow title="Retry loading" icon="disconnected" onPress={() => void retry()} />;
+    return retryRow ? (
+      retryRow(() => void retry())
+    ) : (
+      <FinanceRow title="Retry loading" icon="disconnected" onPress={() => void retry()} />
+    );
   return <>{children}</>;
 }
 

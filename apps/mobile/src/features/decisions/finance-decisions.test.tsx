@@ -12,6 +12,9 @@ import {
   WorkspaceDecisions,
 } from "./finance-decisions";
 
+vi.mock("../../components/keyboard-avoiding-page", () => ({
+  KeyboardAvoidingPage: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
+}));
 vi.mock("../../components/dropdown", () => import("../../../test/dropdown"));
 vi.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
@@ -155,6 +158,9 @@ vi.mock("../../components/keyboard-avoiding-page", () => ({
   KeyboardAvoidingPage: ({ children }: PropsWithChildren) => (
     <div data-testid="keyboard-avoiding">{children}</div>
   ),
+}));
+vi.mock("../../components/workspace-chrome", () => ({
+  WorkspaceChrome: ({ children }: PropsWithChildren) => children,
 }));
 vi.mock("../../components/dashboard-ui", async (load) => ({
   ...(await load<typeof import("../../components/dashboard-ui")>()),

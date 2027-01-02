@@ -1005,7 +1005,18 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     db: dependencies.db,
     encryptionKey: dependencies.config.encryptionKey,
     config: pushConfig,
-    transport: createApnsTransport(pushConfig),
+    transport: createApnsTransport(pushConfig, ({ topic, status, reason }) =>
+      dependencies.log?.({
+        event: "native_push_refused",
+        code: reason,
+        source: topic,
+        method: "POST",
+        path: "/3/device",
+        requestId: randomUUID(),
+        durationMs: 0,
+        status,
+      }),
+    ),
     ...(dependencies.now ? { now: dependencies.now } : {}),
     log: dependencies.log,
     // The briefing reads the glance as the account owner would see it on Today.

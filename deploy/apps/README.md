@@ -16,6 +16,8 @@ iPhone and the installed Mac app are there; the Mac Mini has none of them.
    away is retried on every pass, not counted as a failure.
    If the connection drops during the install, the finished build is kept and tried again after 5
    minutes, then less often, up to once an hour.
+   After an Xcode or iOS update the iPhone must be unlocked once near the Mac before it accepts an
+   install. A notification says so, the build is kept, and every pass checks for it.
    After installing, it asks the iPhone for the new build number for up to 30 seconds.
    Signing needs Apple's servers. When they are out of reach, for example because the Mac is offline
    or its lid was closed, the compiled app is kept and signed later on the same schedule. After five

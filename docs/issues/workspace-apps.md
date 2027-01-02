@@ -39,6 +39,10 @@ shows an alert.
   on the iPhone itself, from the next time it opens. An app whose switch is off stays off; nohmi does not send instead.
 - [x] The limits of 4 an hour and 12 a day still cover Mail and Finances together. Due tasks have their
   own limit of 30 a day, and several due at once are one alert.
+- [x] All four apps with alerts registered on the iPhone (January 1). Apple refused noFinances' first alert
+  and nohmi showed it instead
+- [ ] Apple's reason for that refusal, now logged as `native_push_refused`, and the fix
+- [x] An install that needs the iPhone unlocked keeps the build and waits
 - [ ] A real alert from noMail, noTasks and noFinances, confirmed on the iPhone
 
 ## Building and installing

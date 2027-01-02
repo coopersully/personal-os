@@ -58,7 +58,11 @@ export function classifyApnsResponse(status: number, reason?: string): NativePus
 }
 
 /** Transport errors, including timeout, cannot prove whether APNs accepted a request. */
-export function createApnsTransport(config: ApnsConfig): NativePushTransport {
+export function createApnsTransport(
+  config: ApnsConfig,
+  /** Apple's own reason for a refusal. It holds no token or content. */
+  onRefused?: (refusal: { topic: string; status: number; reason: string }) => void,
+): NativePushTransport {
   let cachedJwt: { value: string; created: number } | undefined;
   return async ({ token, id, payload, topic = config.topic, lifetimeSeconds = 3600 }) => {
     if (!config.enabled) return "failed";
@@ -130,6 +134,12 @@ export function createApnsTransport(config: ApnsConfig): NativePushTransport {
             } catch {
               /* Status still defines explicit rejection. */
             }
+            if (!settled && status !== 200)
+              onRefused?.({
+                topic,
+                status,
+                reason: reason && /^\w{1,60}$/.test(reason) ? reason : "unknown",
+              });
             finish(classifyApnsResponse(status, reason));
           });
           stream.end(JSON.stringify(payload));

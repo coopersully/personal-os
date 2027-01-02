@@ -10,6 +10,7 @@ import {
   lostAppleConnection,
   lostConnection,
   missingApps,
+  needsUnlock,
   nextStep,
   placedOn,
   recordFailure,
@@ -106,6 +107,15 @@ test("a dropped phone connection keeps the build and backs off; a bad build stil
   }
   assert.deepEqual(delays, [5, 10, 20, 40, 60, 60]);
   assert.equal(nextStep({ waiting }, a), "install");
+});
+
+test("a phone that must be unlocked once is told apart from a bad build", () => {
+  const locked = new Error("/usr/bin/xcrun devicectl failed: ...", {
+    cause:
+      "ERROR: The developer disk image could not be mounted on this device. The device was still locked.",
+  });
+  assert.ok(needsUnlock(locked));
+  assert.ok(!needsUnlock(new Error("x failed: ApplicationVerificationFailed")));
 });
 
 test("signing is retried only when the network dropped", () => {

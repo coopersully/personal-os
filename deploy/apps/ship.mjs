@@ -28,6 +28,7 @@ import {
   lostConnection,
   maximumAttempts,
   missingApps,
+  needsUnlock,
   nextStep,
   placedOn,
   recordFailure,
@@ -347,8 +348,26 @@ function phoneLocked(config) {
   }
 }
 
+/**
+ * Once an install has needed the phone unlocked, each pass waits for that and then has the Mac load
+ * Apple's support files, which closes nothing on the phone. Installs work on a locked phone after.
+ */
+function supportLoaded(config, waiting, locked) {
+  if (!waiting.needsUnlock) return true;
+  if (locked) return false;
+  devicectl("device", "info", "processes", "--device", config.phone);
+  waiting.needsUnlock = false;
+  return true;
+}
+
 /** Keeps a finished build whose install lost the phone. Any other error is thrown again. */
 function keepForLater(error, waiting, name) {
+  if (needsUnlock(error)) {
+    if (!waiting.needsUnlock) notify(`${name} is built. Unlock the iPhone once near this Mac.`);
+    waiting.needsUnlock = true;
+    say(`${name}: the phone has to be unlocked once. Keeping the build.`);
+    return false;
+  }
   if (!lostConnection(error)) throw error;
   Object.assign(waiting, recordLostConnection(waiting, Date.now()));
   say(`${name}: lost the phone while installing (${waiting.lost}). Keeping the build.`);
@@ -367,6 +386,7 @@ async function installPhone(config, waiting) {
   const locked = phoneLocked(config);
   if (locked === null) return false;
   try {
+    if (!supportLoaded(config, waiting, locked)) return false;
     // An install whose connection dropped may have finished on the phone anyway.
     if (waiting.lost && phoneBuild(config) === waiting.buildNumber) return true;
     if (!canInstallPhone({ locked, waitingMs: Date.now() - waiting.since })) return false;
@@ -394,6 +414,7 @@ async function installWorkspaces(config, waiting, app) {
   if (locked === null) return false;
   const id = (workspace) => `app.personal-os.${workspace}`;
   try {
+    if (!supportLoaded(config, waiting, locked)) return false;
     const builds = Object.fromEntries(
       waiting.apps.map(({ workspace }) => [workspace, phoneBuild(config, id(workspace))]),
     );

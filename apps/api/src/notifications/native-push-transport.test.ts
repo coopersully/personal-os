@@ -95,6 +95,21 @@ describe("direct APNs boundary", () => {
     socket(503, '{"reason":"ServiceUnavailable"}');
     expect(await transport(input)).toBe("retryable");
   });
+  it("tells which app Apple refused and why, and nothing else", async () => {
+    const refused = vi.fn();
+    const transport = createApnsTransport(config, refused);
+    socket();
+    await transport(input);
+    expect(refused).not.toHaveBeenCalled();
+    socket(403, '{"reason":"InvalidProviderToken"}');
+    await transport({ ...input, topic: "app.personal-os.finances" });
+    socket(400, '{"reason":"not a reason: abab"}');
+    await transport(input);
+    expect(refused.mock.calls).toEqual([
+      [{ topic: "app.personal-os.finances", status: 403, reason: "InvalidProviderToken" }],
+      [{ topic: config.topic, status: 400, reason: "unknown" }],
+    ]);
+  });
   it("fences timeout and network errors as uncertain", async () => {
     vi.useFakeTimers();
     const { session, stream } = socket();

@@ -78,6 +78,16 @@ export function lostConnection(error) {
   );
 }
 
+/**
+ * After an Xcode or iOS update the Mac loads Apple's support files onto the phone once more, which
+ * iOS allows only while the phone is unlocked.
+ */
+export function needsUnlock(error) {
+  return /developer disk image could not be mounted|device was still locked/i.test(
+    `${error.message} ${error.cause ?? ""}`,
+  );
+}
+
 /** Asks again for a while: the phone can name the old build for a moment after an install. */
 export async function eventually(check, { tries = 10, waitMs = 3000 } = {}) {
   for (let asked = 1; ; asked += 1) {

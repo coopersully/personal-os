@@ -26,6 +26,9 @@ import {
 } from "./spending-math";
 import { SpendingList } from "./spending-views";
 
+vi.mock("../../components/keyboard-avoiding-page", () => ({
+  KeyboardAvoidingPage: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
+}));
 vi.mock("react-native-svg", () => import("../../../test/svg"));
 vi.mock("expo-crypto", () => ({ randomUUID: () => crypto.randomUUID() }));
 vi.mock("react", async () => {

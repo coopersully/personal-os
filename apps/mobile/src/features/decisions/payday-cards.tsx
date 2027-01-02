@@ -145,7 +145,7 @@ export function paycheckCards(
           }),
       yesLabel: "It’s my pay",
       noLabel: "Not my pay",
-      onAsk: () => router.navigate("/finances/assistant?view=Conversation"),
+      onAsk: () => router.navigate("/finances/chat"),
       suggested,
     },
   ];
@@ -197,7 +197,7 @@ export function changedPaycheckCards(
       reason: `${changed.name} paid ${paid} on ${formatLocalDate(changed.receivedDate)}. It’s usually ${usual}.`,
       yesLabel: "From now on",
       noLabel: "Just this once",
-      onAsk: () => router.navigate("/finances/assistant?view=Conversation"),
+      onAsk: () => router.navigate("/finances/chat"),
       changed,
     },
   ];

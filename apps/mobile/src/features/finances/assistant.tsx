@@ -7,8 +7,6 @@ import { View } from "react-native";
 import { AgentPortrait } from "../../components/agent-portrait";
 import { useWorkspaceHeader } from "../../components/header-page";
 import { hasPictures } from "../../components/picture-screen";
-import { Screen } from "../../components/screen";
-import { inOwnApp } from "../../navigation/app-words";
 import { ActivityEvidence } from "./activity-evidence";
 import { useCategoryIcon } from "./category-look";
 import { categoryLabel } from "./category-presentation";
@@ -175,7 +173,7 @@ function Attention() {
   );
 }
 const pageNames = {
-  Conversation: inOwnApp("finances", "Ask your agent", "Ask Finances"),
+  Conversation: "Chat",
   "For you": "Reviews and approvals",
   Activity: "What changed",
 } as const;
@@ -189,7 +187,7 @@ function AssistantSheet({ children }: PropsWithChildren) {
 /** `message` opens the conversation at a referenced source message. */
 export function FinanceAssistantScreen({ message }: { message?: string | undefined } = {}) {
   const { owner } = useFinance();
-  // On iPhone the round button asks for a conversation; the browser's tab opens on what waits.
+  // On iPhone this is the bar's Chat page; the browser's tab opens on what waits.
   const home: AssistantMode = hasPictures ? "Conversation" : "For you";
   const [mode, setMode] = useState<AssistantMode>(home);
   const [fromChat, setFromChat] = useState(false);
@@ -220,11 +218,18 @@ export function FinanceAssistantScreen({ message }: { message?: string | undefin
         })),
       { id: "automations", label: "Automations", icon: "agent", onPress: automations },
     ],
-    detail: { title: pageNames[mode], ...(fromChat && { onBack: openConversation }) },
+    // The conversation is a page of the bar, so it keeps the workspace's name.
+    ...(mode !== "Conversation" && {
+      detail: { title: pageNames[mode], ...(fromChat && { onBack: openConversation }) },
+    }),
   });
   const page =
     mode === "Conversation" ? (
-      <Conversation key={`${owner}:${message ?? "latest"}`} target={message} />
+      <Conversation
+        key={`${owner}:${message ?? "latest"}`}
+        target={message}
+        place={hasPictures ? "page" : "inside"}
+      />
     ) : mode === "Activity" ? (
       <Activity key={owner} onConversation={openConversation} />
     ) : (
@@ -270,12 +275,7 @@ export function FinanceAssistantScreen({ message }: { message?: string | undefin
       </>
     );
   if (hasPictures && mode !== "Conversation") return <AssistantSheet>{page}</AssistantSheet>;
-  if (hasPictures)
-    return (
-      <Screen chrome edgeToEdge scroll={false}>
-        {page}
-      </Screen>
-    );
+  if (hasPictures) return page;
   return (
     <FinanceScreen
       title={mode === "For you" ? "Assistant" : mode}

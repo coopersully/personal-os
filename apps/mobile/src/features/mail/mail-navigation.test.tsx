@@ -14,6 +14,7 @@ vi.mock("expo-haptics", () => ({ selectionAsync: vi.fn() }));
 vi.mock("../../components/page-bar-backdrop", () => ({ PageBarBackdrop: () => null }));
 vi.mock("../../navigation/workspace-motion", () => ({ useWorkspaceMotion: () => null }));
 vi.mock("../../navigation/use-stable-pan", () => ({ useStablePan: () => ({}) }));
+vi.mock("../auth/context", () => ({ useAuth: () => ({ state: {}, session: {} }) }));
 vi.mock("../finances/conversation-unread", () => ({ useAssistantBadge: () => undefined }));
 vi.mock("react-native-safe-area-context", async () => ({
   SafeAreaInsetsContext: (await import("react")).createContext({ bottom: 0 }),

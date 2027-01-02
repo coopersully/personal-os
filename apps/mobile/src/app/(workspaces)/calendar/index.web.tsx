@@ -1,20 +1,20 @@
 import { calendarDefaultView, compactCalendarWidth } from "@personal-os/client-features/calendar";
 import { useRendererLocation, useRendererNavigate } from "@personal-os/web/renderer";
 import { ActivityIndicator, Pressable, Text, useWindowDimensions, View } from "react-native";
-import { HeaderRoom } from "../../components/header-room";
+import { HeaderRoom } from "../../../components/header-room";
 import {
   browserCalendarDestination,
   browserCalendarEventHref,
   browserCalendarHref,
   browserCalendarView,
   calendarOpeningView,
-} from "../../features/calendar/browser-route";
-import { useCalendarLayoutPreferences } from "../../features/calendar/data";
-import { CalendarEventRecord } from "../../features/calendar/event-detail";
-import { BrowserCalendarGrid } from "../../features/calendar/grid.web";
-import { rememberOccurrence } from "../../features/calendar/opened-occurrence";
-import { CalendarEventNavigation } from "../../features/calendar/ui";
-import { useTheme } from "../../theme";
+} from "../../../features/calendar/browser-route";
+import { useCalendarLayoutPreferences } from "../../../features/calendar/data";
+import { CalendarEventRecord } from "../../../features/calendar/event-detail";
+import { BrowserCalendarGrid } from "../../../features/calendar/grid.web";
+import { rememberOccurrence } from "../../../features/calendar/opened-occurrence";
+import { CalendarEventNavigation } from "../../../features/calendar/ui";
+import { useTheme } from "../../../theme";
 
 /**
  * Calendar in the browser. All five views share one frame, `BrowserCalendarGrid`. Bare `/calendar` opens the account's layout

@@ -5,13 +5,13 @@ import { useEffect, useRef, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { actionToast, dismissToast } from "../../components/action-toast";
 import { ChatComposer } from "../../components/chat/composer";
-import { ChatConnect, ChatStarters } from "../../components/chat/parts";
+import { ChatLink, ChatStarters } from "../../components/chat/parts";
 import { Icon } from "../../components/icons";
-import { spacing, textStyle, touchTarget, useTheme, workspaceColor } from "../../theme";
+import { textStyle, touchTarget, useTheme, workspaceColor } from "../../theme";
 import { useAuth } from "../auth/context";
 import { useCategoryIcon } from "./category-look";
 import { useFinance, useFinanceRead } from "./data";
-import { financeLabel, recordAmount } from "./presentation";
+import { recordAmount } from "./presentation";
 import { ReadState } from "./ui";
 
 type Attachment = {
@@ -225,75 +225,75 @@ function MessageDraft({
     }
   };
   return (
-    <ReadState query={readiness} notifyErrors={shown}>
-      <View style={{ gap: spacing.sm }}>
-        {readiness.data && !readiness.data.canSend && (
-          <ChatConnect
-            channel="finances"
-            href="/settings/agents"
-            hint={financeLabel(readiness.data.reason)}
-          />
-        )}
-        {quiet && canWrite && !text && !transactionId && !previous && (
-          <ChatStarters channel="finances" onPick={setText} />
-        )}
-        {previous && !text && (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Resume previous draft"
-            onPress={() => onAttach(typeof previousId === "string" ? previousId : undefined)}
-            style={{ minHeight: 44, justifyContent: "center" }}
-          >
-            <Text style={[textStyle.subheadline, { color: t.ink, fontWeight: "600" }]}>
-              Resume previous draft
-            </Text>
-          </Pressable>
-        )}
-        <ChatComposer
-          channel="finances"
-          value={text}
-          enabled={!pending}
-          canSend={!pending && !!text.trim() && canWrite && !attachmentBlocked}
-          pending={pending}
-          maxLength={10000}
-          onChange={setText}
-          onSend={() => void send()}
+    <View>
+      {readiness.isError && (
+        <ReadState
+          query={readiness}
+          notifyErrors={shown}
+          retryRow={(retry) => <ChatLink label="Try again" onPress={retry} />}
         >
-          {!!transactionId && (
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingLeft: 16 }}>
-              <Icon
-                name={categoryIcon(attached?.category ?? "Uncategorized")}
-                color={workspaceColor(t, "finances")}
-                size={18}
-              />
-              <Text
-                numberOfLines={2}
-                style={[textStyle.subheadline, { flex: 1, fontWeight: "600", color: t.ink }]}
-              >
-                {attached && !attachmentBlocked
-                  ? `${attached.merchant} · ${recordAmount(attached.amount, attached.currencyCode)}`
-                  : attachment.isPending
-                    ? "Loading transaction…"
-                    : "Transaction unavailable"}
-              </Text>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Remove transaction attachment"
-                disabled={pending}
-                onPress={detach}
-                style={{
-                  width: touchTarget,
-                  height: touchTarget,
-                  alignItems: "center",
-                  justifyContent: "center",
-                }}
-              >
-                <Icon name="cancel" color={t.secondary} size={16} />
-              </Pressable>
-            </View>
-          )}
-        </ChatComposer>
-      </View>
-    </ReadState>
+          {null}
+        </ReadState>
+      )}
+      {quiet && canWrite && !text && !transactionId && !previous && (
+        <ChatStarters channel="finances" onPick={setText} />
+      )}
+      {previous && !text && (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Resume previous draft"
+          onPress={() => onAttach(typeof previousId === "string" ? previousId : undefined)}
+          style={{ minHeight: 44, justifyContent: "center" }}
+        >
+          <Text style={[textStyle.subheadline, { color: t.ink, fontWeight: "600" }]}>
+            Resume previous draft
+          </Text>
+        </Pressable>
+      )}
+      <ChatComposer
+        channel="finances"
+        value={text}
+        enabled={!pending}
+        canSend={!pending && !!text.trim() && canWrite && !attachmentBlocked}
+        pending={pending}
+        maxLength={10000}
+        onChange={setText}
+        onSend={() => void send()}
+      >
+        {!!transactionId && (
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingLeft: 16 }}>
+            <Icon
+              name={categoryIcon(attached?.category ?? "Uncategorized")}
+              color={workspaceColor(t, "finances")}
+              size={18}
+            />
+            <Text
+              numberOfLines={2}
+              style={[textStyle.subheadline, { flex: 1, fontWeight: "600", color: t.ink }]}
+            >
+              {attached && !attachmentBlocked
+                ? `${attached.merchant} · ${recordAmount(attached.amount, attached.currencyCode)}`
+                : attachment.isPending
+                  ? "Loading transaction…"
+                  : "Transaction unavailable"}
+            </Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Remove transaction attachment"
+              disabled={pending}
+              onPress={detach}
+              style={{
+                width: touchTarget,
+                height: touchTarget,
+                alignItems: "center",
+                justifyContent: "center",
+              }}
+            >
+              <Icon name="cancel" color={t.secondary} size={16} />
+            </Pressable>
+          </View>
+        )}
+      </ChatComposer>
+    </View>
   );
 }

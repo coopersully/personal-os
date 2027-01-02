@@ -50,7 +50,7 @@ export function WorkspaceAddButton({
   // The browser task workspace owns capture in its active list or directory.
   if (browserOwnsTaskCapture && owner === "tasks" && !page) return null;
   // An opened project adds to itself, and only when it takes new work.
-  if (owner === "tasks" && (page === "views" || page === "project")) return null;
+  if (owner === "tasks" && ["views", "project", "chat"].includes(page ?? "")) return null;
   if (owner === "notes" && !["page", "trash", "templates", "import"].includes(page ?? ""))
     return (
       <RoundButton
@@ -78,7 +78,7 @@ export function WorkspaceAddButton({
   );
 }
 
-/** Ask nohmi, from Today. Finances has the same button in its tab bar. */
+/** Ask nohmi, from Today, which has no bar for a chat. */
 export function WorkspaceAskButton() {
   if (usePathname() !== "/" || Platform.OS !== "ios") return null;
   return (

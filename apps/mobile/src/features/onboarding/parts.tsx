@@ -85,7 +85,8 @@ export function Enter({
 
 /** On the web the new question takes the focus, so it is read out and Tab goes on from it. */
 function focusTitle(node: unknown) {
-  if (typeof HTMLElement !== "undefined" && node instanceof HTMLElement) {
+  // React Native has an HTMLElement of its own, without a style to set.
+  if (Platform.OS === "web" && node instanceof HTMLElement) {
     node.tabIndex = -1;
     node.style.outline = "none";
     node.focus({ preventScroll: true });

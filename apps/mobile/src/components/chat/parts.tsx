@@ -13,6 +13,7 @@ import { textStyle, touchTarget, useTheme, withAlpha } from "../../theme";
 import { ColorTile } from "../color-tile";
 import { Icon, type IconName } from "../icons";
 import { Arrived, motionIsStill } from "../motion";
+import { Placeholder } from "../placeholder";
 import { type ChatChannel, chatTint, chatVoices } from "./voice";
 
 const bubble = 20;
@@ -26,6 +27,64 @@ function ChatMark({ channel, size }: { channel: ChatChannel; size: number }) {
     <View style={{ borderRadius: size / 2, overflow: "hidden" }}>
       <ColorTile icon={icon} tile={tile} size={size} filled />
     </View>
+  );
+}
+
+/** What the first load shows: two bubbles where the newest messages will be. */
+export function ChatLoading() {
+  const t = useTheme();
+  return (
+    <View style={{ flexGrow: 1, justifyContent: "flex-end" }}>
+      <Placeholder label="Loading conversation">
+        <View style={{ gap: 12 }}>
+          {(
+            [
+              ["flex-end", "46%", 41],
+              ["flex-start", "78%", 104],
+            ] as const
+          ).map(([alignSelf, width, height]) => (
+            <View
+              key={alignSelf}
+              style={{ alignSelf, width, height, borderRadius: bubble, backgroundColor: t.surface }}
+            />
+          ))}
+        </View>
+      </Placeholder>
+    </View>
+  );
+}
+
+/** One line over the messages: earlier ones, or another try. */
+export function ChatLink({
+  label,
+  disabled = false,
+  busy = false,
+  onPress,
+}: {
+  label: string;
+  disabled?: boolean;
+  /** Says so in place while it loads what was asked for. */
+  busy?: boolean;
+  onPress: () => void;
+}) {
+  const t = useTheme();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      disabled={disabled || busy}
+      onPress={onPress}
+      style={({ pressed }) => ({
+        minHeight: touchTarget,
+        alignSelf: "center",
+        justifyContent: "center",
+        paddingHorizontal: 16,
+        opacity: pressed || disabled || busy ? 0.6 : 1,
+      })}
+    >
+      <Text style={[textStyle.subheadline, { fontWeight: "600", color: t.secondary }]}>
+        {busy ? "Loading…" : label}
+      </Text>
+    </Pressable>
   );
 }
 

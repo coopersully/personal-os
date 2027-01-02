@@ -24,11 +24,29 @@ vi.mock("react-native", async () => {
     AppState: { currentState: "active", addEventListener: () => ({ remove: () => {} }) },
   };
 });
+vi.mock("react-native-safe-area-context", () => ({
+  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+}));
 vi.mock("../../components/keyboard-avoiding-page", () => ({
   KeyboardAvoidingPage: ({ children }: PropsWithChildren) => <div>{children}</div>,
 }));
-vi.mock("../../components/editor-header", () => ({
-  editorActionsOptions: (_: string, menu: RowAction[]) => ({ menu }),
+vi.mock("../../components/workspace-chrome", () => ({
+  WorkspaceChrome: ({
+    detail,
+    children,
+  }: PropsWithChildren<{ detail: { title: string; menu: RowAction[] } }>) => (
+    <>
+      <header>
+        <h1>{detail.title}</h1>
+        {detail.menu.map(({ id, label, disabled, onPress }) => (
+          <button type="button" key={id} disabled={!!disabled} onClick={onPress}>
+            {label}
+          </button>
+        ))}
+      </header>
+      {children}
+    </>
+  ),
 }));
 vi.mock("../../components/icons", () => ({ Icon: () => null }));
 vi.mock("../../components/dashboard-ui", () => ({ Collapsible: () => null }));
@@ -48,18 +66,6 @@ vi.mock("expo-router", async () => {
   return {
     router: { push: h.push },
     useFocusEffect: (callback: () => () => void) => useEffect(callback, [callback]),
-    Stack: {
-      Screen: ({ options }: { options: { title: string; menu: RowAction[] } }) => (
-        <header>
-          <h1>{options.title}</h1>
-          {options.menu.map(({ id, label, disabled, onPress }) => (
-            <button type="button" key={id} disabled={!!disabled} onClick={onPress}>
-              {label}
-            </button>
-          ))}
-        </header>
-      ),
-    },
   };
 });
 vi.mock("sonner-native", () => ({

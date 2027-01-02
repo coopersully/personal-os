@@ -5,6 +5,7 @@ import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { SafeAreaInsetsContext, useSafeAreaInsets } from "react-native-safe-area-context";
 import { useMailDecisionCount } from "../features/decisions/mail-asking";
 import { useAssistantBadge } from "../features/finances/conversation-unread";
+import { useChatInBar } from "../features/manager/chat-in-bar";
 import { leavePage } from "../features/shell/leave-page";
 import { dispatch } from "../navigation/dispatch";
 import { useHeldPath } from "../navigation/held-path";
@@ -17,7 +18,6 @@ import {
 import { useTheme, workspaceColor } from "../theme";
 import { Icon } from "./icons";
 import { PageBarBackdrop } from "./page-bar-backdrop";
-import { roundButtonTone } from "./round-button";
 import {
   dockBottomPadding,
   dockOverlap,
@@ -35,6 +35,7 @@ export function WorkspaceDock() {
   const owner = usePathname().split("/")[1];
   if (owner === "mail") return <MailDock />;
   if (owner === "finances") return <FinanceDock />;
+  if (owner === "tasks" || owner === "calendar") return <AgentDock key={owner} workspace={owner} />;
   return <Dock />;
 }
 /** Only a real ask earns a badge; an unread count is not one (brand kit, No hooks). */
@@ -48,16 +49,10 @@ function MailDock() {
 }
 function FinanceDock() {
   const unread = useAssistantBadge();
-  if (Platform.OS !== "ios") return <Dock badges={unread ? { assistant: unread } : undefined} />;
-  return (
-    <Dock
-      ask={{
-        label: unread ? `Ask about your finances, ${unread.label}` : "Ask about your finances",
-        badge: unread?.value,
-        onPress: () => router.navigate("/finances/assistant"),
-      }}
-    />
-  );
+  return <Dock badges={unread ? { chat: unread } : undefined} />;
+}
+function AgentDock({ workspace }: { workspace: "tasks" | "calendar" }) {
+  return <Dock agentPages={useChatInBar(workspace)} />;
 }
 /** The native page content clears the row, but the dock itself uses the physical inset. */
 export function DockInsets({ children, enabled = true }: PropsWithChildren<{ enabled?: boolean }>) {
@@ -77,11 +72,8 @@ export function DockInsets({ children, enabled = true }: PropsWithChildren<{ ena
 export function Dock({
   agentPages = true,
   badges,
-  ask,
 }: {
   agentPages?: boolean;
-  /** The round chat button at the end of the row. */
-  ask?: { label: string; badge: string | undefined; onPress: () => void };
   badges?: Partial<Record<string, DockBadge>>;
 }) {
   const theme = useTheme();
@@ -89,9 +81,9 @@ export function Dock({
   const path = usePathname();
   const owner = path.split("/")[1] as keyof typeof workspacePages;
   const selected = selectedPage(path);
-  // Mail's Chat needs an agent, so it arrives with one.
+  // A chat needs an agent, so it arrives with one.
   const pages = (workspacePages[owner] as readonly WorkspacePageDefinition[] | undefined)?.filter(
-    (page) => (agentPages || page.name !== "chat") && (Platform.OS !== "ios" || !page.apart),
+    (page) => agentPages || page.name !== "chat",
   );
   const open = (page: string) =>
     leavePage(() => {
@@ -144,7 +136,6 @@ export function Dock({
   if (!pages || pages.length < 2 || !hasWorkspaceDock(path)) return null;
   const bottom = dockBottomPadding(insets.bottom);
   const overlap = dockOverlap(path);
-  const round = roundButtonTone(theme, "index");
   return (
     <View
       pointerEvents="box-none"
@@ -226,34 +217,6 @@ export function Dock({
             );
           })}
         </View>
-        {ask && (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={ask.label}
-            accessibilityHint="Opens the Finances conversation"
-            onPress={ask.onPress}
-            style={({ pressed }) => [
-              styles.ask,
-              { backgroundColor: round.fill, opacity: pressed ? 0.8 : 1 },
-            ]}
-          >
-            <Icon name="comment" size={24} color={round.ink} />
-            {!!ask.badge && (
-              <View
-                pointerEvents="none"
-                style={[styles.badge, styles.askBadge, { backgroundColor: theme.finances }]}
-              >
-                <Text
-                  numberOfLines={1}
-                  maxFontSizeMultiplier={1.2}
-                  style={[styles.badgeText, { color: theme.white }]}
-                >
-                  {ask.badge}
-                </Text>
-              </View>
-            )}
-          </Pressable>
-        )}
       </View>
     </View>
   );
@@ -262,15 +225,6 @@ const styles = StyleSheet.create({
   slot: { position: "absolute", left: 0, right: 0, bottom: 0, justifyContent: "flex-end" },
   row: { height: dockRowHeight, flexDirection: "row", alignItems: "center", marginHorizontal: 10 },
   items: { flex: 1, height: dockRowHeight, flexDirection: "row" },
-  ask: {
-    width: 54,
-    height: 54,
-    borderRadius: 27,
-    marginHorizontal: 6,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  askBadge: { top: -2, left: undefined, right: -2 },
   item: { flex: 1, alignItems: "center", justifyContent: "center", gap: 3 },
   label: { fontSize: 11, fontWeight: "500" },
   badge: {

@@ -8,6 +8,7 @@ import { hasWorkspaceDock } from "../../components/workspace-clearance";
 import { DockInsets, WorkspaceDock } from "../../components/workspace-dock";
 import { WorkspaceStage } from "../../components/workspace-stage";
 import { TodaySkyProvider } from "../../features/briefing/sky-context";
+import { useChatInBar } from "../../features/manager/chat-in-bar";
 import { useHeldPath } from "../../navigation/held-path";
 import { workspaceApp } from "../../navigation/workspace-app";
 import { WorkspaceMotion } from "../../navigation/workspace-motion";
@@ -64,7 +65,11 @@ function OwnInsets({ children }: PropsWithChildren) {
 }
 
 function WorkspacePages({ localMail }: { localMail: boolean }) {
-  const docked = hasWorkspaceDock(useHeldPath());
+  const path = useHeldPath();
+  // Without an agent Calendar is one page, which needs no bar.
+  const calendar = path.split("/")[1] === "calendar";
+  const calendarChat = useChatInBar("calendar", calendar);
+  const docked = hasWorkspaceDock(path) && (!calendar || calendarChat);
   return (
     <DockInsets enabled={docked && !localMail}>
       <View style={{ flex: 1, overflow: "hidden" }}>

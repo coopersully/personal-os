@@ -502,7 +502,9 @@ A committed `submitting` delivery precedes transport. A timeout, process loss, m
 response or network error leaves `uncertain`, with no automatic replay. Explicit APNs 429/500/503
 rejections allow at most three total attempts; invalid device responses disable the registration.
 Quiet hours defer without consuming provider attempts. Lease recovery converts interrupted submits
-to uncertain. Redacted outcome codes and persisted state support operator inspection. Revoking a
+to uncertain. Redacted outcome codes and persisted state support operator inspection. A refusal also logs
+`native_push_refused` with Apple's own reason, the status and the app's bundle ID. An APNs key can be
+limited to chosen bundle IDs, so nohmi's alerts working says nothing about noMail's. Revoking a
 session cascades its device registrations and pending deliveries. Disabling the feature stops
 provider submission while preserving event evidence.
 

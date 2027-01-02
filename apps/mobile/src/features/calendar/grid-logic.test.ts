@@ -147,6 +147,14 @@ it("moves an event from 11 PM Monday to 1 AM Tuesday from its real start, across
   expect(localDaysBetween(d(2026, 11, 17), d(2026, 11, 16))).toBe(-1);
 });
 
+it("moves an event whose start has seconds without asking about a clock change", () => {
+  const synced = { startsAt: "2026-11-17T05:00:03.850Z", endsAt: "2026-11-17T05:30:03.850Z" };
+  expect(shiftedEventTimes(synced, "America/Chicago", 0, -15)).toEqual({
+    startsAt: "2026-11-17T04:45:03.850Z",
+    endsAt: "2026-11-17T05:15:03.850Z",
+  });
+});
+
 it("bounds duration resize and refuses clock-gap or repeated ends", () => {
   const calendar = { isWritable: true } as import("@personal-os/domain").Calendar;
   const base = {

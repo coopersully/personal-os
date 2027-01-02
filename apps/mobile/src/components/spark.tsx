@@ -17,19 +17,23 @@ export function Spark({
   strong: (index: number) => boolean;
 }) {
   const most = Math.max(1, ...values.map((value) => value ?? 0));
+  // Money can go below zero, and then the bars hang from the line.
+  const least = Math.min(0, ...values.map((value) => value ?? 0));
+  const scale = height / (most - least);
+  const zero = height + least * scale;
   const bar = (width - gap * (values.length - 1)) / values.length;
   return (
     <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
       <Svg width={width} height={height}>
         {values.map((value, index) => {
           if (value === null) return null;
-          const tall = Math.max(3, (Math.max(0, value) / most) * height);
+          const tall = Math.max(3, Math.abs(value) * scale);
           return (
             <Rect
               // biome-ignore lint/suspicious/noArrayIndexKey: a bar is its place in the row.
               key={index}
               x={index * (bar + gap)}
-              y={height - tall}
+              y={value < 0 ? Math.min(zero, height - tall) : Math.max(0, zero - tall)}
               width={bar}
               height={tall}
               rx={2}

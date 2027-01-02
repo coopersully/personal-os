@@ -132,9 +132,30 @@ describe("Tasks", () => {
     expect(
       tasks(steady, { goals: { active: 1, withoutMeasure: 1, pastDate: 0 } }).suggestion?.question,
     ).toBe("Say how you’ll know a goal is done?");
-    expect(
-      tasks(steady, { goals: goals(3), resting: new Set(["measure_goals"]) }).suggestion,
-    ).toBeNull();
+    expect(tasks(steady, { goals: goals(3), resting: new Set(["measure_goals"]) })).toMatchObject({
+      suggestion: null,
+      putOff: true,
+    });
+    // Nothing to offer is not the same as "Not now".
+    expect(tasks(steady, { resting: new Set(["measure_goals"]) })).toMatchObject({
+      suggestion: null,
+      putOff: false,
+    });
+  });
+  it("doesn't say more is coming in while more goes out", () => {
+    const clearing = facts("tasks", {
+      finished: [...nine(14), 9, 9, 9],
+      added: [...nine(8), 8, 8, 8],
+      old_open: [...nine(4), 4, 4, 4],
+    });
+    expect(clearing.title).not.toContain("coming in");
+    // Twice a little more came in, and once a lot more went out.
+    const even = facts("tasks", {
+      finished: [...nine(8), 8, 8, 30],
+      added: [...nine(8), 14, 14, 8],
+      old_open: [...nine(4), 4, 4, 4],
+    });
+    expect(even.title).not.toContain("coming in");
   });
   it("carries habits through as they were read", () => {
     const habit: ProgressHabit = {
@@ -231,6 +252,7 @@ describe("the other workspaces", () => {
     });
   });
   const months = [
+    "2026-06-01",
     "2026-07-01",
     "2026-08-01",
     "2026-09-01",
@@ -241,23 +263,25 @@ describe("the other workspaces", () => {
   const finances = (kept: (number | null)[]) =>
     facts("finances", { kept, spent: kept.map(() => 300_000) }, { periods: months });
   it("Finances judges what is kept, by month", () => {
-    expect(finances([80_000, 80_000, 80_000, 10_000, 20_000, -15_000])).toMatchObject({
+    expect(finances([80_000, 80_000, 80_000, 80_000, 10_000, 20_000, -15_000])).toMatchObject({
       period: "month",
       state: "behind",
       title: "You’re keeping less than usual",
       detail: "$150 over in December. Usually about $800 kept.",
       suggestion: { kind: "review_spending", path: "/finances/months" },
     });
-    expect(finances([80_000, 80_000, 80_000, 200_000, 200_000, 200_000]).title).toBe(
+    expect(finances([80_000, 80_000, 80_000, 80_000, 200_000, 200_000, 200_000]).title).toBe(
       "You’re keeping more than usual",
     );
     // A month with a gap is skipped, not read as nothing kept.
-    expect(finances([80_000, null, 80_000, 80_000, 80_000, null])).toMatchObject({
+    expect(finances([80_000, 80_000, null, 80_000, 80_000, 80_000, null])).toMatchObject({
       state: "steady",
       title: "You’re keeping about what you usually do",
       detail: "$800 kept in November. Usually about $800 kept.",
     });
-    expect(finances([null, null, null, null, 1, 2])).toMatchObject({
+    // Four known months are not about five.
+    expect(finances([null, null, 80_000, 80_000, null, 10_000, 10_000]).state).toBe("unknown");
+    expect(finances([null, null, null, null, null, 1, 2])).toMatchObject({
       state: "unknown",
       detail: "nohmi needs about five months to know what is usual for you.",
     });
@@ -313,6 +337,10 @@ describe("every workspace together", () => {
       "One is fine, Tasks could use a hand",
     );
     expect(all([view("tasks", "behind", 2)]).title).toBe("Tasks could use a hand");
+  });
+  it("compares months with weeks by how long they are", () => {
+    const money = { ...view("finances", "behind", 2), period: "month" as const };
+    expect(all([view("tasks", "behind", 5), money]).behind).toBe("finances");
   });
   it("never calls everything fine while a workspace is unknown or missing", () => {
     expect(all([view("tasks", "steady"), view("mail", "better")]).title).toBe(

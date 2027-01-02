@@ -370,6 +370,8 @@ describe("sorting old tasks", () => {
     const now = new Date("2027-01-02T12:00:00Z");
     const weekly = task("c", "2026-08-01T12:00:00.000Z", { recurrence: {} as Task["recurrence"] });
     const fresh = task("d", "2026-12-20T12:00:00.000Z");
+    const shared = task("e", "2026-08-01T12:00:00.000Z", { assigneeUserId: "someone" });
+    expect(oldTasks([shared], now)).toEqual([]);
     expect(oldTasks([old, weekly, fresh, older], now).map(({ id }) => id)).toEqual(["b", "a"]);
   });
   it("forgets what was kept after 60 days, and anything unreadable", () => {
@@ -404,6 +406,10 @@ describe("sorting old tasks", () => {
     await waitFor(() =>
       expect(h.api.restoreTask).toHaveBeenCalledWith("a", { expectedRevision: 4 }),
     );
+    // The offer comes back with the task.
+    await waitFor(() =>
+      expect(h.api.restProgress).toHaveBeenLastCalledWith({ ...sortKind, resting: false }),
+    );
   });
 
   it("takes back a kept task on Undo", async () => {
@@ -416,6 +422,20 @@ describe("sorting old tasks", () => {
     await act(async () => h.toast.success.mock.calls.at(-1)?.[1].action.onClick());
     await heading("Still want to do these?");
     expect([...h.stored.values()][0]).toBe("{}");
+    await waitFor(() =>
+      expect(h.api.restProgress.mock.calls).toEqual([
+        [sortKind],
+        [{ ...sortKind, resting: false }],
+      ]),
+    );
+  });
+
+  it("rests the suggestion when everything was kept on an earlier visit", async () => {
+    h.stored.set("personal-os.progress-kept.v1.owner", '{"a":"2026-12-30"}');
+    h.api.listTasks?.mockResolvedValue({ items: [old], nextCursor: null });
+    open("tasks", { view: "sort" });
+    await heading("All sorted");
+    await waitFor(() => expect(h.api.restProgress).toHaveBeenCalledWith(sortKind));
   });
 
   it("offers to try again", async () => {

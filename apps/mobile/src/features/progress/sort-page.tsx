@@ -1,6 +1,6 @@
 import { daysBetween, PROGRESS_OLD_TASK_DAYS, type Task } from "@personal-os/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { getItemAsync, setItemAsync } from "../../components/device-storage";
 import { Action } from "../../components/forms/form-rows";
 import { Placeholder } from "../../components/placeholder";
@@ -13,6 +13,7 @@ import {
 } from "../decisions/decision-stack";
 import { undoOutcome } from "../decisions/undo-outcome";
 import { refreshTaskReads } from "../tasks/data";
+import { progressReads } from "./data";
 import { ProgressSubpage } from "./frame";
 
 const dayMs = 86_400_000;
@@ -20,12 +21,16 @@ const dayMs = 86_400_000;
 const keptDays = 60;
 const keptKey = (owner: string) => `personal-os.progress-kept.v1.${owner}`;
 
+const oldTaskReads = [...progressReads, "tasks"];
+
 /** Open tasks that have waited, oldest first. One that repeats makes its own next, so it's left out. */
 export const oldTasks = (tasks: readonly Task[], now: Date) =>
   tasks
     .filter(
       (task) =>
         !task.recurrence &&
+        // Handed to somebody in a shared project, where removing it may not be this person's call.
+        !task.assigneeUserId &&
         now.getTime() - Date.parse(task.createdAt) >= PROGRESS_OLD_TASK_DAYS * dayMs,
     )
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
@@ -96,15 +101,25 @@ export function SortOldTasksPage() {
   // Once every one is answered the page stops offering it for four weeks. Its numbers are last
   // week's, so they can't show it yet.
   const [answered, setAnswered] = useState(false);
-  const finished = answered && !!tasks && !tasks.length;
+  const finished = !!tasks && !tasks.length && (answered || !!query.data?.length);
+  // Undo brings a task back, and the offer with it, even from a message that outlives this page.
+  // One request at a time, so the last one counts.
+  const rested = useRef(false);
+  const settling = useRef(Promise.resolve());
+  const rest = useCallback(
+    (resting: boolean) => {
+      if (rested.current === resting) return;
+      rested.current = resting;
+      settling.current = settling.current
+        .then(() => session.api().restProgress({ kind: "sort_old_tasks", resting }))
+        .then(() => client.invalidateQueries({ queryKey: ["progress"] }))
+        .catch(() => {});
+    },
+    [session, client],
+  );
   useEffect(() => {
-    if (!finished) return;
-    void session
-      .api()
-      .restProgress({ kind: "sort_old_tasks", resting: true })
-      .then(() => client.invalidateQueries({ queryKey: ["progress"] }))
-      .catch(() => {});
-  }, [finished, session, client]);
+    if (finished) rest(true);
+  }, [finished, rest]);
 
   async function decide({ task }: { task: Task }, side: DecisionSide): Promise<DecisionResult> {
     const before = kept ?? {};
@@ -116,6 +131,7 @@ export function SortOldTasksPage() {
         title: "Kept",
         undo: async () => {
           keep(before);
+          rest(false);
           return "undone";
         },
       };
@@ -132,6 +148,7 @@ export function SortOldTasksPage() {
         if (scope.current !== started) return "refused";
         try {
           await api.restoreTask(task.id, { expectedRevision: removed.revision });
+          rest(false);
           return "undone";
         } catch (error) {
           return undoOutcome(error);
@@ -154,6 +171,7 @@ export function SortOldTasksPage() {
     <ProgressSubpage
       title="Old tasks"
       parent="/tasks/progress"
+      refreshScope={oldTaskReads}
       heading={!tasks ? "Old tasks" : tasks.length ? "Still want to do these?" : "All sorted"}
       {...(tasks
         ? {

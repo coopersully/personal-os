@@ -24,6 +24,23 @@ describe("what a Progress page draws", () => {
       3,
     );
   });
+  it("hangs a month that lost money below the floor, and leaves the others on it", () => {
+    const kept = finances.measures.map((measure) =>
+      measure.key === "kept"
+        ? { ...measure, usual: 50_000, values: [50_000, 0, null, -50_000] }
+        : measure,
+    );
+    const { bars, line, floor } = progressBars({ ...finances, measures: kept }, canvas);
+    expect(floor).toBe(70);
+    expect(line).toBe(140);
+    expect(bars.map(({ height, below }) => [height, below])).toEqual([
+      [70, false],
+      [5, false],
+      [null, false],
+      [70, true],
+    ]);
+    expect(progressBars(mail, canvas).floor).toBeCloseTo(0);
+  });
   it("gives the drawing to a number that is behind", () => {
     const clashes = calendar.measures.map((measure) =>
       measure.key === "clashes" ? { ...measure, state: "behind" as const } : measure,

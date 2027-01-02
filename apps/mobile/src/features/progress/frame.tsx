@@ -123,11 +123,18 @@ export function ProgressSubpage({
   parent,
   heading,
   detail,
+  refreshScope = progressReads,
   children,
-}: PropsWithChildren<{ title: string; parent: Href; heading: string; detail?: string }>) {
+}: PropsWithChildren<{
+  title: string;
+  parent: Href;
+  heading: string;
+  detail?: string;
+  refreshScope?: readonly string[];
+}>) {
   const t = useTheme();
   const page = (
-    <Screen chrome={hasPictures} refreshScope={progressReads}>
+    <Screen chrome={hasPictures} refreshScope={refreshScope}>
       {!hasPictures && <Stack.Screen options={{ title }} />}
       <View style={{ gap: 14 }}>
         <PageTitle title={heading} />

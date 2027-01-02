@@ -2,7 +2,7 @@
 
 ## 2027-01-02 — Progress for every workspace
 
-- Tasks, Mail, Calendar, Finances and Notes each have a Progress page that compares the last weeks with the
+- Tasks, Mail, Calendar, Finances and Notes each have a Progress page that compares the last weeks (months in Finances) with the
   person's own usual, with at most one suggestion. "How it’s going" shows all five at once.
 - Agents read the same with `get_workspace_progress`. The coordinator looks once a week and raises at most
   one workspace, through that workspace's agent.

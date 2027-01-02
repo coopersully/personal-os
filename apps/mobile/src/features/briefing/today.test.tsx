@@ -1678,7 +1678,11 @@ describe("how every workspace is going", () => {
     h.api.getProgress = vi.fn().mockResolvedValue(going);
     h.data = data(glance());
     mount();
-    fireEvent.click(await screen.findByText(going.title));
+    await screen.findByText(going.title);
+    // Pulling to refresh reads it again too.
+    h.api.getProgress.mockResolvedValue({ ...going, title: "Everything is going as usual" });
+    fireEvent.click(screen.getByText("Pull to refresh"));
+    fireEvent.click(await screen.findByText("Everything is going as usual"));
     expect(h.push).toHaveBeenCalledWith("/progress");
   });
   it("leaves the row out on other days, and while it is too early to tell", async () => {
@@ -1689,9 +1693,12 @@ describe("how every workspace is going", () => {
     expect(h.api.getProgress).not.toHaveBeenCalled();
     cleanup();
     vi.setSystemTime(new Date("2026-12-06T18:00:00Z"));
-    h.api.getProgress.mockResolvedValue({ ...going, workspaces: [{ state: "unknown" }] });
+    h.api.getProgress.mockResolvedValue(going);
     mount();
-    await waitFor(() => expect(h.api.getProgress).toHaveBeenCalled());
-    expect(screen.queryByText("How it’s going")).toBeNull();
+    await screen.findByText("How it’s going");
+    // The same page, once the answer says it is too early.
+    h.api.getProgress.mockResolvedValue({ ...going, workspaces: [{ state: "unknown" }] });
+    fireEvent.click(screen.getByText("Pull to refresh"));
+    await waitFor(() => expect(screen.queryByText("How it’s going")).toBeNull());
   });
 });

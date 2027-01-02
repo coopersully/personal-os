@@ -30,6 +30,8 @@ export type ProgressBar = {
   width: number;
   /** Null where nothing is known. */
   height: number | null;
+  /** Less than nothing, such as a month that spent more than came in. It hangs below the floor. */
+  below: boolean;
   /** What came in, drawn behind what went out. Tasks only. */
   behind: number | null;
   /** This period is one of the last ones of a number that is behind. */
@@ -40,7 +42,12 @@ export type ProgressBar = {
 export function progressBars(
   view: WorkspaceProgress,
   canvas: { width: number; inset: number; gap: number; room: number },
-): { bars: ProgressBar[]; line: number | null } {
+): {
+  bars: ProgressBar[];
+  line: number | null;
+  /** How far up zero is. Nothing is below it unless a value is negative. */
+  floor: number;
+} {
   const main = mainMeasure(view);
   const values = main?.values.slice(-drawnPeriods) ?? [];
   const added =
@@ -49,7 +56,10 @@ export function progressBars(
       : [];
   const usual = view.workspace === "tasks" ? null : (main?.usual ?? null);
   const most = Math.max(1, usual ?? 0, ...[...values, ...added].map((value) => value ?? 0));
-  const tall = (value: number) => Math.max(5, (Math.max(0, value) / most) * canvas.room);
+  const least = Math.min(0, usual ?? 0, ...values.map((value) => value ?? 0));
+  const scale = canvas.room / (most - least);
+  const floor = -least * scale;
+  const tall = (value: number) => Math.max(5, Math.abs(value) * scale);
   const count = Math.max(1, values.length);
   const width = (canvas.width - canvas.inset * 2 - canvas.gap * (count - 1)) / count;
   const periods = view.periods.slice(-drawnPeriods);
@@ -61,11 +71,13 @@ export function progressBars(
         x: canvas.inset + index * (width + canvas.gap),
         width,
         height: value === null ? null : tall(value),
+        below: value !== null && value < 0,
         behind: came === null ? null : tall(came),
         slipping: main?.state === "behind" && index >= values.length - recentPeriods,
       };
     }),
-    line: usual === null || usual <= 0 ? null : tall(usual),
+    line: usual === null || (usual <= 0 && !least) ? null : floor + usual * scale,
+    floor,
   };
 }
 

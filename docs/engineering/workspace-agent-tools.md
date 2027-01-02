@@ -11604,7 +11604,7 @@ Review the previous complete Sunday through Saturday in the planning timezone, o
 
 ## get_workspace_progress
 
-Read how Tasks, Mail, Calendar, Finances and Notes are going over the last twelve finished weeks (six months in Finances), compared only with the person’s own usual. Each workspace says behind, steady, better or unknown, its numbers by week, at most one suggestion, and in Tasks the habits, rituals and goals. behind names the one workspace worth raising. unknown and missing mean nohmi can’t tell, never that all is well. Measures with better null are never good or bad. Give workspace for one, or workspace, measure and period (a date from periods) for the records behind a number.
+Read how Tasks, Mail, Calendar, Finances and Notes are going over the last twelve finished weeks (six months in Finances), compared only with the person’s own usual. Each workspace says behind, steady, better or unknown, its numbers by week, at most one suggestion, and in Tasks the habits, rituals and goals. behind names the one workspace worth raising. unknown and missing mean nohmi can’t tell, never that all is well. Measures with better null are never good or bad. Give workspace for one, or workspace, measure and period (a date from periods) for the records behind a number. For the records behind Finances use get_finance_months and the finance transaction tools. putOff true means the person said not now.
 
 - Domain: today; stage: inspect; policy: read_only.
 - Grants (all): today:read.

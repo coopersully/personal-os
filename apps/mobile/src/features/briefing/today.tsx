@@ -44,7 +44,7 @@ import { openMonths, useMonthFinished } from "../finances/months-data";
 import { usePaydayGoals } from "../finances/payday";
 import { NotesOnToday } from "../notes/on-today";
 import { useNoteQuestions, useNoteUpkeep } from "../notes/upkeep";
-import { progressOverviewAction, useProgressOverview } from "../progress/data";
+import { progressOverviewAction, progressReads, useProgressOverview } from "../progress/data";
 import { useAnswerCloud, useCloudStorage } from "../settings/cloud-data";
 import { cloudCard } from "../settings/cloud-storage";
 import { useAnswerComputer, useComputers } from "../settings/computers-data";
@@ -541,6 +541,7 @@ export default function TodayHome() {
       data.pull(),
       schedule.refetch(),
       computers.isEnabled && computers.refetch({ throwOnError: true }),
+      client.refetchQueries({ queryKey: [...progressReads, data.owner], type: "active" }),
     ]);
     await Promise.all(
       handledKeys(data.owner).map((queryKey) => client.invalidateQueries({ queryKey })),

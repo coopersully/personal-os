@@ -3,6 +3,7 @@ import { useQueries, useQuery } from "@tanstack/react-query";
 import { type Href, router } from "expo-router";
 import type { RowAction } from "../../components/row-action-button";
 import { useAuth } from "../auth/context";
+import { leavePage } from "../shell/leave-page";
 import { recordPeriods } from "./shapes";
 
 /** Every read on these pages, for pull to refresh and after an answer. */
@@ -58,7 +59,9 @@ export type ProgressView = "sort" | "habits";
 export const openProgress = (
   workspace: ProgressWorkspace,
   params: { view?: ProgressView; measure?: ProgressMeasure["key"] } = {},
-) => router.push({ pathname: `/${workspace}/progress`, params } as Href);
+) =>
+  // In a browser the page it opens over goes, with anything still being written there.
+  leavePage(() => router.push({ pathname: `/${workspace}/progress`, params } as Href));
 
 /** The row that opens the page with every workspace. */
 export const progressOverviewAction: RowAction = {
@@ -66,7 +69,7 @@ export const progressOverviewAction: RowAction = {
   label: "How it’s going",
   icon: "history",
   menuOnly: true,
-  onPress: () => router.push("/progress" as Href),
+  onPress: () => leavePage(() => router.push("/progress" as Href)),
 };
 
 /** The row in a workspace's "…" that opens its Progress page. */

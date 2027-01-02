@@ -97,6 +97,7 @@ import {
   registerWorkspaceAgentHostSchema,
   requestAgentSetupSchema,
   resetFinanceNotificationPreferencesSchema,
+  restProgressSchema,
   ritualActionInputSchema,
   ritualDefinitionInputSchema,
   ritualResponseInputSchema,
@@ -1898,6 +1899,10 @@ export function createOpenApiDocument(apiBaseUrl: string) {
         put: {
           security,
           summary: "Put a suggestion off for four weeks, or take that back",
+          requestBody: {
+            required: true,
+            content: { "application/json": { schema: z.toJSONSchema(restProgressSchema) } },
+          },
           responses: { 200: { description: "Whether the suggestion is resting" } },
         },
       },

@@ -101,6 +101,8 @@ export const workspaceProgressSchema = z.object({
   measures: z.array(progressMeasureSchema),
   /** At most one, and none while the person said "Not now". */
   suggestion: progressSuggestionSchema.nullable(),
+  /** The person said "Not now" to a suggestion that would still be made, within the last four weeks. */
+  putOff: z.boolean(),
   /** Tasks only. Null when the reader may not see them. */
   habits: z.array(progressHabitSchema).nullable(),
   goals: z
@@ -199,7 +201,12 @@ export function judgeProgress(
   const before = values.slice(0, -PROGRESS_RECENT).slice(-PROGRESS_EARLIER);
   const recent = middle(last);
   const known = (items: readonly (number | null)[]) => items.filter((item) => item !== null).length;
-  const usual = known(before) >= enough && known(last) >= 2 ? middle(before) : null;
+  const usual =
+    known(before) >= enough &&
+    known(last) >= 2 &&
+    known(before) + known(last) >= enough + PROGRESS_RECENT
+      ? middle(before)
+      : null;
   if (usual === null) return { recent, usual, state: "unknown", behindFor: 0 };
   if (!better) return { recent, usual, state: "steady", behindFor: 0 };
   const gap = Math.max(step, Math.abs(usual) / 4);
@@ -296,17 +303,23 @@ export function workspaceProgress(facts: ProgressFacts): WorkspaceProgress {
   });
   const by = (key: ProgressMeasureKey) => judged.find((item) => item.key === key);
   const last = (key: ProgressMeasureKey) => sum(series[key]?.slice(-PROGRESS_RECENT));
-  const growth =
+  const growing =
     workspace === "tasks"
       ? judgeProgress(
           (series.added ?? []).map((added, index) => {
             const finished = series.finished?.[index] ?? null;
-            return added === null || finished === null ? null : added - finished;
+            // Clearing a little less than usual is still clearing.
+            return added === null || finished === null ? null : Math.max(0, added - finished);
           }),
           "less",
           3,
         )
       : null;
+  // A slip in the balance is only worth a word while more came in than went out.
+  const growth =
+    growing?.state === "behind" && last("added") <= last("finished")
+      ? { ...growing, state: "steady" as const, behindFor: 0 }
+      : growing;
   const signals = [...judged.filter((item) => item.better), ...(growth ? [growth] : [])];
   const behind = signals.filter((item) => item.state === "behind");
   const known = (judged.some((item) => item.better) ? signals : judged).some(
@@ -458,6 +471,7 @@ export function workspaceProgress(facts: ProgressFacts): WorkspaceProgress {
     return offers;
   }
 
+  const offers = suggest();
   return {
     workspace,
     period,
@@ -466,7 +480,8 @@ export function workspaceProgress(facts: ProgressFacts): WorkspaceProgress {
     ...words(),
     behindFor: Math.max(0, ...behind.map((item) => item.behindFor)),
     measures: judged.map(({ behindFor: _, ...measure }) => measure),
-    suggestion: suggest().find(({ kind }) => !facts.resting?.has(kind)) ?? null,
+    suggestion: offers.find(({ kind }) => !facts.resting?.has(kind)) ?? null,
+    putOff: offers.some(({ kind }) => facts.resting?.has(kind)),
     habits: facts.habits ?? null,
     goals: facts.goals ?? null,
   };
@@ -482,6 +497,10 @@ export const progressWorkspaceName: Record<ProgressWorkspace, string> = {
 const rank: Record<ProgressState, number> = { behind: 0, better: 1, steady: 2, unknown: 3 };
 const numbers = ["None", "One", "Two", "Three", "Four", "Five"];
 
+/** Finances counts in months. */
+const weeksBehind = ({ behindFor, period }: WorkspaceProgress) =>
+  period === "month" ? behindFor * 4.3 : behindFor;
+
 /** Every workspace together. Only one is ever named as needing something. */
 export function progressOverview(
   input: Pick<ProgressOverview, "asOf" | "timeZone" | "missing" | "workspaces">,
@@ -489,7 +508,7 @@ export function progressOverview(
   const workspaces = [...input.workspaces].sort(
     (a, b) =>
       rank[a.state] - rank[b.state] ||
-      b.behindFor - a.behindFor ||
+      weeksBehind(b) - weeksBehind(a) ||
       progressWorkspaces.indexOf(a.workspace) - progressWorkspaces.indexOf(b.workspace),
   );
   const behind = workspaces.filter(({ state }) => state === "behind");

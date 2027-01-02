@@ -36,7 +36,7 @@ export function ProgressBars({
 }) {
   const base = height - 52;
   const progress = useDrawing(`progress ${view.workspace}`);
-  const { bars, line } = progressBars(view, { width, inset: 20, gap: 8, room: base - 12 });
+  const { bars, line, floor } = progressBars(view, { width, inset: 20, gap: 8, room: base - 12 });
   return (
     <>
       {bars.map((bar, index) => {
@@ -63,7 +63,7 @@ export function ProgressBars({
             {tall > 0 && (
               <Rect
                 x={bar.x}
-                y={base - tall}
+                y={base - floor - (bar.below ? 0 : tall)}
                 width={bar.width}
                 height={tall}
                 rx={Math.min(9, tall / 2)}

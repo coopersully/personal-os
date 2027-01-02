@@ -12,6 +12,7 @@ import { Text } from "react-native";
 import { Action } from "../../components/forms/form-rows";
 import { Placeholder } from "../../components/placeholder";
 import { useTheme } from "../../theme";
+import { useAuth } from "../auth/context";
 import { PageRow, RowGroup, SectionTitle } from "../tasks/page-parts";
 import { useProgressRecords, useWorkspaceProgress } from "./data";
 import { ProgressSubpage } from "./frame";
@@ -31,8 +32,8 @@ const howCounted: Partial<Record<ProgressMeasure["key"], string>> = {
   old_open: `Waiting over ${PROGRESS_OLD_TASK_DAYS} days at the end of last week. Tasks that repeat aren’t counted.`,
   reply_hours:
     "From the first message waiting for you until your reply. Automated mail isn’t counted.",
-  filed: "Mail nohmi put away for you.",
-  moved_back: "Mail you took back after nohmi put it away.",
+  filed: "Mail an agent put away for you. What your rules keep out of the Inbox isn’t counted.",
+  moved_back: "Mail you took back after an agent or a rule put it away.",
   people_hours: "Plans with someone else in them. Two at once count once.",
   evenings_free: "Evenings with under an hour of plans between 6 and 10 PM.",
   clashes: "Plans that overlap. Your own repeating reminders aren’t counted.",
@@ -40,10 +41,14 @@ const howCounted: Partial<Record<ProgressMeasure["key"], string>> = {
   returned: "Pages from an earlier week that you changed.",
 };
 
-const when = (record: ProgressRecord) =>
-  new Intl.DateTimeFormat(undefined, { weekday: "short", month: "short", day: "numeric" }).format(
-    new Date(record.at),
-  );
+/** In the time zone the weeks are counted in, whatever the device's own is. */
+const when = (record: ProgressRecord, timeZone: string | undefined) =>
+  new Intl.DateTimeFormat(undefined, {
+    timeZone,
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+  }).format(new Date(record.at));
 
 /** Exactly what one number counted, week by week. */
 export function MeasureRecordsPage({
@@ -106,6 +111,7 @@ function Week({
 }) {
   const t = useTheme();
   const { data } = read;
+  const timeZone = useAuth().state.user?.planningTimezone ?? undefined;
   const left = data ? data.total - data.records.length : 0;
   return (
     <>
@@ -119,7 +125,7 @@ function Week({
             <PageRow
               key={record.id}
               title={record.title}
-              detail={when(record)}
+              detail={when(record, timeZone)}
               onPress={record.path ? () => router.push(record.path as Href) : undefined}
             />
           ))}

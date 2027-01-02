@@ -7,6 +7,7 @@ import {
   goals,
   mailHandledActions,
   mailMessages,
+  mailRuleOverrides,
   mailThreads,
   migrateDatabase,
   notePages,
@@ -65,6 +66,7 @@ describe.sequential("progress", { timeout: 30_000 }, () => {
   let events: CalendarEvent[] = [];
   let months: Pick<FinanceMonths["months"][number], "month" | "state" | "totals">[] = [];
   let financeFails = false;
+  let loading = false;
 
   async function person() {
     const [user] = await database.db
@@ -119,7 +121,7 @@ describe.sequential("progress", { timeout: 30_000 }, () => {
         months: {
           read: async () => {
             if (financeFails) throw new Error("bank");
-            return { months } as unknown as FinanceMonths;
+            return { history: { from: null, loading }, months } as unknown as FinanceMonths;
           },
         },
         now,
@@ -246,7 +248,11 @@ describe.sequential("progress", { timeout: 30_000 }, () => {
         .status,
     ).toBe(200);
     await mine.send("PUT", "/v1/progress/rest", { kind: "sort_old_tasks", resting: true });
-    expect(await mine.read("tasks")).toMatchObject({ state: "behind", suggestion: null });
+    expect(await mine.read("tasks")).toMatchObject({
+      state: "behind",
+      suggestion: null,
+      putOff: true,
+    });
     await database.db
       .update(workspaceDecisionDeferrals)
       .set({ planningDate: "2026-12-05" })
@@ -431,6 +437,23 @@ describe.sequential("progress", { timeout: 30_000 }, () => {
       .values({ userId, threadId: lease, kind: "archived", handledAt: day("2026-12-01") });
     expect(values(await mine.read("mail"), "filed")?.slice(-2)).toEqual([2, 0]);
     expect(values(await mine.read("mail"), "moved_back")?.slice(-2)).toEqual([1, 0]);
+    // Taken back in a later week than it was filed, and one a rule had put away.
+    await database.db.insert(mailHandledActions).values({
+      userId,
+      threadId: receipt,
+      kind: "archived",
+      handledAt: day("2026-09-01"),
+      undoneAt: day("2026-12-29"),
+    });
+    await database.db
+      .insert(mailRuleOverrides)
+      .values({ userId, threadId: lease, keptAt: day("2026-12-30") });
+    expect(values(await mine.read("mail"), "moved_back")?.slice(-2)).toEqual([1, 2]);
+    expect(
+      (await mine.records("mail", "moved_back", "2026-12-28")).body.records.map(
+        ({ title }) => title,
+      ),
+    ).toEqual(expect.arrayContaining(["Lease", "Receipt"]));
     expect((await mine.records("mail", "reply_hours", "2026-12-21")).body.records).toMatchObject([
       { title: "Lease", path: `/mail?thread=${lease}` },
     ]);
@@ -468,6 +491,8 @@ describe.sequential("progress", { timeout: 30_000 }, () => {
     const sam = { attendees: [guest("dana@example.test"), guest("sam@example.test")] };
     events = [
       event("Kickoff", "2026-12-14T15:00", "2026-12-14T16:00", sam),
+      // Sunday 10 PM to Monday 2 AM in New York: two hours in each week.
+      event("Late set", "2026-12-21T03:00", "2026-12-21T07:00", sam),
       // Two hours that overlap by one are three with people, and one clash.
       event("Lunch", "2026-12-21T17:00", "2026-12-21T19:00", sam),
       event("Review", "2026-12-21T18:00", "2026-12-21T20:00", sam),
@@ -491,7 +516,7 @@ describe.sequential("progress", { timeout: 30_000 }, () => {
     ];
     const mine = session(userId);
     const view = await mine.read("calendar");
-    expect(values(view, "people_hours")).toEqual([...Array(10).fill(null), 1, 3]);
+    expect(values(view, "people_hours")).toEqual([...Array(10).fill(null), 3, 5]);
     expect(values(view, "evenings_free")?.slice(-2)).toEqual([7, 6]);
     expect(values(view, "clashes")?.slice(-2)).toEqual([0, 1]);
     expect((await mine.records("calendar", "clashes", "2026-12-21")).body.records).toMatchObject([
@@ -571,6 +596,10 @@ describe.sequential("progress", { timeout: 30_000 }, () => {
     ]);
     expect(values(view, "kept")).toEqual([80_000, null, 80_000, 10_000, 20_000]);
     expect((await mine.records("finances", "kept", "2026-11-01")).status).toBe(404);
+    // A finished month can still change until the bank has sent everything.
+    loading = true;
+    expect(values(await mine.read("finances"), "kept")).toEqual(Array(5).fill(null));
+    loading = false;
   });
 
   it("puts every workspace together, and is honest about what it couldn't read", async () => {

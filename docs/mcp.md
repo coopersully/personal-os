@@ -43,11 +43,13 @@ policy and audit as a listed one, and a search never shows a tool the connection
 
 ## Progress
 
-`get_workspace_progress` reads how each workspace is going over its last finished weeks, compared only with
+`get_workspace_progress` reads how each workspace is going over its last finished weeks (months in
+Finances), compared only with
 the person's own usual: every number by week, at most one suggestion, and in Tasks the habits, rituals and
-goals. Name a `workspace` for one, and add `measure` and `period` for the records behind a number. It needs
+goals. `putOff` is true while the person has said not now. Name a `workspace` for one, and add `measure` and `period` for the records behind a number. For
+Finances, read `get_finance_months` and the transaction tools instead. It needs
 `today:read` and the read permission of each workspace it shows; a workspace the token can't read is listed
-under `missing`. See [Progress](product/progress.md).
+under `missing`. Habits also need `tracking:read`, and goals `goals:read`. See [Progress](product/progress.md).
 
 ## Week plan
 

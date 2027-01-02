@@ -5,6 +5,7 @@ import {
   habits,
   mailHandledActions,
   mailMessages,
+  mailRuleOverrides,
   mailThreads,
   notePages,
   noteVersions,
@@ -144,6 +145,7 @@ export function createProgressService({
       db
         .select({
           id: reminders.id,
+          assigneeId: reminders.assigneeUserId,
           title: reminders.title,
           createdAt: reminders.createdAt,
           completedAt: reminders.completedAt,
@@ -185,8 +187,9 @@ export function createProgressService({
       );
       const closedAt = closed.length ? Math.min(...closed) : Number.POSITIVE_INFINITY;
       const oldAt = row.createdAt.getTime() + PROGRESS_OLD_TASK_DAYS * dayMs;
+      // One handed to somebody in a shared project isn't for this person alone to sort.
       ends.forEach((end, index) => {
-        if (oldAt <= end.getTime() && closedAt > end.getTime())
+        if (!row.assigneeId && oldAt <= end.getTime() && closedAt > end.getTime())
           found.old_open[index]?.push(entry(row.createdAt));
       });
     }
@@ -309,7 +312,7 @@ export function createProgressService({
     const own = sql`(select lower(trim(${calendarAccounts.email})) from ${calendarAccounts} where ${calendarAccounts.userId} = ${userId})`;
     const sender = (table: typeof mailMessages | typeof reply) =>
       sql<string>`lower(trim(coalesce(${table.from}->>'address', '')))`;
-    const [addresses, messages, handled, [firstMail], [firstHandled]] = await Promise.all([
+    const [addresses, messages, handled, kept, [firstMail], [firstHandled]] = await Promise.all([
       ownAddresses(userId),
       db
         .select({
@@ -357,10 +360,23 @@ export function createProgressService({
           and(
             eq(mailHandledActions.userId, userId),
             eq(mailHandledActions.kind, "archived"),
-            gte(mailHandledActions.handledAt, weeks.from),
             lt(mailHandledActions.handledAt, weeks.to),
+            or(
+              gte(mailHandledActions.handledAt, weeks.from),
+              gte(mailHandledActions.undoneAt, weeks.from),
+            ),
           ),
         ),
+      // Mail a rule files leaves no record of the day, but taking it back does.
+      db
+        .select({
+          id: mailRuleOverrides.threadId,
+          subject: mailThreads.subject,
+          keptAt: mailRuleOverrides.keptAt,
+        })
+        .from(mailRuleOverrides)
+        .innerJoin(mailThreads, eq(mailThreads.id, mailRuleOverrides.threadId))
+        .where(and(eq(mailRuleOverrides.userId, userId), lt(mailRuleOverrides.keptAt, weeks.to))),
       db
         .select({ first: min(mailThreads.receivedAt) })
         .from(mailThreads)
@@ -373,7 +389,12 @@ export function createProgressService({
     const found = {
       reply_hours: weekly(weeks, firstMail?.first),
       filed: weekly(weeks, firstHandled?.first),
-      moved_back: weekly(weeks, firstHandled?.first),
+      moved_back: weekly(
+        weeks,
+        [firstHandled?.first, ...kept.map(({ keptAt }) => keptAt)]
+          .filter((at) => at instanceof Date)
+          .sort((a, b) => a.getTime() - b.getTime())[0],
+      ),
     };
     let thread = "";
     let waiting: Date | null = null;
@@ -405,10 +426,18 @@ export function createProgressService({
         path: `/mail?thread=${action.threadId}`,
         amount: 1,
       };
-      const week = weekOf(weeks, action.handledAt);
-      found.filed[week]?.push(entry);
-      if (action.undoneAt) found.moved_back[week]?.push(entry);
+      found.filed[weekOf(weeks, action.handledAt)]?.push(entry);
+      if (action.undoneAt)
+        found.moved_back[weekOf(weeks, action.undoneAt)]?.push({ ...entry, at: action.undoneAt });
     }
+    for (const { id, subject, keptAt } of kept)
+      found.moved_back[weekOf(weeks, keptAt)]?.push({
+        id,
+        title: subject,
+        at: keptAt,
+        path: `/mail?thread=${id}`,
+        amount: 1,
+      });
     return found;
   }
 
@@ -457,12 +486,19 @@ export function createProgressService({
       path: `/calendar?event=${encodeURIComponent(event.id)}`,
       amount: 1,
     });
+    const startOf = (week: number) =>
+      instant(addDays(weeks.starts[0] as string, week * 7), 0, weeks.timeZone).getTime();
     let met = Number.NEGATIVE_INFINITY;
     for (const item of events.filter(({ people }) => people)) {
       // Two meetings at once are one stretch of time with people.
-      const amount = Math.max(0, item.to - Math.max(item.from, met)) / 3_600_000;
+      const from = Math.max(item.from, met);
       met = Math.max(met, item.to);
-      found.people_hours[weekOf(weeks, new Date(item.from))]?.push({ ...entry(item), amount });
+      const firstWeek = weekOf(weeks, new Date(item.from));
+      // One that runs past midnight on Sunday is part of both weeks.
+      for (const week of new Set([firstWeek, weekOf(weeks, new Date(item.to - 1))])) {
+        const time = Math.min(item.to, startOf(week + 1)) - Math.max(from, startOf(week));
+        found.people_hours[week]?.push({ ...entry(item), amount: Math.max(0, time) / 3_600_000 });
+      }
     }
     for (const [index, item] of plans.entries()) {
       const clash = plans.slice(index + 1).find(({ from }) => from < item.to);
@@ -606,12 +642,15 @@ export function createProgressService({
     const { userId, scopes } = principal;
     const rests = resting(userId, workspace, today);
     if (workspace === "finances") {
-      const { months: all } = await months.read(userId);
+      const { history, months: all } = await months.read(userId);
       const thisMonth = today.slice(0, 7);
       // A month still settling has no number yet, and one with a gap never gets one.
       const done = all.filter(({ month, state }) => month < thisMonth && state !== "settling");
+      // Until the bank has sent its history, a finished month can still change.
       const totals = (key: "keptCents" | "outCents") =>
-        done.map((month) => (month.state === "finished" ? (month.totals?.[key] ?? null) : null));
+        done.map((month) =>
+          month.state === "finished" && !history.loading ? (month.totals?.[key] ?? null) : null,
+        );
       return workspaceProgress({
         workspace,
         periods: done.map(({ month }) => `${month}-01`),

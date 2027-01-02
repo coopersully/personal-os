@@ -1,13 +1,17 @@
 // Adds the alternate app icons to the generated Xcode project: one icon set each in the app's asset
 // catalog, named in the build setting that makes Xcode list them in Info.plist. The app switches
-// between them through modules/app-icon.
+// between picker icons through modules/app-icon. Archive copies promote a standalone alternate.
 const fs = require("node:fs");
 const path = require("node:path");
 const { IOSConfig, withDangerousMod, withXcodeProject } = require("expo/config-plugins");
 const catalog = require("../app-icons/catalog.json");
+const workspaceIcons = require("../app-icons/standalone.json");
 
-/** Graphite is the app's own icon, which Expo adds from app.json. */
-const alternates = catalog.filter(({ id }) => id !== "Graphite").map(({ id }) => `AppIcon-${id}`);
+// Expo supplies Graphite. The workspace copies promote their own icon to primary after the build.
+const alternates = [
+  ...catalog.filter(({ id }) => id !== "Graphite").map(({ id }) => `AppIcon-${id}`),
+  ...Object.values(workspaceIcons).map((name) => `AppIcon-${name}App`),
+];
 
 function writeIconSets(projectRoot, catalogPath) {
   for (const name of alternates) {

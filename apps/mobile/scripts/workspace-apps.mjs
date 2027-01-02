@@ -9,6 +9,8 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import workspaceIcons from "../app-icons/standalone.json" with { type: "json" };
+
 export const mainId = "app.personal-os.mobile";
 /** The names under their icons. Keep them in step with packages/domain/src/workspace-apps.ts. */
 export const workspaceNames = {
@@ -38,7 +40,7 @@ const pushEntitlements = [
 /** Lets an alert show the picture of whoever wrote. */
 const communication = "com.apple.developer.usernotifications.communication";
 
-/** The workspace's icon is already in the app, among the ones a person can pick. */
+/** Promote the standalone alternate that Xcode compiled into the main archive. */
 function ownIcon(icons, icon) {
   const picked = icons?.CFBundleAlternateIcons?.[icon];
   if (!picked) throw new Error(`The app has no ${icon}.`);
@@ -55,7 +57,7 @@ export function workspaceInfo(info, workspace) {
   };
   for (const key of mainOnlyInfo) delete next[key];
   if (workspace !== "mail") delete next.NSUserActivityTypes;
-  next.CFBundleIcons = ownIcon(info.CFBundleIcons, `AppIcon-${name.slice("no".length)}`);
+  next.CFBundleIcons = ownIcon(info.CFBundleIcons, `AppIcon-${workspaceIcons[workspace]}App`);
   // The iPad's list names only nohmi's own icon.
   delete next["CFBundleIcons~ipad"];
   return next;

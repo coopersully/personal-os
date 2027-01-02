@@ -7,6 +7,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import type { PropsWithChildren } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import catalog from "../../../app-icons/catalog.json";
+import workspaceIcons from "../../../app-icons/standalone.json";
 
 const h = vi.hoisted(() => ({
   native: null as null | { current: ReturnType<typeof vi.fn>; set: ReturnType<typeof vi.fn> },
@@ -89,12 +90,17 @@ const size = (file: string) => {
   return [png.readUInt32BE(16), png.readUInt32BE(20), png[25]];
 };
 
-it("has opaque 1024-point artwork and a picture for every icon", () => {
-  const alternates = catalog.filter(({ id }) => id !== "Graphite").map(({ id }) => `${id}.png`);
+const standalone = Object.values(workspaceIcons).map((name) => `${name}App`);
+const alternates = [
+  ...catalog.filter(({ id }) => id !== "Graphite").map(({ id }) => id),
+  ...standalone,
+];
+
+it("has opaque 1024px artwork for all apps and a picture for each picker choice", () => {
   const drawn = readdirSync(join(root, "app-icons")).filter((file) => file.endsWith(".png"));
-  expect(drawn.sort()).toEqual([...alternates].sort());
-  for (const file of alternates)
-    expect(size(join(root, "app-icons", file))).toEqual([1024, 1024, 2]);
+  expect(drawn.sort()).toEqual(alternates.map((id) => `${id}.png`).sort());
+  for (const id of alternates)
+    expect(size(join(root, "app-icons", `${id}.png`))).toEqual([1024, 1024, 2]);
   for (const { id } of catalog)
     expect(existsSync(join(root, "assets/app-icons", `${id}.png`))).toBe(true);
 });
@@ -103,6 +109,7 @@ it("has a picture for every icon, and both sets of every workspace", async () =>
   const { appIcons } = await import("./app-icons");
   expect(appIcons.filter(({ picture }) => picture === undefined)).toEqual([]);
   const ids = appIcons.map(({ id }) => id);
+  for (const id of standalone) expect(ids).not.toContain(id);
   for (const workspace of ["Today", "Mail", "Tasks", "Calendar", "Finances", "Notes"])
     expect(ids).toEqual(expect.arrayContaining([workspace, `${workspace}Sun`]));
 });
@@ -116,11 +123,14 @@ it("adds an icon set for each one and lists every name", () => {
   try {
     mkdirSync(join(directory, "Images.xcassets"));
     plugin.writeIconSets(root, join(directory, "Images.xcassets"));
-    expect(plugin.alternates).toHaveLength(catalog.length - 1);
+    expect(plugin.alternates).toEqual(alternates.map((id) => `AppIcon-${id}`));
     for (const name of plugin.alternates) {
       const set = join(directory, "Images.xcassets", `${name}.appiconset`);
       const { images } = JSON.parse(readFileSync(join(set, "Contents.json"), "utf8"));
-      expect(existsSync(join(set, images[0].filename))).toBe(true);
+      const source = join(root, "app-icons", `${name.slice("AppIcon-".length)}.png`);
+      expect(readFileSync(join(set, images[0].filename)).equals(readFileSync(source)), name).toBe(
+        true,
+      );
     }
   } finally {
     rmSync(directory, { recursive: true });

@@ -125,9 +125,17 @@ workspace looks like an app of its own.
 - **Sun** is the other choice: the app's own skies, with the amber sun as a working part of each
   object, such as the seal on a letter, today on a calendar or the clasp of a wallet.
 
-They stand for a workspace outside the app: on the Home Screen and, later, in notifications. Keep
-what matters inside a centered circle, because those places may crop the square. Inside the app a
-workspace keeps its [line or solid glyph](system.md). Draw them in `app-icons/workspaces.mjs`.
+Both sets are available for Home Screen shortcuts. Notifications use Solid. Keep what matters
+inside a centered circle, because those places may crop the square. Inside the app a workspace
+keeps its [line or solid glyph](system.md). Draw both sets in `app-icons/workspaces.mjs`.
+
+**Standalone iPhone apps.** noMail uses the pink folded envelope (Silk), noTasks the
+checked list (Reminders), noCalendar the blue tear-off page (Flip), noFinances the
+wallet (Cards) and noNotes the handwritten n (Autograph). The 31 on Flip is a fixed
+part of the mark. The main app keeps Graphite and the picker keeps Solid and Sun.
+
+Edit the [standalone SVGs](../../apps/mobile/app-icons/standalone) and run
+`pnpm --filter @personal-os/mobile app-icons --standalone` to regenerate the opaque 1024px PNGs.
 
 Give the tile at least a quarter tile of clear space. Give a mark-only link the accessible name of
 its destination, and give a decorative mark empty alternative text.

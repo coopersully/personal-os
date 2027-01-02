@@ -68,7 +68,12 @@ const workspaceName: Record<DecisionWorkspace, string> = {
 
 /** Every card is this tall at the usual text size, so the buttons never move between answers. */
 export const cardHeight = 300;
-const cardRadius = 28;
+/** How much taller a card may leave the ones after it, so a long letter doesn't empty them out. */
+const tallest = cardHeight + 60;
+/** How tall the last card was, for what takes its place. */
+let lastHeight = cardHeight;
+export const lastCardHeight = () => lastHeight;
+export const cardRadius = 28;
 /** How many waiting cards peek out behind the top one, and how far each does. */
 const peek = 2;
 const step = 9;
@@ -101,10 +106,13 @@ export function DecisionCard({
   forward,
   disabled = false,
   onAnswer,
+  onTouch,
   heading,
+  pressed = false,
+  room,
 }: {
   face: DecisionFace;
-  /** Where this card is, such as "1 of 4". */
+  /** Where this card is, such as "4 left". */
   place?: string | null | undefined;
   waiting?: readonly WaitingCard[];
   /** How the card follows a finger, from `useCardSwipe`. Every card that asks has it. */
@@ -112,8 +120,14 @@ export function DecisionCard({
   forward?: Animated.Value;
   disabled?: boolean;
   onAnswer: (side: DecisionSide) => void;
+  /** A finger came down on an answer. */
+  onTouch?: (() => void) | undefined;
   /** The question, so VoiceOver can be moved to it. */
   heading?: Ref<ComponentRef<typeof Text>>;
+  /** It leaves because its button was pressed, which already said the answer. */
+  pressed?: boolean;
+  /** The tallest this stack has been, so its buttons and the page below hold still. */
+  room?: { height: number; measured: (height: number) => void };
 }) {
   const t = useTheme();
   const { fill, onFill } = useCardColors(face);
@@ -134,7 +148,7 @@ export function DecisionCard({
       outputRange: side === "yes" ? [0, 1, 1, 0] : [0, 1, 1, 0],
       extrapolate: "clamp",
     });
-  const under = edges[0] ?? face;
+  const under = edges[0];
   return (
     <View style={{ gap: spacing.md }}>
       <View
@@ -166,9 +180,16 @@ export function DecisionCard({
           ))}
         {/* The next card and this one lie in one row, each as wide as it, so the taller of the two
             sets the height and the buttons of the next are already in their place. */}
-        <View style={{ flexDirection: "row", alignItems: "stretch" }}>
+        <View
+          style={{ flexDirection: "row", alignItems: "stretch", minHeight: room?.height }}
+          onLayout={({ nativeEvent: { layout } }) => {
+            lastHeight = Math.max(cardHeight, Math.ceil(layout.height));
+            room?.measured(Math.min(tallest, lastHeight));
+          }}
+        >
           {drag && !next && (
             // Another owner draws the next card, so only its color shows until this one has left.
+            // Under the last one lies the sheet that says so.
             <Animated.View
               pointerEvents="none"
               accessibilityElementsHidden
@@ -180,7 +201,9 @@ export function DecisionCard({
                 right: 0,
                 bottom: 0,
                 borderRadius: cardRadius,
-                backgroundColor: mixed(t.canvas, under.from ? t.ink : t[under.workspace], 0.22),
+                backgroundColor: under
+                  ? mixed(t.canvas, under.from ? t.ink : t[under.workspace], 0.22)
+                  : t.surface,
                 opacity: drag.interpolate({
                   inputRange: [-12, 0, 12],
                   outputRange: [1, 0, 1],
@@ -210,7 +233,7 @@ export function DecisionCard({
                 ],
               }}
             >
-              <CardFront face={next} place={place} />
+              <CardFront face={next} />
             </Animated.View>
           )}
           <Animated.View
@@ -265,6 +288,7 @@ export function DecisionCard({
               live={{
                 disabled,
                 onAnswer,
+                onTouch,
                 swipes: !!swipe,
                 heading,
                 opened,
@@ -273,7 +297,7 @@ export function DecisionCard({
             />
           </Animated.View>
         </View>
-        {drag && (
+        {drag && !pressed && (
           // What a swipe says: the answer it gives, in the button's own words.
           <View
             pointerEvents="none"
@@ -328,6 +352,7 @@ export function DecisionCard({
 type LiveCard = {
   disabled: boolean;
   onAnswer: (side: DecisionSide) => void;
+  onTouch: (() => void) | undefined;
   swipes: boolean;
   heading: Ref<ComponentRef<typeof Text>> | undefined;
   opened: boolean;
@@ -526,6 +551,7 @@ function CardFront({
               accessibilityLabel={`${label}: ${face.question}`}
               accessibilityState={{ disabled: off }}
               disabled={off}
+              {...(live.onTouch && { onPressIn: live.onTouch })}
               onPress={() => live.onAnswer(side)}
               style={look}
             >

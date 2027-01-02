@@ -20,7 +20,7 @@ import { senderName } from "../mail/logic";
 import { MailReader } from "../mail/reader";
 import { SenderAvatar } from "../mail/sender-avatar";
 import { mailChatDraft } from "../manager/conversation-draft";
-import type { DecisionFace, WaitingCard } from "./decision-card";
+import type { DecisionFace } from "./decision-card";
 import { ThingPicture, WhenPicture } from "./decision-pictures";
 import {
   type DecisionResult,
@@ -28,7 +28,7 @@ import {
   DecisionStack,
   type StackDecision,
 } from "./decision-stack";
-import type { FinanceDecisionReply } from "./finance-decisions";
+import { type FinanceDecisionReply, type QueuedCard, queueProps } from "./finance-decisions";
 import { replyTo, syncReplies } from "./send-managed-reply";
 import { undoOutcome } from "./undo-outcome";
 
@@ -100,18 +100,13 @@ export function MailAskCard({
   onAnswered,
   replyRef,
   refresh,
-  place,
-  behind,
-  enters,
   actions = [],
-}: {
+  ...queued
+}: QueuedCard & {
   decision: ManagedMailDecision;
   onAnswered?: (() => void) | undefined;
   replyRef?: Ref<FinanceDecisionReply> | undefined;
   refresh: () => Promise<void>;
-  place?: string | null | undefined;
-  behind?: readonly WaitingCard[] | undefined;
-  enters?: boolean | undefined;
   /** What the queue offers for every card, such as showing the next one. */
   actions?: readonly RowAction[] | undefined;
 }) {
@@ -178,7 +173,9 @@ export function MailAskCard({
 
   /** An answer from "…", which says its own result because the card has no button for it. */
   const pick = async (action: Answer, title: string, days?: number) => {
+    queued.onLeave?.();
     const result = await answer(action, title, days);
+    if (result.outcome !== "applied") queued.onReturn?.();
     if (result.outcome === "abandoned") return;
     if (result.outcome !== "applied")
       return void actionToast(
@@ -187,7 +184,19 @@ export function MailAskCard({
           : "Couldn’t save this decision. Check for updated mail.",
       ).error();
     const { undo } = result;
-    if (undo) confirmWithUndo(title, {}, { current, revert: undo });
+    if (undo)
+      confirmWithUndo(
+        title,
+        {},
+        {
+          current,
+          revert: async () => {
+            const outcome = await undo();
+            if (outcome === "undone") queued.onReturn?.(true);
+            return outcome;
+          },
+        },
+      );
     else actionToast(title).success();
   };
   const offer = standing(decision);
@@ -207,6 +216,8 @@ export function MailAskCard({
   const card: StackDecision = {
     ...askFace(decision, timeZone),
     key: `managed:${decision.threadId}:${decision.version}`,
+    // The event is checked on its own form first.
+    ...(offer?.kind === "event" && { still: "yes" as const }),
     more: "Read the email",
     onMore: () => void readThread(decision.threadId).then(setThread),
     ...(!replyRef && {
@@ -270,9 +281,7 @@ export function MailAskCard({
       <DecisionStack
         decisions={[card]}
         current={current}
-        count={place ?? null}
-        {...(behind ? { behind } : {})}
-        {...(enters ? { enters } : {})}
+        {...queueProps(queued)}
         decide={(_, side) => decide(side)}
       />
       {adding && (

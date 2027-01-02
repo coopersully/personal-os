@@ -621,8 +621,11 @@ it("approves an action review once and reports it through one toast", async () =
   mount(reviewsPage());
   expect(await screen.findByText("Move Corner market to Groceries")).toBeTruthy();
   h.api.listFinanceActionReviews.mockResolvedValue([]);
-  press("Approve: Categorization?");
-  press("Approve: Categorization?");
+  const approve = button("Approve: Categorization?");
+  fireEvent.click(approve);
+  fireEvent.click(approve);
+  // The card is gone at once, before the approval is saved.
+  expect(screen.queryByRole("button", { name: "Approve: Categorization?" })).toBeNull();
   await waitFor(() =>
     expect(h.success).toHaveBeenCalledWith("Approved and applied", { id: "feedback" }),
   );
@@ -2367,7 +2370,7 @@ it("pages questions and approvals independently and only offers pending rows", a
   await screen.findByText("Review the source records with your Finance agent before continuing.");
   expect(h.api.listFinanceQuestions).toHaveBeenCalledWith(50, undefined, "q-49");
   expect(button(/^Save answer:/).disabled).toBe(true);
-  expect(screen.getByText("1 of 2")).toBeTruthy();
+  expect(screen.getByText("2 left")).toBeTruthy();
   // The one that can't be answered yet goes to the back.
   press("More decision actions");
   press("Show the next one");

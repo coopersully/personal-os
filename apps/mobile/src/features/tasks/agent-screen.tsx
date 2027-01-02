@@ -119,11 +119,11 @@ export function TasksAgentScreen() {
           <Action label="Retry decisions" onPress={() => void items.refetch()} />
         </Section>
       )}
-      {decisions.length > 0 && (
-        <Section title="Decisions">
-          <DecisionStack decisions={decisions} decide={decideOwn} />
-        </Section>
-      )}
+      <DecisionStack
+        decisions={decisions}
+        decide={decideOwn}
+        frame={(cards) => <Section title="Decisions">{cards}</Section>}
+      />
       {closed.length > 0 && (
         <Section title="Closed for you">
           {closed.map((item) => (

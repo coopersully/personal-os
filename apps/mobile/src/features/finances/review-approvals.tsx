@@ -19,15 +19,17 @@ import {
   personCanAnswerFinanceQuestion,
 } from "@personal-os/domain";
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { TextInput, View } from "react-native";
 import { actionToast, dismissToast } from "../../components/action-toast";
 import type { RowAction } from "../../components/row-action-button";
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { useMounted } from "../../lib/use-mounted";
 import { useTheme } from "../../theme";
-import type { WaitingCard } from "../decisions/decision-card";
+import type { DecisionFace, WaitingCard } from "../decisions/decision-card";
+import { DecisionsDone, useFinish } from "../decisions/decision-finish";
 import { ThingPicture } from "../decisions/decision-pictures";
+import { placeWords } from "../decisions/decision-stack";
 import { SwipeCard } from "../decisions/swipe-card";
 import { useCurrentSession } from "./current-session";
 import { useFinance, useFinanceRead } from "./data";
@@ -119,28 +121,55 @@ export function FinanceApprovalStack({
   source: { approvals, questions, reviews, waiting },
   behind = [],
   onSkipped,
+  onWaiting,
+  finishes = true,
 }: {
   source: Approvals;
   /** What the page asks after these, in the same stack. */
   behind?: readonly WaitingCard[];
   /** The person passed over all of these and the page has something else to ask. */
   onSkipped?: (() => void) | undefined;
+  /** How many of these still wait, without the ones just answered. */
+  onWaiting?: ((count: number) => void) | undefined;
+  /** False when the page says itself that the last question is answered. */
+  finishes?: boolean;
 }) {
+  // Answered ones leave at once. They stay mounted until the reviews no longer have them, so an
+  // answer that wasn't saved brings its card back.
+  const [left, setLeft] = useState<readonly string[]>([]);
+  const offered = waiting.map(({ key }) => key).join("\n");
+  useEffect(() => {
+    const live = offered.split("\n");
+    setLeft((keys) =>
+      keys.every((key) => live.includes(key)) ? keys : keys.filter((key) => live.includes(key)),
+    );
+  }, [offered]);
+  const asked = waiting.filter(({ key }) => !left.includes(key));
+  const count = asked.length;
+  const report = useRef(onWaiting);
+  report.current = onWaiting;
+  useLayoutEffect(() => report.current?.(count), [count]);
   // One that can't be answered yet goes to the back instead of holding up the rest.
   const [skipped, setSkipped] = useState<readonly string[]>([]);
   const order = [
-    ...waiting.filter(({ key }) => !skipped.includes(key)),
-    ...skipped.flatMap((key) => waiting.filter((item) => item.key === key)),
+    ...asked.filter(({ key }) => !skipped.includes(key)),
+    ...skipped.flatMap((key) => asked.filter((item) => item.key === key)),
   ];
   const [top, ...rest] = order;
-  if (!top) return null;
   // Once every one has had its turn, what the page asks besides these comes next.
   const last = rest.every(({ key }) => skipped.includes(key));
   const more = approvals.hasNextPage || questions.hasNextPage;
   const total = order.length + behind.length;
-  const card: CardPlace = {
-    place: total > 1 || more ? `1 of ${total}${more ? "+" : ""}` : null,
-    waiting: [...rest, ...behind],
+  const finish = useFinish(total, finishes && !more);
+  const card = (key: string): CardPlace => ({
+    away: key !== top?.key,
+    onLeave: () => setLeft((keys) => [...keys.filter((other) => other !== key), key]),
+    onReturn: () => setLeft((keys) => keys.filter((other) => other !== key)),
+    place: placeWords(total, more),
+    waiting: [
+      ...rest.map((item, index) => ({ ...item, ...(index === 0 && { face: itemFace(item) }) })),
+      ...behind,
+    ],
     actions:
       rest.length || more || onSkipped
         ? [
@@ -149,7 +178,7 @@ export function FinanceApprovalStack({
               label: "Show the next one",
               icon: "reorder",
               onPress: () => {
-                setSkipped((keys) => [...keys.filter((key) => key !== top.key), top.key]);
+                setSkipped((keys) => [...keys.filter((other) => other !== key), key]);
                 if (last && !more) onSkipped?.();
                 if (approvals.hasNextPage) void approvals.fetchNextPage();
                 if (questions.hasNextPage) void questions.fetchNextPage();
@@ -157,21 +186,68 @@ export function FinanceApprovalStack({
             },
           ]
         : [],
-  };
-  return "question" in top ? (
-    <ActionQuestion key={top.key} question={top.question} card={card} />
-  ) : (
-    <ActionReviewCard
-      key={top.key}
-      reviews={reviews}
-      review={top.review}
-      readAt={approvals.dataUpdatedAt}
-      summaryReady={!approvals.isError && approvals.fetchStatus === "idle"}
-      card={card}
-    />
+  });
+  return (
+    <>
+      {[...(top ? [top] : []), ...waiting.filter(({ key }) => left.includes(key))].map((item) =>
+        "question" in item ? (
+          <ActionQuestion key={item.key} question={item.question} card={card(item.key)} />
+        ) : (
+          <ActionReviewCard
+            key={item.key}
+            reviews={reviews}
+            review={item.review}
+            readAt={approvals.dataUpdatedAt}
+            summaryReady={!approvals.isError && approvals.fetchStatus === "idle"}
+            card={card(item.key)}
+          />
+        ),
+      )}
+      {finish.showing && <DecisionsDone {...finish} />}
+    </>
   );
 }
+/** What one of these asks, before it is the one in front. */
+const itemFace = (item: Approvals["waiting"][number]) =>
+  "question" in item ? questionFace(item.question) : reviewFace(item.review);
+const questionFace = (question: FinanceQuestion): DecisionFace => ({
+  workspace: "finances",
+  question: question.prompt,
+  detail: financeReimbursementDescription(question),
+  reason: unanswerable(question)
+    ? "Review the source records with your Finance agent before continuing."
+    : question.why,
+  yesLabel: "Save answer",
+  canYes: false,
+  noLabel: null,
+});
+const reasons = ({ assumptions, rationale }: FinanceActionReview) =>
+  [rationale, assumptions.length > 0 && `Assumes: ${assumptions.join(" ")}`]
+    .filter(Boolean)
+    .join(" ");
+const inShort = (why: string) =>
+  why.length > shortReason ? `${why.slice(0, shortReason).trimEnd()}…` : why;
+const counted = ({ changes }: FinanceActionReview) =>
+  `${changes.length} ${changes.length === 1 ? "change" : "changes"}`;
+const reviewFace = (review: FinanceActionReview): DecisionFace => {
+  const first = review.changes[0]?.summary ?? "";
+  return {
+    workspace: "finances",
+    helper: "From your agent",
+    question: reviewTitle(review),
+    picture: <ThingPicture icon="agent" workspace="finances" title={first} sub={counted(review)} />,
+    detail: `${counted(review)}. ${first}`,
+    reason: inShort(reasons(review)),
+    yesLabel: "Approve",
+    noLabel: "Don’t change",
+    effect: "Nothing changes unless you approve.",
+  };
+};
 type CardPlace = {
+  /** It was answered and is out of sight. */
+  away: boolean;
+  onLeave: () => void;
+  onReturn: () => void;
   place: string | null;
   waiting: readonly WaitingCard[];
   actions: readonly RowAction[];
@@ -224,7 +300,6 @@ function ActionQuestion({ question, card }: { question: FinanceQuestion; card: C
   const queryClient = useQueryClient();
   const [draft, setDraft] = useState<FinanceAnswerDraft>({});
   const fields = financeAnswerFields(question, draft);
-  const description = financeReimbursementDescription(question);
   const [pending, setPending] = useState(false);
   const busy = useRef(false);
   const live = useRef(true);
@@ -244,11 +319,13 @@ function ActionQuestion({ question, card }: { question: FinanceQuestion; card: C
     if (!owner || busy.current || !value || !question.revision) return;
     busy.current = true;
     setPending(true);
+    let saved = false;
     const id = actionToast("Saving your answer…").loading();
     try {
       const outcome = await api.answerFinanceQuestion(question.id, value, question.revision);
       if (!live.current) return void dismissToast(id);
       if (outcome.status === "pending_review" || outcome.status === "applied") {
+        saved = true;
         setDraft({});
         actionToast(
           outcome.status === "pending_review"
@@ -267,11 +344,15 @@ function ActionQuestion({ question, card }: { question: FinanceQuestion; card: C
           : "Couldn’t confirm your answer. Check the latest question before trying again.",
       ).error({ id });
     } finally {
-      // The card stays away until the fresh questions say whether it is still asked.
-      await Promise.all([
+      const fresh = Promise.all([
         queryClient.invalidateQueries({ queryKey: ["finances", owner] }),
         queryClient.invalidateQueries({ queryKey: ["decisions", owner] }),
       ]);
+      if (!saved) {
+        // It comes back as it is asked now.
+        await fresh;
+        card.onReturn();
+      }
       busy.current = false;
       if (live.current) setPending(false);
     }
@@ -326,23 +407,19 @@ function ActionQuestion({ question, card }: { question: FinanceQuestion; card: C
       })}
     </SettingsAccentProvider>
   );
+  if (card.away) return null;
   return (
     <View style={{ gap: 12 }}>
       {needsAccounts && <ReadState query={accounts}>{null}</ReadState>}
       <SwipeCard
-        {...card}
+        place={card.place}
+        waiting={card.waiting}
+        onLeave={card.onLeave}
         disabled={pending}
         onAnswer={submit}
         face={{
-          workspace: "finances",
-          question: question.prompt,
-          detail: description,
-          reason: blocked
-            ? "Review the source records with your Finance agent before continuing."
-            : question.why,
-          yesLabel: "Save answer",
+          ...questionFace(question),
           canYes: !blocked && !!value,
-          noLabel: null,
           actions: card.actions,
           ...(body && { body }),
         }}
@@ -402,12 +479,14 @@ function ActionReviewCard({
     busy.current = true;
     setPending(true);
     const approving = action === "approve";
+    let settled = false;
     const id = actionToast(approving ? "Approving…" : "Dismissing…").loading();
     try {
       if (approving) {
         const outcome = await approveCompleteFinanceReview(api, review);
         if (!current()) return void dismissToast(id);
-        if (outcome.status === "applied") actionToast("Approved and applied").success({ id });
+        settled = outcome.status === "applied";
+        if (settled) actionToast("Approved and applied").success({ id });
         else if (outcome.status === "needs_input")
           actionToast(
             "Not applied. nohmi needs an answer from you before this change can go ahead.",
@@ -416,14 +495,16 @@ function ActionReviewCard({
       } else {
         const result = await api.dismissFinanceActionReview(review.id);
         if (!current()) return void dismissToast(id);
+        settled = true;
         if (result.status === "dismissed") actionToast("Left as it was").success({ id });
         else
           actionToast(`Nothing was dismissed. This review was already ${result.status}.`).info({
             id,
           });
       }
-      // The card stays away until the fresh reviews say whether it is still asked.
-      await client.invalidateQueries({ queryKey: ["finances", owner] });
+      const fresh = client.invalidateQueries({ queryKey: ["finances", owner] });
+      // Otherwise the fresh reviews say whether it is still asked.
+      if (!settled) await fresh;
     } catch (error) {
       if (!current()) return void dismissToast(id);
       if (financeWriteFailure(error) === "revoked") {
@@ -437,6 +518,8 @@ function ActionReviewCard({
               ? "Nothing was applied. This review changed or is no longer waiting for approval."
               : "Nothing was dismissed. This review is no longer available.",
         ).error({ id });
+        // It is back in sight while the latest version is read.
+        card.onReturn();
         // Proof lifetime is independent of the summary fingerprint. Clear the
         // rejected proof so a failed refresh cannot leave it available for retry.
         await Promise.all([
@@ -464,42 +547,33 @@ function ActionReviewCard({
         });
       }
     } finally {
+      if (!settled) card.onReturn();
       busy.current = false;
       if (active.current) setPending(false);
     }
   }
 
-  const { assumptions, changes, rationale } = review;
-  const why = [rationale, assumptions.length > 0 && `Assumes: ${assumptions.join(" ")}`]
-    .filter(Boolean)
-    .join(" ");
-  const short = why.length > shortReason ? `${why.slice(0, shortReason).trimEnd()}…` : why;
-  const counted = `${changes.length} ${changes.length === 1 ? "change" : "changes"}`;
-  const first = changes[0]?.summary ?? "";
+  if (card.away) return null;
+  const { changes } = review;
+  const why = reasons(review);
   return (
     <View style={{ gap: 12 }}>
       {needed && <ReadState query={manifest}>{null}</ReadState>}
       <SwipeCard
-        {...card}
+        place={card.place}
+        waiting={card.waiting}
+        onLeave={card.onLeave}
         disabled={pending || unconfirmed}
         onAnswer={(side) => decide(side === "yes" ? "approve" : "dismiss")}
         face={{
-          workspace: "finances",
-          helper: "From your agent",
-          question: reviewTitle(review),
-          picture: <ThingPicture icon="agent" workspace="finances" title={first} sub={counted} />,
-          detail: `${counted}. ${first}`,
-          reason: short,
-          yesLabel: "Approve",
-          noLabel: "Don’t change",
-          effect: "Nothing changes unless you approve.",
+          ...reviewFace(review),
           canYes: !incomplete,
           actions: card.actions,
           // Approve applies every change, so every change can be read first.
-          more: changes.length > 1 ? `See all ${counted}` : "See the details",
+          more: changes.length > 1 ? `See all ${counted(review)}` : "See the details",
           body: (
             <Card>
-              {short !== why && <Copy secondary>{why}</Copy>}
+              {inShort(why) !== why && <Copy secondary>{why}</Copy>}
               {changes.map((change, index) => (
                 // Summaries are free text and may repeat; their order is the stable identity.
                 // biome-ignore lint/suspicious/noArrayIndexKey: the list is never reordered

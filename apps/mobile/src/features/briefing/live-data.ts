@@ -25,6 +25,7 @@ import { refreshDueAlerts } from "../notifications/events";
 import { errorMessage, refreshTaskReads, useTaskAction } from "../tasks/data";
 import { useTaskCompletion } from "../tasks/task-completion";
 import { forgetToday, readSavedToday, saveToday } from "./saved-today";
+import { steadyGlance } from "./steady-glance";
 
 export const glanceKey = (owner: string | undefined) => ["today", owner, "glance"] as const;
 
@@ -111,7 +112,11 @@ export function useTodayData() {
   const glance = useQuery({
     queryKey: glanceKey(owner),
     // Times and "today" follow the clock the person reads, as in Calendar.
-    queryFn: () => api.getTodayGlance(awayZone(state.user?.planningTimezone)),
+    queryFn: async () =>
+      steadyGlance(
+        client.getQueryData<TodayGlance>(glanceKey(owner)),
+        await api.getTodayGlance(awayZone(state.user?.planningTimezone)),
+      ),
     enabled: !!owner,
     staleTime: 30_000,
     refetchInterval: useShownInterval(60_000),
@@ -387,47 +392,43 @@ export function useTodayData() {
    * DecisionStack owns the one Sonner toast, whose Undo reopens the proposal (and moves an
    * accepted task or event back) through the server's short undo window.
    */
-  const [deciding, setDeciding] = useState(false);
   async function decide(
     item: TodayGlanceItem,
     side: "accept" | "decline",
   ): Promise<DecisionResult> {
-    if (deciding || (item.workspace !== "tasks" && item.workspace !== "calendar"))
+    if (item.workspace !== "tasks" && item.workspace !== "calendar")
       return { outcome: "unconfirmed" };
     const started = owner;
-    setDeciding(true);
-    try {
-      const card = {
-        workspace: item.workspace,
-        id: item.recordId,
-        revision: item.decisionRevision,
-      };
-      const outcome = await applyScheduleDecision(api, card, side);
-      if (scope.current !== started) return { outcome: "abandoned" };
-      // The answer changes the decision queue, the proposal's record and its calendar.
-      const settle = () =>
-        Promise.all([
-          reread(),
-          client.invalidateQueries({ queryKey: ["decisions", started] }),
-          client.invalidateQueries({ queryKey: ["calendar", started] }),
-          client.invalidateQueries({ queryKey: ["tasks"] }),
-        ]);
+    const card = {
+      workspace: item.workspace,
+      id: item.recordId,
+      revision: item.decisionRevision,
+    };
+    const outcome = await applyScheduleDecision(api, card, side);
+    if (scope.current !== started) return { outcome: "abandoned" };
+    // The answer changes the decision queue, the proposal's record and its calendar.
+    const settle = () =>
+      Promise.all([
+        reread(),
+        client.invalidateQueries({ queryKey: ["decisions", started] }),
+        client.invalidateQueries({ queryKey: ["calendar", started] }),
+        client.invalidateQueries({ queryKey: ["tasks"] }),
+      ]);
+    if (outcome !== "applied") {
       await settle();
-      if (scope.current !== started) return { outcome: "abandoned" };
-      if (outcome !== "applied") return { outcome };
-      return {
-        outcome,
-        title: side === "accept" ? "Schedule updated" : "Proposal declined",
-        undo: async () => {
-          if (scope.current !== started) return "refused";
-          const undone = await undoScheduleDecision(api, card);
-          if (scope.current === started) await settle();
-          return undone;
-        },
-      };
-    } finally {
-      setDeciding(false);
+      return scope.current === started ? { outcome } : { outcome: "abandoned" };
     }
+    void settle();
+    return {
+      outcome,
+      title: side === "accept" ? "Schedule updated" : "Proposal declined",
+      undo: async () => {
+        if (scope.current !== started) return "refused";
+        const undone = await undoScheduleDecision(api, card);
+        if (scope.current === started) await settle();
+        return undone;
+      },
+    };
   }
 
   return {
@@ -442,6 +443,5 @@ export function useTodayData() {
     toggleChecklist,
     pending,
     decide,
-    deciding,
   };
 }

@@ -154,7 +154,6 @@ export function Question({
   const answer = useAnswerComputer();
   return (
     <DecisionStack
-      count={null}
       decisions={question ? [computerCard(question, computers)] : []}
       decide={(card, side) => answer(card.asked, side)}
     />

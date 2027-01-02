@@ -1,4 +1,8 @@
-import type { MailSenderDecision, MailThreadSummary } from "@personal-os/domain";
+import type {
+  MailSenderDecision,
+  MailSenderScreening,
+  MailThreadSummary,
+} from "@personal-os/domain";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { actionToast, dismissToast } from "../../components/action-toast";
@@ -131,6 +135,10 @@ export function useMailSenderScreening(enabled: boolean) {
   });
 }
 
+/** Everyone the screening read names, in the order they are asked about. */
+export const upcomingSenders = (screening: MailSenderScreening | undefined) =>
+  screening?.upcoming ?? [screening?.next, screening?.after].filter((sender) => !!sender);
+
 /**
  * Answers the new-sender card with one Sonner toast and an Undo that clears the answer,
  * so the card comes back. One answer per address is in flight at a time: a double tap, or a tap
@@ -143,15 +151,24 @@ export function useScreenSender() {
   const cache = useQueryClient();
   // Writes the API has not answered yet; a second answer for the same address waits for it.
   const inFlight = useRef(new Set<string>());
-  // Addresses whose card stays hidden until the answer and the refreshed card have settled.
-  const [hidden, setHidden] = useState<ReadonlySet<string>>(() => new Set());
-  const hide = (address: string, on: boolean) =>
+  // Addresses whose card stays hidden: while the answer is being saved, and after that until a
+  // read made later than the answer. A refresh that fails never asks again what was answered.
+  const [hidden, setHidden] = useState<ReadonlyMap<string, number>>(() => new Map());
+  const hide = (address: string, until: number | null) =>
     setHidden((current) => {
-      const next = new Set(current);
-      if (on) next.add(address);
-      else next.delete(address);
+      const next = new Map(current);
+      if (until === null) next.delete(address);
+      else next.set(address, until);
       return next;
     });
+  // A stack shows an answer before it is saved. Whichever ends first, the save or its card's way
+  // out, leaves word for the other.
+  const inStacks = useRef(new Map<string, { left?: true; until?: number | null }>());
+  const screening = mailSenderScreeningKey(owner);
+  const busy = (address: string) => {
+    const until = hidden.get(address);
+    return until !== undefined && (cache.getQueryState(screening)?.dataUpdatedAt ?? 0) <= until;
+  };
   // Settings lists answered senders under its own key; refresh both views of the same record.
   const refresh = () =>
     Promise.all([
@@ -163,7 +180,8 @@ export function useScreenSender() {
     decision: MailSenderDecision | null,
     previous: MailSenderDecision | null,
     undoable: boolean,
-  ) {
+    inStack = false,
+  ): Promise<boolean> {
     const copy = {
       allowed: {
         pending: "Letting them in",
@@ -178,14 +196,28 @@ export function useScreenSender() {
       none: { pending: "Undoing", done: "Answer undone", failed: "Couldn’t undo" },
     }[decision ?? "none"];
     // A change started in one signed-in session never reports into, or undoes in, another.
-    if (!owner || epoch !== session.epoch() || inFlight.current.has(address)) return;
+    if (!owner || epoch !== session.epoch() || inFlight.current.has(address)) return false;
     inFlight.current.add(address);
-    hide(address, true);
+    // A stack hides its own card once that has left the page.
+    if (inStack) inStacks.current.set(address, inStacks.current.get(address) ?? {});
+    else hide(address, Number.POSITIVE_INFINITY);
+    let saved: number | null = null;
     try {
-      await send(address, decision, previous, undoable, copy);
+      saved = await send(address, decision, previous, undoable, copy);
+      return saved !== null;
     } finally {
       // An Undo that started meanwhile keeps the card hidden until it settles too.
-      if (!inFlight.current.has(address)) hide(address, false);
+      if (!inFlight.current.has(address)) {
+        const read = cache.getQueryData<MailSenderScreening>(screening);
+        const asked = upcomingSenders(read).some((sender) => sender.address === address);
+        const until = decision && asked ? saved : null;
+        const stacked = inStack ? inStacks.current.get(address) : undefined;
+        if (stacked && !stacked.left) stacked.until = until;
+        else {
+          inStacks.current.delete(address);
+          hide(address, until);
+        }
+      }
     }
   }
   async function send(
@@ -194,23 +226,24 @@ export function useScreenSender() {
     previous: MailSenderDecision | null,
     undoable: boolean,
     copy: { pending: string; done: string; failed: string },
-  ) {
+  ): Promise<number | null> {
     const id = actionToast(copy.pending).loading();
     try {
       await session.api().screenMailSender(address, decision);
       if (epoch !== session.epoch()) {
         dismissToast(id);
-        return;
+        return null;
       }
     } catch {
       dismissToast(id);
-      if (epoch !== session.epoch()) return;
+      if (epoch !== session.epoch()) return null;
       actionToast(copy.failed).error("Nothing changed. Try again.");
-      return;
+      return null;
     } finally {
       // The answer is settled; Undo may now send, while the card stays hidden until refreshed.
       inFlight.current.delete(address);
     }
+    const saved = Date.now();
     let undone = false;
     actionToast(copy.done).success({
       id,
@@ -233,6 +266,7 @@ export function useScreenSender() {
         : {}),
     });
     await refresh();
+    return saved;
   }
   return Object.assign(
     (
@@ -240,6 +274,22 @@ export function useScreenSender() {
       decision: MailSenderDecision | null,
       previous: MailSenderDecision | null = null,
     ) => answer(address, decision, previous, true),
-    { busy: (address: string) => hidden.has(address) },
+    {
+      busy,
+      /** The same answer from a stack, which shows at once that it was given. */
+      answer: (address: string, decision: MailSenderDecision) =>
+        answer(address, decision, null, true, true),
+      /** Its card has left the stack. */
+      leave: (address: string) => {
+        const until = inStacks.current.get(address)?.until;
+        if (until === undefined) {
+          inStacks.current.set(address, { left: true });
+          hide(address, Number.POSITIVE_INFINITY);
+        } else {
+          inStacks.current.delete(address);
+          hide(address, until);
+        }
+      },
+    },
   );
 }

@@ -53,6 +53,7 @@ it("says and changes nothing once the person has signed out", async () => {
   await expect(decide("yes")).resolves.toEqual({ outcome: "abandoned" });
   expect(refresh).not.toHaveBeenCalled();
   current.mockReturnValueOnce(true);
+  api.answerFinancePayday.mockRejectedValueOnce(refusal(409));
   await expect(decide("yes")).resolves.toEqual({ outcome: "abandoned" });
   expect(refresh).toHaveBeenCalledTimes(1);
 });
@@ -101,6 +102,7 @@ it("reports each paycheck answer, and stops once the person has signed out", asy
   update.mockRejectedValueOnce(refusal(409));
   await expect(decide("yes")).resolves.toEqual({ outcome: "stale" });
   refresh.mockClear();
+  update.mockRejectedValueOnce(refusal(409));
   current.mockReturnValueOnce(true).mockReturnValue(false);
   await expect(decide("yes")).resolves.toEqual({ outcome: "abandoned" });
   expect(refresh).toHaveBeenCalledTimes(1);

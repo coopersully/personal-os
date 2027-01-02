@@ -103,6 +103,10 @@ export const motion = {
   sky: 450,
   /** Setup going from one question to the next: the sheet, the headers and the n. */
   scene: 560,
+  /** How long the word that the last decision is answered stays, before its room closes. */
+  done: 900,
+  /** A second tap this soon after a card came forward was meant for the card before it. */
+  double: 250,
   /** A progress bar filling. */
   fill: 600,
   /** A drawing drawing itself. */

@@ -80,6 +80,7 @@ import {
   MAIL_RULE_EXECUTION_LIMIT_PER_RUN,
   MAIL_RULE_REPLY_WINDOW_DAYS,
   MAIL_RULE_WAITING_WINDOW_DAYS,
+  MAIL_SCREENING_UPCOMING_LIMIT,
   MAIL_SCREENING_WINDOW_DAYS,
   MAIL_SENDER_ADDRESS_PATTERN,
   type MailFiling,
@@ -1320,6 +1321,7 @@ export function createMailService({
     return {
       next: candidates[0] ?? null,
       after: candidates[1] ?? null,
+      upcoming: candidates.slice(0, MAIL_SCREENING_UPCOMING_LIMIT),
       pending: candidates.length,
     };
   }

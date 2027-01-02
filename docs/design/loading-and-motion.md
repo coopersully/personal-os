@@ -134,6 +134,7 @@ Anything else appears without motion.
 | A placeholder waits | `Pulse`, inside `Placeholder` | After 150 ms, in over 200 ms, then a slow breath |
 | A drawing appears | `useDrawing` with `step`. The waiting sky clears as the words arrive | 1 second |
 | A decision is answered | `DecisionStack`: the card leaves to the side of the answer and the next one comes forward | 180 and 320 ms |
+| The last decision is answered | `DecisionsDone`: a ring closes round a check where the card was, then the room closes | 900 ms to read it |
 | Something is checked off | `Pop` around its mark | 260 ms |
 | A progress bar replaces a `Placeholder` or changes | `MeterFill` | 600 ms |
 

@@ -71,9 +71,12 @@ export async function decidePaydayCard(
 ): Promise<DecisionResult> {
   const outcome = await answerPaydayDecision(api, payday, side === "yes" ? "accept" : "decline");
   if (!current()) return { outcome: "abandoned" };
-  await refresh();
-  if (!current()) return { outcome: "abandoned" };
-  if (outcome !== "applied") return { outcome };
+  if (outcome !== "applied") {
+    // The question comes back as it stands now.
+    await refresh();
+    return current() ? { outcome } : { outcome: "abandoned" };
+  }
+  void refresh();
   return {
     outcome,
     title:
@@ -158,9 +161,12 @@ export async function decidePaycheckCard(
 ): Promise<DecisionResult> {
   const outcome = await answerPaycheckQuestion(api, suggested, side === "yes");
   if (!current()) return { outcome: "abandoned" };
-  await refresh();
-  if (!current()) return { outcome: "abandoned" };
-  if (outcome !== "applied") return { outcome };
+  if (outcome !== "applied") {
+    // The question comes back as it stands now.
+    await refresh();
+    return current() ? { outcome } : { outcome: "abandoned" };
+  }
+  void refresh();
   return {
     outcome,
     title:
@@ -210,9 +216,12 @@ export async function decideChangedPaycheckCard(
 ): Promise<DecisionResult> {
   const outcome = await answerChangedPaycheck(api, changed, side === "yes");
   if (!current()) return { outcome: "abandoned" };
-  await refresh();
-  if (!current()) return { outcome: "abandoned" };
-  if (outcome !== "applied") return { outcome };
+  if (outcome !== "applied") {
+    // The question comes back as it stands now.
+    await refresh();
+    return current() ? { outcome } : { outcome: "abandoned" };
+  }
+  void refresh();
   return {
     outcome,
     title:

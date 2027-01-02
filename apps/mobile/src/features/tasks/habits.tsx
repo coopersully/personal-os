@@ -99,10 +99,12 @@ export function HabitsScreen() {
       <Text style={{ color: t.secondary, fontSize: 13, marginBottom: spacing.lg }}>
         This week, starting Monday
       </Text>
-      {!term && decisions.length > 0 && (
-        <View style={{ marginBottom: spacing.xl }}>
-          <DecisionStack decisions={decisions} decide={decideOwn} />
-        </View>
+      {!term && (
+        <DecisionStack
+          decisions={decisions}
+          decide={decideOwn}
+          frame={(cards) => <View style={{ marginBottom: spacing.xl }}>{cards}</View>}
+        />
       )}
       {active.length > 0 ? (
         <Group>

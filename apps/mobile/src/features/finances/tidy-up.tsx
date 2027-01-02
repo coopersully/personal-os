@@ -290,7 +290,7 @@ export function TidyUp({ onBack }: { onBack: () => void }) {
       </ReadState>
       {/* Kept while empty, so the last answer's Undo still works. */}
       <View style={ready && cards.length ? { gap: 4 } : { display: "none" }}>
-        <DecisionStack decisions={cards} decide={decide} current={current} />
+        <DecisionStack decisions={cards} decide={decide} current={current} finishes={false} />
       </View>
     </SheetPage>
   );

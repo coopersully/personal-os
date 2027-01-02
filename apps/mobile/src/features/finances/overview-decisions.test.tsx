@@ -16,6 +16,8 @@ vi.mock("react", async () => {
   return createRequire(`${process.cwd()}/package.json`)("react");
 });
 vi.mock("react-native", () => import("../../../test/native"));
+vi.mock("../../components/icons", () => ({ Icon: () => null }));
+vi.mock("../decisions/decision-card", () => ({ cardRadius: 28, lastCardHeight: () => 300 }));
 vi.mock("../tasks/page-parts", () => ({ SectionTitle: () => null }));
 vi.mock("./ui", () => ({ ReadState: () => null }));
 vi.mock("./data", () => ({ useFinanceRead: () => ({ data: undefined }) }));

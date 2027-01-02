@@ -4,12 +4,12 @@ import { useAuth } from "../auth/context";
 import { offeredWeek } from "../decisions/decision-picture-logic";
 import { DayPicture, ThingPicture, WeekPicture, WhenPicture } from "../decisions/decision-pictures";
 import { DecisionStack, decideOwn, type OwnDecision } from "../decisions/decision-stack";
+import { titled } from "../decisions/titled";
 import { undoOutcome } from "../decisions/undo-outcome";
 import { useInviteDecisions } from "../sharing/invites";
 import { refreshTaskReads, useTaskApi } from "./data";
 import { useHabits } from "./habit-data";
 import { suggestionCopy } from "./habit-logic";
-import { SectionTitle } from "./page-parts";
 
 function day(value: string, timeZone: string | null) {
   return new Intl.DateTimeFormat(undefined, {
@@ -193,10 +193,7 @@ export function TasksDecisions() {
   const habits = useHabitDecisions(useHabits({ optional: true }).data);
   const decisions = [...invites, ...agent, ...habits];
   return (
-    <>
-      {decisions.length > 0 && <SectionTitle title="Decisions" />}
-      {/* Kept while empty, so the last answer's Undo still works. */}
-      <DecisionStack decisions={decisions} decide={decideOwn} />
-    </>
+    // Kept while empty, so the last answer's Undo still works.
+    <DecisionStack decisions={decisions} decide={decideOwn} frame={titled} />
   );
 }

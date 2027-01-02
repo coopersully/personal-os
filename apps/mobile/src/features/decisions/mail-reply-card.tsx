@@ -17,7 +17,6 @@ import { senderName } from "../mail/logic";
 import { MailReader } from "../mail/reader";
 import { SenderAvatar } from "../mail/sender-avatar";
 import { mailChatDraft } from "../manager/conversation-draft";
-import type { WaitingCard } from "./decision-card";
 import { LetterPicture } from "./decision-pictures";
 import {
   type DecisionResult,
@@ -25,7 +24,7 @@ import {
   DecisionStack,
   type StackDecision,
 } from "./decision-stack";
-import type { FinanceDecisionReply } from "./finance-decisions";
+import { type FinanceDecisionReply, type QueuedCard, queueProps } from "./finance-decisions";
 import { matchesManagedReply, replyDelivery } from "./managed-reply-delivery";
 import { ReplySheet } from "./reply-sheet";
 import {
@@ -121,11 +120,9 @@ export function MailReplyCard({
   onPending,
   replyRef,
   refresh,
-  place,
-  behind,
-  enters,
   actions = [],
-}: {
+  ...queued
+}: QueuedCard & {
   decision: ManagedMailDecision;
   configurations: Map<string, ReplyConfiguration>;
   onEdited: (updated: ManagedMailDecision) => void;
@@ -133,9 +130,6 @@ export function MailReplyCard({
   onPending: (pending: boolean) => void;
   replyRef?: Ref<FinanceDecisionReply> | undefined;
   refresh: () => Promise<void>;
-  place?: string | null | undefined;
-  behind?: readonly WaitingCard[] | undefined;
-  enters?: boolean | undefined;
   /** What the queue offers for every card, such as showing the next one. */
   actions?: readonly RowAction[] | undefined;
 }) {
@@ -355,7 +349,10 @@ export function MailReplyCard({
               }
             : { id },
         );
-        if (action !== "save") onAnswered?.();
+        if (action !== "save") {
+          queued.onLeave?.();
+          onAnswered?.();
+        }
         return true;
       } catch (error) {
         if (!current()) return void dismissToast(id);
@@ -411,7 +408,7 @@ export function MailReplyCard({
         onMore: () => setOpen(true),
         quiet: true,
         // A reply with blanks opens to be finished; only a finished one can be swiped away.
-        still: !ready,
+        still: ready ? false : ("yes" as const),
         ...(!replyRef && {
           onAsk: () => {
             mailChatDraft.forOwner(owner).link({
@@ -479,9 +476,7 @@ export function MailReplyCard({
       <DecisionStack
         decisions={[card]}
         current={current}
-        count={place ?? null}
-        {...(behind ? { behind } : {})}
-        {...(enters ? { enters } : {})}
+        {...queueProps(queued)}
         decide={async (asked, side): Promise<DecisionResult> =>
           // Every result was said above; an answer that didn't land brings the card back.
           (await asked.decide(side)) ? { outcome: "applied", title: "" } : { outcome: "abandoned" }

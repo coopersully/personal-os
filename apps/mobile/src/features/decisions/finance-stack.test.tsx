@@ -105,7 +105,7 @@ it("stacks Finance category decisions and accepts the top one through the review
   });
   mount();
   await findThing("Market · $22.00");
-  expect(screen.getByText("1 of 2")).toBeVisible();
+  expect(screen.getByText("2 left")).toBeVisible();
   expect(queryThing("Cafe · $22.00")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "File it: File this under Groceries?" }));
   await waitFor(() =>
@@ -315,7 +315,7 @@ it("keeps a note on the same purchase during a reorder and drops it when another
     await act(() => client.invalidateQueries({ queryKey: ["decisions", "demo", "finances"] }));
   }
   await poll([cafe, market]);
-  await screen.findByText("1 of 2");
+  await screen.findByText("2 left");
   expect(getThing("Market · $22.00")).toBeVisible();
   expect(screen.getByLabelText("Transaction note")).toHaveValue("Company card");
   await poll([cafe]);
@@ -401,7 +401,7 @@ it("settles several records with one answer, leaving out what the person uncheck
   mount();
   expect(await screen.findByText("File 3 charges under Travel?")).toBeVisible();
   expect(getThing("Air Co · $66.00")).toBeVisible();
-  expect(screen.queryByText(/1 of 2/)).toBeNull();
+  expect(screen.queryByText(/2 left/)).toBeNull();
   fireEvent.click(getThing("Air Co · $66.00"));
   fireEvent.click(screen.getByRole("checkbox", { name: "Include 2026-12-15, $22.00" }));
   expect(getThing("Air Co · $44.00")).toBeVisible();

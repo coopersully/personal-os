@@ -36,11 +36,16 @@ export const mailSenderScreenCandidateSchema = z.object({
 });
 export type MailSenderScreenCandidate = z.infer<typeof mailSenderScreenCandidateSchema>;
 
+/** How many waiting senders come along with the card. */
+export const MAIL_SCREENING_UPCOMING_LIMIT = 20;
+
 export const mailSenderScreeningSchema = z.object({
   /** The newest unanswered sender, or null when nobody is waiting. */
   next: mailSenderScreenCandidateSchema.nullable(),
   /** Who is asked about after that one, so the next card is ready under it. */
   after: mailSenderScreenCandidateSchema.nullable().optional(),
+  /** The first of everyone waiting, in that order, so several can be answered in a row. */
+  upcoming: z.array(mailSenderScreenCandidateSchema).max(MAIL_SCREENING_UPCOMING_LIMIT).optional(),
   pending: z.int().nonnegative(),
 });
 export type MailSenderScreening = z.infer<typeof mailSenderScreeningSchema>;

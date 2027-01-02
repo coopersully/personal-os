@@ -203,7 +203,7 @@ it("asks replies, then questions, then new senders under one count", async () =>
   client(<MailDecisions />);
   expect(await heading("4 decisions")).toBeVisible();
   expect(await heading("Send this reply to jo@example.test?")).toBeVisible();
-  expect(screen.getByText("1 of 4")).toBeVisible();
+  expect(screen.getByText("4 left")).toBeVisible();
   expect(screen.queryByRole("heading", { name: "Let Pat Rivera in?" })).toBeNull();
   await press(/^Not now: /);
   expect(await heading("Archive?")).toBeVisible();
@@ -296,11 +296,11 @@ it("never says everything is decided while the rest of the senders wait for an a
   await press("Let in: Let Pat Rivera in?");
   expect(await heading("4 decisions")).toBeVisible();
   // The card's place stays until the next sender is known, so the page doesn't jump.
-  expect(screen.getByTestId("next-sender")).toBeInTheDocument();
+  expect(screen.getByLabelText("Loading the next decision")).toBeInTheDocument();
   h.getMailSenderScreening.mockResolvedValue({ next: sam, pending: 4 });
   await act(async () => save());
   expect(await heading("Let sam@new.example in?")).toBeVisible();
-  expect(screen.queryByTestId("next-sender")).toBeNull();
+  expect(screen.queryByLabelText("Loading the next decision")).toBeNull();
 });
 
 const problem = (title: string) =>

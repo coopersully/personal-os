@@ -117,7 +117,7 @@ it("stacks every workspace's choices, the soonest to close on top, and undoes an
   });
   mount();
   expect(await screen.findByRole("heading", { name: "Decisions" })).toBeVisible();
-  expect(screen.getByText("1 of 2")).toBeVisible();
+  expect(screen.getByText("2 left")).toBeVisible();
   expect(screen.getByRole("heading", { name: /Choice event/ })).toBeVisible();
   expect(screen.getByLabelText(/^Currently /)).toBeVisible();
   expect(screen.queryByRole("heading", { name: /Choice task/ })).toBeNull();
@@ -208,7 +208,7 @@ it("waits for a slower payday read, so its question still comes first", async ()
   await waitFor(() => expect(h.getFinanceCategories).toHaveBeenCalled());
   expect(screen.queryByText(/Corner Cafe/)).toBeNull();
   await act(async () => arrive(payday("Emergency fund")));
-  expect(await screen.findByText("1 of 2")).toBeVisible();
+  expect(await screen.findByText("2 left")).toBeVisible();
   expect(screen.getByRole("button", { name: /^Set aside: Put/ })).toBeVisible();
 });
 
@@ -286,7 +286,7 @@ it("finishes an answer and keeps its Undo after the chart closes over it", async
   const onWaiting = vi.fn();
   const view = mount({ onWaiting });
   fireEvent.click(await screen.findByRole("button", { name: /^Move it: Move “Choice event” to / }));
-  expect(onWaiting).toHaveBeenLastCalledWith(1);
+  expect(onWaiting).toHaveBeenLastCalledWith(0);
   await waitFor(() => expect(h.answerScheduleProposal).toHaveBeenCalled());
   view.unmount();
   await act(async () => save());

@@ -36,6 +36,7 @@ import { managedMailKey, useMail } from "../mail/data";
 import { useHeldSends } from "../mail/held-send";
 import { MailLoading } from "../mail/loading";
 import type { DecisionFace, WaitingCard } from "./decision-card";
+import { DecisionsDone, useFinish } from "./decision-finish";
 import { FilingPicture } from "./decision-pictures";
 import { DecisionStack } from "./decision-stack";
 import { AllDecided } from "./decisions-page";
@@ -68,6 +69,8 @@ type Props = {
   hidden?: boolean;
   /** The page says that nothing waits. */
   quietEmpty?: boolean;
+  /** False when the page says itself that the last question is answered. */
+  finishes?: boolean;
   /** Questions this queue doesn't draw, which come after its own. */
   behind?: readonly WaitingCard[];
   replyRef?: Ref<FinanceDecisionReply>;
@@ -77,6 +80,29 @@ type Props = {
   requestedMailRule?: string | undefined;
   workspace?: WorkspaceDecisionRef["workspace"] | undefined;
 };
+/** One card through all its versions, so an edit never makes it another card. */
+const cardKey = (row: Decision) => ("managed" in row ? `managed:${row.id}` : refId(row));
+/** What the queue tells every card it draws. */
+export type QueuedCard = {
+  /** It was answered and is out of sight. */
+  away?: boolean | undefined;
+  onLeave?: (() => void) | undefined;
+  /** It is asked again. Says whether another question stays in front of it. */
+  onReturn?: ((undone?: boolean) => boolean) | undefined;
+  behind?: readonly WaitingCard[] | undefined;
+  enters?: boolean | undefined;
+};
+/** The same for the stack of one that draws it. The queue says when the last one is answered. */
+export const queueProps = ({ away, behind, enters, onLeave, onReturn }: QueuedCard) => ({
+  finishes: false,
+  onLeave,
+  onReturn: (_: string, undone: boolean) => onReturn?.(undone),
+  ...(behind ? { behind } : {}),
+  ...(enters ? { enters } : {}),
+  ...(away ? { frame: nothing } : {}),
+});
+/** A card that is away draws nothing, and its sheets and its save go on. */
+export const nothing = () => null;
 const timeLabel = (value: string, zone: string) => dayAndTimeInSentence(value, Date.now(), zone);
 function title(card: Decision) {
   if ("managed" in card) return card.managed.title;
@@ -100,6 +126,7 @@ function DecisionQueue({
   requestedMailReply,
   requestedMailRule,
   quietEmpty = false,
+  finishes = !requestedMailReply,
   hidden = false,
   behind = [],
   workspace,
@@ -233,8 +260,13 @@ function DecisionQueue({
   }
   // A focused link waits for its own authorized read. A cached card must not
   // substitute for a failed read or an absent, closed or superseded target.
+  // A refresh that failed on the way keeps the questions already here; one that was refused doesn't.
+  const readable =
+    managed.isSuccess ||
+    (!requestedMailReply &&
+      !(managed.error instanceof ApiClientError && managed.error.status < 500));
   const replies =
-    show("mail") && managed.isSuccess && (!requestedMailReply || managed.isFetchedAfterMount)
+    show("mail") && managed.data && readable && (!requestedMailReply || managed.isFetchedAfterMount)
       ? managed.data.decisions.filter(
           (row) => row.state === "open" && !held.has(heldReply(row.threadId)),
         )
@@ -265,10 +297,42 @@ function DecisionQueue({
       .map(asReply),
     ...queued,
   ];
+  // Answered cards leave at once. They stay mounted, out of sight, until a read no longer has
+  // them, so one that wasn't saved comes back as it was.
+  const [left, setLeft] = useState<ReadonlyMap<string, Decision>>(() => new Map());
+  const hasLeft = (row: Decision) => {
+    const was = left.get(cardKey(row));
+    if (!was) return false;
+    // Sending a reply saves its words first, which is one version. Any later one is a new question.
+    return !("managed" in row && "managed" in was && row.managed.version > was.managed.version + 1);
+  };
+  const offered = [...arrived, ...replies.map(asReply)].map(cardKey).join("\n");
+  useEffect(() => {
+    const live = new Set(offered.split("\n"));
+    setLeft((rows) => {
+      const kept = [...rows].filter(([key]) => live.has(key));
+      return kept.length === rows.size ? rows : new Map(kept);
+    });
+  }, [offered]);
+  const inFront = useRef<string>(undefined);
+  const going = (row: Decision) => ({
+    onLeave: () => setLeft((rows) => new Map(rows).set(cardKey(row), row)),
+    onReturn: (undone = false) => {
+      const another = inFront.current !== undefined && inFront.current !== cardKey(row);
+      setLeft((rows) => {
+        const next = new Map(rows);
+        next.delete(cardKey(row));
+        return next;
+      });
+      if (undone || !another) setSelected(row.id);
+      return another && !undone;
+    },
+  });
+  const present = arrived.filter((row) => !hasLeft(row));
   // The card that loaded first stays in front of the ones that arrive after it, and counts as first.
   const [front, setFront] = useState<string>();
-  const ahead = arrived.find((row) => row.id === front);
-  const rows = ahead ? [ahead, ...arrived.filter((row) => row !== ahead)] : arrived;
+  const ahead = present.find((row) => row.id === front);
+  const rows = ahead ? [ahead, ...present.filter((row) => row !== ahead)] : present;
   // A refresh can rank a new choice first. Keep the card being read until it is answered.
   const reading = useRef<string>(undefined);
   const chosen = rows.findIndex((row) => row.id === selected);
@@ -286,7 +350,9 @@ function DecisionQueue({
       )
     : undefined;
   const top: Decision | undefined = focused
-    ? asReply(focused)
+    ? hasLeft(asReply(focused))
+      ? undefined
+      : asReply(focused)
     : requestedMailReply
       ? undefined
       : rows[index];
@@ -344,6 +410,7 @@ function DecisionQueue({
   async function defer(card: Decision) {
     if (deferring || !deferrals.data) return;
     setDeferring(true);
+    going(card).onLeave();
     const id = actionToast("Scheduling reminder…").loading();
     try {
       await api.deferWorkspaceDecision({
@@ -352,21 +419,23 @@ function DecisionQueue({
         revision: card.revision,
         date: deferrals.data.date,
       });
-      await refresh();
+      void refresh();
       actionToast("Hidden until tomorrow").success({ id });
     } catch {
+      going(card).onReturn();
       actionToast("Couldn’t confirm the reminder. Refresh and try again.").error({ id });
       void refresh();
     } finally {
       setDeferring(false);
     }
   }
+  const finish = useFinish(rows.length + behind.length, finishes);
   const seen = useRef<string>(undefined);
-  const frontKey =
-    top && !gathering ? ("managed" in top ? `managed:${top.id}` : refId(top)) : undefined;
+  const frontKey = top && !gathering && !hidden ? cardKey(top) : undefined;
   const enters = seen.current !== undefined && seen.current !== frontKey;
   useLayoutEffect(() => {
     if (frontKey) seen.current = frontKey;
+    inFront.current = frontKey;
   }, [frontKey]);
   // What the card behind the front one asks, so it is there as soon as that one moves.
   const under = focused ? undefined : rows.find((row) => row !== top);
@@ -389,14 +458,26 @@ function DecisionQueue({
   if (requestedMailReply && !focused) {
     if (managed.isPending || !managed.isFetchedAfterMount)
       return <MailLoading kind="decision" label="Loading reply" />;
-    if (answered || held.has(heldReply(requestedMailReply.thread))) return <AllDecided />;
+    if (
+      answered ||
+      left.has(`managed:${requestedMailReply.thread}`) ||
+      held.has(heldReply(requestedMailReply.thread))
+    )
+      return <AllDecided />;
     return <Text style={{ color: t.secondary }}>This reply is no longer available.</Text>;
   }
-  if (hidden) return null;
-  if (empty && mailDeck && !replyRef && unavailable) return <InboxReview />;
-  if (gathering) {
+  if (empty && !hidden && mailDeck && !replyRef && unavailable) return <InboxReview />;
+  if (gathering && !hidden) {
     return <MailLoading kind="decision" label="Loading decisions" />;
   }
+  // The newest of each card that left, since sending a reply saves its words first.
+  const latest = [...arrived, ...replies.map(asReply)];
+  const shownRows = [
+    ...(top && frontKey ? [top] : []),
+    ...[...left].flatMap(([key, row]) =>
+      key === frontKey ? [] : [latest.find((other) => cardKey(other) === key) ?? row],
+    ),
+  ];
   const waiting: WaitingCard[] = [
     ...(focused ? [] : rows.filter((row) => row !== top)).map((row) => ({
       key: refId(row),
@@ -405,7 +486,6 @@ function DecisionQueue({
     })),
     ...(focused ? [] : behind),
   ];
-  const place = waiting.length ? `${index + 1} of ${waiting.length + 1}` : null;
   const skip: RowAction[] = next
     ? [
         {
@@ -422,61 +502,63 @@ function DecisionQueue({
       {show("mail") && (
         <ReadState query={{ ...mail, feedbackKey: `decisions-mail-${owner}` }}>{null}</ReadState>
       )}
-      {top &&
-        ("managed" in top ? (
-          !asksForReply(top.managed) ? (
-            <MailAskCard
-              key={`managed:${top.id}`}
-              decision={top.managed}
-              onAnswered={() => setAnswered(true)}
-              refresh={refresh}
-              replyRef={replyRef}
-              place={place}
-              behind={waiting}
-              enters={enters}
-              actions={skip}
+      {shownRows.map((row) => {
+        const key = cardKey(row);
+        const away = key !== frontKey;
+        // What the queue tells each of its cards. One that left only waits to hear that it was saved.
+        const shared = {
+          ...going(row),
+          away,
+          refresh,
+          replyRef: away ? undefined : replyRef,
+          behind: waiting,
+          enters,
+        };
+        if (!("managed" in row))
+          return (
+            <QueueCard
+              key={key}
+              {...shared}
+              card={row}
+              actions={[
+                {
+                  id: "tomorrow",
+                  label: "Remind me tomorrow",
+                  icon: "clock",
+                  disabled: deferring,
+                  onPress: () => void defer(row),
+                },
+                ...skip,
+              ]}
             />
-          ) : (
-            <MailReplyCard
-              key={`managed:${top.id}`}
-              decision={top.managed}
-              onEdited={(updated) => {
-                setSelected(updated.threadId);
-                setLocalReply({ thread: updated.threadId, revision: String(updated.version) });
-              }}
-              onAnswered={() => setAnswered(true)}
-              refresh={refresh}
-              replyRef={replyRef}
-              configurations={drafts}
-              onPending={setReplyPending}
-              place={place}
-              behind={waiting}
-              enters={enters}
-              actions={skip}
-            />
-          )
-        ) : (
-          <QueueCard
-            key={refId(top)}
-            card={top}
-            replyRef={replyRef}
-            refresh={refresh}
-            place={place}
-            behind={waiting}
-            enters={enters}
-            actions={[
-              {
-                id: "tomorrow",
-                label: "Remind me tomorrow",
-                icon: "clock",
-                disabled: deferring,
-                onPress: () => void defer(top),
-              },
-              ...skip,
-            ]}
+          );
+        return asksForReply(row.managed) ? (
+          <MailReplyCard
+            key={key}
+            {...shared}
+            decision={row.managed}
+            onEdited={(updated) => {
+              setSelected(updated.threadId);
+              setLocalReply({ thread: updated.threadId, revision: String(updated.version) });
+            }}
+            onAnswered={() => setAnswered(true)}
+            configurations={drafts}
+            onPending={setReplyPending}
+            actions={skip}
           />
-        ))}
-      {empty && !replyRef && !quietEmpty && (
+        ) : (
+          <MailAskCard
+            key={key}
+            {...shared}
+            decision={row.managed}
+            onAnswered={() => setAnswered(true)}
+            actions={skip}
+          />
+        );
+      })}
+      {finish.showing && !hidden && <DecisionsDone {...finish} />}
+      {requestedMailReply && !top && <AllDecided />}
+      {empty && !hidden && !replyRef && !quietEmpty && !finish.showing && (
         <Text style={{ color: t.secondary, padding: 8 }}>No decisions waiting.</Text>
       )}
     </ReadState>
@@ -524,17 +606,12 @@ function QueueCard({
   replyRef,
   actions,
   refresh,
-  place,
-  behind,
-  enters,
-}: {
+  ...queued
+}: QueuedCard & {
   card: Exclude<Decision, { managed: ManagedMailDecision }>;
   actions: readonly RowAction[];
   replyRef: Ref<FinanceDecisionReply> | undefined;
   refresh: () => Promise<void>;
-  place: string | null;
-  behind: readonly WaitingCard[];
-  enters: boolean;
 }) {
   const { api, owner, currentSession } = useFinance();
   const rule = card.workspace === "mail" ? card.rule : undefined;
@@ -640,9 +717,12 @@ function QueueCard({
       else if (outcome === "stale")
         actionToast("The decision changed. Check the latest proposal.").info({ id });
       else actionToast("Couldn’t confirm this decision. You can retry.").error({ id });
+      if (outcome === "applied") {
+        void refresh();
+        return outcome;
+      }
+      // The card comes back as it stands now.
       await refresh();
-      // A successful refresh normally unmounts the card. Only a session change
-      // invalidates the original reply at this point.
       if (!currentSession()) {
         dismissToast(id);
         return "unconfirmed" as const;
@@ -701,9 +781,7 @@ function QueueCard({
     <DecisionStack
       decisions={[{ ...face, key: refId(card), canYes: canAccept, actions, quiet: true }]}
       current={() => scope.current === owner}
-      count={place}
-      behind={behind}
-      enters={enters}
+      {...queueProps(queued)}
       decide={async (_, side) =>
         // `run` says what happened; an answer that didn't land brings the card back.
         (await run(side === "yes" ? "accept" : "decline")) === "applied"

@@ -353,15 +353,22 @@ function phoneLocked(config) {
 }
 
 /**
- * After an install needed the phone unlocked: watches for that until the next pass is due, and then
- * has the Mac load Apple's support files, which closes nothing on the phone. The next pass installs
- * as usual, on a locked phone too.
+ * After an install needed the phone unlocked: asks the phone something harmless, which has the Mac
+ * load Apple's support files as soon as it is unlocked, until the next pass is due. Once loaded they
+ * serve every app, so this also passes on a locked phone. The next pass installs as usual.
  */
 async function loadSupport(config, waiting) {
-  const unlocked = () => phoneLocked(config) === false;
-  if (!(await eventually(unlocked, { tries: 15, waitMs: 10_000 }))) return;
-  phoneBuild(config);
-  waiting.needsUnlock = false;
+  for (const end = Date.now() + 2.5 * minute; ; ) {
+    try {
+      phoneBuild(config);
+      waiting.needsUnlock = false;
+      return;
+    } catch (error) {
+      if (!needsUnlock(error)) throw error;
+    }
+    if (Date.now() >= end) return;
+    await new Promise((done) => setTimeout(done, 10_000));
+  }
 }
 
 /** Keeps a finished build whose install lost the phone. Any other error is thrown again. */

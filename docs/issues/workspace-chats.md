@@ -21,6 +21,20 @@ glance … never gets too complicated and it stays visual and easy." The rules a
   decisions unchanged.
 - [x] Tasks and Calendar chat pages, pane, titles and sidebar row.
 
+## Second pass, January 2, 2027
+
+Cooper, after using it on his iPhone: "the chats look different on every workspace … They're sized differently,
+padded, weird … in finances, it's especially weird because, like, it's just this weird circle button at the
+end, and it feels like it takes you out of the app."
+
+The first pass shared the bubbles but left each page its own frame. On the phone Mail's messages were indented
+twice, Finances had no bar and opened from a round button, and Tasks and Calendar covered the workspace.
+
+- [x] One frame, `ChatPage`, owns the margins, the field's place, loading, retry and earlier messages.
+- [x] Chat is the last page in the bar of Tasks, Mail, Finances and Calendar. Finances' round button is gone.
+- [x] Calendar has a bar once an agent is connected: its day, and Chat.
+- [x] Finances' reviews, what changed and automations stay in "…" on its Chat page.
+
 ## Evidence
 
 - `components/chat/*.test.ts(x)`, `features/manager/*.test.ts(x)`, `features/finances/screens.test.tsx`,

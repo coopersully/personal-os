@@ -25,8 +25,23 @@ message field or waiting state of your own. Notes has no agent, so it uses nohmi
 
 ## Where chats open
 
+Chat is the last page in the bar of Tasks, Mail, Finances and Calendar, so the header, the bar and the way back
+stay where they are. It is never a round button or a page of its own on top. Tasks, Mail and Calendar show it
+once an agent is connected; Finances always has it. nohmi's chat opens from the round button on Today, and
+keeps the same frame with Back in the header. Today, Notes, Memory, Settings and Your week use nohmi's.
+
 “Agent chat” in the iPhone header opens the chat of the workspace the person is in. The pane beside a page on
-the web and Mac does the same. Today, Notes, Memory, Settings and Your week use nohmi's.
+the web and Mac does the same.
+
+## One frame
+
+`ChatPage` and `ChatTranscript` in `components/chat/page.tsx` own every margin, so no chat sets its own:
+
+- Messages, decisions and the message field keep the header's 18-point edge on a phone, 20 on a wide page and
+  12 in the pane.
+- The field sits 8 points above the bar, or above the home indicator when there is no bar, and above the
+  keyboard when it is open.
+- Messages scroll away under the header. Loading, “Try again” and “Earlier messages” look the same everywhere.
 
 Failures and confirmations follow [feedback](feedback.md), decisions follow [decisions](decisions.md), and a
 new message arrives with `Arrived` from [loading and motion](loading-and-motion.md).

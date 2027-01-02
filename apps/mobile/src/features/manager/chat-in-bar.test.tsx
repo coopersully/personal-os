@@ -87,10 +87,8 @@ it("adds Tasks' and Calendar's Chat once an agent answers there", async () => {
   const view = renderHook(() => useChatInBar("tasks"));
   await act(async () => {});
   expect(view.result.current).toBe(true);
-  const { queryFn, enabled } = h.query.mock.calls[0]?.[0] as {
-    queryFn: () => Promise<boolean>;
-    enabled: boolean;
-  };
+  const [asked] = h.query.mock.lastCall as [{ queryFn: () => Promise<boolean>; enabled: boolean }];
+  const { queryFn, enabled } = asked;
   expect(enabled).toBe(true);
   h.read.mockResolvedValueOnce({ upkeepConnected: true }).mockResolvedValueOnce({});
   expect(await queryFn()).toBe(true);

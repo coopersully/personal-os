@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { useChatInBar } from "./bar-pages";
+import { useRememberedChat } from "./chat-in-bar";
 
 vi.mock("react", async () => {
   const { createRequire } = await import("node:module");
@@ -11,7 +11,7 @@ const device = vi.hoisted(() => ({ getItemAsync: vi.fn(), setItemAsync: vi.fn() 
 vi.mock("../../components/device-storage", () => device);
 const open = async (owner: string | undefined, known: boolean, now: boolean) => {
   const view = renderHook(
-    (props: [string | undefined, boolean, boolean]) => useChatInBar(...props),
+    (props: [string | undefined, boolean, boolean]) => useRememberedChat("mail", ...props),
     { initialProps: [owner, known, now] },
   );
   await act(async () => {});

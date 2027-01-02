@@ -7,7 +7,7 @@ import {
 import { formatMailConversation, nextAgentCheckLabel } from "@personal-os/domain/texting";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
-import { type Href, router, Stack, useFocusEffect } from "expo-router";
+import { type Href, router, useFocusEffect } from "expo-router";
 import {
   type ComponentRef,
   Fragment,
@@ -33,8 +33,11 @@ import { actionToast, dismissToast, type ToastId } from "../../components/action
 import { ChatComposer } from "../../components/chat/composer";
 import { chatIsQuiet, chatLayout } from "../../components/chat/layout";
 import { MessageBody } from "../../components/chat/message-body";
+import { ChatPage, ChatTranscript } from "../../components/chat/page";
 import {
   ChatConnect,
+  ChatLink,
+  ChatLoading,
   ChatMessage,
   type ChatRecord,
   ChatRecords,
@@ -46,9 +49,9 @@ import {
 import { chatTint, chatVoices } from "../../components/chat/voice";
 import { Chevron } from "../../components/chevron";
 import { Collapsible } from "../../components/dashboard-ui";
-import { editorActionsOptions } from "../../components/editor-header";
 import { Icon } from "../../components/icons";
-import { KeyboardAvoidingPage } from "../../components/keyboard-avoiding-page";
+import { WorkspaceChrome } from "../../components/workspace-chrome";
+import { leaveTo } from "../../navigation/leave-to";
 import { useTheme, workspaceColor } from "../../theme";
 import { useAuth } from "../auth/context";
 import {
@@ -58,7 +61,6 @@ import {
   FinanceDecisions,
 } from "../decisions/finance-decisions";
 import { offerLink } from "../links/pending";
-import { MailLoading } from "../mail/loading";
 import {
   channelRecords,
   channelSetup,
@@ -408,93 +410,173 @@ function Conversation({
   useEffect(() => {
     if (ready) settled.current = true;
   }, [ready]);
-  return (
-    <KeyboardAvoidingPage
-      gap={page ? 8 : 0}
-      style={{
-        flex: 1,
-        minWidth: 0,
-        backgroundColor: theme.canvas,
-        // Mail's page brings its own margins; the others match them.
-        padding: page ? 18 : embedded ? 12 : workspace === "mail" ? 0 : 20,
-        ...(page ? { paddingTop: 0, paddingBottom: 34 } : {}),
-        // On a wide page the lines stay short enough to read.
-        ...(embedded ? {} : { width: "100%", maxWidth: 944, alignSelf: "center" as const }),
-        ...(Platform.OS === "web" ? { containerType: "inline-size" } : {}),
-      }}
-    >
-      {page && !workspace && (
-        <Stack.Screen
-          options={{
-            title: name,
-            ...editorActionsOptions(
-              "More",
-              [
-                {
-                  id: "sunday",
-                  label: weeklyOpen ? "Hide Sunday follow-ups" : "Sunday follow-ups",
-                  icon: "calendar",
-                  disabled: !ready,
-                  onPress: () => {
-                    follow.current = true;
-                    setShowWeekly(!weeklyOpen);
-                  },
-                },
-                {
-                  id: "agent",
-                  label: "Agent settings",
-                  icon: "settings",
-                  onPress: () => router.push("/settings/agents"),
-                },
-              ],
-              theme,
-            ),
+  const chat = (
+    <ChatPage
+      place={embedded ? "beside" : "page"}
+      // A landscape phone with its keyboard open has no room to share with the transcript.
+      // On a small phone it still leaves room for a whole decision card and its title.
+      limited={linked && !shortWindow}
+      footer={
+        <View
+          style={{
+            flexShrink: 1,
+            minHeight: 0,
+            // Anything that still cannot fit is cut from the top, never the message box.
+            justifyContent: "flex-end",
+            overflow: "hidden",
+            borderRadius: 16,
+            backgroundColor: linked ? theme.surface : undefined,
           }}
-        />
-      )}
-      <ScrollView
+        >
+          {ready && !draft.conversation && (decision || draft.decision) && (
+            <Pressable
+              accessibilityRole="button"
+              aria-expanded={linked}
+              accessibilityState={{ expanded: linked, disabled: sending || !!draft.attempt }}
+              accessibilityHint={
+                linked ? "Collapse and send general replies" : "Expand to reply to this decision"
+              }
+              disabled={sending || !!draft.attempt}
+              onPress={() => {
+                setOpened(!linked);
+                buffer.link(linked ? null : anchor());
+              }}
+              style={{
+                minHeight: 44,
+                paddingHorizontal: 12,
+                gap: 8,
+                flexDirection: "row",
+                alignItems: "center",
+              }}
+            >
+              <Icon name="hand" size={16} color={theme.secondary} />
+              <Text numberOfLines={1} style={{ flex: 1, color: theme.ink, fontSize: 13 }}>
+                {linked && draft.decision
+                  ? draft.decision.label
+                  : decision
+                    ? decision.count === 1
+                      ? "1 item needs your decision"
+                      : decision.count + " items need your decision"
+                    : "Clear previous decision"}
+              </Text>
+              <Chevron direction={linked ? "up" : "down"} size="text" />
+            </Pressable>
+          )}
+          {ready && !unasked && (
+            <Collapsible
+              expanded={!draft.conversation && (linked || !decision)}
+              keyboardShouldPersistTaps="handled"
+              {...(Platform.OS === "web" ? { dataSet: { fadingScroll: "" } } : {})}
+            >
+              <FinanceDecisions
+                workspace={workspace === "mail" ? workspace : undefined}
+                preferredMailThread={taggedThread}
+                replyRef={currentDecision}
+                onDecision={setDecision}
+              />
+            </Collapsible>
+          )}
+          {suggests && (
+            <ChatStarters
+              channel={channel}
+              onPick={(text) => {
+                follow.current = true;
+                buffer.change(text, null, []);
+              }}
+            />
+          )}
+          <ChatComposer
+            channel={channel}
+            value={draft.text}
+            enabled={!!ready && !sending}
+            canSend={!!ready && !sending && (!!draft.text.trim() || !!draft.conversation)}
+            pending={sending}
+            maxLength={1600}
+            onChange={change}
+            onSend={() => void send()}
+          >
+            {(draft.conversation || (linked && draft.decision)) && (
+              <ScrollView
+                horizontal
+                keyboardShouldPersistTaps="handled"
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={{ paddingHorizontal: 8, paddingTop: 6, gap: 6 }}
+              >
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    draft.conversation ? "Remove attached conversation" : "Remove attached decision"
+                  }
+                  disabled={sending || !!draft.attempt}
+                  onPress={() => (draft.conversation ? buffer.attach(null) : buffer.link(null))}
+                  style={{
+                    maxWidth: 260,
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: 6,
+                    borderRadius: 14,
+                    paddingHorizontal: 10,
+                    minHeight: 30,
+                    backgroundColor:
+                      (draft.conversation
+                        ? workspaceColor(theme, "mail")
+                        : (decision?.color ?? theme.information)) + "20",
+                  }}
+                >
+                  <Icon
+                    name={draft.conversation ? "mail" : "hand"}
+                    size={14}
+                    color={
+                      draft.conversation
+                        ? workspaceColor(theme, "mail")
+                        : (decision?.color ?? theme.information)
+                    }
+                  />
+                  <Text
+                    numberOfLines={1}
+                    style={{ flexShrink: 1, fontSize: 13, fontWeight: "600", color: theme.ink }}
+                  >
+                    {draft.conversation?.subject ?? draft.decision?.label}
+                  </Text>
+                  <Icon name="cancel" size={12} color={theme.secondary} />
+                </Pressable>
+              </ScrollView>
+            )}
+          </ChatComposer>
+        </View>
+      }
+    >
+      <ChatTranscript
         ref={transcript}
-        {...(Platform.OS === "web" ? { dataSet: { fadingScroll: "" } } : {})}
-        keyboardShouldPersistTaps="handled"
-        style={{ flex: 1 }}
-        contentContainerStyle={{ flexGrow: 1, gap: 4, paddingVertical: 8 }}
         onScroll={({ nativeEvent: e }) => {
           follow.current =
             e.contentSize.height - e.contentOffset.y - e.layoutMeasurement.height < 80;
         }}
-        scrollEventThrottle={32}
         onContentSizeChange={() => {
+          if (follow.current) transcript.current?.scrollToEnd({ animated: false });
+        }}
+        onLayout={() => {
           if (follow.current) transcript.current?.scrollToEnd({ animated: false });
         }}
       >
         {history.isError && (
-          <Pressable
-            accessibilityRole="button"
+          <ChatLink
+            label="Try again"
             disabled={history.isFetching}
             onPress={() => void retryHistory()}
-            style={{ minHeight: 44, alignItems: "center", justifyContent: "center" }}
-          >
-            <Text style={{ color: theme.information }}>Retry loading conversation</Text>
-          </Pressable>
+          />
         )}
         {latest?.ready && history.hasNextPage && !history.isFetchNextPageError && (
-          <Pressable
-            accessibilityRole="button"
+          <ChatLink
+            label="Earlier messages"
+            disabled={history.isFetchingNextPage}
             onPress={() => {
               follow.current = false;
               void history.fetchNextPage();
             }}
-            style={{ minHeight: 44, alignItems: "center", justifyContent: "center" }}
-          >
-            <Text style={{ color: theme.secondary }}>Earlier messages</Text>
-          </Pressable>
+          />
         )}
-        {history.isPending &&
-          (workspace === "mail" ? (
-            <MailLoading kind="chat" label="Loading conversation" />
-          ) : (
-            <ActivityIndicator accessibilityLabel="Loading conversation" />
-          ))}
+        {history.isPending && <ChatLoading />}
         {latest && !history.isError && !messages.length && (
           <View style={{ flexGrow: 1, justifyContent: "center" }}>
             <ChatWelcome channel={channel} />
@@ -676,137 +758,37 @@ function Conversation({
               />
             )
           ))}
-      </ScrollView>
-      <View
-        style={{
-          // A landscape phone with its keyboard open has no room to share with the transcript.
-          // On a small phone it still leaves room for a whole decision card and its title.
-          maxHeight: linked && !shortWindow ? "75%" : undefined,
-          flexShrink: 1,
-          minHeight: 0,
-          // Anything that still cannot fit is cut from the top, never the message box.
-          justifyContent: "flex-end",
-          overflow: "hidden",
-          borderRadius: 16,
-          backgroundColor: linked ? theme.surface : undefined,
-        }}
-      >
-        {ready && !draft.conversation && (decision || draft.decision) && (
-          <Pressable
-            accessibilityRole="button"
-            aria-expanded={linked}
-            accessibilityState={{ expanded: linked, disabled: sending || !!draft.attempt }}
-            accessibilityHint={
-              linked ? "Collapse and send general replies" : "Expand to reply to this decision"
-            }
-            disabled={sending || !!draft.attempt}
-            onPress={() => {
-              setOpened(!linked);
-              buffer.link(linked ? null : anchor());
-            }}
-            style={{
-              minHeight: 44,
-              paddingHorizontal: 12,
-              gap: 8,
-              flexDirection: "row",
-              alignItems: "center",
-            }}
-          >
-            <Icon name="hand" size={16} color={theme.secondary} />
-            <Text numberOfLines={1} style={{ flex: 1, color: theme.ink, fontSize: 13 }}>
-              {linked && draft.decision
-                ? draft.decision.label
-                : decision
-                  ? decision.count === 1
-                    ? "1 item needs your decision"
-                    : decision.count + " items need your decision"
-                  : "Clear previous decision"}
-            </Text>
-            <Chevron direction={linked ? "up" : "down"} size="text" />
-          </Pressable>
-        )}
-        {ready && !unasked && (
-          <Collapsible
-            expanded={!draft.conversation && (linked || !decision)}
-            keyboardShouldPersistTaps="handled"
-            {...(Platform.OS === "web" ? { dataSet: { fadingScroll: "" } } : {})}
-          >
-            <FinanceDecisions
-              workspace={workspace === "mail" ? workspace : undefined}
-              preferredMailThread={taggedThread}
-              replyRef={currentDecision}
-              onDecision={setDecision}
-            />
-          </Collapsible>
-        )}
-        {suggests && (
-          <ChatStarters
-            channel={channel}
-            onPick={(text) => {
+      </ChatTranscript>
+    </ChatPage>
+  );
+  if (!page || workspace) return chat;
+  // nohmi belongs to no workspace, so its page has Back where the others have their name.
+  return (
+    <WorkspaceChrome
+      detail={{
+        title: name,
+        onBack: () => leaveTo("/"),
+        menu: [
+          {
+            id: "sunday",
+            label: weeklyOpen ? "Hide Sunday follow-ups" : "Sunday follow-ups",
+            icon: "calendar",
+            disabled: !ready,
+            onPress: () => {
               follow.current = true;
-              buffer.change(text, null, []);
-            }}
-          />
-        )}
-        <ChatComposer
-          channel={channel}
-          value={draft.text}
-          enabled={!!ready && !sending}
-          canSend={!!ready && !sending && (!!draft.text.trim() || !!draft.conversation)}
-          pending={sending}
-          maxLength={1600}
-          onChange={change}
-          onSend={() => void send()}
-        >
-          {(draft.conversation || (linked && draft.decision)) && (
-            <ScrollView
-              horizontal
-              keyboardShouldPersistTaps="handled"
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={{ paddingHorizontal: 8, paddingTop: 6, gap: 6 }}
-            >
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={
-                  draft.conversation ? "Remove attached conversation" : "Remove attached decision"
-                }
-                disabled={sending || !!draft.attempt}
-                onPress={() => (draft.conversation ? buffer.attach(null) : buffer.link(null))}
-                style={{
-                  maxWidth: 260,
-                  flexDirection: "row",
-                  alignItems: "center",
-                  gap: 6,
-                  borderRadius: 14,
-                  paddingHorizontal: 10,
-                  minHeight: 30,
-                  backgroundColor:
-                    (draft.conversation
-                      ? workspaceColor(theme, "mail")
-                      : (decision?.color ?? theme.information)) + "20",
-                }}
-              >
-                <Icon
-                  name={draft.conversation ? "mail" : "hand"}
-                  size={14}
-                  color={
-                    draft.conversation
-                      ? workspaceColor(theme, "mail")
-                      : (decision?.color ?? theme.information)
-                  }
-                />
-                <Text
-                  numberOfLines={1}
-                  style={{ flexShrink: 1, fontSize: 13, fontWeight: "600", color: theme.ink }}
-                >
-                  {draft.conversation?.subject ?? draft.decision?.label}
-                </Text>
-                <Icon name="cancel" size={12} color={theme.secondary} />
-              </Pressable>
-            </ScrollView>
-          )}
-        </ChatComposer>
-      </View>
-    </KeyboardAvoidingPage>
+              setShowWeekly(!weeklyOpen);
+            },
+          },
+          {
+            id: "agent",
+            label: "Agent settings",
+            icon: "settings",
+            onPress: () => router.push("/settings/agents"),
+          },
+        ],
+      }}
+    >
+      {chat}
+    </WorkspaceChrome>
   );
 }

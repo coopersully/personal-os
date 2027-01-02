@@ -4,11 +4,15 @@ import type { FinanceConversationMessage } from "@personal-os/domain";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { router, useFocusEffect } from "expo-router";
 import { type ComponentRef, Fragment, useCallback, useEffect, useRef, useState } from "react";
-import { AppState, Keyboard, Platform, ScrollView, View } from "react-native";
+import { AppState, type ScrollView, View } from "react-native";
 import { actionToast } from "../../components/action-toast";
 import { chatIsQuiet, chatLayout } from "../../components/chat/layout";
 import { MessageBody } from "../../components/chat/message-body";
+import { ChatPage, ChatTranscript } from "../../components/chat/page";
 import {
+  ChatConnect,
+  ChatLink,
+  ChatLoading,
   ChatMessage,
   ChatRecords,
   ChatTime,
@@ -17,14 +21,14 @@ import {
 } from "../../components/chat/parts";
 import { chatTint } from "../../components/chat/voice";
 import type { IconName } from "../../components/icons";
-import { hasPictures } from "../../components/picture-screen";
 import { useWorkspaceHeaderInset } from "../../components/workspace-header-inset";
 import { spacing, useTheme, workspaceColor } from "../../theme";
 import { useAuth } from "../auth/context";
 import { ConversationComposer, DockedConversationComposer } from "./conversation-composer";
 import { conversationUnreadKey, useConversationUnread } from "./conversation-unread";
 import { useFinance, useFinanceRead } from "./data";
-import { FinanceRow, ReadState, readShown } from "./ui";
+import { financeLabel } from "./presentation";
+import { ReadState } from "./ui";
 
 const referenceLabels = {
   transaction: "Attached transaction",
@@ -121,14 +125,11 @@ function Transcript({
   const { api, owner } = useFinance();
   const t = useTheme();
   const timeZone = useAuth().state.user?.planningTimezone ?? "UTC";
-  const frame = useRef<ComponentRef<typeof View>>(null);
   const transcript = useRef<ComponentRef<typeof ScrollView>>(null);
   const nearBottom = useRef(!target);
   const targetShown = useRef(false);
   // On iPhone the page starts under the header, so messages scroll away beneath its fade.
-  const header = useWorkspaceHeaderInset();
-  const top = hasPictures && !docked ? header : 0;
-  const [keyboardInset, setKeyboardInset] = useState(0);
+  const top = useWorkspaceHeaderInset();
   const client = useQueryClient();
   const unread = useConversationUnread();
   // Native tabs stay mounted, so a mounted transcript is not necessarily one being read.
@@ -216,11 +217,12 @@ function Transcript({
   const quiet = !!query.data && chatIsQuiet(entries);
   const layout = chatLayout(entries, timeZone);
   // The composer reads this too. With no agent to answer, it offers to connect one instead.
-  const answers = useFinanceRead(
+  const readiness = useFinanceRead(
     ["conversation-readiness"],
     (api) => api.getFinanceConversationReadiness(),
     !paused,
-  ).data?.canSend;
+  ).data;
+  const answers = readiness?.canSend;
   // Only what is written while the chat is open arrives. A page of older messages is just there.
   const settled = useRef(false);
   const loaded = !!query.data;
@@ -252,144 +254,116 @@ function Transcript({
       });
   }, [api, client, owner, visible, placed, newest, readThrough]);
   useEffect(markSeen, [markSeen]);
-  // Measure the actual composer region, accounting for the native tab bar and workspace header.
-  useEffect(() => {
-    let active = true;
-    const show = Keyboard.addListener(
-      Platform.OS === "ios" ? "keyboardWillChangeFrame" : "keyboardDidShow",
-      (event) => {
-        frame.current?.measureInWindow((_x, y, _width, height) => {
-          if (active) setKeyboardInset(Math.max(0, y + height - event.endCoordinates.screenY));
-        });
-      },
-    );
-    const hide = Keyboard.addListener("keyboardDidHide", () => setKeyboardInset(0));
-    return () => {
-      active = false;
-      show.remove();
-      hide.remove();
-    };
-  }, []);
   return (
-    <View ref={frame} style={{ flex: 1, minHeight: 0 }}>
-      <View style={{ flex: 1, minHeight: 0, paddingBottom: keyboardInset }}>
-        {/* What stands in for the transcript while it loads doesn't scroll, so it starts below. */}
-        <View style={{ flex: 1, minHeight: 0, paddingTop: readShown(query) ? 0 : top }}>
+    <ChatPage
+      place={docked ? "beside" : "page"}
+      footer={
+        docked ? (
+          <DockedConversationComposer active={!paused} quiet={quiet} />
+        ) : (
+          <ConversationComposer quiet={quiet} />
+        )
+      }
+    >
+      <ChatTranscript
+        ref={transcript}
+        accessibilityLabel="Finance conversation history"
+        maintainVisibleContentPosition={{ minIndexForVisible: 1 }}
+        onScroll={({ nativeEvent: { contentOffset, layoutMeasurement, contentSize } }) => {
+          nearBottom.current = contentSize.height - layoutMeasurement.height - contentOffset.y < 80;
+          markSeen();
+        }}
+        onContentSizeChange={() => {
+          if (nearBottom.current) transcript.current?.scrollToEnd({ animated: false });
+        }}
+        onLayout={() => {
+          if (nearBottom.current) transcript.current?.scrollToEnd({ animated: false });
+        }}
+      >
+        {query.isPending ? (
+          <ChatLoading />
+        ) : (
           <ReadState
             query={{ ...query, feedbackKey: JSON.stringify(["finances", owner, "conversation"]) }}
             notifyErrors={!paused}
+            retryRow={(retry) => <ChatLink label="Try again" onPress={retry} />}
           >
-            <ScrollView
-              ref={transcript}
-              accessibilityLabel="Finance conversation history"
-              style={{ flex: 1 }}
-              contentInsetAdjustmentBehavior="never"
-              keyboardDismissMode="interactive"
-              keyboardShouldPersistTaps="handled"
-              scrollEventThrottle={32}
-              scrollIndicatorInsets={{ top }}
-              maintainVisibleContentPosition={{ minIndexForVisible: 1 }}
-              onScroll={({ nativeEvent: { contentOffset, layoutMeasurement, contentSize } }) => {
-                nearBottom.current =
-                  contentSize.height - layoutMeasurement.height - contentOffset.y < 80;
-                markSeen();
-              }}
-              onContentSizeChange={() => {
-                if (nearBottom.current) transcript.current?.scrollToEnd({ animated: false });
-              }}
-              onLayout={() => {
-                if (nearBottom.current) transcript.current?.scrollToEnd({ animated: false });
-              }}
-              contentContainerStyle={{
-                flexGrow: 1,
-                gap: 4,
-                paddingTop: top + spacing.sm,
-                paddingBottom: spacing.sm,
-              }}
-            >
-              <View key="older-messages">
-                {query.hasNextPage && (
-                  <FinanceRow
-                    title={query.isFetchingNextPage ? "Loading…" : "Load older messages"}
-                    onPress={
-                      query.isFetchingNextPage ? undefined : () => void query.fetchNextPage()
+            <View key="older-messages">
+              {query.hasNextPage && (
+                <ChatLink
+                  label="Earlier messages"
+                  disabled={query.isFetchingNextPage}
+                  onPress={() => void query.fetchNextPage()}
+                />
+              )}
+            </View>
+            {messages.map((message, index) => {
+              const mine = message.authorKind === "user";
+              const referenced = !!target && message.id === target && !!source.data;
+              const refs = openable(message.recordRefs);
+              const { time, first, last } = layout[index] ?? { first: true, last: true };
+              const newest = index === messages.length - 1;
+              return (
+                <Fragment key={message.id}>
+                  {time && <ChatTime>{time}</ChatTime>}
+                  <ChatMessage
+                    channel="finances"
+                    mine={mine}
+                    first={first}
+                    last={last}
+                    joins={settled.current && newest}
+                    marked={referenced}
+                    label={referenced ? "Referenced message" : undefined}
+                    onLayout={
+                      referenced
+                        ? ({ nativeEvent }) => {
+                            if (targetShown.current) return;
+                            targetShown.current = true;
+                            transcript.current?.scrollTo({
+                              y: Math.max(0, nativeEvent.layout.y - top - spacing.md),
+                              animated: false,
+                            });
+                          }
+                        : undefined
                     }
-                  />
-                )}
-              </View>
-              {messages.map((message, index) => {
-                const mine = message.authorKind === "user";
-                const referenced = !!target && message.id === target && !!source.data;
-                const refs = openable(message.recordRefs);
-                const { time, first, last } = layout[index] ?? { first: true, last: true };
-                const newest = index === messages.length - 1;
-                return (
-                  <Fragment key={message.id}>
-                    {time && <ChatTime>{time}</ChatTime>}
-                    <ChatMessage
-                      channel="finances"
+                  >
+                    <MessageBody
+                      text={message.text}
                       mine={mine}
-                      first={first}
-                      last={last}
-                      joins={settled.current && newest}
-                      marked={referenced}
-                      label={referenced ? "Referenced message" : undefined}
-                      onLayout={
-                        referenced
-                          ? ({ nativeEvent }) => {
-                              if (targetShown.current) return;
-                              targetShown.current = true;
-                              transcript.current?.scrollTo({
-                                y: Math.max(0, nativeEvent.layout.y - top - spacing.md),
-                                animated: false,
-                              });
-                            }
-                          : undefined
-                      }
-                    >
-                      <MessageBody
-                        text={message.text}
-                        mine={mine}
-                        color={mine ? chatTint(t, "finances").ink : t.ink}
-                        tint={workspaceColor(t, "finances")}
-                        brief={!newest && !referenced}
-                      />
-                      <ChatRecords
-                        records={refs.map((ref) => ({
-                          key: refKey(ref),
-                          label: refLabel(ref, refs),
-                          icon: referenceIcons[ref.kind as keyof typeof referenceIcons],
-                          onPress: () => openRef(ref),
-                        }))}
-                      />
-                    </ChatMessage>
-                  </Fragment>
-                );
-              })}
-              {!messages.length && (
-                <View style={{ flexGrow: 1, justifyContent: "center" }}>
-                  <ChatWelcome channel="finances" />
-                </View>
-              )}
-              {answers && messages.at(-1)?.authorKind === "user" && (
-                <ChatWaiting channel="finances" />
-              )}
-            </ScrollView>
+                      color={mine ? chatTint(t, "finances").ink : t.ink}
+                      tint={workspaceColor(t, "finances")}
+                      brief={!newest && !referenced}
+                    />
+                    <ChatRecords
+                      records={refs.map((ref) => ({
+                        key: refKey(ref),
+                        label: refLabel(ref, refs),
+                        icon: referenceIcons[ref.kind as keyof typeof referenceIcons],
+                        onPress: () => openRef(ref),
+                      }))}
+                    />
+                  </ChatMessage>
+                </Fragment>
+              );
+            })}
+            {!messages.length && (
+              <View style={{ flexGrow: 1, justifyContent: "center" }}>
+                <ChatWelcome channel="finances" />
+              </View>
+            )}
+            {answers && messages.at(-1)?.authorKind === "user" && (
+              <ChatWaiting channel="finances" />
+            )}
+            {readiness && !readiness.canSend && (
+              <ChatConnect
+                channel="finances"
+                href="/settings/agents"
+                hint={financeLabel(readiness.reason)}
+              />
+            )}
           </ReadState>
-        </View>
-        <View
-          style={{
-            paddingTop: spacing.sm,
-            paddingBottom: spacing.sm,
-          }}
-        >
-          {docked ? (
-            <DockedConversationComposer active={!paused} quiet={quiet} />
-          ) : (
-            <ConversationComposer quiet={quiet} />
-          )}
-        </View>
-      </View>
-    </View>
+        )}
+      </ChatTranscript>
+    </ChatPage>
   );
 }

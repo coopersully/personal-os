@@ -43,7 +43,7 @@ export function WorkspaceTabs({ workspace }: { workspace: WorkspaceWithPages }) 
   const pages: readonly WorkspacePageDefinition[] = workspacePages[workspace];
   const kept = [
     // In the bar's order, because a stack opens on its first page.
-    ...pages.flatMap(({ name, apart }) => (apart ? [] : [name])),
+    ...pages.map(({ name }) => name),
     ...(once[workspace] ?? []),
   ];
   return (

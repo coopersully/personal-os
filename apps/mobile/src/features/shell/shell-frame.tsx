@@ -226,7 +226,11 @@ export function ShellFrame({
   const owner = shellOwner(path);
   const showDock = !wide && hasWorkspaceDock(path);
   const access = useWorkspaceAccess();
-  const paged = owner !== null && owner in workspacePages ? (owner as WorkspaceWithPages) : null;
+  // Calendar's chat is beside its page here, so it has no list of pages.
+  const paged =
+    owner !== null && owner !== "calendar" && owner in workspacePages
+      ? (owner as WorkspaceWithPages)
+      : null;
   // Only the Mac title bar can reopen a collapsed pane, so browsers always show both.
   const mac = macGlassBridge() !== undefined;
   const [railCollapsed, toggleRail] = usePersistedFlag(railCollapsedKey);

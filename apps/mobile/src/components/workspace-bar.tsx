@@ -51,22 +51,17 @@ import { useLogout } from "./use-logout";
 import { useWorkspaceMenu } from "./workspace-menu";
 import { type ItemPlace, WorkspacePicker } from "./workspace-picker";
 
-const askFinances = inOwnApp("finances", "Ask your agent", "Ask Finances");
 /** Pages inside a workspace that are opened from another one, so they go back instead. */
 const detailPages: Readonly<Record<string, { title: string; parent: Href }>> = {
   "/tasks/habits": { title: "Habits", parent: "/tasks/views" },
   "/tasks/goals": { title: "Goals", parent: "/tasks/views" },
-  "/finances/assistant": { title: askFinances, parent: "/finances" },
-  "/finances/chat": { title: askFinances, parent: "/finances" },
 };
 
 /** The chat "…" opens: the workspace's own, or nohmi's where there is none (Today and Notes). */
 const workspaceChat = (id: Workspace["id"]) =>
-  id === "finances"
-    ? "/finances/assistant?view=Conversation"
-    : id === "mail" || id === "tasks" || id === "calendar"
-      ? `/${id}/chat`
-      : "/agent-chat";
+  id === "finances" || id === "mail" || id === "tasks" || id === "calendar"
+    ? `/${id}/chat`
+    : "/agent-chat";
 
 /**
  * The iPhone header: where you are, search and "…". The name opens the menu of workspaces;
@@ -117,15 +112,11 @@ export function WorkspaceBar({ sky, place }: { sky: HeaderSky; place?: HeaderPla
   }, [active, live]);
 
   const { logout, signingOut } = useLogout();
-  const chat = access.full
-    ? place
-      ? "/agent-chat"
-      : workspaceChat(current.id)
-    : "/finances/assistant?view=Conversation";
+  const chat = access.full ? (place ? "/agent-chat" : workspaceChat(current.id)) : "/finances/chat";
   const settings =
     place || current.id === "index" ? "/settings" : workspaceSettingsPath(current.id);
   const usual = [
-    ...(access.opens(chat)
+    ...(access.opens(chat) && chat !== path
       ? [
           {
             id: "header-chat",

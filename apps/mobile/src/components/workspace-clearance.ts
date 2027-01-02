@@ -2,10 +2,7 @@ import { createContext, useContext } from "react";
 import { Platform } from "react-native";
 import { workspacePages } from "../navigation/workspace-pages";
 
-/** Finances' conversation takes the whole iPhone page, with Back in the header. */
 export function hasWorkspaceDock(path: string) {
-  if (Platform.OS === "ios" && (path === "/finances/assistant" || path === "/finances/chat"))
-    return false;
   // An open page is for writing, and its own bar takes the dock's place.
   if (path === "/notes/page") return false;
   return Object.hasOwn(workspacePages, path.split("/")[1]);
@@ -31,7 +28,7 @@ export function dockOverlap(path: string) {
 export function nativePageClearance(path: string, bottom: number) {
   const [, workspace, page] = path.split("/");
   const capture =
-    (workspace === "tasks" && page !== "views") ||
+    (workspace === "tasks" && page !== "views" && page !== "chat") ||
     (workspace === "notes" && !["trash", "templates", "import"].includes(page ?? "")) ||
     (workspace === "mail" && dockOverlap(path) > 0)
       ? captureSize + captureGap

@@ -15,11 +15,11 @@ import { useWorkspaceHeaderInset } from "../workspace-header-inset";
 
 const phone = Platform.OS !== "web";
 
-/** A chat that is the whole page, or one beside another page. */
-type ChatPlace = "page" | "beside";
+/** A chat is the whole page, beside another page, or inside one that brings its own margins. */
+export type ChatPlace = "page" | "beside" | "inside";
 const Place = createContext<ChatPlace>("page");
 /** The same edge as the header's buttons on a phone. */
-const sides = { page: phone ? spacing.page : 20, beside: 12 } as const;
+const sides = { page: phone ? spacing.page : 20, beside: 12, inside: 0 } as const;
 
 /**
  * Every chat's frame, so the message field is in one place and everything keeps one margin. On a
@@ -40,7 +40,7 @@ export function ChatPage({
   const t = useTheme();
   const insets = useSafeAreaInsets();
   const docked = useContext(WorkspaceClearance) > 0;
-  const gap = place === "page" ? spacing.sm : 12;
+  const gap = place === "beside" ? 12 : spacing.sm;
   return (
     <Place value={place}>
       <KeyboardAvoidingPage

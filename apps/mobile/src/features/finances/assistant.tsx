@@ -225,7 +225,11 @@ export function FinanceAssistantScreen({ message }: { message?: string | undefin
   });
   const page =
     mode === "Conversation" ? (
-      <Conversation key={`${owner}:${message ?? "latest"}`} target={message} />
+      <Conversation
+        key={`${owner}:${message ?? "latest"}`}
+        target={message}
+        place={hasPictures ? "page" : "inside"}
+      />
     ) : mode === "Activity" ? (
       <Activity key={owner} onConversation={openConversation} />
     ) : (

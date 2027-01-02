@@ -569,7 +569,7 @@ function Conversation({
         {latest?.ready && history.hasNextPage && !history.isFetchNextPageError && (
           <ChatLink
             label="Earlier messages"
-            disabled={history.isFetchingNextPage}
+            busy={history.isFetchingNextPage}
             onPress={() => {
               follow.current = false;
               void history.fetchNextPage();

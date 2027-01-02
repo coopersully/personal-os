@@ -58,28 +58,31 @@ export function ChatLoading() {
 export function ChatLink({
   label,
   disabled = false,
+  busy = false,
   onPress,
 }: {
   label: string;
   disabled?: boolean;
+  /** Says so in place while it loads what was asked for. */
+  busy?: boolean;
   onPress: () => void;
 }) {
   const t = useTheme();
   return (
     <Pressable
       accessibilityRole="button"
-      disabled={disabled}
+      disabled={disabled || busy}
       onPress={onPress}
       style={({ pressed }) => ({
         minHeight: touchTarget,
         alignSelf: "center",
         justifyContent: "center",
         paddingHorizontal: 16,
-        opacity: pressed || disabled ? 0.6 : 1,
+        opacity: pressed || disabled || busy ? 0.6 : 1,
       })}
     >
       <Text style={[textStyle.subheadline, { fontWeight: "600", color: t.secondary }]}>
-        {label}
+        {busy ? "Loading…" : label}
       </Text>
     </Pressable>
   );

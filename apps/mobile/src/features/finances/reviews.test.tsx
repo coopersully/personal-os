@@ -10,6 +10,9 @@ import { FinanceConversationReference } from "./conversation-reference";
 import { FinanceTransactionScreen } from "./details";
 import { FinanceReviewsScreen } from "./reviews";
 
+vi.mock("../../components/keyboard-avoiding-page", () => ({
+  KeyboardAvoidingPage: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
+}));
 vi.mock("../../components/dropdown", () => import("../../../test/dropdown"));
 vi.mock("../../components/workspace-chrome", () => import("../../../test/workspace-chrome"));
 vi.mock("react-native-svg", () => import("../../../test/svg"));

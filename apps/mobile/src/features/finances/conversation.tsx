@@ -8,7 +8,7 @@ import { AppState, type ScrollView, View } from "react-native";
 import { actionToast } from "../../components/action-toast";
 import { chatIsQuiet, chatLayout } from "../../components/chat/layout";
 import { MessageBody } from "../../components/chat/message-body";
-import { ChatPage, ChatTranscript } from "../../components/chat/page";
+import { ChatPage, type ChatPlace, ChatTranscript } from "../../components/chat/page";
 import {
   ChatConnect,
   ChatLink,
@@ -96,7 +96,13 @@ export function withSourceMessages(
  * `target` is a referenced source message (`/finances/chat?message=<id>`): it is loaded with its
  * neighbours, marked, and scrolled into view instead of the latest message.
  */
-export function Conversation({ target }: { target?: string | undefined } = {}) {
+export function Conversation({
+  target,
+  place = "page",
+}: {
+  target?: string | undefined;
+  place?: ChatPlace;
+} = {}) {
   const [focused, setFocused] = useState(false);
   useFocusEffect(
     useCallback(() => {
@@ -104,23 +110,24 @@ export function Conversation({ target }: { target?: string | undefined } = {}) {
       return () => setFocused(false);
     }, []),
   );
-  return <Transcript focused={focused} target={target} />;
+  return <Transcript focused={focused} target={target} place={place} />;
 }
 
 /** The latest messages beside a page. A pane the person hid reads nothing and stays quiet. */
 export const DockedConversation = ({ hidden }: { hidden: boolean }) => (
-  <Transcript focused={!hidden} target={undefined} docked />
+  <Transcript focused={!hidden} target={undefined} place="beside" />
 );
 
 function Transcript({
   focused,
   target,
-  docked = false,
+  place,
 }: {
   focused: boolean;
   target: string | undefined;
-  docked?: boolean;
+  place: ChatPlace;
 }) {
+  const docked = place === "beside";
   const paused = docked && !focused;
   const { api, owner } = useFinance();
   const t = useTheme();
@@ -256,7 +263,7 @@ function Transcript({
   useEffect(markSeen, [markSeen]);
   return (
     <ChatPage
-      place={docked ? "beside" : "page"}
+      place={place}
       footer={
         docked ? (
           <DockedConversationComposer active={!paused} quiet={quiet} />
@@ -292,7 +299,7 @@ function Transcript({
               {query.hasNextPage && (
                 <ChatLink
                   label="Earlier messages"
-                  disabled={query.isFetchingNextPage}
+                  busy={query.isFetchingNextPage}
                   onPress={() => void query.fetchNextPage()}
                 />
               )}

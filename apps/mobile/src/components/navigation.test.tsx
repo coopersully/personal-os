@@ -39,6 +39,7 @@ vi.mock("@tanstack/react-query", async () => {
   return createRequire(`${process.cwd()}/apps/web/package.json`)("@tanstack/react-query");
 });
 const h = vi.hoisted(() => ({
+  chat: true,
   path: "/",
   focused: true,
   statusBar: "",
@@ -161,6 +162,7 @@ vi.mock("../features/decisions/mail-asking", () => ({
 vi.mock("../features/notes/search-results", () => ({
   NoteSearchResults: ({ query }: { query: string }) => <p>notes matching {query}</p>,
 }));
+vi.mock("../features/manager/chat-in-bar", () => ({ useChatInBar: () => h.chat }));
 vi.mock("../features/finances/conversation-unread", () => ({
   useAssistantBadge: () => h.financeBadge,
 }));
@@ -728,6 +730,7 @@ it("offers workspace-specific tabs and contextual capture while leaving previews
     "Projects",
     "Lists",
     "Browse",
+    "Chat",
   ]);
   // Each icon carries its name.
   expect(screen.getByText("Projects")).toBeVisible();
@@ -844,7 +847,7 @@ it("shows no dock on Today and badges only the named Finance page", () => {
   h.path = "/finances";
   h.financeBadge = { value: "3", label: "3 unread messages" };
   render(<WorkspaceDock />);
-  expect(screen.getByRole("tab", { name: "Ask, 3 unread messages" })).toHaveTextContent("3");
+  expect(screen.getByRole("tab", { name: "Chat, 3 unread messages" })).toHaveTextContent("3");
   expect(screen.getByRole("tab", { name: "Spending" })).not.toHaveTextContent(/\d/);
   expect(
     screen.getByRole("tab", { name: "Overview" }).querySelector("[data-icon]"),
@@ -1092,7 +1095,7 @@ it("returns to a workspace that is already there, and opens one that isn't", () 
   expect(h.replace).toHaveBeenCalledExactlyOnceWith("/finances");
 });
 
-it("puts Ask in one round button on iPhone, and never over the conversation it opens", async () => {
+it("ends every workspace's iPhone bar with Chat, and keeps the round button for Today", async () => {
   h.platform.OS = "ios";
   h.financeBadge = { value: "3", label: "3 unread messages" };
   const layout = () => (
@@ -1107,19 +1110,26 @@ it("puts Ask in one round button on iPhone, and never over the conversation it o
   expect(h.push).toHaveBeenLastCalledWith("/agent-chat");
   h.path = "/finances";
   view.rerender(layout());
-  expect(screen.queryByRole("tab", { name: /Ask/ })).toBeNull();
-  const ask = screen.getByRole("button", { name: "Ask about your finances, 3 unread messages" });
-  expect(ask).toHaveTextContent("3");
-  fireEvent.click(ask);
-  expect(h.navigate).toHaveBeenLastCalledWith("/finances/assistant");
-  h.financeBadge = undefined;
-  view.rerender(layout());
-  expect(screen.getByRole("button", { name: "Ask about your finances" })).toBeVisible();
-  for (const path of ["/finances/assistant", "/tasks", "/calendar"]) {
-    h.path = path;
+  const chat = screen.getByRole("tab", { name: "Chat, 3 unread messages" });
+  expect(screen.getAllByRole("tab").at(-1)).toBe(chat);
+  fireEvent.click(chat);
+  expect(h.navigate).toHaveBeenLastCalledWith("/finances/chat");
+  for (const workspace of ["finances", "tasks", "calendar"]) {
+    h.path = `/${workspace}/chat`;
     view.rerender(layout());
-    expect(screen.queryByRole("button", { name: /^Ask/ })).toBeNull();
+    const tabs = screen.getAllByRole("tab");
+    expect(tabs.at(-1)).toHaveAccessibleName(/^Chat/);
+    expect(tabs.at(-1)).toHaveAttribute("aria-pressed", "true");
+    expect(screen.queryByRole("button", { name: /^(Ask|Add)/ })).toBeNull();
   }
+  // Without an agent there is no one to talk to, and Calendar's one page needs no bar.
+  h.chat = false;
+  h.path = "/tasks";
+  view.rerender(layout());
+  expect(screen.queryByRole("tab", { name: "Chat" })).toBeNull();
+  h.path = "/calendar";
+  view.rerender(layout());
+  expect(screen.queryByRole("tablist")).toBeNull();
 });
 
 it("keeps the clock light while a sheet is over a dark sky", async () => {

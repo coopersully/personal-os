@@ -35,7 +35,7 @@ describe("mobile Finance presentation", () => {
       "spending",
       "plan",
       "accounts",
-      "assistant",
+      "chat",
     ]);
   });
 });

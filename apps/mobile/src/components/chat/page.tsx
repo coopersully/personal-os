@@ -90,7 +90,7 @@ function Fade({ edge, height }: { edge: "top" | "bottom"; height: number }) {
     <LinearGradient
       pointerEvents="none"
       colors={edge === "top" ? [t.canvas, t.canvas, clear] : [clear, t.canvas]}
-      {...(edge === "top" && { locations: [0, Math.max(0, 1 - 32 / height), 1] as const })}
+      {...(edge === "top" && { locations: [0, Math.max(0, 1 - 12 / height), 1] as const })}
       style={{ position: "absolute", left: 0, right: 0, [edge]: 0, height }}
     />
   );

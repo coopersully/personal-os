@@ -18,6 +18,10 @@ function safeLink(value: string) {
   return undefined;
 }
 
+/** An answer no longer than an amount or a date. */
+const isShort = (cell: Nodes | undefined) =>
+  (cell?.position?.end.offset ?? 99) - (cell?.position?.start.offset ?? 0) <= 20;
+
 /**
  * A message's words. The person's stay exactly as typed. An agent's are Markdown, drawn the same way
  * in every chat, on the iPhone, in the browser and on the Mac.
@@ -196,7 +200,12 @@ export function MessageBody({
                     </Text>
                     <Text
                       selectable
-                      style={[normal, tabular, { fontWeight: "600", textAlign: "right" }]}
+                      style={[
+                        // An amount stays on one line, and the name beside it wraps instead.
+                        isShort(row.children[1]) ? words : normal,
+                        tabular,
+                        { fontWeight: "600", textAlign: "right" },
+                      ]}
                     >
                       {row.children[1] && render(row.children[1])}
                     </Text>

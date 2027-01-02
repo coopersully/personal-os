@@ -45,7 +45,11 @@ twice, Finances had no bar and opened from a round button, and Tasks and Calenda
 - Browser at phone and desktop size, light and dark, with the demo account and sample messages: all five
   chats, empty chats, no agent connected, and the pane beside Tasks and Calendar.
 
+- iPhone 17 Pro simulator, demo data, twice on January 2: 18-point margins, a 48-point field 86 points above
+  the screen's edge in Tasks, Mail, Calendar and Finances, and 34 in nohmi, which has no bar. Afterwards an
+  amount was kept on one line and the fade under the header moved up; those two were not seen there again.
+
 ## Remaining
 
-- [ ] See it in the iPhone simulator or on the phone after the next build. The browser can't show the
-  iPhone's header, keyboard and system fonts.
+- [ ] Look at it on Cooper's iPhone after the next build.
+- [ ] The welcome page's clock is dark on a dark background in light mode.

@@ -1,5 +1,11 @@
 import { expect, it, vi } from "vitest";
-import { decidePaycheckCard, decidePaydayCard, paycheckCards } from "./payday-cards";
+import {
+  changedPaycheckCards,
+  decideChangedPaycheckCard,
+  decidePaycheckCard,
+  decidePaydayCard,
+  paycheckCards,
+} from "./payday-cards";
 
 vi.mock("../../components/icons", () => ({ Icon: () => null }));
 vi.mock("../../components/dropdown", () => import("../../../test/dropdown"));
@@ -108,4 +114,53 @@ it("reports each paycheck answer, and stops once the person has signed out", asy
   expect(refresh).toHaveBeenCalledTimes(1);
   await expect(decide("yes")).resolves.toEqual({ outcome: "abandoned" });
   expect(refresh).toHaveBeenCalledTimes(1);
+});
+
+const changed = {
+  transactionId: "00000000-0000-4000-8000-000000000051",
+  revision: 2,
+  name: "Harbor payroll",
+  amountCents: 320_000,
+  expectedCents: 300_000,
+  receivedDate: "2026-12-31",
+};
+
+it("asks whether another amount is the new pay, and nothing while pay is as usual", () => {
+  expect(changedPaycheckCards("owner", undefined)).toEqual([]);
+  expect(changedPaycheckCards("owner", {} as never)).toEqual([]);
+  const [card] = changedPaycheckCards("owner", { changedPaycheck: changed } as never);
+  expect(card).toMatchObject({
+    question: "Is $3,200 your new pay?",
+    detail: "Usually $3,000, now $3,200",
+    yesLabel: "From now on",
+    noLabel: "Just this once",
+  });
+});
+
+it("moves on from a changed paycheck, and asks again when the answer no longer fits", async () => {
+  const answer = vi.fn(async () => ({}));
+  const current = vi.fn(() => true);
+  const refresh = vi.fn(async () => undefined);
+  const decide = (side: "yes" | "no") =>
+    decideChangedPaycheckCard({ changed } as never, side, {
+      api: { updateFinanceIncomeStream: answer } as never,
+      current,
+      refresh,
+    });
+  await expect(decide("yes")).resolves.toEqual({
+    outcome: "applied",
+    title: "Your pay is now $3,200",
+  });
+  await expect(decide("no")).resolves.toEqual({
+    outcome: "applied",
+    title: "Your usual pay stays $3,000",
+  });
+  refresh.mockClear();
+  answer.mockRejectedValueOnce(refusal(409));
+  await expect(decide("yes")).resolves.toEqual({ outcome: "stale" });
+  expect(refresh).toHaveBeenCalledTimes(1);
+  answer.mockRejectedValueOnce(refusal(409));
+  current.mockReturnValueOnce(true).mockReturnValue(false);
+  await expect(decide("yes")).resolves.toEqual({ outcome: "abandoned" });
+  await expect(decide("yes")).resolves.toEqual({ outcome: "abandoned" });
 });

@@ -39,3 +39,13 @@ it("lets a read that did reach it empty the stack", () => {
   expect(steadyGlance(glance([["a", "tasks"]]), off)).toBe(off);
   expect(steadyGlance(undefined, next)).toBe(next);
 });
+
+it("keeps choices when the read that failed has no list at all, and adds none of its own", () => {
+  const before = glance([["a", "tasks"]]);
+  const bare = {
+    ...glance([], { tasks: "failed" }),
+    decisions: undefined,
+  } as unknown as TodayGlance;
+  expect(ids(steadyGlance(before, bare))).toEqual(["a"]);
+  expect(steadyGlance({ ...bare, agentConnected: true }, bare)).toBe(bare);
+});

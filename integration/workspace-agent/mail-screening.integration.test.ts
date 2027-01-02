@@ -106,6 +106,10 @@ describe("new-sender screening through MCP", () => {
         threadId: newest,
       },
       pending: 2,
+      upcoming: [
+        expect.objectContaining({ address: "pat@new.example" }),
+        expect.objectContaining({ address: "robin@else.example" }),
+      ],
     });
 
     expect(

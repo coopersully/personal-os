@@ -46,10 +46,12 @@ export function MessageBody({
         : fromMarkdown(text, { extensions: [gfm()], mdastExtensions: [gfmFromMarkdown()] }),
     [mine, text],
   );
-  const normal = { ...textStyle.callout, color, flexShrink: 1 };
+  // A paragraph keeps its height. Only words beside other words give way, and then in width.
+  const words = { ...textStyle.callout, color };
+  const normal = { ...words, flexShrink: 1 };
   if (!doc)
     return (
-      <Text selectable style={normal}>
+      <Text selectable style={words}>
         {text}
       </Text>
     );
@@ -84,7 +86,7 @@ export function MessageBody({
           <Text
             selectable
             style={[
-              normal,
+              words,
               {
                 fontFamily: "Menlo",
                 fontSize: 13,
@@ -99,7 +101,7 @@ export function MessageBody({
         );
       case "paragraph":
         return (
-          <Text selectable style={normal}>
+          <Text selectable style={words}>
             {children()}
           </Text>
         );
@@ -108,7 +110,7 @@ export function MessageBody({
           <Text
             selectable
             accessibilityRole="header"
-            style={[normal, { fontSize: node.depth < 3 ? 18 : 16, fontWeight: "700" }]}
+            style={[words, { fontSize: node.depth < 3 ? 18 : 16, fontWeight: "700" }]}
           >
             {children()}
           </Text>
@@ -152,7 +154,7 @@ export function MessageBody({
           <View style={{ gap: 4 }}>
             {node.children.map((item, i) => (
               <View key={item.position?.start.offset ?? i} style={{ flexDirection: "row", gap: 6 }}>
-                <Text style={normal}>
+                <Text style={words}>
                   {item.checked != null
                     ? item.checked
                       ? "☑"
@@ -161,7 +163,8 @@ export function MessageBody({
                       ? String((node.start ?? 1) + i) + "."
                       : "•"}
                 </Text>
-                <View style={{ flex: 1, minWidth: 0, gap: 4 }}>{render(item)}</View>
+                {/* As wide as its words, so a bubble that fits them is measured right on iPhone. */}
+                <View style={{ flexShrink: 1, minWidth: 0, gap: 4 }}>{render(item)}</View>
               </View>
             ))}
           </View>
@@ -234,7 +237,7 @@ export function MessageBody({
                 style={{ borderTopWidth: 1, borderColor: theme.line, paddingTop: 6 }}
               >
                 {row.children.map((cell, j) => (
-                  <Text selectable key={cell.position?.start.offset ?? j} style={normal}>
+                  <Text selectable key={cell.position?.start.offset ?? j} style={words}>
                     {header?.children[j] && (
                       <Text style={{ fontWeight: "600" }}>
                         {render(header.children[j])}
@@ -247,7 +250,7 @@ export function MessageBody({
               </View>
             ))}
             {rows.length === 0 && header && (
-              <Text selectable style={normal}>
+              <Text selectable style={words}>
                 {header.children.map((cell, i) => (
                   <Text key={cell.position?.start.offset ?? i}>
                     {i ? " · " : ""}
@@ -270,7 +273,7 @@ export function MessageBody({
   }
   const shown = brief && !open ? leadingBlocks(doc.children) : doc.children.length;
   return (
-    <View style={{ minWidth: 0, flexShrink: 1, gap: 8 }}>
+    <View style={{ minWidth: 0, gap: 8 }}>
       {render({ ...doc, children: doc.children.slice(0, shown) })}
       {shown < doc.children.length && (
         <Pressable

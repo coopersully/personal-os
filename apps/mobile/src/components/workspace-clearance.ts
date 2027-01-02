@@ -18,9 +18,13 @@ export function dockBottomPadding(bottomInset: number) {
 export const captureSize = 56;
 export const captureGap = 16;
 
-/** Leave pinned message fields unobscured. Other pages scroll under the fade. */
+/**
+ * Leave pinned message fields unobscured, and the round button Calendar draws on its own page, which
+ * the iPhone's bar would lie over. Other pages scroll under the fade.
+ */
 export function dockOverlap(path: string) {
-  const page = path.split("/")[2];
+  const [, workspace, page] = path.split("/");
+  if (workspace === "calendar" && Platform.OS === "ios") return 0;
   return page === "assistant" || page === "chat" ? 0 : 56;
 }
 

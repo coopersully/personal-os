@@ -21,4 +21,6 @@ it("leaves a chat's message field just over the bar, and other pages room for th
   for (const workspace of ["finances", "tasks", "mail", "calendar"])
     expect(nativePageClearance(`/${workspace}/chat`, 78)).toBe(78);
   expect(nativePageClearance("/tasks", 78)).toBe(150);
+  // Calendar's round button is on the page, so the bar's fade stays off it.
+  expect(nativePageClearance("/calendar", 78)).toBe(78);
 });

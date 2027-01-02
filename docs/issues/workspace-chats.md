@@ -34,6 +34,9 @@ twice, Finances had no bar and opened from a round button, and Tasks and Calenda
 - [x] Chat is the last page in the bar of Tasks, Mail, Finances and Calendar. Finances' round button is gone.
 - [x] Calendar has a bar once an agent is connected: its day, and Chat.
 - [x] Finances' reviews, what changed and automations stay in "…" on its Chat page.
+- [x] Seen in the iPhone simulator on January 2: the field is 48 points high and in the same place in all
+  four workspaces. Fixed from that look: a short list in a reply lost its first line, messages showed through
+  the header, Calendar's round button was under the bar's fade, and the signed-out welcome page crashed.
 
 ## Evidence
 

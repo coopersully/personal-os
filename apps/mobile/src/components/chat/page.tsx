@@ -1,3 +1,4 @@
+import { LinearGradient } from "expo-linear-gradient";
 import {
   type ComponentRef,
   createContext,
@@ -10,6 +11,7 @@ import { Platform, ScrollView, type ScrollViewProps, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { spacing, useTheme } from "../../theme";
 import { KeyboardAvoidingPage } from "../keyboard-avoiding-page";
+import { fadeColor } from "../page-bar-fade";
 import { WorkspaceClearance } from "../workspace-clearance";
 import { useWorkspaceHeaderInset } from "../workspace-header-inset";
 
@@ -18,8 +20,8 @@ const phone = Platform.OS !== "web";
 /** A chat is the whole page, beside another page, or inside one that brings its own margins. */
 export type ChatPlace = "page" | "beside" | "inside";
 const Place = createContext<ChatPlace>("page");
-/** The same edge as the header's buttons on a phone. */
-const sides = { page: phone ? spacing.page : 20, beside: 12, inside: 0 } as const;
+/** The same edge as the header's buttons and the workspace's other pages on a phone. */
+const sides = { page: phone ? 18 : spacing.page, beside: 12, inside: 0 } as const;
 
 /**
  * Every chat's frame, so the message field is in one place and everything keeps one margin. On a
@@ -80,6 +82,20 @@ export function ChatPage({
   );
 }
 
+/** Messages fade into the page before they meet the header or the message field. */
+function Fade({ edge, height }: { edge: "top" | "bottom"; height: number }) {
+  const t = useTheme();
+  const clear = fadeColor(t.canvas, 0);
+  return (
+    <LinearGradient
+      pointerEvents="none"
+      colors={edge === "top" ? [t.canvas, t.canvas, clear] : [clear, t.canvas]}
+      {...(edge === "top" && { locations: [0, Math.max(0, 1 - 32 / height), 1] as const })}
+      style={{ position: "absolute", left: 0, right: 0, [edge]: 0, height }}
+    />
+  );
+}
+
 /** The messages. They scroll away behind the header, and the page opens on the newest. */
 export function ChatTranscript({
   children,
@@ -98,24 +114,33 @@ export function ChatTranscript({
   const header = useWorkspaceHeaderInset();
   const top = place === "page" ? header : 0;
   return (
-    <ScrollView
-      {...props}
-      {...(phone ? {} : { dataSet: { fadingScroll: "" } })}
-      style={{ flex: 1 }}
-      contentInsetAdjustmentBehavior="never"
-      keyboardDismissMode="interactive"
-      keyboardShouldPersistTaps="handled"
-      scrollEventThrottle={32}
-      scrollIndicatorInsets={{ top }}
-      contentContainerStyle={{
-        flexGrow: 1,
-        gap: 4,
-        paddingTop: top + spacing.sm,
-        paddingBottom: spacing.sm,
-        paddingHorizontal: sides[place],
-      }}
-    >
-      {children}
-    </ScrollView>
+    <View style={{ flex: 1 }}>
+      <ScrollView
+        {...props}
+        {...(phone ? {} : { dataSet: { fadingScroll: "" } })}
+        style={{ flex: 1 }}
+        contentInsetAdjustmentBehavior="never"
+        keyboardDismissMode="interactive"
+        keyboardShouldPersistTaps="handled"
+        scrollEventThrottle={32}
+        scrollIndicatorInsets={{ top }}
+        contentContainerStyle={{
+          flexGrow: 1,
+          gap: 4,
+          paddingTop: top + spacing.sm,
+          paddingBottom: spacing.md,
+          paddingHorizontal: sides[place],
+        }}
+      >
+        {children}
+      </ScrollView>
+      {/* The browser fades its own scroll areas. */}
+      {phone && (
+        <>
+          {top > 0 && <Fade edge="top" height={top + spacing.sm} />}
+          <Fade edge="bottom" height={spacing.md} />
+        </>
+      )}
+    </View>
   );
 }

@@ -41,7 +41,7 @@ the web and Mac does the same.
   12 in the pane.
 - The field sits 8 points above the bar, or above the home indicator when there is no bar, and above the
   keyboard when it is open.
-- Messages scroll away under the header. Loading, “Try again” and “Earlier messages” look the same everywhere.
+- Messages fade into the page before they reach the header or the field. Loading, “Try again” and “Earlier messages” look the same everywhere.
 
 Failures and confirmations follow [feedback](feedback.md), decisions follow [decisions](decisions.md), and a
 new message arrives with `Arrived` from [loading and motion](loading-and-motion.md).

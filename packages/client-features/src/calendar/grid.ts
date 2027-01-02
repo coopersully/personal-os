@@ -99,7 +99,12 @@ export function calendarMovedTimes(
     startsAt,
     endsAt: new Date(Date.parse(startsAt) + duration).toISOString(),
   });
-  const targets = localMinuteChoices(day, minute, timeZone);
+  // A move by minutes keeps the start's seconds: clock times have none, so leaving them out would
+  // look like a clock change.
+  const seconds = shiftMinutes === undefined ? 0 : from % 60_000;
+  const targets = localMinuteChoices(day, minute, timeZone).map((at) =>
+    seconds ? new Date(Date.parse(at) + seconds).toISOString() : at,
+  );
   const expected = shiftMinutes === undefined ? undefined : from + shiftMinutes * 60_000;
   if (!targets[0]) {
     // Offer the requested elapsed move across a gap. It has a different clock label.

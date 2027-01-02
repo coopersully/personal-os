@@ -3,7 +3,7 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { useContext } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import BrowserCalendar from "../../app/(workspaces)/calendar.web";
+import BrowserCalendar from "../../app/(workspaces)/calendar/index.web";
 import { CalendarEventNavigation } from "./ui";
 
 vi.mock("react", async () => {

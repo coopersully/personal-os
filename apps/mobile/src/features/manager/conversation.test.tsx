@@ -44,12 +44,17 @@ const h = vi.hoisted(() => ({
   scrollToEnd: vi.fn(),
   activation: undefined as ((state: string) => void) | undefined,
 }));
+vi.mock("react-native-safe-area-context", () => ({
+  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+}));
 vi.mock("../../components/keyboard-avoiding-page", () => ({
   KeyboardAvoidingPage: ({ children }: PropsWithChildren) => (
     <div data-testid="keyboard-avoiding">{children}</div>
   ),
 }));
-vi.mock("../../components/editor-header", () => ({ editorActionsOptions: () => ({}) }));
+vi.mock("../../components/workspace-chrome", () => ({
+  WorkspaceChrome: ({ children }: PropsWithChildren) => children,
+}));
 vi.mock("./week-reply", () => ({
   useWeekPlan: () => undefined,
   weekReplyId: () => null,
@@ -610,7 +615,7 @@ it("keeps the native iOS composer above the keyboard and unlocks it after setup"
 it("recovers from initial loading failures through a retry and one Sonner feedback lifecycle", async () => {
   h.history.mockRejectedValueOnce(Error("offline")).mockRejectedValueOnce(Error("offline"));
   mount();
-  const retry = await screen.findByRole("button", { name: "Retry loading conversation" });
+  const retry = await screen.findByRole("button", { name: "Try again" });
   expect(input().disabled).toBe(true);
   expect(h.error).toHaveBeenCalledWith("Couldn’t load the conversation.", {
     id: "manager-history-owner",
@@ -637,7 +642,7 @@ it("keeps cached messages through an outage, then forgets them after authority i
   h.history.mockRejectedValue(Error("offline"));
   const refresh = () => act(() => client.invalidateQueries({ queryKey: ["manager-conversation"] }));
   await refresh();
-  expect(await screen.findByRole("button", { name: "Retry loading conversation" })).toBeTruthy();
+  expect(await screen.findByRole("button", { name: "Try again" })).toBeTruthy();
   expect(screen.getByText("Private history")).toBeTruthy();
   expect(input().disabled).toBe(true);
   h.history.mockRejectedValueOnce(
@@ -668,7 +673,7 @@ it("retries the failed history page without discarding the latest messages", asy
     });
   mount();
   fireEvent.click(await screen.findByRole("button", { name: "Earlier messages" }));
-  const retry = await screen.findByRole("button", { name: "Retry loading conversation" });
+  const retry = await screen.findByRole("button", { name: "Try again" });
   expect(screen.getByText("Latest brief")).toBeTruthy();
   fireEvent.click(retry);
   await screen.findByText("Older brief");

@@ -20,7 +20,7 @@ const pagesOf = (workspace: WorkspaceName) => {
     workspace in workspacePages ? workspacePages[workspace as WorkspaceWithPages] : [];
   return pages
     .slice(1)
-    .filter(({ apart, sometimes }) => !apart && !sometimes)
+    .filter(({ sometimes }) => !sometimes)
     .map(({ name }) => (name === "index" ? `/${workspace}` : `/${workspace}/${name}`));
 };
 

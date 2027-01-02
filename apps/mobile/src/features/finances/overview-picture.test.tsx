@@ -668,7 +668,7 @@ it("opens the conversation to ask about a paycheck", async () => {
   open();
   fireEvent.click(await screen.findByRole("button", { name: "More decision actions" }));
   fireEvent.click(screen.getByText("Ask about this"));
-  expect(h.router.navigate).toHaveBeenLastCalledWith("/finances/assistant?view=Conversation");
+  expect(h.router.navigate).toHaveBeenLastCalledWith("/finances/chat");
 });
 
 it("opens on the month that just finished, once, and keeps a usual month on the page", async () => {

@@ -22,9 +22,14 @@ import type {
   OAuthAuthorizeRequest,
   PinterestPin,
   PinterestWallpaperSettings,
+  ProgressMeasureKey,
+  ProgressOverview,
+  ProgressRecords,
+  ProgressWorkspace,
   RegisterInput,
   RequestPasswordResetInput,
   ResetPasswordInput,
+  RestProgressInput,
   ScheduleProposal,
   ScheduleProposalInput,
   SearchableWorkspace,
@@ -47,6 +52,7 @@ import type {
   WeeklyReview,
   Workspace,
   WorkspaceDecisionRef,
+  WorkspaceProgress,
   WorkspaceSearchPage,
   WorkspaceSettings,
 } from "@personal-os/domain";
@@ -59,6 +65,9 @@ import {
   connectionProblemsSchema,
   connectorAuthorizationOutcomeSchema,
   connectorSyncResultSchema,
+  progressOverviewSchema,
+  progressRecordsSchema,
+  workspaceProgressSchema,
 } from "@personal-os/domain";
 import { createActiveReminderApiClient } from "./features/active-reminders.js";
 import { createAgentAccountApi } from "./features/agent-accounts.js";
@@ -649,6 +658,25 @@ export function createApiClient(options: ClientOptions) {
         method: "POST",
         body: JSON.stringify({ periodStart, kind }),
       });
+    },
+    async getProgress(): Promise<ProgressOverview> {
+      return progressOverviewSchema.parse(await request("/v1/progress"));
+    },
+    async getWorkspaceProgress(workspace: ProgressWorkspace): Promise<WorkspaceProgress> {
+      return workspaceProgressSchema.parse(await request(`/v1/progress/${workspace}`));
+    },
+    async listProgressRecords(
+      workspace: ProgressWorkspace,
+      measure: ProgressMeasureKey,
+      period: string,
+    ): Promise<ProgressRecords> {
+      const query = new URLSearchParams({ measure, period });
+      return progressRecordsSchema.parse(
+        await request(`/v1/progress/${workspace}/records?${query.toString()}`),
+      );
+    },
+    async restProgress(input: RestProgressInput): Promise<void> {
+      await request("/v1/progress/rest", { method: "PUT", body: JSON.stringify(input) });
     },
     async getWeeklyReview(periodStart?: string): Promise<WeeklyReview> {
       return request(

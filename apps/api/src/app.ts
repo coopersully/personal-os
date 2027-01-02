@@ -152,6 +152,7 @@ import { createNativePushService } from "./notifications/native-push-service.js"
 import { createApnsTransport } from "./notifications/native-push-transport.js";
 import { createNotificationService } from "./notifications/service.js";
 import { createOpenApiDocument } from "./openapi.js";
+import { createProgressService } from "./progress/progress-service.js";
 import { qaFixtureClockEnabled } from "./qa/fixture-clock.js";
 import { createLocalManagerDemo } from "./qa/local-manager-demo.js";
 import { createFixedWindowRateLimiter } from "./rate-limit.js";
@@ -207,6 +208,7 @@ import { registerObservationRoutes } from "./routes/observations.js";
 import { registerOpenDecisions } from "./routes/open-decisions.js";
 import { registerPinterestRoutes } from "./routes/pinterest.js";
 import { registerPlaidWebhookRoutes } from "./routes/plaid-webhooks.js";
+import { registerProgressRoutes } from "./routes/progress.js";
 import { registerReminderRoutes } from "./routes/reminders.js";
 import { registerRitualRoutes } from "./routes/rituals.js";
 import {
@@ -1281,6 +1283,8 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     "/v1/tracker-sessions/*",
     "/v1/observations",
     "/v1/observations/*",
+    "/v1/progress",
+    "/v1/progress/*",
   ]) {
     app.use(path, authenticate);
   }
@@ -1653,9 +1657,28 @@ export function createApp(dependencies: AppDependencies): PersonalOsApp {
     app,
     balanceHistory: createFinanceBalanceHistoryService({ db: dependencies.db, now }),
   });
-  registerFinanceMonthsRoutes({
-    app,
-    months: createFinanceMonthsService({ db: dependencies.db, now }),
+  const financeMonths = createFinanceMonthsService({ db: dependencies.db, now });
+  registerFinanceMonthsRoutes({ app, months: financeMonths });
+  registerProgressRoutes(app, {
+    progress: createProgressService({
+      db: dependencies.db,
+      listEvents: calendar.listEvents,
+      months: financeMonths,
+      now,
+    }),
+    onFailure: (workspace, error, requestId) =>
+      dependencies.log?.({
+        event: "progress_source_failed",
+        // The error's words can hold the person's own; its name can't.
+        code: error instanceof Error ? error.name : "unknown",
+        durationMs: 0,
+        method: "GET",
+        path: "/v1/progress",
+        requestId,
+        source: workspace,
+        sourceOutcome: "failed",
+        status: 200,
+      }),
   });
   registerFinancePaydayRoutes({
     app,

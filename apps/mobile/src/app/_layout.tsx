@@ -141,6 +141,14 @@ function AppRoutes() {
               name="finances/months"
               options={pictureOptions({ title: "Months", ...sideSwipes })}
             />
+            <Stack.Screen name="progress" options={pictureOptions({ title: "How it’s going" })} />
+            {(["tasks", "mail", "calendar", "finances", "notes"] as const).map((workspace) => (
+              <Stack.Screen
+                key={workspace}
+                name={`${workspace}/progress`}
+                options={pictureOptions({ title: "Progress", ...sideSwipes })}
+              />
+            ))}
             <Stack.Screen name="finances/payday" options={{ title: "Payday", ...sideSwipes }} />
             <Stack.Screen name="tasks/decisions" options={{ title: "Decisions", ...sideSwipes }} />
             <Stack.Screen

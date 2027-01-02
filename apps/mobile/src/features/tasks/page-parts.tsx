@@ -135,6 +135,8 @@ export type PageRowProps = {
   check?: ReactNode;
   /** A control of its own at the end, such as `RowButton`. */
   trailing?: ReactNode;
+  /** A small drawing of how the value moved, before it. */
+  chart?: ReactNode;
   /** A value on the right: quiet when it is a fact, in ink when tapping changes it. */
   value?: string | undefined;
   action?: boolean;
@@ -160,6 +162,7 @@ export function PageRow({
   leading,
   check,
   trailing,
+  chart,
   value,
   action = false,
   accessibilityLabel = title,
@@ -236,6 +239,7 @@ export function PageRow({
         )}
         {large && fact}
       </View>
+      {chart}
       {!large && fact}
     </RowPressable>
   );

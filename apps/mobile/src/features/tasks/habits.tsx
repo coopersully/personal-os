@@ -20,6 +20,7 @@ import {
 import { useLooks } from "../appearance/data";
 import { lookIcon, RecordIcon, recordLook } from "../appearance/record-icon";
 import { DecisionStack, decideOwn } from "../decisions/decision-stack";
+import { progressAction } from "../progress/data";
 import { useTaskAction, useTaskApi, useTaskSearch } from "./data";
 import { useHabitMenu } from "./habit-actions";
 import { useHabitLog, useHabits, useHabitTimers } from "./habit-data";
@@ -49,6 +50,7 @@ export function HabitsScreen() {
   useWorkspaceHeader({
     // The page says its own name, in a sentence.
     detail: { title: "" },
+    menu: [progressAction("tasks")],
   });
   if (hasPictures)
     return (

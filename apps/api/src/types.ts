@@ -126,6 +126,7 @@ export type RequestLog = TransportDiagnostics & {
     | "native_push_tasks_discovery_failed"
     | "native_push_connection_discovery_failed"
     | "native_push_morning_discovery_failed"
+    | "progress_source_failed"
     | "native_push_refused"
     | "mail_attachment_download_failed"
     | "mail_search_failed"

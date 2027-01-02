@@ -31,6 +31,7 @@ import {
 } from "../decisions/decision-stack";
 import { undoOutcome } from "../decisions/undo-outcome";
 import { managerDraft } from "../manager/conversation-draft";
+import { progressOverviewAction } from "../progress/data";
 import { errorMessage } from "./data";
 import { PageRow, Patch, RowGroup } from "./page-parts";
 import { weekLoad, weekRange, weekTitle, weekWords } from "./week-load";
@@ -382,6 +383,7 @@ export function WeekPlanScreen() {
             icon: "comment",
             onPress: () => router.push("/agent-chat"),
           },
+          progressOverviewAction,
           ...(connected
             ? [
                 {

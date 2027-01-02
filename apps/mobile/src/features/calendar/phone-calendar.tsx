@@ -14,6 +14,7 @@ import type { RowAction } from "../../components/row-action-button";
 import { Screen } from "../../components/screen";
 import { useWorkspaceHeaderInset } from "../../components/workspace-header-inset";
 import { useTheme } from "../../theme";
+import { progressAction } from "../progress/data";
 import { AgendaDays } from "./agenda-days";
 import { calendarOpeningView } from "./browser-route";
 import {
@@ -206,6 +207,7 @@ export function PhoneCalendar() {
           },
         ]
       : []),
+    progressAction("calendar"),
   ];
   if (!day || !today || !timeZone) return <NoTimeZone menu={menu} />;
   const shown = calendars.data?.filter((calendar) => calendar.isSelected);

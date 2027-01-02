@@ -9,6 +9,7 @@ import { scopeTitle } from "../mail/logic";
 const pageNames: Record<string, Record<string, string>> = {
   tasks: {
     index: "To-do",
+    progress: "Progress",
     projects: "Projects",
     lists: "Lists",
     views: "Browse",
@@ -16,9 +17,10 @@ const pageNames: Record<string, Record<string, string>> = {
     goals: "Goals",
     chat: "Chat",
   },
-  calendar: { index: "Calendar", chat: "Chat" },
+  calendar: { index: "Calendar", progress: "Progress", chat: "Chat" },
   mail: {
     index: "Inbox",
+    progress: "Progress",
     overview: "Overview",
     chat: "Chat",
     compose: "Compose",
@@ -26,6 +28,7 @@ const pageNames: Record<string, Record<string, string>> = {
   },
   finances: {
     index: "Overview",
+    progress: "Progress",
     spending: "Spending",
     plan: "Plan",
     accounts: "Accounts",
@@ -43,6 +46,7 @@ const pageNames: Record<string, Record<string, string>> = {
   },
   notes: {
     index: "Recent",
+    progress: "Progress",
     pages: "Pages",
     collections: "Collections",
     templates: "Templates",
@@ -53,6 +57,7 @@ const pageNames: Record<string, Record<string, string>> = {
 const macNames: Record<string, Record<string, string>> = {
   tasks: {
     index: "To Do List",
+    progress: "Tasks Progress",
     projects: "Task Projects",
     lists: "Task Lists",
     views: "Task Views",
@@ -60,9 +65,10 @@ const macNames: Record<string, Record<string, string>> = {
     goals: "Goals",
     chat: "Tasks Chat",
   },
-  calendar: { index: "Calendar", chat: "Calendar Chat" },
+  calendar: { index: "Calendar", progress: "Calendar Progress", chat: "Calendar Chat" },
   mail: {
     index: "Conversations",
+    progress: "Mail Progress",
     overview: "Mail Overview",
     chat: "Mail Chat",
     compose: "New Message",
@@ -70,6 +76,7 @@ const macNames: Record<string, Record<string, string>> = {
   },
   finances: {
     index: "My Finances",
+    progress: "Finances Progress",
     spending: "Spending",
     plan: "Financial Planning",
     accounts: "Financial Accounts",
@@ -87,6 +94,7 @@ const macNames: Record<string, Record<string, string>> = {
   },
   notes: {
     index: "Recent Notes",
+    progress: "Notes Progress",
     pages: "Note Pages",
     collections: "Note Collections",
     trash: "Notes Trash",
@@ -108,6 +116,7 @@ const workspaceNames: Record<string, string> = {
 /** Pages outside the workspace tabs that draw no title of their own, named as on the iPhone. */
 const standaloneNames: Record<string, string> = {
   "/reviews": "Decisions",
+  "/progress": "How it’s going",
   "/calendar/agent": "Calendar agent",
   "/tasks/agent": "Tasks agent",
   "/task-templates": "Templates",

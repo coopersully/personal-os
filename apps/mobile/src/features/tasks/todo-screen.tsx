@@ -10,6 +10,7 @@ import { useLooks } from "../appearance/data";
 import { lookIcon, recordLook } from "../appearance/record-icon";
 import { formatClock } from "../calendar/logic";
 import { useShownTimeZone } from "../calendar/shown-zone";
+import { progressAction } from "../progress/data";
 import { useSharedProjectNames } from "../sharing/data";
 import {
   actWithUndo,
@@ -113,6 +114,7 @@ export function TodoScreen() {
         onPress: () =>
           router.push({ pathname: "/task-browser", params: { title: "To-do", view: "today" } }),
       },
+      progressAction("tasks"),
     ],
   });
   if (searching)

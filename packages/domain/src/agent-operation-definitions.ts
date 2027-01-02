@@ -2248,6 +2248,16 @@ export const agentOperationDefinitions = {
     supportingRead: false,
     risk: "ordinary",
   },
+  get_workspace_progress: {
+    connectionReadScopes: ["today:read"],
+    readOnly: true,
+    legacyScopes: ["today:read"],
+    scopeMatch: "all",
+    capabilities: [],
+    workspace: null,
+    supportingRead: false,
+    risk: "ordinary",
+  },
   save_weekly_check_in: {
     connectionReadScopes: ["today:read", "today:publish"],
     readOnly: false,

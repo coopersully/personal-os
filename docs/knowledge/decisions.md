@@ -235,3 +235,9 @@ for all six epics. Keep implementation and release evidence separate.
 - Cooper wants Mail or Finances to open from the Home Screen with no page in between, and to pick between
   them in the app switcher. The same nohmi app is installed once per workspace instead of splitting the
   code. nohmi stays the full app. See the [checklist](../issues/workspace-apps.md).
+
+## January 2, 2027: Progress
+
+- Every workspace tracks how it is going in its own terms, and the coordinator helps when one falls behind.
+  Cooper approved the mockups: five Progress pages, one page with all of them, and a weekly look by the
+  coordinator. See [Progress](../product/progress.md).

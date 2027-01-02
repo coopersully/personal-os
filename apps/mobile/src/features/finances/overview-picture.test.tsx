@@ -267,6 +267,7 @@ it("opens on the verdict and the hill, and keeps every section below", async () 
   expect(h.page?.menu?.map(({ label }) => label)).toEqual([
     "Show summary",
     "Months",
+    "Progress",
     "Bills & subscriptions",
     "Income",
     "What changed",

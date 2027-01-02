@@ -20,6 +20,7 @@ import { useShellSidebar, useShellTitle } from "../../components/shell-title";
 import { useWorkspaceListPadding } from "../../components/workspace-clearance";
 import { useWorkspaceHeaderInset } from "../../components/workspace-header-inset";
 import { radius, spacing, useTheme, workspaceColor } from "../../theme";
+import { openProgress } from "../progress/data";
 import { SharedProjectsSection } from "../sharing/invites";
 import {
   type ContainerRow,
@@ -248,6 +249,11 @@ export function TasksHub({
                       label="Goals"
                       icon="target"
                       onPress={() => router.navigate("/tasks/goals")}
+                    />
+                    <NavigationRow
+                      label="Progress"
+                      icon="history"
+                      onPress={() => openProgress("tasks")}
                     />
                   </Group>
                 </View>

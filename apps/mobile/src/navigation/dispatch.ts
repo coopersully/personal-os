@@ -87,6 +87,12 @@ export const expoPaths: ReadonlySet<string> = new Set([
   "/notes/templates",
   "/notes/trash",
   "/notes/import",
+  "/progress",
+  "/tasks/progress",
+  "/mail/progress",
+  "/calendar/progress",
+  "/finances/progress",
+  "/notes/progress",
   // A shared Project: its people and link, and the invite a link opens.
   "/join",
   "/project-invite",

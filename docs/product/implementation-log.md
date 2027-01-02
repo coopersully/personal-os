@@ -1,5 +1,13 @@
 # nohmi — Implementation Log
 
+## 2027-01-02 — Progress for every workspace
+
+- Tasks, Mail, Calendar, Finances and Notes each have a Progress page that compares the last weeks (months in Finances) with the
+  person's own usual, with at most one suggestion. "How it’s going" shows all five at once.
+- Agents read the same with `get_workspace_progress`. The coordinator looks once a week and raises at most
+  one workspace, through that workspace's agent.
+- No migration. See [Progress](progress.md) and the [checklist](../issues/workspace-progress.md).
+
 ## 2027-01-02 — Chat is a page in every workspace's bar
 
 - Tasks, Mail, Finances and Calendar open their chat from the last place in the bar, with one frame: the same

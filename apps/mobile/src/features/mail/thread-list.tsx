@@ -43,6 +43,7 @@ import { useWorkspaceListPadding } from "../../components/workspace-clearance";
 import { useWorkspaceHeaderInset } from "../../components/workspace-header-inset";
 import { inOwnApp } from "../../navigation/app-words";
 import { spacing, useTheme } from "../../theme";
+import { progressAction } from "../progress/data";
 import { confirm } from "../tasks/ui";
 import { accountName, canRestoreMailView, defaultMailSender } from "./account-identity";
 import { MailAvailability } from "./availability";
@@ -759,6 +760,7 @@ export function MailThreadList({
           },
         ]
       : []),
+    progressAction("mail"),
   ];
   const options = showLists && !phone && !selecting && (
     <RowActions

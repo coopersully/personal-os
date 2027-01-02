@@ -41,6 +41,16 @@ policy and audit as a listed one, and a search never shows a tool the connection
   checks the full rule either way.
 - Add a tool to the everyday list only when an ordinary day needs it.
 
+## Progress
+
+`get_workspace_progress` reads how each workspace is going over its last finished weeks (months in
+Finances), compared only with
+the person's own usual: every number by week, at most one suggestion, and in Tasks the habits, rituals and
+goals. `putOff` is true while the person has said not now. Name a `workspace` for one, and add `measure` and `period` for the records behind a number. For
+Finances, read `get_finance_months` and the transaction tools instead. It needs
+`today:read` and the read permission of each workspace it shows; a workspace the token can't read is listed
+under `missing`. Habits also need `tracking:read`, and goals `goals:read`. See [Progress](product/progress.md).
+
 ## Week plan
 
 `get_week_plan` reads the plan for this week or the next: its yes/no cards with answers, the next

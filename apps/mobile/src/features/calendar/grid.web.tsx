@@ -456,6 +456,13 @@ export function BrowserCalendarGrid({
                 {includeWeekends ? "Hide weekends" : "Show weekends"}
               </button>
             )}
+            <button
+              type="button"
+              style={option(t)}
+              onClick={() => router.push("/calendar/progress")}
+            >
+              Progress
+            </button>
             <div ref={setOptions} style={{ display: "contents" }} />
           </div>
           {compact && newEvent}

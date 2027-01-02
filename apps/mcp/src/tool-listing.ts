@@ -133,6 +133,7 @@ const coordinatorTools = [
   "ask_workspace_specialist",
   "get_week_plan",
   "prepare_week_plan",
+  "get_workspace_progress",
   "get_today_dashboard",
   "publish_today_dashboard",
 ] as const satisfies readonly PersonalOsToolName[];

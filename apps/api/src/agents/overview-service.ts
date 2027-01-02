@@ -58,6 +58,7 @@ export const agentStepTitles = {
     "Say what your day is in a sentence",
     "Keep one stack of decisions",
     "Prepare your week on Sunday",
+    "Look at how the workspaces are going once a week",
     "Pass requests to the right agent",
     "Report only what changed",
   ],

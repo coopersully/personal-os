@@ -4,10 +4,11 @@ export type WorkspaceName = (typeof workspaceOrder)[number];
 /** Pages whose address starts with a workspace's name but that open above it, from `src/app`. */
 const pagesAbove = new Set(
   Object.entries({
-    tasks: ["agent", "decisions", "messages", "plan"],
-    mail: ["decisions", "managed", "messages"],
-    finances: ["decisions", "messages", "months", "payday"],
-    calendar: ["agent", "decisions", "messages"],
+    tasks: ["agent", "decisions", "messages", "plan", "progress"],
+    mail: ["decisions", "managed", "messages", "progress"],
+    finances: ["decisions", "messages", "months", "payday", "progress"],
+    calendar: ["agent", "decisions", "messages", "progress"],
+    notes: ["progress"],
   }).flatMap(([workspace, pages]) => pages.map((page) => `/${workspace}/${page}`)),
 );
 

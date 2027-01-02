@@ -190,6 +190,7 @@ it("exposes manager reads, publications, and specialist handoffs with their dist
     ["get_today_dashboard", true, ["today:read"]],
     ["get_today_glance", true, ["today:read"]],
     ["get_weekly_check_in", true, ["today:read"]],
+    ["get_workspace_progress", true, ["today:read"]],
     ["publish_today_dashboard", false, ["today:read", "today:publish"]],
     ["get_week_plan", true, ["today:read", "tasks:read", "calendar:read"]],
     ["prepare_week_plan", false, ["today:read", "tasks:read", "calendar:read", "today:publish"]],

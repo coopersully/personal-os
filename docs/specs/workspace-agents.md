@@ -40,6 +40,7 @@ twice, every kind of thing has exactly one owner, decided by **where the result 
 | Money: a bill, receipt, charge or missing account | Finances | Card statement, Venmo request, new subscription |
 | A clash in time: two events, an event over a task's slot, a Mail date against the calendar | Calendar | "Dentist overlaps your 2:00 call" |
 | Which tasks get time this week | Tasks picks what, Calendar picks when, coordinator may refine | Sunday plan |
+| Which workspace could use a hand | Coordinator, at most one a week; that workspace’s agent asks | [Progress](../product/progress.md) |
 | Ranking across workspaces, and anything that fits no owner | Coordinator | Today's order, "your flight moved and your 9:00 task is now impossible" |
 
 Rules that keep it clean:

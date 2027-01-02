@@ -83,9 +83,7 @@ export function lostConnection(error) {
  * iOS allows only while the phone is unlocked.
  */
 export function needsUnlock(error) {
-  return /developer disk image could not be mounted|device was still locked/i.test(
-    `${error.message} ${error.cause ?? ""}`,
-  );
+  return /device was still locked/i.test(`${error.message} ${error.cause ?? ""}`);
 }
 
 /** Asks again for a while: the phone can name the old build for a moment after an install. */

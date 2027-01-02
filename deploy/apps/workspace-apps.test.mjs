@@ -24,7 +24,9 @@ const info = {
     CFBundlePrimaryIcon: icon("AppIcon"),
     CFBundleAlternateIcons: {
       "AppIcon-Mail": icon("AppIcon-Mail"),
-      "AppIcon-Tasks": icon("AppIcon-Tasks"),
+      "AppIcon-MailApp": icon("AppIcon-MailApp"),
+      "AppIcon-TasksApp": icon("AppIcon-TasksApp"),
+      "AppIcon-Notes": icon("AppIcon-Notes"),
     },
   },
   "CFBundleIcons~ipad": { CFBundlePrimaryIcon: icon("AppIcon") },
@@ -37,11 +39,11 @@ test("a workspace app has its own name, icon and ID, and answers no nohmi links"
     CFBundleVersion: "24.20261230.1",
     CFBundleURLTypes: [{ CFBundleURLSchemes: ["personal-os-mail"] }],
     NSUserActivityTypes: ["INSendMessageIntent"],
-    CFBundleIcons: { CFBundlePrimaryIcon: icon("AppIcon-Mail") },
+    CFBundleIcons: { CFBundlePrimaryIcon: icon("AppIcon-MailApp") },
   });
   // Only a new email shows who wrote.
   assert.equal("NSUserActivityTypes" in workspaceInfo(info, "tasks"), false);
-  assert.throws(() => workspaceInfo(info, "notes"), /no AppIcon-Notes/);
+  assert.throws(() => workspaceInfo(info, "notes"), /no AppIcon-NotesApp/);
 });
 
 test("it knows its workspace, and keeps the push setting it was built with", () => {
@@ -105,9 +107,15 @@ test("every workspace app has its icon drawn and the name the rest of nohmi uses
     assert.ok(domain.includes(`${workspace}: "${name}"`), name);
     assert.equal(workspaceScheme(workspace), `personal-os-${workspace}`);
     assert.equal(workspaceAppId(workspace), `app.personal-os.${workspace}`);
-    assert.ok(
-      existsSync(new URL(`../../apps/mobile/app-icons/${name.slice(2)}.png`, import.meta.url)),
-      name,
-    );
+    const id = `${name.slice(2)}App`;
+    const alternate = `AppIcon-${id}`;
+    const archive = {
+      ...info,
+      CFBundleIcons: { CFBundleAlternateIcons: { [alternate]: icon(alternate) } },
+    };
+    assert.deepEqual(workspaceInfo(archive, workspace).CFBundleIcons, {
+      CFBundlePrimaryIcon: icon(alternate),
+    });
+    assert.ok(existsSync(new URL(`../../apps/mobile/app-icons/${id}.png`, import.meta.url)), name);
   }
 });

@@ -68,6 +68,11 @@ generated Xcode project. The artwork is `app-icons/artwork.mjs`, with the worksp
 icons and the pictures in the picker from it. iOS shows its own message when the icon changes. An
 older build without the module hides the picker, so a new icon needs a new native build.
 
+Each iPhone app in `app-icons/standalone.json` has its own SVG in `app-icons/standalone/`.
+Run `pnpm app-icons --standalone` to redraw just the five `<name>App.png` files. Xcode includes
+them as alternates so `scripts/workspace-apps.mjs` can make one the primary icon of each copy.
+They stay out of the picker.
+
 "Workspace icons" under the picker (`features/appearance/workspace-icons.tsx`) is the setup guide.
 A person picks Solid or Sun there. A row opens `/open/<workspace>/?add`, or
 `/open/<workspace>-sun/?add` for Sun, on the public site in the browser, and the person adds it to

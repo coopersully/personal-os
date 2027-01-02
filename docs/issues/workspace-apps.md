@@ -48,6 +48,10 @@ shows an alert.
 ## Building and installing
 
 - [x] Copies the archive, sets the name, icon and bundle ID, and signs it for export
+- [x] Give the five apps [their own icons](../design/brand-kit.md#identity). Keep Solid and Sun
+  available for shortcuts. Checked the opaque 1024px artwork, picker and icon selection tests.
+  Compiled all five alternates with Xcode.
+  Compared Silk, Reminders, Flip, Cards and Autograph with the native apps in a Home Screen mockup.
 - [x] The MacBook job builds and installs them after the iPhone app. One deleted from the phone stays
   deleted
 - [x] Signed for registered iPhones with production push, like nohmi. noMail and noTasks were exported

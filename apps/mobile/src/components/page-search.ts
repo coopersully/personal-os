@@ -39,7 +39,7 @@ export function usePageSearch(path: string, workspace: Workspace | undefined, is
     !isSettings &&
     workspace?.id === "notes" &&
     path !== "/notes/page" &&
-    !/^\/notes\/(?:trash|templates)$/.test(path);
+    !/^\/notes\/(?:trash|templates|progress)$/.test(path);
   // The address settles after each keystroke, so the field shows what was typed until it does.
   const address = isFinanceAccounts
     ? accountSearch
@@ -55,7 +55,9 @@ export function usePageSearch(path: string, workspace: Workspace | undefined, is
   // Planning the week, the agent's page and Decisions show no list to narrow.
   const isTasks =
     workspace?.id === "tasks" &&
-    !["/tasks/plan", "/tasks/agent", "/tasks/chat", "/tasks/decisions"].includes(path);
+    !["/tasks/plan", "/tasks/agent", "/tasks/chat", "/tasks/decisions", "/tasks/progress"].includes(
+      path,
+    );
   const change = (value: string) => {
     const type = () => {
       if (address !== undefined) setTyped(value === address ? undefined : value);

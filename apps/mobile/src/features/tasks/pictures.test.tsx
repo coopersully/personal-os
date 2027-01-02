@@ -571,7 +571,7 @@ it("gives each planned day of a habit a bead, and logs today from the next empty
   ]);
   expect(screen.queryByTestId("habit-progress-rest")).toBeNull();
   // The round button adds a habit, so the header keeps its usual "…".
-  expect(h.page.menu).toBeUndefined();
+  expect(h.page.menu?.map(({ label }) => label)).toEqual(["Progress"]);
   expect(screen.getByText("After work")).toBeVisible();
   // One bead a habit is a button, and none once the week is full.
   expect(screen.getAllByRole("button", { name: /^Log / })).toHaveLength(2);

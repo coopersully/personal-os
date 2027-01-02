@@ -65,6 +65,7 @@ function TasksSidebar() {
       <SidebarGroup title="Direction">
         <SidebarRow owner="tasks" label="Goals" icon="target" href="/tasks/goals" />
         <SidebarRow owner="tasks" label="Habits" icon="refresh" href="/tasks/habits" />
+        <SidebarRow owner="tasks" label="Progress" icon="history" href="/tasks/progress" />
       </SidebarGroup>
       <SidebarGroup title="Projects" id="projects">
         <SidebarRow owner="tasks" label="All projects" icon="project" href="/tasks/projects" />
@@ -147,6 +148,7 @@ function MailSidebar() {
         <SidebarRow owner="mail" label="Drafts" icon="edit" href="/mail?view=drafts" />
       </SidebarGroup>
       <SidebarGroup title="Agent">
+        <SidebarRow owner="mail" label="Progress" icon="history" href="/mail/progress" />
         <SidebarRow owner="mail" label="Chat" icon="comment" href="/mail/chat" />
       </SidebarGroup>
     </>
@@ -195,6 +197,7 @@ function FinanceSidebar() {
           icon="target"
           href="/finances/plan?view=Wealth"
         />
+        <SidebarRow owner="finances" label="Progress" icon="history" href="/finances/progress" />
       </SidebarGroup>
       <SidebarGroup title="Agent">
         <SidebarRow

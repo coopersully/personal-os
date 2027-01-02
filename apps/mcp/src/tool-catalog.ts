@@ -563,6 +563,7 @@ export const personalOsToolCatalog = {
     idempotent: true,
   }),
   get_weekly_check_in: read("today", ["today:read"]),
+  get_workspace_progress: read("today", ["today:read"]),
   save_weekly_check_in: write("today", ["today:read", "today:publish"], {
     policy: "approved_rule",
   }),

@@ -13,6 +13,7 @@ import { Screen } from "../../components/screen";
 import { SettingsAccentProvider } from "../../components/settings-accent";
 import { useShellSidebar, useShellTitle } from "../../components/shell-title";
 import { useTheme } from "../../theme";
+import { progressAction } from "../progress/data";
 import { PageTitle, RowGroup, SectionTitle } from "../tasks/page-parts";
 import { Action } from "../tasks/ui";
 import { useKeptDrafts } from "./data";
@@ -152,6 +153,7 @@ function useHomeMenu(): RowAction[] {
     collectionAction,
     templatesAction,
     ...(importAction ? [importAction] : []),
+    progressAction("notes"),
     trashAction,
   ];
 }

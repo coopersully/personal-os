@@ -61,6 +61,12 @@ run and a full recheck. Keep the report accessible even when nothing needs a dec
    dismissal stays quiet until the evidence changes. Keep one actionable decision in the inbox
    and the full findings, coverage and comparison in the [audit report](../issues/master-plan/05-personal-intelligence.md#i8--run-a-periodic-audit).
 
+### How a workspace is going
+
+[Progress](progress.md) shows each workspace beside the person's own usual. A workspace agent may offer one
+change when its workspace is behind, and checks after three weeks whether it helped. The coordinator picks
+which workspace, at most one a week. Neither gives a score or sends a message about it.
+
 ### Workspace responsibility
 
 A workspace steward is nohmi's persistent expert behavior for one product workspace. It maintains

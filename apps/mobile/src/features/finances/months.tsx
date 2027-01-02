@@ -13,11 +13,11 @@ import {
 import { router, useLocalSearchParams } from "expo-router";
 import { type PropsWithChildren, type ReactNode, useState } from "react";
 import { Pressable, Text, useWindowDimensions, View } from "react-native";
-import Svg, { Rect } from "react-native-svg";
 import type { IconName } from "../../components/icons";
 import type { PictureProps } from "../../components/picture";
 import { picturePalette } from "../../components/picture-palette";
 import { PictureScreen } from "../../components/picture-screen";
+import { Spark as MoneySpark } from "../../components/spark";
 import { tabular, touchTarget, useTheme } from "../../theme";
 import { useCategoryIcon } from "./category-look";
 import { MonthLimitDecision } from "./month-limit";
@@ -149,31 +149,12 @@ export function Spark({
   picked?: number | null;
 }) {
   const t = useTheme();
-  const most = Math.max(1, ...values);
-  const gap = 2;
-  const width = (62 - gap * (values.length - 1)) / values.length;
   return (
-    <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-      <Svg width={62} height={26}>
-        {values.map((value, index) => {
-          const height = Math.max(3, (Math.max(0, value) / most) * 26);
-          const strong = picked === null ? index < values.length - 1 : picked === index;
-          return (
-            <Rect
-              // biome-ignore lint/suspicious/noArrayIndexKey: a bar is its place in the row.
-              key={index}
-              x={index * (width + gap)}
-              y={26 - height}
-              width={width}
-              height={height}
-              rx={2}
-              fill={t.finances}
-              opacity={strong ? 1 : 0.35}
-            />
-          );
-        })}
-      </Svg>
-    </View>
+    <MoneySpark
+      values={values}
+      color={t.finances}
+      strong={(index) => (picked === null ? index < values.length - 1 : picked === index)}
+    />
   );
 }
 

@@ -90,6 +90,7 @@ export * from "./notes/index.js";
 export * from "./notification-production.js";
 export * from "./open-decisions.js";
 export * from "./pinterest.js";
+export * from "./progress.js";
 export { readableText } from "./readable-text.js";
 export * from "./reflection.js";
 export * from "./reminder.js";

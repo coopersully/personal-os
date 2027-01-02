@@ -1885,6 +1885,50 @@ export function createOpenApiDocument(apiBaseUrl: string) {
           responses: { 200: { description: "The week’s plan" } },
         },
       },
+      "/v1/progress": {
+        get: {
+          security,
+          summary: "Read how every workspace is going",
+          description:
+            "The last twelve finished weeks (six months in Finances) compared with the person’s own usual. Workspaces outside the token’s scopes are listed in missing as withheld.",
+          responses: { 200: { description: "Every readable workspace, the one behind first" } },
+        },
+      },
+      "/v1/progress/rest": {
+        put: {
+          security,
+          summary: "Put a suggestion off for four weeks, or take that back",
+          responses: { 200: { description: "Whether the suggestion is resting" } },
+        },
+      },
+      "/v1/progress/{workspace}": {
+        get: {
+          security,
+          parameters: [
+            { in: "path", name: "workspace", required: true, schema: { type: "string" } },
+          ],
+          summary: "Read how one workspace is going",
+          responses: {
+            200: { description: "The workspace’s numbers, its usual and at most one suggestion" },
+            403: { description: "The workspace’s read scope is required" },
+          },
+        },
+      },
+      "/v1/progress/{workspace}/records": {
+        get: {
+          security,
+          parameters: [
+            { in: "path", name: "workspace", required: true, schema: { type: "string" } },
+            { ...queryParameter("measure", { type: "string" }), required: true },
+            { ...queryParameter("period", { type: "string", format: "date" }), required: true },
+          ],
+          summary: "Read the records behind one number in one week",
+          responses: {
+            200: { description: "Up to 200 records, newest first, and how many there are" },
+            404: { description: "Nothing is known about that week" },
+          },
+        },
+      },
       "/v1/today/weekly-review": {
         get: {
           security,

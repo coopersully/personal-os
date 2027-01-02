@@ -13,6 +13,7 @@ import { tabular, useTheme, withAlpha, workspaceColor } from "../../theme";
 import { useLooks } from "../appearance/data";
 import { containerLook, RecordIcon } from "../appearance/record-icon";
 import { useAuth } from "../auth/context";
+import { progressAction } from "../progress/data";
 import { namesLine, useSharedProject, useSharedProjects } from "../sharing/data";
 import { useBrowseFacts } from "./browse-data";
 import { containerHold, useContainerActions } from "./container-actions";
@@ -419,6 +420,7 @@ export function BrowsePage() {
   useWorkspaceHeader({
     menu: [
       link("plan", "Plan your week", "calendar", () => router.push("/tasks/plan")),
+      progressAction("tasks"),
       link("all", "All tasks and reminders", "views", () =>
         openTasks("All tasks and reminders", browseScopes.all),
       ),

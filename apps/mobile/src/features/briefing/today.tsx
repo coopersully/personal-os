@@ -44,6 +44,7 @@ import { openMonths, useMonthFinished } from "../finances/months-data";
 import { usePaydayGoals } from "../finances/payday";
 import { NotesOnToday } from "../notes/on-today";
 import { useNoteQuestions, useNoteUpkeep } from "../notes/upkeep";
+import { progressOverviewAction, useProgressOverview } from "../progress/data";
 import { useAnswerCloud, useCloudStorage } from "../settings/cloud-data";
 import { cloudCard } from "../settings/cloud-storage";
 import { useAnswerComputer, useComputers } from "../settings/computers-data";
@@ -294,6 +295,30 @@ function MonthNews({ glance, grouped = false }: { glance: TodayGlance; grouped?:
   );
 }
 
+/**
+ * How every workspace has been going, in one sentence, on Sundays. A wide window has no "…" to open
+ * the page from, so there the row stays all week.
+ */
+function WeekLook({ timeZone, always }: { timeZone: string; always: boolean }) {
+  const t = useTheme();
+  const shown =
+    always ||
+    new Intl.DateTimeFormat("en-US", { timeZone, weekday: "short" }).format(new Date()) === "Sun";
+  const { data } = useProgressOverview(shown);
+  if (!shown || !data || data.workspaces.every(({ state }) => state === "unknown")) return null;
+  return (
+    <RowGroup>
+      <TodayRow
+        icon="history"
+        color={t.primary}
+        title="How it’s going"
+        context={data.title}
+        onPress={progressOverviewAction.onPress}
+      />
+    </RowGroup>
+  );
+}
+
 /** The browser's schedule card: the next event with its leave-by time, then the money line. */
 function ComingUp({ glance }: { glance: TodayGlance }) {
   const t = useTheme();
@@ -526,18 +551,20 @@ export default function TodayHome() {
   const localWeather = supportsLocalWeather();
   const zone = glance?.timeZone ?? timezone ?? "UTC";
   useWorkspaceHeader({
-    menu:
-      phone && atmosphere.sky.source === "time"
+    menu: [
+      ...(phone && atmosphere.sky.source === "time"
         ? [
             {
               id: "weather",
               label: "Use local weather",
-              icon: "location",
+              icon: "location" as const,
               disabled: atmosphere.busy,
               onPress: () => void atmosphere.requestLocation(),
             },
           ]
-        : [],
+        : []),
+      progressOverviewAction,
+    ],
   });
   if (!timezone)
     return (
@@ -795,6 +822,7 @@ export default function TodayHome() {
                 <RestOfDay glance={glance} schedule={schedule} />
               )}
               {opensNotes && <NotesOnToday />}
+              <WeekLook timeZone={glance.timeZone} always={wide} />
               <Tomorrow glance={glance} data={data} />
               <HandledForYou key={`handled-${data.owner}`} glance={glance} />
               {glance.verdict.kind === "not_set_up" && <AddWorkspaces glance={glance} />}

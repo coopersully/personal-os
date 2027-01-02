@@ -2,6 +2,8 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import type { PersonalOsApiClient } from "@personal-os/api-client";
 import {
   prepareWeekPlanSchema,
+  progressMeasureKeySchema,
+  progressWorkspaceSchema,
   scheduleProposalSchema,
   skipWeekPlanSchema,
   specialistPromptSchema,
@@ -75,6 +77,27 @@ export function registerActivityTools(server: McpServer, api: PersonalOsApiClien
       inputSchema: z.object({ periodStart: z.iso.date().optional() }),
     },
     async ({ periodStart }) => result(await api.getWeeklyReview(periodStart)),
+  );
+  server.registerTool(
+    "get_workspace_progress",
+    {
+      annotations: { openWorldHint: false, readOnlyHint: true },
+      title: "Read how each workspace is going",
+      description:
+        "Read how Tasks, Mail, Calendar, Finances and Notes are going over the last twelve finished weeks (six months in Finances), compared only with the person’s own usual. Each workspace says behind, steady, better or unknown, its numbers by week, at most one suggestion, and in Tasks the habits, rituals and goals. behind names the one workspace worth raising. unknown and missing mean nohmi can’t tell, never that all is well. Measures with better null are never good or bad. Give workspace for one, or workspace, measure and period (a date from periods) for the records behind a number.",
+      inputSchema: z.object({
+        workspace: progressWorkspaceSchema.optional(),
+        measure: progressMeasureKeySchema.optional(),
+        period: z.iso.date().optional(),
+      }),
+    },
+    async ({ workspace, measure, period }) =>
+      apiResult(async () => {
+        if (!workspace) return api.getProgress();
+        return measure && period
+          ? api.listProgressRecords(workspace, measure, period)
+          : api.getWorkspaceProgress(workspace);
+      }),
   );
   server.registerTool(
     "save_weekly_check_in",

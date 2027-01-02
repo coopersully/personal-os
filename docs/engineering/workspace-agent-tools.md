@@ -11602,6 +11602,57 @@ Review the previous complete Sunday through Saturday in the planning timezone, o
 }
 ```
 
+## get_workspace_progress
+
+Read how Tasks, Mail, Calendar, Finances and Notes are going over the last twelve finished weeks (six months in Finances), compared only with the person’s own usual. Each workspace says behind, steady, better or unknown, its numbers by week, at most one suggestion, and in Tasks the habits, rituals and goals. behind names the one workspace worth raising. unknown and missing mean nohmi can’t tell, never that all is well. Measures with better null are never good or bad. Give workspace for one, or workspace, measure and period (a date from periods) for the records behind a number.
+
+- Domain: today; stage: inspect; policy: read_only.
+- Grants (all): today:read.
+- Compatibility: normal discovery; annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`.
+- [Adapter source](../../apps/mcp/src/tools/activity.ts); typed API methods: `getProgress`, `listProgressRecords`, `getWorkspaceProgress`.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "workspace": {
+      "type": "string",
+      "enum": [
+        "tasks",
+        "mail",
+        "calendar",
+        "finances",
+        "notes"
+      ]
+    },
+    "measure": {
+      "type": "string",
+      "enum": [
+        "finished",
+        "added",
+        "old_open",
+        "reply_hours",
+        "filed",
+        "moved_back",
+        "people_hours",
+        "evenings_free",
+        "clashes",
+        "kept",
+        "spent",
+        "written",
+        "returned"
+      ]
+    },
+    "period": {
+      "type": "string",
+      "format": "date",
+      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}
+```
+
 ## import_finance_transactions
 
 Import a PayPal, Venmo, or Zelle CSV into its matching account. Use previewOnly first to see unsupported, overlapping and duplicate rows. Send its revision as previewRevision to commit.

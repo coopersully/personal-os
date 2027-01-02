@@ -1542,7 +1542,10 @@ describe("on iPhone", () => {
     // The due ritual closes the header, after the words.
     expect(sentence?.compareDocumentPosition(card)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     expect(h.header?.close).toBeUndefined();
-    expect(h.header?.menu?.map(({ label }) => label)).toEqual(["Use local weather"]);
+    expect(h.header?.menu?.map(({ label }) => label)).toEqual([
+      "Use local weather",
+      "How it’s going",
+    ]);
     h.header?.menu?.[0]?.onPress();
     expect(h.sky.requestLocation).toHaveBeenCalled();
   });
@@ -1664,3 +1667,31 @@ it.each(["listComputers", "getCloudStorage"] as const)(
     expect(await screen.findByText("Nothing needs you so far.")).toBeVisible();
   },
 );
+
+describe("how every workspace is going", () => {
+  const going = {
+    title: "Four are fine, Tasks could use a hand",
+    workspaces: [{ state: "behind" }],
+  };
+  it("has a row on Sundays that opens the page", async () => {
+    vi.setSystemTime(new Date("2026-12-06T18:00:00Z"));
+    h.api.getProgress = vi.fn().mockResolvedValue(going);
+    h.data = data(glance());
+    mount();
+    fireEvent.click(await screen.findByText(going.title));
+    expect(h.push).toHaveBeenCalledWith("/progress");
+  });
+  it("leaves the row out on other days, and while it is too early to tell", async () => {
+    h.api.getProgress = vi.fn().mockResolvedValue(going);
+    h.data = data(glance());
+    mount();
+    await screen.findAllByRole("heading");
+    expect(h.api.getProgress).not.toHaveBeenCalled();
+    cleanup();
+    vi.setSystemTime(new Date("2026-12-06T18:00:00Z"));
+    h.api.getProgress.mockResolvedValue({ ...going, workspaces: [{ state: "unknown" }] });
+    mount();
+    await waitFor(() => expect(h.api.getProgress).toHaveBeenCalled());
+    expect(screen.queryByText("How it’s going")).toBeNull();
+  });
+});

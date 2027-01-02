@@ -13,6 +13,7 @@ import { onSky, type SummaryWords, usePictureSummary } from "../../components/pi
 import { Placeholder } from "../../components/placeholder";
 import { formatClock } from "../calendar/logic";
 import { useShownTimeZone } from "../calendar/shown-zone";
+import { progressAction } from "../progress/data";
 import { balancesFor, balanceTotal } from "./balances";
 import { cashflowPage } from "./cashflow-data";
 import { useFinance, useFinanceRead, useUpcoming } from "./data";
@@ -324,6 +325,7 @@ export function OverviewPicturePage() {
           : words,
     menu: [
       { id: "months", label: "Months", icon: "calendar", onPress: () => openMonths() },
+      progressAction("finances"),
       {
         id: "bills",
         label: "Bills & subscriptions",
